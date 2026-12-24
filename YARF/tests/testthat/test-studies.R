@@ -7,7 +7,7 @@ test_that("covariates are found by name and by number, and unknown ones are erro
 	mod = fit(X_study, y_study, num_trees = 30)
 	set.seed(1); by_name = test_covariates(mod, "a")
 	set.seed(1); by_number = test_covariates(mod, 1)
-	expect_lt(by_name$pval, 0.1)
+	expect_equal(by_name$pval, 1 / 20) #the lowest p-value there is with 19 permutations
 	expect_identical(by_name, by_number)
 	expect_equal(by_name$observed_error_estimate, mod$pseudo_rsq_oob)
 	expect_length(by_name$permutation_samples_of_error, 19)
@@ -63,6 +63,9 @@ test_that("ROC curves are reproducible, ordered and use the arguments of YARF", 
 	expect_silent(YARFROC(X_reg, y, num_trees = 5, desired_interval = 0.5, plot = FALSE, verbose = FALSE))
 	expect_error(roc(x_axis = "tpr", y_axis = "fnr"), "Trivial")
 	expect_error(roc(no_such_argument = 1), "no_such_argument")
+	expect_identical(roc(seed = 5, use_prop_data = 1), roc(seed = 5))
+	expect_false(identical(roc(seed = 5, use_prop_data = 0.3), roc(seed = 5)))
+	expect_error(roc(use_prop_data = 0), "use_prop_data")
 })
 
 test_that("a covariate that cannot matter is not significant", {
@@ -70,7 +73,7 @@ test_that("a covariate that cannot matter is not significant", {
 	for (y in list(y_study, y_cls)){
 		result = test_covariates(fit(X, y), "const")
 		expect_equal(result$permutation_samples_of_error, rep(result$observed_error_estimate, 19))
-		expect_equal(result$pval, 19 / 20)
+		expect_equal(result$pval, 1)
 	}
 })
 

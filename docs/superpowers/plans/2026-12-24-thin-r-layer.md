@@ -176,7 +176,7 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, const std:
                                  const std::function<void(int)>& on_step, const Poll& poll);
 ```
 
-`p_value` = (number of permuted errors strictly better than the observed one) / (`num_permutations` + 1), as now.
+`p_value` = (1 + number of permuted errors at least as good as the observed one) / (1 + `num_permutations`).
 
 - [ ] **Step 1:** testthat, y = 3a + noise, 30 trees, 19 permutations, `seed = 1`: covariate `"a"` and covariate `1` give equal p-values below 0.1; `"zzz"` and `9` are errors that name them;
   with `double oobCost(double y_hat, double y){ return std::abs(y_hat - y); }` p for `"a"` is below 0.1; a factor covariate permutes all its dummies together; the model's `aggregation_script`
@@ -277,6 +277,7 @@ R: `YARF_export(yarf_mod, file)` and `YARF_import(file, custom_functions = FALSE
 
 Task 1 comes first. Then 2, 3, 4, 5 and 6 in this order. Task 7 needs only Task 1; Task 8 needs 2 and 7. Task 9 is last.
 
-## Found, not changed
+## Decided by Adam afterwards
 
-`use_prop_data` of `YARFROC()` has no effect. The p-value of the permutation test can be 0: (1 + count) / (1 + permutations) cannot. Both would change results, so they are Adam's call.
+`use_prop_data` of `YARFROC()`, which had no effect, is now the size of the samples of the trees. The p-value of the permutation test is
+(1 + count) / (1 + permutations), so it is never 0.

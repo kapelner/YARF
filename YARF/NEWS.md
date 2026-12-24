@@ -65,9 +65,11 @@ constant nodes below. Only then were the random numbers and the regression split
   numbers, so that the luck of the model counted as evidence.
 * `YARFROC()` computed its rates from a table that included the column and row of the errors, so all of them were slightly off: 0.7085 for 25 of 35, say.
 * Predictions for new data with an ordered factor depended on which of its levels the new data had.
+* `use_prop_data` of `YARFROC()`, which had no effect, is the size of the samples of the trees as a proportion of the number of observations.
 * `YARFROC()` fits each proportion of the classes once, not up to four times, and each is one row of the result. `verbose = FALSE` prints nothing. A `seed`
   or `set.seed()` reproduces it. It drew samples for 10,000 trees, whatever `num_trees`.
 * `cov_importance_test()` counts permuted fits that are exactly as good as the model against it. A covariate that cannot matter, as a constant, could get p = 0.
+* The p-value of `cov_importance_test()` and `model_fit_test()` is (1 + count) / (1 + permutations), so it is never 0. The 1 was missing above the line.
 * `yarf_duplicate()` keeps the aggregation function, `fit_until_convergence`, `tolerance` and `no_missing_data_split_rule`.
 * `YARFBAG()` and `YARFCART()` ignored `cost_both_children_calc_script`.
 * `other_indices` could not be used.

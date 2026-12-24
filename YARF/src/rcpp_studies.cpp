@@ -46,11 +46,12 @@ Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, 
 
 // `forest` need not be built. `on_step`: an R function of the matrix of the points so far (x, y, p_pos)
 // [[Rcpp::export(rng = false)]]
-Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double min_proportion, double desired_interval,
-                                   double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores) {
+Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double use_proportion, double min_proportion,
+                                   double desired_interval, double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores) {
   yarf::RocOptions options;
   options.x = metric_called(x);
   options.y = metric_called(y);
+  options.use_proportion = use_proportion;
   options.min_proportion = min_proportion;
   options.desired_interval = desired_interval;
   options.tolerance = tolerance;

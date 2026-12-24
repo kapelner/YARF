@@ -20,7 +20,7 @@
 #' @param y_axis		The rate to plot on the y-axis of the ROC like plot as a 3-character string. 
 #' 						The default is "TPR" but it can be any of those
 #' 						listed in the documentation for the \code{x_axis} parameter. Must be different from \code{x-axis}.
-#' @param use_prop_data Relative multiplier controlling the resampled class proportions.
+#' @param use_prop_data The size of the sample of each tree, as a proportion of the number of observations. The default, 1, is all of it; less is faster.
 #' @param minimum_class_proportion Smallest positive-class proportion considered while tracing the curve.
 #' @param desired_interval Target spacing between adjacent metric values.
 #' @param tolerance Recursion stops when candidate class proportions differ by less than this value.
@@ -50,7 +50,7 @@ YARFROC = function(X, y,
 	assertFactor(y)
 	assertCharacter(x_axis)
 	assertCharacter(y_axis)
-	assertNumeric(use_prop_data, lower = 0, upper = 1)
+	assertNumber(use_prop_data, lower = .Machine$double.xmin, upper = 1)
 	assertNumeric(minimum_class_proportion, lower = 0, upper = 1)
 	assertNumeric(desired_interval, lower = 0, upper = 1)
 	assertNumeric(tolerance, lower = .Machine$double.xmin)
@@ -109,7 +109,7 @@ YARFROC = function(X, y,
 				geom_smooth(method = 'loess', fill = NA))
 		}
 	}
-	as_results(cpp_roc_search(forest_pointer(yarf_mod), x_axis, y_axis, minimum_class_proportion, desired_interval, tolerance, 
+	as_results(cpp_roc_search(forest_pointer(yarf_mod), x_axis, y_axis, use_prop_data, minimum_class_proportion, desired_interval, tolerance, 
 		y_axis_fine_resolution, yarf_mod$forest$settings$seed, on_step, as.integer(get("YARF_NUM_CORES", YARF_globals))))
 }
 

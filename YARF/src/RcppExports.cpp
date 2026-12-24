@@ -153,13 +153,14 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_roc_search
-Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double min_proportion, double desired_interval, double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores);
-RcppExport SEXP _YARF_cpp_roc_search(SEXP forestSEXP, SEXP xSEXP, SEXP ySEXP, SEXP min_proportionSEXP, SEXP desired_intervalSEXP, SEXP toleranceSEXP, SEXP fine_ySEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
+Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double use_proportion, double min_proportion, double desired_interval, double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores);
+RcppExport SEXP _YARF_cpp_roc_search(SEXP forestSEXP, SEXP xSEXP, SEXP ySEXP, SEXP use_proportionSEXP, SEXP min_proportionSEXP, SEXP desired_intervalSEXP, SEXP toleranceSEXP, SEXP fine_ySEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< std::string >::type x(xSEXP);
     Rcpp::traits::input_parameter< std::string >::type y(ySEXP);
+    Rcpp::traits::input_parameter< double >::type use_proportion(use_proportionSEXP);
     Rcpp::traits::input_parameter< double >::type min_proportion(min_proportionSEXP);
     Rcpp::traits::input_parameter< double >::type desired_interval(desired_intervalSEXP);
     Rcpp::traits::input_parameter< double >::type tolerance(toleranceSEXP);
@@ -167,7 +168,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_roc_search(forest, x, y, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_roc_search(forest, x, y, use_proportion, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -513,7 +514,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
-    {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 10},
+    {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 14},

@@ -7,6 +7,11 @@
 
 namespace {
 void first_tree_only(const double* y_hats, int, yarf::Forest&, double& result, std::string&) { result = y_hats[0]; }
+std::atomic<int> root_size{0};
+void root_is_leaf(yarf::Node& node, bool& result, std::string&) {
+  root_size = node.nodeSize();
+  result = true;
+}
 void absolute_error(double y_hat, double y, double& result, std::string&) { result = std::abs(y_hat - y); }
 }  // namespace
 
@@ -46,9 +51,9 @@ TEST_CASE("the permutation test finds the feature that matters") {
   const auto matters = yarf::permutation_test(*model, 0, false, {0}, 19, 3, 2, count, no_poll);
   CHECK(steps == 19);
   CHECK(matters.permuted.size() == 19);
-  CHECK(matters.p_value == 0);
+  CHECK(matters.p_value == 1 / 20.0);  // never 0: the model itself is one of the 20 arrangements
   CHECK(matters.observed > *std::max_element(matters.permuted.begin(), matters.permuted.end()));
-  CHECK(yarf::permutation_test(*model, 0, false, {}, 19, 3, 1, count, no_poll).p_value == 0);  // y
+  CHECK(yarf::permutation_test(*model, 0, false, {}, 19, 3, 1, count, no_poll).p_value == 1 / 20.0);  // y
   CHECK(yarf::permutation_test(*model, 0, false, {0}, 19, 3, 1, count, no_poll).permuted == matters.permuted);
 }
 
@@ -58,7 +63,7 @@ TEST_CASE("p-values of features without influence are uniform") {
   for (int d = 0; d < num_data_sets; d++) {
     const auto model = example_forest(example_data(40, 3, 0, 1000 + d), 10, 1);
     const double p = yarf::permutation_test(*model, 0, false, {1, 2}, num_permutations, d, 1, [](int) {}, no_poll).p_value;
-    counts[static_cast<std::size_t>(std::lround(p * (num_permutations + 1)))]++;
+    counts[static_cast<std::size_t>(std::lround(p * (num_permutations + 1))) - 1]++;
   }
   double chi_squared = 0;
   const double expected = static_cast<double>(num_data_sets) / (num_permutations + 1);
@@ -72,9 +77,9 @@ TEST_CASE("p-values of features without influence are uniform") {
 TEST_CASE("a lower custom cost and a lower misclassification rate are better") {
   const auto regression = example_forest(example_data(100, 3), 20, 1);
   regression->set_hooks([](yarf::Hooks& hooks) { hooks.oob_cost = &absolute_error; });
-  CHECK(yarf::permutation_test(*regression, 0, true, {0}, 19, 3, 1, [](int) {}, no_poll).p_value == 0);
+  CHECK(yarf::permutation_test(*regression, 0, true, {0}, 19, 3, 1, [](int) {}, no_poll).p_value == 1 / 20.0);
   const auto classes = example_forest(example_data(100, 3, 2), 20, 1);
-  CHECK(yarf::permutation_test(*classes, 2, false, {0}, 19, 3, 1, [](int) {}, no_poll).p_value == 0);
+  CHECK(yarf::permutation_test(*classes, 2, false, {0}, 19, 3, 1, [](int) {}, no_poll).p_value == 1 / 20.0);
 }
 
 TEST_CASE("the metrics of a confusion matrix") {
@@ -125,6 +130,25 @@ TEST_CASE("the ROC search refines until neighbors are close") {
   options.fine_y = true;
   CHECK(yarf::roc_search(*model, options, 1, [](const std::vector<yarf::RocPoint>&) {}, no_poll).size() > points.size());
   CHECK_THROWS(yarf::roc_search(*example_forest(example_data(50, 2), 2, 1), options, 1, [](const auto&) {}, no_poll));
+}
+
+TEST_CASE("the ROC search can use a part of the data for each tree") {
+  const auto model = example_forest(example_data(200, 3, 2), 5, 1, false);
+  std::vector<int> sizes;
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.make_node_to_leaf = &root_is_leaf; });
+  yarf::RocOptions options;
+  options.desired_interval = 1;  // no refinement
+  for (double proportion : {1.0, 0.25}) {
+    options.use_proportion = proportion;
+    root_size = 0;
+    yarf::roc_search(*model, options, 1, [](const auto&) {}, no_poll);
+    sizes.push_back(root_size);
+  }
+  CHECK(sizes == std::vector<int>{200, 50});
+  for (double proportion : {0.0, -1.0, 1.5}) {
+    options.use_proportion = proportion;
+    CHECK_THROWS(yarf::roc_search(*model, options, 1, [](const auto&) {}, no_poll));
+  }
 }
 
 TEST_CASE("the area under a curve") {

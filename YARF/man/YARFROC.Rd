@@ -40,7 +40,7 @@ YARFROC(
 The default is "TPR" but it can be any of those
 listed in the documentation for the \code{x_axis} parameter. Must be different from \code{x-axis}.}
 
-\item{use_prop_data}{Relative multiplier controlling the resampled class proportions.}
+\item{use_prop_data}{The size of the sample of each tree, as a proportion of the number of observations. The default, 1, is all of it; less is faster.}
 
 \item{minimum_class_proportion}{Smallest positive-class proportion considered while tracing the curve.}
 

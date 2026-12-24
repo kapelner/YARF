@@ -54,7 +54,7 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
     on_step(b);
   }
   if (!any_missing) {
-    result.p_value = static_cast<double>(num_as_good) / (num_permutations + 1);
+    result.p_value = (1.0 + num_as_good) / (1.0 + num_permutations);
   }
   return result;
 }
@@ -84,6 +84,9 @@ class RocSearch {
   RocSearch(const ForestModel& model, const RocOptions& options, int num_threads,
             const std::function<void(const std::vector<RocPoint>&)>& on_step, const Poll& poll)
       : model_(model), options_(options), num_threads_(num_threads), on_step_(on_step), poll_(poll) {
+    if (!(options.use_proportion > 0 && options.use_proportion <= 1)) {
+      throw std::invalid_argument("roc_search: the proportion of the data to use must be in (0, 1]");
+    }
     const TrainingData& data = model.data();
     for (int i = 0; i < data.n; i++) {
       if (is_missing(data.y[i])) {
@@ -137,13 +140,14 @@ class RocSearch {
     if (known != by_proportion_.end()) {
       return known->second;
     }
-    const int num_positive = static_cast<int>(std::nearbyint(p_pos * model_.n()));
+    const int size = std::max(1, static_cast<int>(std::nearbyint(options_.use_proportion * model_.n())));
+    const int num_positive = static_cast<int>(std::nearbyint(p_pos * size));
     Refit change;
     // other seeds for each fit
     const std::int64_t seed = tree_seeds(options_.seed, static_cast<int>(by_proportion_.size()) + 1).back();
     change.tree_seeds = tree_seeds(seed, model_.num_trees());
     change.bootstrap_indices =
-        stratified_bootstrap(positives_, negatives_, num_positive, model_.n() - num_positive, change.tree_seeds);
+        stratified_bootstrap(positives_, negatives_, num_positive, size - num_positive, change.tree_seeds);
     const std::unique_ptr<ForestModel> refit = model_.refit(change, num_threads_, poll_);
     const std::vector<int> confusion = oob_summary(*refit, 2, nullptr, false, num_threads_, poll_).confusion;
     RocPoint point;

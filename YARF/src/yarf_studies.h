@@ -10,7 +10,7 @@ namespace yarf {
 struct PermutationTest {
   double observed = MISSING;
   std::vector<double> permuted;
-  // (the number of permuted errors that are at least as good as the observed one) / (their number + 1). MISSING if an error is.
+  // (1 + the number of permuted errors that are at least as good as the observed one) / (1 + their number). MISSING if an error is.
   double p_value = MISSING;
 };
 
@@ -35,6 +35,7 @@ struct RocPoint {
 struct RocOptions {
   Metric x = Metric::FPR, y = Metric::TPR;
   double min_proportion = 0.02;    // the smallest p_pos of either class
+  double use_proportion = 1;       // the size of the samples of the trees, as a proportion of the number of observations
   double desired_interval = 0.05;  // between the metrics of neighbors
   double tolerance = 0.001;        // proportions that differ by less than this are not told apart
   bool fine_y = false;             // refine along y too
