@@ -10,7 +10,8 @@ namespace yarf {
 struct PermutationTest {
   double observed = MISSING;
   std::vector<double> permuted;
-  double p_value = MISSING;  // (the number of permuted errors that are better than the observed one) / (their number + 1)
+  // (the number of permuted errors that are at least as good as the observed one) / (their number + 1). MISSING if an error is.
+  double p_value = MISSING;
 };
 
 // Permutes the rows of these columns of X, all in the same way, or y if there are none, and fits again each time with the same

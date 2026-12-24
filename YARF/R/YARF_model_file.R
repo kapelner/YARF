@@ -37,8 +37,13 @@ YARF_export = function(yarf_mod, file){
 	options[model_file_options] = yarf_mod[model_file_options]
 	options = Filter(Negate(is.null), options)
 	
+	#the levels are those of the model: characters are not sorted again
+	X_columns = Map(function(x, column){
+		column$values = if (is.null(column$levels)) as.numeric(x) else as.numeric(match(enc2utf8(as.character(x)), column$levels, incomparables = NA))
+		column
+	}, unname(as.list(yarf_mod$X)), training_columns(yarf_mod))
 	bytes = cpp_write_model(list(
-		X = data_columns(yarf_mod$X),
+		X = X_columns,
 		Xother = if (is.null(yarf_mod$Xother)) list() else data_columns(yarf_mod$Xother),
 		y = as.numeric(yarf_mod$y),
 		y_levels = if (yarf_mod$pred_type == "classification") enc2utf8(yarf_mod$y_levels) else character(),
@@ -78,7 +83,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	X = columns_to_data(model$X, options$X_types)
 	scripts = stats::setNames(as.list(model$codes), model$hooks)
 	classification = length(model$y_levels) > 0
-	model_matrix_training_data = pre_process_data(X)$data
+	model_matrix_training_data = cpp_model_matrix(model$X, length(model$y))
 	
 	#the components of prepare_YARF(), in the same order
 	yarf_mod = list(X = X, y = model$y, Xother = if (length(model$Xother) > 0) columns_to_data(model$Xother, options$Xother_types))
@@ -104,6 +109,10 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod$p = ncol(model_matrix_training_data)
 	yarf_mod$model_matrix_training_data = model_matrix_training_data
 	yarf_mod$training_data_features = colnames(model_matrix_training_data)
+	yarf_mod$training_columns = lapply(model$X, function(column){
+		column$values = numeric()
+		column
+	})
 	yarf_mod$predictors_which_are_factors = names(which(sapply(X, is.factor)))
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance

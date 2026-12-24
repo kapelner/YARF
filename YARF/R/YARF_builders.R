@@ -627,6 +627,7 @@ prepare_YARF = function(
 		p = p,
 		model_matrix_training_data = model_matrix_training_data,
 		training_data_features = colnames(model_matrix_training_data),
+		training_columns = data_columns(X, values = FALSE),
 		predictors_which_are_factors = predictors_which_are_factors,
 		validation_test_indices = sample(1 : n),
 		fit_until_convergence = fit_until_convergence,

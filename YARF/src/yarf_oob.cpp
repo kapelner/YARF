@@ -73,9 +73,12 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
         known.push_back(s.costs[i]);
       }
     }
-    s.total_cost = sum_of(known);
-    s.average_cost = s.total_cost / num_known;
-    s.median_cost = median_of(known);
+    // a missing cost, as of a missing response, makes all three missing
+    if (std::none_of(known.begin(), known.end(), is_missing)) {
+      s.total_cost = sum_of(known);
+      s.average_cost = s.total_cost / num_known;
+      s.median_cost = median_of(known);
+    }
   } else if (model.data().is_a_regression) {
     summarize_regression(y, num_known, s);
   } else {

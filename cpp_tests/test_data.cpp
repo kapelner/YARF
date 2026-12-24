@@ -87,3 +87,11 @@ TEST_CASE("missing values are replaced by the mean or the most frequent level") 
   check_values(imputed[0].values, {1, 2.5, 4});
   check_values(imputed[1].values, {2, 1, 1});  // the first of the tied levels
 }
+
+TEST_CASE("the mean of infinite values is infinite") {
+  const double INF = std::numeric_limits<double>::infinity();
+  const std::vector<DataColumn> data = {number("a", {1, INF, MISSING})};
+  const auto imputed = yarf::impute(data, data);
+  REQUIRE(imputed.size() == 1);
+  check_values(imputed[0].values, {1, INF, INF});
+}

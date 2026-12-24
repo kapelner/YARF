@@ -32,6 +32,12 @@ imputeMatrixByXbarjContinuousOrModalForBinary = function(X_with_missing, X_for_c
 	X_with_missing
 }
 
+##private: the names, types and levels of the columns that a model was trained with. They are stored with the model: the levels of
+##characters must not be made again, as another locale sorts them in another order.
+training_columns = function(yarf_mod){
+	if (is.null(yarf_mod$training_columns)) data_columns(yarf_mod$X, values = FALSE) else yarf_mod$training_columns
+}
+
 ##private function that handles all pre-processing (dummification, missing data, etc.)
 pre_process_data = function(data){
 	columns = data_columns(data)
@@ -42,18 +48,18 @@ pre_process_data = function(data){
 ##private: the matrix of new data, with the features of the training data
 pre_process_new_data = function(new_data, yarf_mod){
 	new_data = as.data.frame(new_data)
-	X = yarf_mod$X
+	training = training_columns(yarf_mod)
 	#the same type as in the training data
-	for (name in intersect(names(new_data), names(X))){
-		if (is.ordered(X[[name]])){
-			new_data[[name]] = match(as.character(new_data[[name]]), levels(X[[name]]))
-		} else if (is.factor(X[[name]]) || is.character(X[[name]])){
-			if (!is.factor(new_data[[name]]) || is.ordered(new_data[[name]])){
-				new_data[[name]] = factor(as.character(new_data[[name]]))
-			}
+	for (column in training){
+		name = column$name
+		if (is.null(column$levels) || !(name %in% names(new_data))){
+			next
 		}
+		values = enc2utf8(as.character(new_data[[name]]))
+		#a level NA, as addNA() makes, is a missing value here as it is in training
+		new_data[[name]] = if (column$ordered) match(values, column$levels, incomparables = NA) else factor(values)
 	}
-	matched = cpp_match_new_data(data_columns(new_data), nrow(new_data), data_columns(X, values = FALSE))
+	matched = cpp_match_new_data(data_columns(new_data), nrow(new_data), training)
 	if (length(matched$ignored) > 0){
 		warning("The following features were found in records for prediction which were not found in the original training data:\n    ", paste(matched$ignored, collapse = ", "), "\n  These features will be ignored during prediction.\n")
 	}

@@ -36,6 +36,9 @@ inline double mean_of(const std::vector<double>& values) {
     return MISSING;
   }
   const long double mean = sum / num;
+  if (!std::isfinite(static_cast<double>(mean))) {
+    return static_cast<double>(mean);  // the correction would be Inf - Inf
+  }
   for (double value : values) {
     if (!is_missing(value)) {
       correction += value - mean;

@@ -18,3 +18,32 @@ test_that("new data may have other types for the same categories", {
 	new$a = "text"
 	expect_error(predict(mod, new), "\"a\" is categorical in the new data")
 })
+
+test_that("saved models with characters predict the same where letters are sorted otherwise", {
+	skip_on_cran()
+	old = Sys.getlocale("LC_COLLATE")
+	on.exit(Sys.setlocale("LC_COLLATE", old))
+	skip_if(suppressWarnings(Sys.setlocale("LC_COLLATE", "en_US.UTF-8")) == "" || !identical(sort(c("a", "B")), c("a", "B")), "no locale that sorts a before B")
+	X = data.frame(s = rep(c("a", "B", "c"), n / 3), x = X_reg$b, stringsAsFactors = FALSE)
+	mod = fit(X, unname(c(a = 10, B = 20, c = 30)[X$s]) + X$x, serialize = TRUE)
+	rds = tempfile(); file = tempfile()
+	saveRDS(mod, rds)
+	Sys.setlocale("LC_COLLATE", "C")
+	expect_identical(sort(c("a", "B")), c("B", "a"))
+	expect_identical(predict(readRDS(rds), X), predict(mod, X))
+	expect_equal(predict(mod, X), unname(c(a = 10, B = 20, c = 30)[X$s]) + X$x, tolerance = 0.2)
+	YARF_export(mod, file) #here the letters are sorted otherwise already
+	back = YARF_import(file)
+	expect_identical(predict(back, X), predict(mod, X))
+	expect_identical(back$rmse_oob, mod$rmse_oob)
+})
+
+test_that("a level that means missing is a missing value in new data too", {
+	f = factor(rep(c("u", "v", NA), n / 3))
+	y = ifelse(is.na(f), 30, ifelse(f == "u", 10, 20))
+	mod = fit(data.frame(f = f), y)
+	expected = predict(mod, data.frame(f = f))
+	expect_equal(expected, y, tolerance = 0.2)
+	expect_silent(from_level <- predict(fit(data.frame(f = addNA(f)), y), data.frame(f = addNA(f))))
+	expect_identical(from_level, expected)
+})

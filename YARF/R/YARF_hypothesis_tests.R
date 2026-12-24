@@ -67,7 +67,7 @@ feature_columns = function(yarf_mod, covariates){
 	if (any(unknown)){
 		stop("These covariates are not among the columns of X: ", paste(covariates[unknown], collapse = ", "), call. = FALSE)
 	}
-	which(cpp_feature_columns(data_columns(yarf_mod$X, values = FALSE)) %in% numbers)
+	which(cpp_feature_columns(training_columns(yarf_mod)) %in% numbers)
 }
 
 #' Convenience method for testing a model's fit. The strategy is simple: one builds a YARF model from the 

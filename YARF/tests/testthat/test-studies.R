@@ -64,3 +64,27 @@ test_that("ROC curves are reproducible, ordered and use the arguments of YARF", 
 	expect_error(roc(x_axis = "tpr", y_axis = "fnr"), "Trivial")
 	expect_error(roc(no_such_argument = 1), "no_such_argument")
 })
+
+test_that("a covariate that cannot matter is not significant", {
+	X = cbind(X_study, const = 1)
+	for (y in list(y_study, y_cls)){
+		result = test_covariates(fit(X, y), "const")
+		expect_equal(result$permutation_samples_of_error, rep(result$observed_error_estimate, 19))
+		expect_equal(result$pval, 19 / 20)
+	}
+})
+
+test_that("missing responses", {
+	y = factor(ifelse(X_reg$a > 0, "pos", "neg"), levels = c("pos", "neg"))
+	y[1 : 10] = NA
+	roc = quiet(YARFROC(X_reg, y, num_trees = 20, desired_interval = 0.5, plot = FALSE, allow_missingness_in_y = TRUE))
+	expect_gt(nrow(roc), 2)
+	skip_if_no_compiler()
+	y = y_reg
+	y[1 : 10] = NA
+	known = lapply(1 : 20, function(t) sample(11 : n, n, TRUE)) #trees need responses, so the missing ones are only out of bag
+	mod = fit(X_reg, y, allow_missingness_in_y = TRUE, bootstrap_indices = known, oob_cost_calculation_script = "double oobCost(double y_hat, double y){ return std::abs(y_hat - y); }")
+	expect_false(anyNA(mod$y_oob[1 : 10]))
+	expect_true(is.na(mod$y_oob_total_cost) && is.na(mod$y_oob_average_cost) && is.na(mod$y_oob_median_cost))
+	expect_true(is.na(test_covariates(mod, "a")$pval))
+})

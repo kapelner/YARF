@@ -23,7 +23,8 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
   const bool larger_is_better = larger_error_is_better(summary);
   PermutationTest result;
   result.observed = oob_error(summary);
-  int num_better = 0;
+  int num_as_good = 0;
+  bool any_missing = is_missing(result.observed);
   // The refits have the samples and the seeds of the model, so that the error is the same function of the data in all of them. Only
   // then is the test exact: with other seeds, a model with lucky ones would look better than the permuted fits.
   const std::vector<std::int64_t> seeds = tree_seeds(seed, num_permutations);
@@ -47,10 +48,14 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
     const std::unique_ptr<ForestModel> refit = model.refit(change, num_threads, poll);
     const double error = oob_error(oob_summary(*refit, num_classes, nullptr, custom_cost, num_threads, poll));
     result.permuted.push_back(error);
-    num_better += (larger_is_better ? error > result.observed : error < result.observed) ? 1 : 0;
+    // Equal errors count: permuting what does not matter gives the same forest, which is no evidence for the model
+    num_as_good += (larger_is_better ? error >= result.observed : error <= result.observed) ? 1 : 0;
+    any_missing = any_missing || is_missing(error);
     on_step(b);
   }
-  result.p_value = static_cast<double>(num_better) / (num_permutations + 1);
+  if (!any_missing) {
+    result.p_value = static_cast<double>(num_as_good) / (num_permutations + 1);
+  }
   return result;
 }
 
@@ -81,6 +86,9 @@ class RocSearch {
       : model_(model), options_(options), num_threads_(num_threads), on_step_(on_step), poll_(poll) {
     const TrainingData& data = model.data();
     for (int i = 0; i < data.n; i++) {
+      if (is_missing(data.y[i])) {
+        continue;  // in no sample
+      }
       if (data.y[i] != 1 && data.y[i] != 2) {
         throw std::invalid_argument("roc_search: the response must have the classes 1 and 2");
       }
