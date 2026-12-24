@@ -99,6 +99,48 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_roc_search
+Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double min_proportion, double desired_interval, double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores);
+RcppExport SEXP _YARF_cpp_roc_search(SEXP forestSEXP, SEXP xSEXP, SEXP ySEXP, SEXP min_proportionSEXP, SEXP desired_intervalSEXP, SEXP toleranceSEXP, SEXP fine_ySEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::string >::type x(xSEXP);
+    Rcpp::traits::input_parameter< std::string >::type y(ySEXP);
+    Rcpp::traits::input_parameter< double >::type min_proportion(min_proportionSEXP);
+    Rcpp::traits::input_parameter< double >::type desired_interval(desired_intervalSEXP);
+    Rcpp::traits::input_parameter< double >::type tolerance(toleranceSEXP);
+    Rcpp::traits::input_parameter< bool >::type fine_y(fine_ySEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_roc_search(forest, x, y, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_simpson_auc
+double cpp_simpson_auc(std::vector<double> x, std::vector<double> y);
+RcppExport SEXP _YARF_cpp_simpson_auc(SEXP xSEXP, SEXP ySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<double> >::type x(xSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_simpson_auc(x, y));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_rank_interactions
+Rcpp::List cpp_rank_interactions(std::vector<int> counts, int p, bool without_self);
+RcppExport SEXP _YARF_cpp_rank_interactions(SEXP countsSEXP, SEXP pSEXP, SEXP without_selfSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<int> >::type counts(countsSEXP);
+    Rcpp::traits::input_parameter< int >::type p(pSEXP);
+    Rcpp::traits::input_parameter< bool >::type without_self(without_selfSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_rank_interactions(counts, p, without_self));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_new
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance);
 RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP) {
@@ -413,6 +455,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
+    {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 10},
+    {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
+    {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 14},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_bootstrap", (DL_FUNC) &_YARF_cpp_bootstrap, 3},

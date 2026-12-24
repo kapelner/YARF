@@ -19,6 +19,44 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
                                  int num_permutations, std::int64_t seed, int num_threads,
                                  const std::function<void(int)>& on_step, const Poll& poll);
 
+// Rates of a classification into 1, the positive class, and 2: true positives among the actual ones, false negatives, false
+// positives, true negatives; positive predictive value, false discovery rate, false omission rate, negative predictive value
+enum class Metric { TPR, FNR, FPR, TNR, PPV, FDR, FOMR, NPV };
+
+// confusion: actual x predicted, 2 x 2, column-major. NaN if there is nothing to divide by.
+double metric(const std::vector<int>& confusion, Metric m);
+
+struct RocPoint {
+  double x = MISSING, y = MISSING;
+  double p_pos = MISSING;  // the proportion of the positive class in the samples of the trees
+};
+
+struct RocOptions {
+  Metric x = Metric::FPR, y = Metric::TPR;
+  double min_proportion = 0.02;    // the smallest p_pos of either class
+  double desired_interval = 0.05;  // between the metrics of neighbors
+  double tolerance = 0.001;        // proportions that differ by less than this are not told apart
+  bool fine_y = false;             // refine along y too
+  std::int64_t seed = 0;
+};
+
+// Fits the model for different proportions of the positive class, halving the distance between two proportions as long as their
+// metrics differ by more than the desired interval. The result is in ascending order of x, NaN last. The model needs only be
+// prepared, not built. on_step gets the points so far, after each pair, on this thread.
+std::vector<RocPoint> roc_search(const ForestModel& model, const RocOptions& options, int num_threads,
+                                 const std::function<void(const std::vector<RocPoint>&)>& on_step, const Poll& poll);
+
+// The area under the curve through these points, in any order, by Simpson's rule on the linear interpolation. Tied x: the mean of y.
+double simpson_auc(const std::vector<double>& x, const std::vector<double>& y);
+
+struct Interaction {
+  int first = 0, second = 0;  // features, first <= second
+  int count = 0;
+};
+
+// counts: of ForestModel::interaction_counts(). The most frequent first, ties in the order (0, 0), (0, 1), ...
+std::vector<Interaction> rank_interactions(const std::vector<int>& counts, int p, bool without_self);
+
 }  // namespace yarf
 
 #endif

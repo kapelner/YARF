@@ -6,7 +6,7 @@
 #' tree inspection.
 #'
 #' @keywords internal
-#' @import      stats graphics readr stringr pander checkmate ggplot2 gridExtra R6 Bolstad2
+#' @import      stats graphics readr stringr pander checkmate ggplot2 gridExtra
 #' @importFrom  utils packageVersion
 #' @importFrom  Rcpp sourceCpp
 #' @useDynLib   YARF, .registration = TRUE

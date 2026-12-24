@@ -75,21 +75,9 @@ first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_
 		diag(interaction_counts) = NA
 	}
 	
-	#now vectorize the interaction counts
-	counts = array(NA, yarf_mod$p * (yarf_mod$p + 1) / 2)
-	iter = 1
-	for (i in 1 : yarf_mod$p){
-		for (j in 1 : yarf_mod$p){
-			if (j >= i){
-				counts[iter] = interaction_counts[i, j]
-				names(counts)[iter] = paste(rownames(interaction_counts)[i], "x", rownames(interaction_counts)[j])
-				iter = iter + 1
-			}
-		}
-	}
-
-	
-	sorted_counts = sort(counts, decreasing = TRUE)
+	features = yarf_mod$training_data_features
+	ranked = cpp_rank_interactions(cpp_forest_interaction_counts(forest_pointer(yarf_mod)), yarf_mod$p, only_non_self_interactions)
+	sorted_counts = array(ranked$count, dimnames = list(paste(features[ranked$first], "x", features[ranked$second])), dim = length(ranked$count))
 	if (num_var_plot == Inf || num_var_plot > length(sorted_counts)){
 		num_var_plot = length(sorted_counts)
 	}

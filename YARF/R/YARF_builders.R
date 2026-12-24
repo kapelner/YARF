@@ -244,6 +244,105 @@ YARF = function(
 		verbose = TRUE,
 		debug_log = FALSE
 	){
+	yarf_mod = prepare_YARF(
+		X = X,
+		y = y,
+		Xy = Xy,
+		Xother = Xother,
+		allow_missingness_in_y = allow_missingness_in_y,
+		num_trees = num_trees,
+		bootstrap_indices = bootstrap_indices,
+		n_max_per_tree = n_max_per_tree,
+		other_indices = other_indices,
+		mtry = mtry,
+		nodesize = nodesize,
+		mtry_script = mtry_script,
+		split_vals_script = split_vals_script,
+		make_node_to_leaf_script = make_node_to_leaf_script,
+		cost_single_node_calc_script = cost_single_node_calc_script,
+		cost_both_children_calc_script = cost_both_children_calc_script,
+		node_assign_script = node_assign_script,
+		after_node_birth_function_script = after_node_birth_function_script,
+		shared_scripts = shared_scripts,
+		use_missing_data = use_missing_data,
+		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
+		no_missing_data_split_rule = no_missing_data_split_rule,
+		serialize = serialize,
+		seed = seed,
+		wait = wait,
+		calculate_oob_error = calculate_oob_error,
+		fit_until_convergence = fit_until_convergence,
+		oob_cost_calculation_script = oob_cost_calculation_script,
+		tolerance = tolerance,
+		verbose = verbose,
+		debug_log = debug_log
+	)
+	
+	#build the YARF model and let the user know what type of model this is
+	if (verbose){
+		cat("Beginning YARF", yarf_mod$pred_type, "model construction...")
+	}
+	#do we want to do the YARF model building asynchronously?
+	#load the number of cores the user set (default is declared in zzz.R)
+	cpp_forest_build(yarf_mod$forest$pointer, as.integer(get("YARF_NUM_CORES", YARF_globals)), yarf_mod$wait) #Finally get it built
+	if (verbose){
+		cat("done.\n")
+	}
+	
+	#Let's serialize the object if the user wishes
+	if (serialize){
+		YARF_serialize(yarf_mod)
+	}
+	
+	if (calculate_oob_error && yarf_mod$wait){
+		if (verbose){
+			cat("Calculating OOB error...")
+		}		
+		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
+		if (verbose){
+			cat("done.\n")
+		}
+	}
+	yarf_mod
+}
+
+##private: checks the arguments of YARF() and makes the model, all but the trees. The arguments and defaults are those of YARF().
+prepare_YARF = function(
+		#data arguments
+		X = NULL, y = NULL, Xy = NULL, Xother = NULL,
+		allow_missingness_in_y = FALSE,
+		#pick the trees		
+		num_trees = NULL,
+		#customizable bootstrap
+		bootstrap_indices = NULL, #if you want to specify data indices for the trees
+		n_max_per_tree = NULL,
+		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
+		mtry = NULL,
+		nodesize = NULL,
+		#all custom scripts/functions
+		mtry_script = NULL,
+		split_vals_script = NULL,
+		make_node_to_leaf_script = NULL,
+		cost_single_node_calc_script = NULL,		
+		cost_both_children_calc_script = NULL,
+		node_assign_script = NULL,
+		after_node_birth_function_script = NULL,
+		shared_scripts = NULL, 
+		#everything that has to do with possible missing values (MIA stuff)
+		use_missing_data = TRUE,
+		replace_missing_data_with_x_j_bar = FALSE,
+		no_missing_data_split_rule = "RANDOM",
+		#other arguments
+		serialize = FALSE,
+		seed = NULL,
+		wait = TRUE,
+		calculate_oob_error = TRUE,
+		fit_until_convergence = FALSE,
+		oob_cost_calculation_script = NULL,
+		tolerance = 0.01,
+		verbose = TRUE,
+		debug_log = FALSE
+	){
 		
 	assertDataFrame(X, null.ok = TRUE)
 	assertChoice(class(y), c("numeric", "integer", "factor", "NULL")) # null.ok doesn't work here bc class returns string
@@ -549,31 +648,6 @@ YARF = function(
 	class(yarf_mod) = "YARF"
 	forest$pointer = new_forest_pointer(yarf_mod)
 	
-	#build the YARF model and let the user know what type of model this is
-	if (verbose){
-		cat("Beginning YARF", pred_type, "model construction...")
-	}
-	#do we want to do the YARF model building asynchronously?
-	#load the number of cores the user set (default is declared in zzz.R)
-	cpp_forest_build(forest$pointer, as.integer(get("YARF_NUM_CORES", YARF_globals)), wait) #Finally get it built
-	if (verbose){
-		cat("done.\n")
-	}
-	
-	#Let's serialize the object if the user wishes
-	if (serialize){
-		YARF_serialize(yarf_mod)
-	}
-	
-	if (calculate_oob_error && wait){
-		if (verbose){
-			cat("Calculating OOB error...")
-		}		
-		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
-		if (verbose){
-			cat("done.\n")
-		}
-	}
 	yarf_mod
 }
 

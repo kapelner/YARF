@@ -14,6 +14,26 @@ yarf::ForestModel& forest_of(SEXP forest) {
   return *static_cast<yarf::ForestModel*>(R_ExternalPtrAddr(forest));
 }
 
+yarf::Metric metric_called(const std::string& name) {
+  static const char* const names[] = {"tpr", "fnr", "fpr", "tnr", "ppv", "fdr", "fomr", "npv"};  // in the order of yarf::Metric
+  for (int m = 0; m < 8; m++) {
+    if (name == names[m]) {
+      return static_cast<yarf::Metric>(m);
+    }
+  }
+  Rcpp::stop("there is no metric called %s", name);
+}
+
+Rcpp::NumericMatrix matrix_of(const std::vector<yarf::RocPoint>& points) {
+  Rcpp::NumericMatrix M(static_cast<int>(points.size()), 3);
+  for (int i = 0; i < M.nrow(); i++) {
+    M(i, 0) = points[i].x;
+    M(i, 1) = points[i].y;
+    M(i, 2) = points[i].p_pos;
+  }
+  return M;
+}
+
 }  // namespace
 
 // `features` (from 1): the columns of the matrix to permute; none: y. `on_step`: an R function of the number of the permutation
@@ -28,4 +48,36 @@ Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, 
       [&](int b) { on_step(b + 1); }, [] { Rcpp::checkUserInterrupt(); });
   return Rcpp::List::create(Rcpp::_["observed"] = test.observed, Rcpp::_["permuted"] = test.permuted,
                             Rcpp::_["p_value"] = test.p_value);
+}
+
+// `forest` need not be built. `on_step`: an R function of the matrix of the points so far (x, y, p_pos)
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double min_proportion, double desired_interval,
+                                   double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores) {
+  yarf::RocOptions options;
+  options.x = metric_called(x);
+  options.y = metric_called(y);
+  options.min_proportion = min_proportion;
+  options.desired_interval = desired_interval;
+  options.tolerance = tolerance;
+  options.fine_y = fine_y;
+  options.seed = static_cast<std::int64_t>(seed);
+  return matrix_of(yarf::roc_search(
+      forest_of(forest), options, num_cores, [&](const std::vector<yarf::RocPoint>& points) { on_step(matrix_of(points)); },
+      [] { Rcpp::checkUserInterrupt(); }));
+}
+
+// [[Rcpp::export(rng = false)]]
+double cpp_simpson_auc(std::vector<double> x, std::vector<double> y) { return yarf::simpson_auc(x, y); }
+
+// the pairs of features (from 1) and their counts, the most frequent first
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_rank_interactions(std::vector<int> counts, int p, bool without_self) {
+  std::vector<int> first, second, count;
+  for (const yarf::Interaction& interaction : yarf::rank_interactions(counts, p, without_self)) {
+    first.push_back(interaction.first + 1);
+    second.push_back(interaction.second + 1);
+    count.push_back(interaction.count);
+  }
+  return Rcpp::List::create(Rcpp::_["first"] = first, Rcpp::_["second"] = second, Rcpp::_["count"] = count);
 }

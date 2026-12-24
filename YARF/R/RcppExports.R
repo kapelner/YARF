@@ -29,6 +29,18 @@ cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }
 
+cpp_roc_search <- function(forest, x, y, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores) {
+    .Call(`_YARF_cpp_roc_search`, forest, x, y, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores)
+}
+
+cpp_simpson_auc <- function(x, y) {
+    .Call(`_YARF_cpp_simpson_auc`, x, y)
+}
+
+cpp_rank_interactions <- function(counts, p, without_self) {
+    .Call(`_YARF_cpp_rank_interactions`, counts, p, without_self)
+}
+
 cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance) {
     .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance)
 }

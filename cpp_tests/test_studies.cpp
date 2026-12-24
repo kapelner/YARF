@@ -76,3 +76,72 @@ TEST_CASE("a lower custom cost and a lower misclassification rate are better") {
   const auto classes = example_forest(example_data(100, 3, 2), 20, 1);
   CHECK(yarf::permutation_test(*classes, 2, false, {0}, 19, 3, 1, [](int) {}, no_poll).p_value == 0);
 }
+
+TEST_CASE("the metrics of a confusion matrix") {
+  // actual 1: 30 predicted 1, 10 predicted 2; actual 2: 5 and 55
+  const std::vector<int> confusion = {30, 5, 10, 55};
+  using yarf::Metric;
+  const std::vector<std::pair<Metric, double>> expected = {
+      {Metric::TPR, 30. / 40}, {Metric::FNR, 10. / 40}, {Metric::FPR, 5. / 60},   {Metric::TNR, 55. / 60},
+      {Metric::PPV, 30. / 35}, {Metric::FDR, 5. / 35},  {Metric::FOMR, 10. / 65}, {Metric::NPV, 55. / 65}};
+  for (const auto& e : expected) {
+    CHECK(yarf::metric(confusion, e.first) == e.second);
+  }
+  CHECK(yarf::is_missing(yarf::metric({0, 5, 0, 5}, Metric::TPR)));
+  CHECK_THROWS(yarf::metric({1, 2, 3}, Metric::TPR));
+}
+
+TEST_CASE("the ROC search refines until neighbors are close") {
+  yarf::TrainingData data = example_data(200, 3, 2);
+  yarf::Random rng(3);
+  for (int i = 0; i < 200; i++) {  // noise, so that there is a trade-off
+    data.y[i] = rng.rand() < 0.3 ? 3 - data.y[i] : data.y[i];
+  }
+  const auto model = example_forest(data, 20, 1, false);
+  yarf::RocOptions options;
+  options.x = yarf::Metric::FPR;
+  options.y = yarf::Metric::TPR;
+  options.seed = 4;
+  int steps = 0;
+  const auto points = yarf::roc_search(*model, options, 1, [&](const std::vector<yarf::RocPoint>&) { steps++; }, no_poll);
+  REQUIRE(points.size() >= 3);
+  CHECK(steps > 0);
+  CHECK(std::is_sorted(points.begin(), points.end(), [](const auto& a, const auto& b) { return a.x < b.x; }));
+  std::vector<yarf::RocPoint> by_p = points;
+  std::sort(by_p.begin(), by_p.end(), [](const auto& a, const auto& b) { return a.p_pos < b.p_pos; });
+  CHECK(by_p.front().p_pos == options.min_proportion);
+  CHECK(by_p.back().p_pos == 1 - options.min_proportion);
+  for (std::size_t i = 1; i < by_p.size(); i++) {
+    CHECK(by_p[i].p_pos > by_p[i - 1].p_pos);  // each proportion once
+    CHECK((std::abs(by_p[i].x - by_p[i - 1].x) <= options.desired_interval ||
+           by_p[i].p_pos - by_p[i - 1].p_pos < 2 * options.tolerance));
+  }
+  CHECK(by_p.back().y > by_p.front().y);  // more positives in the samples, more predicted positives
+  const auto again = yarf::roc_search(*model, options, 4, [](const std::vector<yarf::RocPoint>&) {}, no_poll);
+  REQUIRE(again.size() == points.size());
+  for (std::size_t i = 0; i < points.size(); i++) {
+    CHECK((again[i].x == points[i].x && again[i].y == points[i].y && again[i].p_pos == points[i].p_pos));
+  }
+  options.fine_y = true;
+  CHECK(yarf::roc_search(*model, options, 1, [](const std::vector<yarf::RocPoint>&) {}, no_poll).size() > points.size());
+  CHECK_THROWS(yarf::roc_search(*example_forest(example_data(50, 2), 2, 1), options, 1, [](const auto&) {}, no_poll));
+}
+
+TEST_CASE("the area under a curve") {
+  CHECK(yarf::simpson_auc({0, 1}, {0, 1}) == Catch::Approx(0.5));
+  CHECK(yarf::simpson_auc({1, 0, 0.5}, {1, 0, 1}) == Catch::Approx(0.75).epsilon(1e-6));  // in any order
+  CHECK(yarf::simpson_auc({0, 1, 1}, {1, 0, 2}) == Catch::Approx(1));                     // the mean of tied values
+  CHECK_THROWS(yarf::simpson_auc({1, 1}, {0, 1}));
+  CHECK_THROWS(yarf::simpson_auc({0, 1}, {0}));
+}
+
+TEST_CASE("interactions are ranked, with ties in the order of the pairs") {
+  // the upper triangle of a 3 x 3 matrix, column-major: 00 = 1, 01 = 5, 11 = 5, 02 = 2, 12 = 7, 22 = 0
+  const std::vector<int> counts = {1, 0, 0, 5, 5, 0, 2, 7, 0};
+  std::vector<std::vector<int>> all;
+  for (const yarf::Interaction& i : yarf::rank_interactions(counts, 3, false)) {
+    all.push_back({i.first, i.second, i.count});
+  }
+  CHECK(all == std::vector<std::vector<int>>{{1, 2, 7}, {0, 1, 5}, {1, 1, 5}, {0, 2, 2}, {0, 0, 1}, {2, 2, 0}});
+  CHECK(yarf::rank_interactions(counts, 3, true).size() == 3);
+}

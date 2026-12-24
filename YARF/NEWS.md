@@ -37,6 +37,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * The innermost loops use AVX2 instructions where the processor has them. A package installed from source can be tuned to one computer
   with the environment variable `YARF_PORTABLE=0`. `YARF_build_info()` tells how the package was compiled.
 * Without `seed`, the forest depends on R's random numbers, so `set.seed()` makes it reproducible. Results do not depend on the number of cores.
+* The packages Bolstad2 and R6 are no longer needed.
 * Predicting the same data again gives the same classes. Ties between classes were broken differently in every call.
 * Models saved with `serialize = TRUE` can do everything after loading, out-of-bag results included.
 * Faster on one core: about 40 times for 500 trees on the Boston housing data, and 150 times for 20 trees with n = 5,000 and p = 10.
@@ -59,6 +60,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `cov_importance_test()` for a regression with a custom out-of-bag cost took high costs for good ones, so that the p-value of a covariate that matters was near 1.
 * `cov_importance_test()` fits the permuted data with the random numbers and the aggregation function of the model. Without a `seed` it used other random
   numbers, so that the luck of the model counted as evidence.
+* `YARFROC()` fits each proportion of the classes once, not up to four times, and each is one row of the result. `verbose = FALSE` prints nothing. A `seed`
+  or `set.seed()` reproduces it. It drew samples for 10,000 trees, whatever `num_trees`.
 * `yarf_duplicate()` keeps the aggregation function, `fit_until_convergence`, `tolerance` and `no_missing_data_split_rule`.
 * `YARFBAG()` and `YARFCART()` ignored `cost_both_children_calc_script`.
 * `other_indices` could not be used.

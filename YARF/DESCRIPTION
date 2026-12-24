@@ -24,14 +24,12 @@ BugReports: https://github.com/kapelner/YARF/issues
 Depends:
     R (>= 4.0.0)
 Imports:
-    Bolstad2,
     checkmate,
     ggplot2,
     graphics,
     grDevices,
     gridExtra,
     pander,
-    R6,
     readr,
     rlang,
     Rcpp,
