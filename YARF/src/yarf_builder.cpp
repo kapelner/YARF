@@ -186,6 +186,10 @@ class TreeBuilder {
     tree_.root->own_indices = tree_.bootstrap_indices;
     compute_cost(*tree_.root);
     after_birth(*tree_.root);
+    tree_.num_leaves = 1;
+    if (hooks_.split_priority != nullptr || settings_.max_leaves > 0) {
+      return build_best_first();
+    }
     // depth first, left before right; no recursion because trees can be as deep as there are observations
     std::vector<Node*> todo(1, tree_.root);
     while (!todo.empty()) {
@@ -198,14 +202,74 @@ class TreeBuilder {
         todo.push_back(node->right);
         todo.push_back(node->left);
       } else if (!stop_) {
-        node->is_leaf = true;
-        assign_prediction(*node);
+        make_leaf(*node);
       }
     }
     return !stop_;
   }
 
  private:
+  // a node whose split is known but not made
+  struct OpenNode {
+    double priority;
+    Node* node;
+    FoundSplit split;
+    // for a heap with the highest priority on top, and of equal ones the oldest node
+    bool operator<(const OpenNode& other) const {
+      return priority < other.priority || (priority == other.priority && node->id > other.node->id);
+    }
+  };
+
+  bool build_best_first() {
+    std::vector<OpenNode> heap;
+    const auto may_grow = [this] { return settings_.max_leaves == 0 || tree_.num_leaves < settings_.max_leaves; };
+    const auto open = [&](Node* node) {
+      OpenNode entry;
+      entry.node = node;
+      if (!stop_ && may_grow() && find_split(*node, entry.split)) {
+        entry.priority = priority_of(*node, entry.split.rule);
+        if (entry.priority > -std::numeric_limits<double>::infinity()) {  // not if it is NaN
+          heap.push_back(std::move(entry));
+          std::push_heap(heap.begin(), heap.end());
+          return;
+        }
+      }
+      if (!stop_) {
+        make_leaf(*node);
+      }
+    };
+    open(tree_.root);
+    while (!stop_ && !heap.empty() && may_grow()) {
+      std::pop_heap(heap.begin(), heap.end());
+      OpenNode next = std::move(heap.back());
+      heap.pop_back();
+      carry_out(*next.node, next.split);
+      open(next.node->left);
+      open(next.node->right);
+    }
+    for (OpenNode& entry : heap) {
+      if (!stop_) {
+        make_leaf(*entry.node);
+      }
+    }
+    return !stop_;
+  }
+
+  // The decrease of the cost of the tree. The costs of a classification are means, so they count for each observation.
+  double priority_of(Node& node, const Candidate& split) {
+    if (hooks_.split_priority != nullptr) {
+      double priority = MISSING;
+      call_hook("split_priority_script", hooks_.split_priority, node, split, priority);
+      return priority;
+    }
+    return (node.node_cost - split.cost) * (data_.is_a_regression ? 1 : node.nodeSize());
+  }
+
+  void make_leaf(Node& node) {
+    node.is_leaf = true;
+    assign_prediction(node);
+  }
+
   Tree& tree_;
   const TrainingData& data_;
   const FeatureRanks& ranks_;
@@ -442,6 +506,7 @@ class TreeBuilder {
     node.send_missing_data_right = found.rule.missing_right;
     node.left = adopt(std::move(found.left));
     node.right = adopt(std::move(found.right));
+    tree_.num_leaves++;
     // the daughters know the observations now
     node.size = static_cast<int>(node.own_indices.size());
     std::vector<int>().swap(node.own_indices);

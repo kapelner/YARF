@@ -16,6 +16,7 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   file.settings.stop_at_convergence = Rcpp::as<bool>(model["stop_at_convergence"]);
   file.settings.tolerance = Rcpp::as<double>(model["tolerance"]);
   file.settings.missing_by_quantile = Rcpp::as<bool>(model["missing_by_quantile"]);
+  file.settings.max_leaves = Rcpp::as<int>(model["max_leaves"]);
   file.seed = static_cast<std::int64_t>(Rcpp::as<double>(model["seed"]));
   const std::vector<double> seeds = Rcpp::as<std::vector<double>>(model["tree_seeds"]);
   file.tree_seeds.assign(seeds.begin(), seeds.end());
@@ -62,6 +63,7 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["stop_at_convergence"] = file.settings.stop_at_convergence;
   result["tolerance"] = file.settings.tolerance;
   result["missing_by_quantile"] = file.settings.missing_by_quantile;
+  result["max_leaves"] = file.settings.max_leaves;
   result["seed"] = static_cast<double>(file.seed);
   result["tree_seeds"] = Rcpp::NumericVector(file.tree_seeds.begin(), file.tree_seeds.end());
   result["bootstrap_indices"] = yarf_r::list_of(file.bootstrap_indices);

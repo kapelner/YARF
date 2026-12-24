@@ -145,6 +145,7 @@ struct Tree {
   std::vector<char> is_oob;            // for each row: out of bag?
   Random rng;                          // the tree's own generator: use this one for random custom functions
   Node* root = nullptr;
+  int num_leaves = 0;  // so far, while the tree grows: nodes that are not split yet count
   std::atomic<bool> completed{false};
   std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
 };
@@ -352,6 +353,8 @@ struct Hooks {
   void (*after_node_birth)(Node&, std::string& error) = nullptr;
   void (*missing_direction)(Node&, int j, double split_value, int& result, std::string& error) = nullptr;
   void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
+  void (*split_priority)(Node&, const Candidate&, double& result, std::string& error) = nullptr;
+  void (*converged)(const double* costs, int num, Forest&, bool& result, std::string& error) = nullptr;
   void (*aggregation)(const double* y_hats, int n, Forest&, double& result, std::string& error) = nullptr;
   void (*oob_cost)(double y_hat, double y, double& result, std::string& error) = nullptr;
   void (*prune_if)(Node&, bool& result, std::string& error) = nullptr;

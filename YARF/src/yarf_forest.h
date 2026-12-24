@@ -31,6 +31,7 @@ struct Settings {
   double tolerance = 0.01;
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
   bool missing_by_quantile = false;
+  int max_leaves = 0;  // of a tree; 0: no limit
 };
 
 // The place of each value among the distinct values of its feature. Sorting the observations of a node is then sorting small
@@ -197,7 +198,7 @@ class ForestModel {
   void tree_completed();
   double current_oob_cost(const Hooks& hooks);
   double oob_aggregate(int i, const Hooks& hooks, Random& rng);
-  bool has_converged() const;
+  bool has_converged(const Hooks& hooks);
   void join();
   void flatten(int t);
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each

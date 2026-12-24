@@ -50,6 +50,7 @@ YARF_export = function(yarf_mod, file){
 		mtry = settings$mtry, nodesize = settings$nodesize, 
 		stop_at_convergence = yarf_mod$fit_until_convergence, tolerance = yarf_mod$tolerance,
 		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
+		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
 		other_indices = if (is.null(yarf_mod$other_indices)) list() else yarf_mod$other_indices[1 : yarf_mod$num_trees],
@@ -116,6 +117,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	})
 	yarf_mod$predictors_which_are_factors = names(which(sapply(X, is.factor)))
 	yarf_mod$no_missing_data_split_rule = if (model$missing_by_quantile) "CONDITIONAL_ON_QUANTILE" else "RANDOM"
+	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance
 	

@@ -47,6 +47,8 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - (Task 2, 3) Without `choose_split`, candidates whose default regression costs are within rounding of the lowest are computed again exactly before the first
   lowest is taken, as `choose()` does in the default path. So hooks that change nothing give the same trees also where splits tie.
 - (Task 3) The format of model files changes a little with each task that adds a setting; the magic `YARFMOD2` stands for the format after Task 9.
+- (Task 4) With `max_leaves` alone, the priority is the decrease in the cost of the tree. The costs of a classification are means over the observations of a
+  node, so its decrease is multiplied by their number; otherwise tiny impure nodes would come first.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -234,7 +236,7 @@ Best-first growth runs if `split_priority` is set or `max_leaves > 0`. It holds 
 (priority descending, node id ascending). `max_leaves` is an R argument (positive count). `convergence_script` without
 `fit_until_convergence = TRUE` stops in R with a message naming both.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - `max_leaves = 4`: no tree has more than 4 leaves; `max_leaves = 1`: one node;
   - `max_leaves = n` with one feature and no missing values: the set of (location, size, y_pred) of the leaves equals that of a default fit;
   - best-first against a calculation in R: with one feature and `max_leaves = 3`, the second split is in the root's daughter whose
@@ -242,10 +244,10 @@ Best-first growth runs if `split_priority` is set or `max_leaves > 0`. It holds 
   - priority `-node.depth` with `max_leaves = 4` on data that can be split everywhere: all leaves have depth 3; priority `-INFINITY`: one node;
   - `hasConverged` returning `oob_costs.size() >= 7`, one core, `num_trees = 1000`: `converged` and exactly 7 trees completed;
   - `convergence_script` alone: error matching `"fit_until_convergence"`.
-- [ ] **Step 2:** `TEST hooks-growth`. Expected: FAIL, unused arguments.
-- [ ] **Step 3:** Implement. The present depth-first loop stays as it is for the default.
-- [ ] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: split_priority_script, max_leaves and convergence_script`.
+- [x] **Step 2:** `TEST hooks-growth`. Expected: FAIL, unused arguments.
+- [x] **Step 3:** Implement. The present depth-first loop stays as it is for the default.
+- [x] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: split_priority_script, max_leaves and convergence_script`.
 
 ### Task 5: Weights
 

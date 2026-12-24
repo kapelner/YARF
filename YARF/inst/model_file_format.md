@@ -15,6 +15,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | mtry, nodesize | `i32`, `i32` |
 | stop at convergence?, tolerance | `u8`, `f64` |
 | does the side for missing values, where a node has none, depend on the share of the observations on each side? | `u8` |
+| the most leaves of a tree; 0: no limit | `i32` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
 | sample of each tree | list of list of `i32` |

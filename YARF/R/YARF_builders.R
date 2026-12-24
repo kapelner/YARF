@@ -163,6 +163,32 @@
 #' 
 #' 											  \}
 #' 
+#' @param split_priority_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the order in which nodes are split. With it, the best split of each node is found
+#' 											when the node is born, and the node whose split has the highest priority is split next (the oldest of several). Nodes with priority \code{-INFINITY} or
+#' 											\code{NAN} become leaves. The default is \code{NULL}: the order does not matter, unless \code{max_leaves} is given.
+#' 
+#' 											  double splitPriority(Node& node, const Candidate& split)\{ //split.cost is the cost after the split, node.cost() that before it
+#' 
+#' 											    ...
+#' 
+#' 											    return double //the split with the highest number is made first
+#' 
+#' 											  \}
+#' 
+#' @param max_leaves						The largest number of leaves of a tree. The splits that lower the cost of the tree most are made first, or those with the highest priority if there is
+#' 											a \code{split_priority_script}. The default is \code{NULL} for no limit.
+#' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides after each tree whether there are enough. It needs 
+#' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read completed trees only
+#' 											(\code{yarf.trees[t]->completed}). 
+#' 
+#' 											  bool hasConverged(const VectorXd& oob_costs, Forest& yarf)\{ //the out-of-bag costs after each of the trees so far
+#' 
+#' 											    ...
+#' 
+#' 											    return boolean //where true stops building trees
+#' 
+#' 											  \}
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -264,6 +290,9 @@ YARF = function(
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
 		choose_split_script = NULL,
+		split_priority_script = NULL,
+		max_leaves = NULL,
+		convergence_script = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
@@ -302,6 +331,9 @@ YARF = function(
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
 		choose_split_script = choose_split_script,
+		split_priority_script = split_priority_script,
+		max_leaves = max_leaves,
+		convergence_script = convergence_script,
 		missing_direction_script = missing_direction_script,
 		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts,
@@ -369,6 +401,9 @@ prepare_YARF = function(
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
 		choose_split_script = NULL,
+		split_priority_script = NULL,
+		max_leaves = NULL,
+		convergence_script = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
@@ -408,7 +443,10 @@ prepare_YARF = function(
 	assertCharacter(aggregation_script, null.ok = TRUE)
 	assertCharacter(choose_split_script, null.ok = TRUE)
 	assertCharacter(missing_direction_script, null.ok = TRUE)
+	assertCharacter(split_priority_script, null.ok = TRUE)
+	assertCharacter(convergence_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
+	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
 	assertLogical(replace_missing_data_with_x_j_bar)
@@ -422,6 +460,9 @@ prepare_YARF = function(
 	assertLogical(verbose)
 	assertLogical(debug_log)
 	
+	if (!is.null(convergence_script) && !fit_until_convergence){
+		stop("'convergence_script' has no effect without 'fit_until_convergence = TRUE'.")
+	}
 	if (fit_until_convergence){
 		wait = FALSE
 	}
@@ -454,6 +495,8 @@ prepare_YARF = function(
 		after_node_birth = after_node_birth_function_script,
 		choose_split = choose_split_script,
 		missing_direction = missing_direction_script,
+		split_priority = split_priority_script,
+		converged = convergence_script,
 		oob_cost = oob_cost_calculation_script,
 		aggregation = aggregation_script
 	))
@@ -663,6 +706,9 @@ prepare_YARF = function(
 		aggregation_script = custom_functions$aggregation,
 		choose_split_script = custom_functions$choose_split,
 		missing_direction_script = custom_functions$missing_direction,
+		split_priority_script = custom_functions$split_priority,
+		convergence_script = custom_functions$converged,
+		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

@@ -98,6 +98,7 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<std::uint8_t>(model.settings.stop_at_convergence ? 1 : 0);
   out.put<double>(model.settings.tolerance);
   out.put<std::uint8_t>(model.settings.missing_by_quantile ? 1 : 0);
+  out.put<std::int32_t>(model.settings.max_leaves);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
   put_indices(out, model.bootstrap_indices);
@@ -153,8 +154,12 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
   model.settings.stop_at_convergence = in.get<std::uint8_t>() != 0;
   model.settings.tolerance = in.get<double>();
   model.settings.missing_by_quantile = in.get<std::uint8_t>() != 0;
+  model.settings.max_leaves = in.get<std::int32_t>();
   if (model.settings.mtry < 1 || model.settings.nodesize < 1) {
     in.damaged("mtry and nodesize must be positive");
+  }
+  if (model.settings.max_leaves < 0) {
+    in.damaged("the limit on the leaves is negative");
   }
   model.seed = in.get<std::int64_t>();
   model.tree_seeds = in.get_all<std::int64_t>();

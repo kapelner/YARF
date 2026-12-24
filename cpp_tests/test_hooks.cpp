@@ -55,6 +55,9 @@ void sse(Node& node, double& result, std::string&) {
 void always_right(Node&, int, double, int& result, std::string&) { result = 1; }
 void undecided(Node&, int, double, int& result, std::string&) { result = 0; }
 
+void shallow_first(Node& node, const Candidate&, double& result, std::string&) { result = -node.depth; }
+void after_3(const double*, int num, Forest&, bool& result, std::string&) { result = num >= 3; }
+
 }  // namespace
 
 TEST_CASE("choosing the lowest cost is what is done without the hook") {
@@ -95,4 +98,48 @@ TEST_CASE("the hook for missing values decides, or leaves it to YARF") {
       CHECK(nodes_of(*hooked_forest(data, 5, 4, [](Hooks& h) { h.missing_direction = &undecided; })) == nodes_of(*usual));
     }
   }
+}
+
+TEST_CASE("best-first growth stops at the limit and follows the priority") {
+  for (int num_classes : {0, 3}) {
+    const TrainingData data = example_data(200, 3, num_classes);
+    Settings settings;
+    settings.max_leaves = 4;
+    settings.mtry = 3;
+    std::vector<int> rows;
+    for (int i = 0; i < data.n; i++) {
+      rows.push_back(i);
+    }
+    for (bool by_depth : {false, true}) {
+      ForestModel model(data, settings, {rows, rows}, {}, {1, 2}, 1);
+      model.set_hooks([&](Hooks& h) { h.split_priority = by_depth && num_classes == 0 ? &shallow_first : nullptr; });
+      model.build(2);
+      model.wait(no_poll);
+      for (int t = 0; t < 2; t++) {
+        int num_leaves = 0;
+        for (const std::unique_ptr<Node>& node : model.tree(t).nodes) {
+          num_leaves += node->is_leaf ? 1 : 0;
+          CHECK((num_classes > 0 || !by_depth || node->is_leaf == (node->depth == 3)));
+        }
+        CHECK(num_leaves == (num_classes == 0 ? 4 : 3));  // three classes that x_0 separates need no more
+        CHECK(model.tree(t).num_leaves == num_leaves);
+      }
+      const std::vector<unsigned char> bytes = model.serialize();
+      ForestModel back(data, settings, {rows, rows}, {}, {1, 2}, 1);
+      back.deserialize(bytes.data(), bytes.size());
+      CHECK(back.tree(1).num_leaves == model.tree(1).num_leaves);
+    }
+  }
+}
+
+TEST_CASE("a hook ends the building of trees") {
+  const TrainingData data = example_data(100, 3);
+  Settings settings;
+  settings.stop_at_convergence = true;
+  ForestModel model(data, settings, std::vector<std::vector<int>>(50, {1, 2, 3, 4, 5, 60, 70, 80}), {}, std::vector<std::int64_t>(50, 1), 1);
+  model.set_hooks([](Hooks& h) { h.converged = &after_3; });
+  model.build(1);
+  model.wait(no_poll);
+  CHECK(model.converged());
+  CHECK(model.progress() == 3);
 }

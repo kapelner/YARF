@@ -252,14 +252,17 @@ void ForestModel::join() {
   }
 }
 
+// after every change of a tree
 void ForestModel::flatten(int t) {
   const double INF = std::numeric_limits<double>::infinity();
+  forest_.trees[t]->num_leaves = 0;
   FlatTree flat;
   std::vector<const Node*> order(1, forest_.trees[t]->root);  // breadth first, which puts daughters side by side
   for (std::size_t i = 0; i < order.size(); i++) {
     const Node& node = *order[i];
     FlatNode f;
     if (node.is_leaf) {
+      forest_.trees[t]->num_leaves++;
       f = FlatNode{INF, static_cast<std::uint32_t>(i), 0};
     } else {
       f.split_value = node.split_on_missing ? (node.send_missing_data_right ? INF : -INF) : node.split_value;
@@ -349,7 +352,7 @@ void ForestModel::tree_completed() {
     return;  // another thread has counted this tree
   }
   oob_costs_by_iteration_.push_back(current_oob_cost(hooks));
-  if (settings_.stop_at_convergence && has_converged()) {
+  if (settings_.stop_at_convergence && has_converged(hooks)) {
     converged_ = true;
     stop_ = true;
   }
@@ -402,8 +405,14 @@ double ForestModel::current_oob_cost(const Hooks& hooks) {
   return cost / (forest_.data.is_a_regression ? forest_.data.null_model_cost : n());
 }
 
-// From the first increase of the cost on: is the interval of the mean change +- its standard error within the tolerance?
-bool ForestModel::has_converged() const {
+// The custom function, or from the first increase of the cost on: is the interval of the mean change +- its standard error within the tolerance?
+bool ForestModel::has_converged(const Hooks& hooks) {
+  if (hooks.converged != nullptr) {
+    bool result = false;
+    call_hook("convergence_script", hooks.converged, oob_costs_by_iteration_.data(), static_cast<int>(oob_costs_by_iteration_.size()), forest_,
+              result);
+    return result;
+  }
   std::vector<double> changes;
   for (std::size_t t = 1; t < oob_costs_by_iteration_.size(); t++) {
     const double change = oob_costs_by_iteration_[t] - oob_costs_by_iteration_[t - 1];

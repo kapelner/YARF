@@ -208,7 +208,8 @@ new_forest_pointer = function(yarf_mod){
 		tree_seeds = settings$tree_seeds, seed = settings$seed,
 		is_a_regression = yarf_mod$pred_type == "regression", mtry = settings$mtry, nodesize = settings$nodesize,
 		stop_at_convergence = yarf_mod$fit_until_convergence, tolerance = yarf_mod$tolerance,
-		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE"
+		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
+		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves
 	)
 	cpp_forest_set_hooks(pointer, compile_custom_functions(yarf_mod$forest$scripts, yarf_mod$shared_scripts))
 	pointer
