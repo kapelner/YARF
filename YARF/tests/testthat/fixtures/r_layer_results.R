@@ -88,7 +88,8 @@ r_layer_results = function(with_compiler){
 	result$auc = suppressWarnings(sapply(curves, calcAUC, plot = FALSE))
 	
 	#the source of custom functions
-	scripts = lapply(YARF:::custom_function_specs, function(spec) paste0("#include <cmath>\nint helper(){\n\treturn 1;\n}\nauto ", spec$fun, "(){ return helper(); }"))
+	specs = YARF:::custom_function_specs
+	scripts = lapply(if (is.function(specs)) specs() else specs, function(spec) paste0("#include <cmath>\nint helper(){\n\treturn 1;\n}\nauto ", spec$fun, "(){ return helper(); }"))
 	result$source_all = YARF:::custom_functions_source(scripts, "#include <map>\ndouble shared(){ return 2; }")
 	result$source_one = YARF:::custom_functions_source(scripts["oob_cost"], NULL)
 	result

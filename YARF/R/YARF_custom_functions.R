@@ -89,36 +89,8 @@
 NULL
 
 ##private: for each custom function the argument that gives it, its name, and the code that connects it to the engine
-##(see the Hooks in inst/include/YARF.h). %s is the namespace of the user's code.
-custom_function_specs = list(
-	mtry = list(arg = "mtry_script", fun = "tryVars",
-		params = "yarf::Node& node, std::vector<int>& result", call = "yarf::copy_result(%s::tryVars(node), result);"),
-	split_vals = list(arg = "split_vals_script", fun = "tryVals",
-		params = "yarf::Node& node, int j, std::vector<double>& result", call = "yarf::copy_result(%s::tryVals(node, j), result);"),
-	make_node_to_leaf = list(arg = "make_node_to_leaf_script", fun = "makeNodeIntoLeaf",
-		params = "yarf::Node& node, bool& result", call = "result = %s::makeNodeIntoLeaf(node);"),
-	cost_single_node = list(arg = "cost_single_node_calc_script", fun = "nodeCost",
-		params = "yarf::Node& node, double& result", call = "result = %s::nodeCost(node);"),
-	cost_both_children = list(arg = "cost_both_children_calc_script", fun = "totalChildrenCost",
-		params = "yarf::Node& left, yarf::Node& right, double& result", call = "result = %s::totalChildrenCost(left, right);"),
-	node_assign = list(arg = "node_assign_script", fun = "assignYhatToNode",
-		params = "yarf::Node& node, double& result", call = "result = %s::assignYhatToNode(node);"),
-	after_node_birth = list(arg = "after_node_birth_function_script", fun = "nodeAfterNodeBirth",
-		params = "yarf::Node& node", call = "%s::nodeAfterNodeBirth(node);"),
-	aggregation = list(arg = "aggregation_script", fun = "aggregateYhatsIntoOneYhat",
-		params = "const double* y_hats, int n, yarf::Forest& forest, double& result",
-		call = "Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(y_hats, n); result = %s::aggregateYhatsIntoOneYhat(values, forest);"),
-	oob_cost = list(arg = "oob_cost_calculation_script", fun = "oobCost",
-		params = "double y_hat, double y, double& result", call = "result = %s::oobCost(y_hat, y);"),
-	prune_if = list(arg = "prune_if_script", fun = "pruneIf",
-		params = "yarf::Node& node, bool& result", call = "result = %s::pruneIf(node);"),
-	prox_single_node = list(arg = "prox_single_node_calc_script", fun = "proxNodeCost",
-		params = "yarf::Node& node, double& result", call = "result = %s::proxNodeCost(node);"),
-	print_at_split_node = list(arg = "print_at_split_node_script", fun = "printAtSplitNode",
-		params = "yarf::Node& node, std::string& result", call = "result = %s::printAtSplitNode(node);"),
-	print_at_leaf = list(arg = "print_at_leaf_script", fun = "printAtLeaf",
-		params = "yarf::Node& node, std::string& result", call = "result = %s::printAtLeaf(node);")
-)
+##(see src/yarf_custom_functions.h)
+custom_function_specs = function() cpp_custom_function_specs()
 
 ##private: the code of a script argument, which is either the code itself or the path of a file with it. NULL stays NULL.
 ##`fun` is the function that must be in there.
@@ -146,60 +118,35 @@ read_custom_function = function(script, arg, fun = NULL){
 		script = paste(lines, collapse = "\n")
 	}
 	script = gsub("\r\n?", "\n", script)
-	if (grepl("(^|\n)\\s*function\\s+\\w+\\s*\\(", script)){
-		stop("'", arg, "' looks like JavaScript. Since YARF 2.0 custom functions are written in C++: see ?YARF_custom_functions", call. = FALSE)
-	}
-	if (!is.null(fun) && !grepl(paste0("\\b", fun, "\\s*\\("), script)){
-		stop("'", arg, "' must contain the C++ function ", fun, "(): see ?YARF_custom_functions", call. = FALSE)
-	}
+	tryCatch(
+		cpp_check_script(script, arg, fun),
+		error = function(e) stop(conditionMessage(e), ": see ?YARF_custom_functions", call. = FALSE)
+	)
 	script
 }
 
 ##private: like read_custom_function() for a named list with the names of custom_function_specs
 read_custom_functions = function(scripts){
+	specs = custom_function_specs()
 	for (hook in names(scripts)){
-		spec = custom_function_specs[[hook]]
+		spec = specs[[hook]]
 		scripts[hook] = list(read_custom_function(scripts[[hook]], spec$arg, spec$fun))
 	}
 	scripts
 }
 
-##private: one C++ source for some custom functions. Each script gets a namespace of its own, so that helpers with the same
-##name in two scripts do not clash. Lines with #include and [[Rcpp::]] attributes must be outside of it.
+##private: the C++ source for a named list of scripts: the engine writes the hooks, and this adds what sourceCpp() needs
 custom_functions_source = function(scripts, shared_scripts){
-	outside = character()
-	take_out = function(script){
-		lines = strsplit(script, "\n", fixed = TRUE)[[1]]
-		moved = grepl("^\\s*(#\\s*include\\b|//\\s*\\[\\[Rcpp::(depends|plugins))", lines)
-		outside <<- c(outside, lines[moved])
-		lines[moved] = "" #keeps the line numbers in the messages of the compiler
-		paste(lines, collapse = "\n")
-	}
-	shared = if (!is.null(shared_scripts)) c('#line 1 "shared_scripts"', take_out(shared_scripts))
-	bodies = hooks = pointers = character()
-	for (hook in names(scripts)){
-		spec = custom_function_specs[[hook]]
-		space = paste0("yarf_", hook)
-		bodies = c(bodies, paste0("namespace ", space, " {"), paste0('#line 1 "', spec$arg, '"'), take_out(scripts[[hook]]), "}")
-		hooks = c(hooks, paste0(
-			"static void yarf_hook_", hook, "(", spec$params, ", std::string& error) noexcept {\n",
-			"  yarf::guard(error, [&] { ", sprintf(spec$call, space), " });\n}"))
-		pointers = c(pointers, paste0(
-			"  { yarf::Hooks hooks; hooks.", hook, " = &yarf_hook_", hook, "; pointers[\"", hook,
-			"\"] = R_MakeExternalPtrFn(reinterpret_cast<DL_FUNC>(hooks.", hook, "), R_NilValue, R_NilValue); }"))
-	}
+	headers = list.files(system.file("include", package = "YARF"), full.names = TRUE)
+	source = cpp_custom_functions_source(names(scripts), as.character(scripts), if (is.null(shared_scripts)) "" else shared_scripts, 
+		paste(tools::md5sum(headers), collapse = ""))
+	pointers = sprintf(paste0("  { yarf::Hooks hooks; hooks.%1$s = &yarf_hook_%1$s; pointers[\"%1$s\"] = ",
+		"R_MakeExternalPtrFn(reinterpret_cast<DL_FUNC>(hooks.%1$s), R_NilValue, R_NilValue); }"), names(scripts))
 	paste(c(
 		"// [[Rcpp::depends(YARF, RcppEigen)]]",
 		"// [[Rcpp::plugins(cpp17)]]",
-		"#include <YARF.h>",
-		unique(outside),
-		"using Eigen::MatrixXd; using Eigen::VectorXd;",
-		"using yarf::Forest; using yarf::Node; using yarf::is_missing; using yarf::median; using yarf::percentile;",
-		shared,
-		bodies,
-		'#line 1 "YARF"',
+		sub("\n$", "", source),
 		"#include <Rcpp.h>",
-		hooks,
 		"// [[Rcpp::export(rng = false)]]",
 		"Rcpp::List yarf_custom_function_pointers() {",
 		"  Rcpp::List pointers;",
@@ -222,7 +169,7 @@ compile_custom_functions = function(scripts, shared_scripts = NULL){
 		tryCatch(
 			sourceCpp(code = code, env = env),
 			error = function(e){
-				args = vapply(names(scripts), function(hook) custom_function_specs[[hook]]$arg, character(1))
+				args = vapply(names(scripts), function(hook) custom_function_specs()[[hook]]$arg, character(1))
 				stop("The custom function(s) of ", paste(args, collapse = ", "), " could not be compiled: ", conditionMessage(e),
 					"\nThe messages of the compiler are above. If there is no compiler, see ?YARF_custom_functions.", call. = FALSE)
 			}

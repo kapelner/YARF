@@ -35,6 +35,7 @@ Imports:
     Rcpp,
     stats,
     stringr,
+    tools,
     utils
 LinkingTo:
     Rcpp,

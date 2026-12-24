@@ -12,6 +12,39 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// cpp_custom_function_specs
+Rcpp::List cpp_custom_function_specs();
+RcppExport SEXP _YARF_cpp_custom_function_specs() {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    rcpp_result_gen = Rcpp::wrap(cpp_custom_function_specs());
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_check_script
+void cpp_check_script(std::string code, std::string argument, Rcpp::RObject required);
+RcppExport SEXP _YARF_cpp_check_script(SEXP codeSEXP, SEXP argumentSEXP, SEXP requiredSEXP) {
+BEGIN_RCPP
+    Rcpp::traits::input_parameter< std::string >::type code(codeSEXP);
+    Rcpp::traits::input_parameter< std::string >::type argument(argumentSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type required(requiredSEXP);
+    cpp_check_script(code, argument, required);
+    return R_NilValue;
+END_RCPP
+}
+// cpp_custom_functions_source
+std::string cpp_custom_functions_source(std::vector<std::string> hooks, std::vector<std::string> codes, std::string shared_scripts, std::string header_hash);
+RcppExport SEXP _YARF_cpp_custom_functions_source(SEXP hooksSEXP, SEXP codesSEXP, SEXP shared_scriptsSEXP, SEXP header_hashSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type hooks(hooksSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type codes(codesSEXP);
+    Rcpp::traits::input_parameter< std::string >::type shared_scripts(shared_scriptsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type header_hash(header_hashSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_custom_functions_source(hooks, codes, shared_scripts, header_hash));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_model_matrix
 Rcpp::NumericMatrix cpp_model_matrix(Rcpp::List columns, int n);
 RcppExport SEXP _YARF_cpp_model_matrix(SEXP columnsSEXP, SEXP nSEXP) {
@@ -448,6 +481,9 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_YARF_cpp_custom_function_specs", (DL_FUNC) &_YARF_cpp_custom_function_specs, 0},
+    {"_YARF_cpp_check_script", (DL_FUNC) &_YARF_cpp_check_script, 3},
+    {"_YARF_cpp_custom_functions_source", (DL_FUNC) &_YARF_cpp_custom_functions_source, 4},
     {"_YARF_cpp_model_matrix", (DL_FUNC) &_YARF_cpp_model_matrix, 2},
     {"_YARF_cpp_feature_columns", (DL_FUNC) &_YARF_cpp_feature_columns, 1},
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},

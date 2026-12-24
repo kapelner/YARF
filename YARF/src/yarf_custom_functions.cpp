@@ -1,0 +1,184 @@
+#include "yarf_forest.h"
+
+#include "yarf_custom_functions.h"
+
+#include <cctype>
+
+namespace yarf {
+
+const std::vector<CustomFunctionSpec>& custom_function_specs() {
+  static const std::vector<CustomFunctionSpec> specs = {
+      {"mtry", "mtry_script", "tryVars",
+       "yarf::Node& node, std::vector<int>& result",
+       "yarf::copy_result(%s::tryVars(node), result);"},
+      {"split_vals", "split_vals_script", "tryVals",
+       "yarf::Node& node, int j, std::vector<double>& result",
+       "yarf::copy_result(%s::tryVals(node, j), result);"},
+      {"make_node_to_leaf", "make_node_to_leaf_script", "makeNodeIntoLeaf",
+       "yarf::Node& node, bool& result",
+       "result = %s::makeNodeIntoLeaf(node);"},
+      {"cost_single_node", "cost_single_node_calc_script", "nodeCost",
+       "yarf::Node& node, double& result",
+       "result = %s::nodeCost(node);"},
+      {"cost_both_children", "cost_both_children_calc_script", "totalChildrenCost",
+       "yarf::Node& left, yarf::Node& right, double& result",
+       "result = %s::totalChildrenCost(left, right);"},
+      {"node_assign", "node_assign_script", "assignYhatToNode",
+       "yarf::Node& node, double& result",
+       "result = %s::assignYhatToNode(node);"},
+      {"after_node_birth", "after_node_birth_function_script", "nodeAfterNodeBirth",
+       "yarf::Node& node",
+       "%s::nodeAfterNodeBirth(node);"},
+      {"aggregation", "aggregation_script", "aggregateYhatsIntoOneYhat",
+       "const double* y_hats, int n, yarf::Forest& forest, double& result",
+       "Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(y_hats, n); result = %s::aggregateYhatsIntoOneYhat(values, forest);"},
+      {"oob_cost", "oob_cost_calculation_script", "oobCost",
+       "double y_hat, double y, double& result",
+       "result = %s::oobCost(y_hat, y);"},
+      {"prune_if", "prune_if_script", "pruneIf",
+       "yarf::Node& node, bool& result",
+       "result = %s::pruneIf(node);"},
+      {"prox_single_node", "prox_single_node_calc_script", "proxNodeCost",
+       "yarf::Node& node, double& result",
+       "result = %s::proxNodeCost(node);"},
+      {"print_at_split_node", "print_at_split_node_script", "printAtSplitNode",
+       "yarf::Node& node, std::string& result",
+       "result = %s::printAtSplitNode(node);"},
+      {"print_at_leaf", "print_at_leaf_script", "printAtLeaf",
+       "yarf::Node& node, std::string& result",
+       "result = %s::printAtLeaf(node);"}};
+  return specs;
+}
+
+const CustomFunctionSpec& custom_function_spec(const std::string& hook) {
+  for (const CustomFunctionSpec& spec : custom_function_specs()) {
+    if (hook == spec.hook) {
+      return spec;
+    }
+  }
+  throw std::invalid_argument("there is no custom function called " + hook);
+}
+
+namespace {
+
+bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
+bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; }
+
+std::size_t skip_spaces(const std::string& code, std::size_t at) {
+  while (at < code.size() && is_space(code[at])) {
+    at++;
+  }
+  return at;
+}
+
+// is there `name (` as a whole word?
+bool has_function(const std::string& code, const std::string& name) {
+  for (std::size_t at = code.find(name); at != std::string::npos; at = code.find(name, at + 1)) {
+    const std::size_t next = skip_spaces(code, at + name.size());
+    if ((at == 0 || !is_word(code[at - 1])) && next < code.size() && code[next] == '(') {
+      return true;
+    }
+  }
+  return false;
+}
+
+// is there a line that begins with `function name(`?
+bool is_javascript(const std::string& code) {
+  const std::string keyword = "function";
+  for (std::size_t at = code.find(keyword); at != std::string::npos; at = code.find(keyword, at + 1)) {
+    std::size_t before = at;
+    while (before > 0 && is_space(code[before - 1]) && code[before - 1] != '\n') {
+      before--;
+    }
+    if (before > 0 && code[before - 1] != '\n') {
+      continue;
+    }
+    const std::size_t name = skip_spaces(code, at + keyword.size());
+    std::size_t end = name;
+    while (end < code.size() && is_word(code[end])) {
+      end++;
+    }
+    const std::size_t next = skip_spaces(code, end);
+    if (name > at + keyword.size() && end > name && next < code.size() && code[next] == '(') {
+      return true;
+    }
+  }
+  return false;
+}
+
+// #include, or a comment // [[...]] with which some compilers of custom functions, as Rcpp, are told what they need
+bool belongs_outside(const std::string& line) {
+  std::size_t at = skip_spaces(line, 0);
+  if (line.compare(at, 1, "#") == 0) {
+    at = skip_spaces(line, at + 1);
+    return line.compare(at, 7, "include") == 0 && (at + 7 == line.size() || !is_word(line[at + 7]));
+  }
+  return line.compare(at, 2, "//") == 0 && line.compare(skip_spaces(line, at + 2), 2, "[[") == 0;
+}
+
+// The code without the lines that belong outside, which are added to `outside` unless they are there. They leave empty lines, so
+// that the messages of the compiler have the right line numbers.
+std::string take_out(const std::string& code, std::vector<std::string>& outside) {
+  std::string rest;
+  for (std::size_t begin = 0; begin < code.size();) {
+    const std::size_t end = std::min(code.find('\n', begin), code.size());
+    const std::string line = code.substr(begin, end - begin);
+    if (belongs_outside(line)) {
+      if (std::find(outside.begin(), outside.end(), line) == outside.end()) {
+        outside.push_back(line);
+      }
+    } else {
+      rest += line;
+    }
+    rest += '\n';
+    begin = end + 1;
+  }
+  return rest.empty() ? "\n" : rest;
+}
+
+}  // namespace
+
+void check_script(const std::string& code, const std::string& argument, const char* function) {
+  if (is_javascript(code)) {
+    throw std::invalid_argument("'" + argument + "' looks like JavaScript. Since YARF 2.0 custom functions are written in C++");
+  }
+  if (function != nullptr && !has_function(code, function)) {
+    throw std::invalid_argument("'" + argument + "' must contain the C++ function " + function + "()");
+  }
+}
+
+std::string fill_in(const std::string& body, const std::string& name_space) {
+  std::string result;
+  std::size_t begin = 0;
+  for (std::size_t at = body.find("%s"); at != std::string::npos; at = body.find("%s", begin)) {
+    result += body.substr(begin, at - begin) + name_space;
+    begin = at + 2;
+  }
+  return result + body.substr(begin);
+}
+
+std::string custom_functions_source(const std::vector<CustomScript>& scripts, const std::string& shared_scripts,
+                                    const std::string& header_hash) {
+  std::vector<std::string> outside;
+  std::string shared, code, hooks;
+  if (!shared_scripts.empty()) {
+    shared = "#line 1 \"shared_scripts\"\n" + take_out(shared_scripts, outside);
+  }
+  for (const CustomScript& script : scripts) {
+    const CustomFunctionSpec& spec = custom_function_spec(script.hook);
+    const std::string name_space = "yarf_" + script.hook;
+    code += "namespace " + name_space + " {\n#line 1 \"" + spec.argument + "\"\n" + take_out(script.code, outside) + "}\n";
+    hooks += "static void yarf_hook_" + script.hook + "(" + spec.parameters + ", std::string& error) noexcept {\n" +
+             "  yarf::guard(error, [&] { " + fill_in(spec.body, name_space) + " });\n}\n";
+  }
+  std::string source = "// YARF.h " + header_hash + "\n#include <YARF.h>\n";
+  for (const std::string& line : outside) {
+    source += line + "\n";
+  }
+  return source +
+         "using Eigen::MatrixXd; using Eigen::VectorXd;\n"
+         "using yarf::Forest; using yarf::Node; using yarf::is_missing; using yarf::median; using yarf::percentile;\n" +
+         shared + code + "#line 1 \"YARF\"\n" + hooks;
+}
+
+}  // namespace yarf
