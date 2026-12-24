@@ -1,0 +1,80 @@
+#ifndef YARF_RCPP_CONVERT_H
+#define YARF_RCPP_CONVERT_H
+
+#include "yarf_data.h"
+#include "yarf_forest.h"
+
+#include <Rcpp.h>
+
+// Between R's objects and those of the engine. A column of data is a list with name, values, levels (NULL for numbers) and
+// ordered (are the levels those of an ordered factor, which the trees take as numbers?).
+namespace yarf_r {
+
+inline yarf::ForestModel& forest_of(SEXP forest) {
+  if (TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr) {
+    Rcpp::stop("this forest is not in memory");
+  }
+  return *static_cast<yarf::ForestModel*>(R_ExternalPtrAddr(forest));
+}
+
+// the engine works with bytes, and R sends UTF-8
+inline Rcpp::CharacterVector utf8(const std::vector<std::string>& texts) {
+  Rcpp::CharacterVector result(texts.size());
+  for (std::size_t i = 0; i < texts.size(); i++) {
+    result[i] = Rf_mkCharLenCE(texts[i].data(), static_cast<int>(texts[i].size()), CE_UTF8);
+  }
+  return result;
+}
+
+inline std::vector<yarf::DataColumn> columns_from(const Rcpp::List& list) {
+  std::vector<yarf::DataColumn> columns;
+  for (R_xlen_t j = 0; j < list.size(); j++) {
+    const Rcpp::List from = list[j];
+    yarf::DataColumn column;
+    column.name = Rcpp::as<std::string>(from["name"]);
+    column.values = Rcpp::as<std::vector<double>>(from["values"]);
+    if (!Rf_isNull(from["levels"])) {
+      column.levels = Rcpp::as<std::vector<std::string>>(from["levels"]);
+      column.is_factor = !Rcpp::as<bool>(from["ordered"]);
+    }
+    columns.push_back(std::move(column));
+  }
+  return columns;
+}
+
+inline Rcpp::List list_of(const std::vector<yarf::DataColumn>& columns) {
+  Rcpp::List result(columns.size());
+  for (std::size_t j = 0; j < columns.size(); j++) {
+    const yarf::DataColumn& column = columns[j];
+    const bool has_levels = column.is_factor || !column.levels.empty();
+    result[j] = Rcpp::List::create(Rcpp::_["name"] = utf8({column.name}), Rcpp::_["values"] = column.values,
+                                   Rcpp::_["levels"] = has_levels ? Rcpp::RObject(utf8(column.levels)) : Rcpp::RObject(R_NilValue),
+                                   Rcpp::_["ordered"] = has_levels && !column.is_factor);
+  }
+  return result;
+}
+
+// lists of rows: from 1 in R, from 0 in the engine
+inline std::vector<std::vector<int>> rows_from(const Rcpp::List& lists) {
+  std::vector<std::vector<int>> result(lists.size());
+  for (R_xlen_t t = 0; t < lists.size(); t++) {
+    result[t] = Rcpp::as<std::vector<int>>(lists[t]);
+    for (int& row : result[t]) {
+      row--;
+    }
+  }
+  return result;
+}
+
+inline Rcpp::List list_of(const std::vector<std::vector<int>>& rows) {
+  Rcpp::List result(rows.size());
+  for (std::size_t t = 0; t < rows.size(); t++) {
+    const Rcpp::IntegerVector from_0(rows[t].begin(), rows[t].end());
+    result[t] = Rcpp::IntegerVector(from_0 + 1);
+  }
+  return result;
+}
+
+}  // namespace yarf_r
+
+#endif

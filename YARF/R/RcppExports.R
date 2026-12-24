@@ -29,6 +29,14 @@ cpp_impute <- function(columns, reference) {
     .Call(`_YARF_cpp_impute`, columns, reference)
 }
 
+cpp_write_model <- function(model) {
+    .Call(`_YARF_cpp_write_model`, model)
+}
+
+cpp_read_model <- function(bytes) {
+    .Call(`_YARF_cpp_read_model`, bytes)
+}
+
 cpp_forest_pairs <- function(forest_pointer, forest, ids1, ids2, below_diagonal, verbose) {
     .Call(`_YARF_cpp_forest_pairs`, forest_pointer, forest, ids1, ids2, below_diagonal, verbose)
 }

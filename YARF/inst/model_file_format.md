@@ -1,0 +1,34 @@
+# The YARF model file
+
+`YARF_export()` writes it and `YARF_import()` reads it. The engine does both (`src/yarf_model_file.cpp`), so other languages can use the same files.
+
+All numbers have their lowest byte first. `text` is a `u32` with the number of bytes, then UTF-8. `list of T` is a `u32` with the number of elements, then the
+elements. Rows, features and trees are counted from 0; levels and classes from 1. A missing number is a NaN.
+
+| Part | Type |
+|---|---|
+| `YARFMOD1` | 8 bytes |
+| response: a number, or the number of the class | list of `f64`; its length is n |
+| names of the classes; none for a regression | list of text |
+| columns of `X` | list of column, at least one |
+| columns of `Xother` | list of column |
+| mtry, nodesize | `i32`, `i32` |
+| stop at convergence?, tolerance | `u8`, `f64` |
+| seed of the model | `i64` |
+| seeds of the trees | list of `i64`; its length is the number of trees |
+| sample of each tree | list of list of `i32` |
+| other indices of each tree; none if not used | list of list of `i32` |
+| custom functions: the hook and its C++ code | list of (text, text) |
+| shared code of the custom functions | text |
+| options that only the R package needs: name and value | list of (text, text) |
+| trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0001` |
+| checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
+
+A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
+its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.
+
+The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors, then for each factor a dummy for each level.
+
+The values of the options are a type of R, a colon and values with commas, such as `integer:3,1,2`. Other languages may write none and ignore them.
+
+**Custom functions are code.** A reader must not compile them unless the user says that the file can be trusted. The checksum finds damage, not changes made on purpose.

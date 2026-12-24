@@ -1,6 +1,7 @@
 // The interface to R of the forest. Only the files rcpp_*.cpp use R.
 #include "yarf_forest.h"
 
+#include "rcpp_convert.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
 
@@ -17,23 +18,7 @@ typedef Rcpp::XPtr<ForestModel, Rcpp::PreserveStorage, Rcpp::standard_delete_fin
 
 void poll() { Rcpp::checkUserInterrupt(); }
 
-ForestModel& get(SEXP forest) {
-  if (TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr) {
-    Rcpp::stop("this forest is not in memory");
-  }
-  return *static_cast<ForestModel*>(R_ExternalPtrAddr(forest));
-}
-
-std::vector<std::vector<int>> index_lists(const Rcpp::List& lists) {
-  std::vector<std::vector<int>> result(lists.size());
-  for (R_xlen_t t = 0; t < lists.size(); t++) {
-    result[t] = Rcpp::as<std::vector<int>>(lists[t]);
-    for (int& i : result[t]) {
-      i--;  // R counts from 1
-    }
-  }
-  return result;
-}
+ForestModel& get(SEXP forest) { return yarf_r::forest_of(forest); }
 
 yarf::MatrixXd copy_matrix(const Rcpp::NumericMatrix& M) {
   return Eigen::Map<const yarf::MatrixXd>(M.begin(), M.nrow(), M.ncol());
@@ -77,7 +62,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.stop_at_convergence = stop_at_convergence;
   settings.tolerance = tolerance;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
-  return ForestPtr(new ForestModel(std::move(data), settings, index_lists(bootstrap_indices), index_lists(other_indices),
+  return ForestPtr(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed)));
 }
 
@@ -91,12 +76,7 @@ Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds) {
   const auto samples = yarf::bootstrap(n, size, std::vector<std::int64_t>(tree_seeds.begin(), tree_seeds.end()));
-  Rcpp::List result(samples.size());
-  for (std::size_t t = 0; t < samples.size(); t++) {
-    const Rcpp::IntegerVector rows(samples[t].begin(), samples[t].end());
-    result[t] = rows + 1;
-  }
-  return result;
+  return yarf_r::list_of(samples);
 }
 
 // [[Rcpp::export(rng = false)]]

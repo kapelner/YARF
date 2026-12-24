@@ -1,0 +1,163 @@
+#' Write a model to a file or read it
+#'
+#' \code{YARF_export()} writes all of a model to one file: the training data, the settings, the text of the custom functions and the trees.
+#' \code{YARF_import()} makes the model from it, in any later session and on any computer. Unlike a file of \code{saveRDS()}, it does not depend on R
+#' and needs no \code{serialize = TRUE}. Its format is described in the file \code{model_file_format.md} of the package.
+#'
+#' Out-of-bag results are computed again when the model is read, for all observations. Columns of \code{X} and \code{Xother} come back as numbers, integers,
+#' logicals, characters and (ordered) factors. Other classes, such as dates, become numbers.
+#'
+#' @param yarf_mod 			The model. It must be completely built.
+#' @param file 				The path of the file. \code{YARF_export()} replaces a file that exists.
+#' @param custom_functions 	Whether the C++ code of custom functions in the file may be compiled and run. If a model has such code and this is
+#' 							\code{FALSE}, the default, reading it is an error. Say \code{TRUE} only for files that you trust: the code can do anything that you can.
+#' @return 					\code{YARF_export()} returns the path, invisibly, and \code{YARF_import()} the model.
+#'
+#' @examples
+#' \dontrun{
+#' mod = YARF(X, y)
+#' YARF_export(mod, "my_model.yarf")
+#' mod = YARF_import("my_model.yarf")
+#' }
+#' @author Adam Kapelner
+#' @export
+YARF_export = function(yarf_mod, file){
+	assertClass(yarf_mod, "YARF")
+	assertString(file)
+	
+	forest = yarf_mod$forest
+	settings = forest$settings
+	trees = cpp_forest_serialize(forest_pointer(yarf_mod))
+	scripts = Filter(Negate(is.null), forest$scripts)
+	types = function(data) vapply(data, function(x){
+		if (is.ordered(x)) "ordered" else if (is.factor(x)) "factor" else if (is.character(x)) "character" else if (is.logical(x)) "logical" else if (is.integer(x)) "integer" else "double"
+	}, character(1))
+	options = list(X_types = types(yarf_mod$X), Xother_types = if (!is.null(yarf_mod$Xother)) types(yarf_mod$Xother), 
+		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob))
+	options[model_file_options] = yarf_mod[model_file_options]
+	options = Filter(Negate(is.null), options)
+	
+	bytes = cpp_write_model(list(
+		X = data_columns(yarf_mod$X),
+		Xother = if (is.null(yarf_mod$Xother)) list() else data_columns(yarf_mod$Xother),
+		y = as.numeric(yarf_mod$y),
+		y_levels = if (yarf_mod$pred_type == "classification") enc2utf8(yarf_mod$y_levels) else character(),
+		mtry = settings$mtry, nodesize = settings$nodesize, 
+		stop_at_convergence = yarf_mod$fit_until_convergence, tolerance = yarf_mod$tolerance,
+		seed = settings$seed, tree_seeds = settings$tree_seeds,
+		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
+		other_indices = if (is.null(yarf_mod$other_indices)) list() else yarf_mod$other_indices[1 : yarf_mod$num_trees],
+		hooks = as.character(names(scripts)), codes = enc2utf8(as.character(scripts)),
+		shared_scripts = if (is.null(yarf_mod$shared_scripts)) "" else enc2utf8(yarf_mod$shared_scripts),
+		r_options = vapply(options, option_to_text, character(1)),
+		trees = trees
+	))
+	writeBin(bytes, file)
+	invisible(file)
+}
+
+#' @rdname YARF_export
+#' @export
+YARF_import = function(file, custom_functions = FALSE){
+	assertString(file)
+	assertFlag(custom_functions)
+	if (!file.exists(file)){
+		stop("There is no file \"", file, "\".")
+	}
+	model = cpp_read_model(readBin(file, "raw", file.size(file)))
+	specs = custom_function_specs()
+	unknown = setdiff(model$hooks, names(specs))
+	if (length(unknown) > 0){
+		stop("This model has custom functions that this version of YARF does not know: ", paste(unknown, collapse = ", "))
+	}
+	if (length(model$hooks) > 0 && !custom_functions){
+		stop("This model has custom functions (", paste(vapply(specs[model$hooks], `[[`, character(1), "arg"), collapse = ", "), 
+			"), whose C++ code would be compiled and run. If you trust the file, read it with custom_functions = TRUE.")
+	}
+	options = lapply(as.list(model$r_options), text_to_option)
+	X = columns_to_data(model$X, options$X_types)
+	scripts = stats::setNames(as.list(model$codes), model$hooks)
+	classification = length(model$y_levels) > 0
+	model_matrix_training_data = pre_process_data(X)$data
+	
+	#the components of prepare_YARF(), in the same order
+	yarf_mod = list(X = X, y = model$y, Xother = if (length(model$Xother) > 0) columns_to_data(model$Xother, options$Xother_types))
+	yarf_mod["allow_missingness_in_y"] = list(options$allow_missingness_in_y)
+	yarf_mod$num_trees = if (is.null(options$num_trees)) length(model$tree_seeds) else options$num_trees
+	yarf_mod$bootstrap_indices = model$bootstrap_indices
+	yarf_mod["other_indices"] = list(if (length(model$other_indices) > 0) model$other_indices)
+	yarf_mod[c("mtry", "nodesize")] = list(options$mtry, options$nodesize)
+	for (hook in names(specs)){
+		if (!(hook %in% c("prune_if", "prox_single_node", "print_at_split_node", "print_at_leaf")) && (hook != "aggregation" || !is.null(scripts$aggregation))){
+			yarf_mod[specs[[hook]]$arg] = list(scripts[[hook]])
+		}
+	}
+	yarf_mod["shared_scripts"] = list(if (nzchar(model$shared_scripts)) model$shared_scripts)
+	for (name in setdiff(model_file_options, names(yarf_mod))){
+		yarf_mod[name] = list(options[[name]])
+	}
+	yarf_mod$pred_type = if (classification) "classification" else "regression"
+	yarf_mod$t0 = as.POSIXct(if (is.null(options$t0)) Sys.time() else options$t0, origin = "1970-01-01")
+	yarf_mod["y_levels"] = list(if (classification) model$y_levels)
+	yarf_mod$num_y_levels = length(model$y_levels)
+	yarf_mod$n = nrow(X)
+	yarf_mod$p = ncol(model_matrix_training_data)
+	yarf_mod$model_matrix_training_data = model_matrix_training_data
+	yarf_mod$training_data_features = colnames(model_matrix_training_data)
+	yarf_mod$predictors_which_are_factors = names(which(sapply(X, is.factor)))
+	yarf_mod$fit_until_convergence = model$stop_at_convergence
+	yarf_mod$tolerance = model$tolerance
+	
+	yarf_mod$forest = new.env(parent = emptyenv())
+	yarf_mod$forest$scripts = scripts
+	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed")]
+	yarf_mod$forest$bytes = model$trees #so the model can also be saved by saveRDS()
+	class(yarf_mod) = "YARF"
+	pointer = new_forest_pointer(yarf_mod)
+	cpp_forest_deserialize(pointer, model$trees)
+	yarf_mod$forest$pointer = pointer
+	
+	if (isTRUE(options$has_oob_results)){
+		serialize = yarf_mod$serialize
+		yarf_mod$serialize = FALSE #its bytes are there already
+		yarf_mod = YARF_update_with_oob_results(yarf_mod, scripts$oob_cost)
+		yarf_mod["serialize"] = list(serialize)
+	}
+	yarf_mod
+}
+
+##private: components of a model that only R needs
+model_file_options = c("allow_missingness_in_y", "num_trees", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
+	"no_missing_data_split_rule", "serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices")
+
+##private: a vector without missing values as text, "type:value,value,...", and back. No text from a file is ever evaluated.
+option_to_text = function(x){
+	values = if (is.double(x)) sprintf("%.17g", x) else as.character(x)
+	paste0(typeof(x), ":", paste(values, collapse = ","))
+}
+text_to_option = function(text){
+	type = sub(":.*", "", text)
+	if (!(type %in% c("double", "integer", "logical", "character"))){
+		stop("The model file is damaged: it has an option of an unknown type.", call. = FALSE)
+	}
+	as.vector(strsplit(sub("^[a-z]*:", "", text), ",", fixed = TRUE)[[1]], type)
+}
+
+##private: the opposite of data_columns()
+columns_to_data = function(columns, types){
+	data = lapply(seq_along(columns), function(j){
+		column = columns[[j]]
+		type = if (length(types) == length(columns)) types[j] else if (is.null(column$levels)) "double" else if (column$ordered) "ordered" else "factor"
+		if (type %in% c("factor", "ordered", "character")){
+			if (type == "character"){
+				column$levels[column$values]
+			} else {
+				factor(column$values, levels = seq_along(column$levels), labels = column$levels, ordered = type == "ordered")
+			}
+		} else {
+			as.vector(column$values, type)
+		}
+	})
+	names(data) = vapply(columns, `[[`, character(1), "name")
+	structure(data, class = "data.frame", row.names = .set_row_names(length(data[[1]])))
+}

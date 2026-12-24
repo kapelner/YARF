@@ -1,7 +1,8 @@
 #include "yarf_forest.h"
 
+#include "yarf_bytes.h"
+
 #include <chrono>
-#include <cstring>
 #include <set>
 
 namespace yarf {
@@ -772,60 +773,11 @@ std::string ForestModel::print_at(const Node& node) {
   return text;
 }
 
-// --- Saving: the trees only. The training data, indices and settings are kept in the R object. ---
+// --- Saving: the trees only. The training data, indices and settings are kept elsewhere: in the R object or a ModelFile. ---
 
 namespace {
 
 const char MAGIC[8] = {'Y', 'A', 'R', 'F', '0', '0', '0', '1'};
-
-class Writer {
- public:
-  std::vector<unsigned char> bytes;
-  template <class T>
-  void put(T value) {
-    const unsigned char* begin = reinterpret_cast<const unsigned char*>(&value);
-    bytes.insert(bytes.end(), begin, begin + sizeof(T));
-  }
-  template <class T>
-  void put_all(const std::vector<T>& values) {
-    put<std::uint32_t>(static_cast<std::uint32_t>(values.size()));
-    for (const T& value : values) {
-      put(value);
-    }
-  }
-};
-
-class Reader {
- public:
-  Reader(const unsigned char* bytes, std::size_t size) : at_(bytes), left_(size) {}
-  template <class T>
-  T get() {
-    if (left_ < sizeof(T)) {
-      throw std::runtime_error("the saved forest is damaged: it ends too early");
-    }
-    T value;
-    std::memcpy(&value, at_, sizeof(T));
-    at_ += sizeof(T);
-    left_ -= sizeof(T);
-    return value;
-  }
-  template <class T>
-  std::vector<T> get_all() {
-    const std::uint32_t size = get<std::uint32_t>();
-    if (left_ / sizeof(T) < size) {
-      throw std::runtime_error("the saved forest is damaged: it ends too early");
-    }
-    std::vector<T> values(size);
-    for (T& value : values) {
-      value = get<T>();
-    }
-    return values;
-  }
-
- private:
-  const unsigned char* at_;
-  std::size_t left_;
-};
 
 }  // namespace
 
@@ -876,7 +828,7 @@ std::vector<unsigned char> ForestModel::serialize() const {
 }
 
 void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
-  Reader in(bytes, size);
+  Reader in(bytes, size, "saved forest");
   for (char c : MAGIC) {
     if (in.get<char>() != c) {
       throw std::runtime_error("this is not a saved forest of this version of YARF");

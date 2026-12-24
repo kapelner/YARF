@@ -31,6 +31,8 @@ constant nodes below. Only then were the random numbers and the regression split
 ## New features
 
 * Custom functions can be in a text file: give its path, e.g. `cost_single_node_calc_script = "my_custom_split.cpp"`.
+* `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
+  format is in `inst/model_file_format.md`.
 * Errors in custom functions stop the model with an R error that has their message.
 * Building a model and predicting can be interrupted.
 * `compute_raw_proximity_info()` and `tree_average_proximity_info()` are written in C++, about 50 times faster.

@@ -1,4 +1,4 @@
-##private: the columns of a data frame for the engine (see src/rcpp_data.cpp): numbers, or the numbers of the levels and the levels.
+##private: the columns of a data frame for the engine (see src/rcpp_convert.h): numbers, or the numbers of the levels and the levels.
 ##Characters become factors. Ordered factors are numbers, unless `ordered_as_factor`. Without `values`, only names and levels.
 data_columns = function(data, ordered_as_factor = FALSE, values = TRUE){
 	lapply(seq_along(data), function(j){
@@ -6,11 +6,11 @@ data_columns = function(data, ordered_as_factor = FALSE, values = TRUE){
 		if (is.character(x)){
 			x = as.factor(x)
 		}
-		categorical = is.factor(x) && (ordered_as_factor || !is.ordered(x))
 		list(
 			name = enc2utf8(names(data)[j]),
 			values = if (values) as.numeric(x) else numeric(),
-			levels = if (categorical) enc2utf8(levels(x))
+			levels = if (is.factor(x)) enc2utf8(levels(x)),
+			ordered = is.ordered(x) && !ordered_as_factor
 		)
 	})
 }
@@ -35,7 +35,7 @@ imputeMatrixByXbarjContinuousOrModalForBinary = function(X_with_missing, X_for_c
 ##private function that handles all pre-processing (dummification, missing data, etc.)
 pre_process_data = function(data){
 	columns = data_columns(data)
-	factor_lengths = lengths(lapply(columns, `[[`, "levels"))
+	factor_lengths = vapply(columns, function(column) if (column$ordered) 0L else length(column$levels), integer(1))
 	list(data = cpp_model_matrix(columns, nrow(data)), factor_lengths = factor_lengths[factor_lengths > 0])
 }
 

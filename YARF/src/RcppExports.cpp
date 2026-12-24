@@ -89,6 +89,26 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_write_model
+Rcpp::RawVector cpp_write_model(Rcpp::List model);
+RcppExport SEXP _YARF_cpp_write_model(SEXP modelSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type model(modelSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_write_model(model));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_read_model
+Rcpp::List cpp_read_model(Rcpp::RawVector bytes);
+RcppExport SEXP _YARF_cpp_read_model(SEXP bytesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::RawVector >::type bytes(bytesSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_read_model(bytes));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_pairs
 Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatrix ids1, Rcpp::IntegerMatrix ids2, bool below_diagonal, bool verbose);
 RcppExport SEXP _YARF_cpp_forest_pairs(SEXP forest_pointerSEXP, SEXP forestSEXP, SEXP ids1SEXP, SEXP ids2SEXP, SEXP below_diagonalSEXP, SEXP verboseSEXP) {
@@ -488,6 +508,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_feature_columns", (DL_FUNC) &_YARF_cpp_feature_columns, 1},
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
+    {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
+    {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},

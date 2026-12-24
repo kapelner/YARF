@@ -1,36 +1,13 @@
-// The interface to R of yarf_data.h. A column is a list with name, values and, for a factor, levels (NULL for numbers).
+// The interface to R of yarf_data.h
 #include "yarf_forest.h"
 
+#include "rcpp_convert.h"
 #include "yarf_data.h"
 
-#include <Rcpp.h>
+using yarf_r::columns_from;
+using yarf_r::utf8;
 
 namespace {
-
-std::vector<yarf::DataColumn> columns_from(const Rcpp::List& list) {
-  std::vector<yarf::DataColumn> columns;
-  for (R_xlen_t j = 0; j < list.size(); j++) {
-    const Rcpp::List from = list[j];
-    yarf::DataColumn column;
-    column.name = Rcpp::as<std::string>(from["name"]);
-    column.values = Rcpp::as<std::vector<double>>(from["values"]);
-    column.is_factor = !Rf_isNull(from["levels"]);
-    if (column.is_factor) {
-      column.levels = Rcpp::as<std::vector<std::string>>(from["levels"]);
-    }
-    columns.push_back(std::move(column));
-  }
-  return columns;
-}
-
-// the engine works with bytes, and R sends UTF-8
-Rcpp::CharacterVector utf8(const std::vector<std::string>& texts) {
-  Rcpp::CharacterVector result(texts.size());
-  for (std::size_t i = 0; i < texts.size(); i++) {
-    result[i] = Rf_mkCharLenCE(texts[i].data(), static_cast<int>(texts[i].size()), CE_UTF8);
-  }
-  return result;
-}
 
 Rcpp::NumericMatrix matrix_from(const std::vector<double>& x, int n, const std::vector<yarf::Feature>& features) {
   Rcpp::NumericMatrix M(n, static_cast<int>(features.size()));

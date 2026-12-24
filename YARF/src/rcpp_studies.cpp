@@ -1,18 +1,12 @@
 // The interface to R of yarf_studies.h
 #include "yarf_forest.h"
 
+#include "rcpp_convert.h"
 #include "yarf_studies.h"
 
-#include <Rcpp.h>
+using yarf_r::forest_of;
 
 namespace {
-
-yarf::ForestModel& forest_of(SEXP forest) {
-  if (TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr) {
-    Rcpp::stop("this forest is not in memory");
-  }
-  return *static_cast<yarf::ForestModel*>(R_ExternalPtrAddr(forest));
-}
 
 yarf::Metric metric_called(const std::string& name) {
   static const char* const names[] = {"tpr", "fnr", "fpr", "tnr", "ppv", "fdr", "fomr", "npv"};  // in the order of yarf::Metric

@@ -1,0 +1,183 @@
+#include "yarf_forest.h"
+
+#include "yarf_bytes.h"
+#include "yarf_model_file.h"
+
+namespace yarf {
+
+namespace {
+
+const std::string MODEL_MAGIC = "YARFMOD1";
+
+void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(columns.size()));
+  for (const DataColumn& column : columns) {
+    out.put_text(column.name);
+    out.put<std::uint8_t>(column.is_factor ? 1 : 0);
+    out.put<std::uint32_t>(static_cast<std::uint32_t>(column.levels.size()));
+    for (const std::string& level : column.levels) {
+      out.put_text(level);
+    }
+    out.put_all(column.values);
+  }
+}
+
+std::vector<std::string> get_texts(Reader& in) {
+  std::vector<std::string> texts;
+  for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
+    texts.push_back(in.get_text());
+  }
+  return texts;
+}
+
+std::vector<DataColumn> get_columns(Reader& in, std::size_t n) {
+  std::vector<DataColumn> columns;
+  for (std::uint32_t j = in.get<std::uint32_t>(); j > 0; j--) {
+    DataColumn column;
+    column.name = in.get_text();
+    column.is_factor = in.get<std::uint8_t>() != 0;
+    column.levels = get_texts(in);
+    column.values = in.get_all<double>();
+    if (column.values.size() != n) {
+      in.damaged("a column has not one value for each response");
+    }
+    if (column.is_factor || !column.levels.empty()) {
+      for (double value : column.values) {
+        if (!is_missing(value) && !(value >= 1 && value <= static_cast<double>(column.levels.size()) && value == std::floor(value))) {
+          in.damaged("a column has a value that is none of its levels");
+        }
+      }
+    }
+    columns.push_back(std::move(column));
+  }
+  return columns;
+}
+
+void put_indices(Writer& out, const std::vector<std::vector<int>>& lists) {
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(lists.size()));
+  for (const std::vector<int>& list : lists) {
+    out.put_all(list);
+  }
+}
+
+std::vector<std::vector<int>> get_indices(Reader& in, std::size_t n) {
+  std::vector<std::vector<int>> lists;
+  for (std::uint32_t t = in.get<std::uint32_t>(); t > 0; t--) {
+    lists.push_back(in.get_all<int>());
+    for (int row : lists.back()) {
+      if (row < 0 || static_cast<std::size_t>(row) >= n) {
+        in.damaged("a tree has an observation that the training data do not have");
+      }
+    }
+  }
+  return lists;
+}
+
+}  // namespace
+
+std::uint64_t fnv1a(const unsigned char* bytes, std::size_t size) {
+  std::uint64_t hash = 0xCBF29CE484222325ULL;
+  for (std::size_t i = 0; i < size; i++) {
+    hash = (hash ^ bytes[i]) * 0x100000001B3ULL;
+  }
+  return hash;
+}
+
+std::vector<unsigned char> write_model(const ModelFile& model) {
+  Writer out;
+  out.bytes.assign(MODEL_MAGIC.begin(), MODEL_MAGIC.end());
+  out.put_all(model.y);
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(model.y_levels.size()));
+  for (const std::string& level : model.y_levels) {
+    out.put_text(level);
+  }
+  put_columns(out, model.X);
+  put_columns(out, model.Xother);
+  out.put<std::int32_t>(model.settings.mtry);
+  out.put<std::int32_t>(model.settings.nodesize);
+  out.put<std::uint8_t>(model.settings.stop_at_convergence ? 1 : 0);
+  out.put<double>(model.settings.tolerance);
+  out.put<std::int64_t>(model.seed);
+  out.put_all(model.tree_seeds);
+  put_indices(out, model.bootstrap_indices);
+  put_indices(out, model.other_indices);
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(model.scripts.size()));
+  for (const CustomScript& script : model.scripts) {
+    out.put_text(script.hook);
+    out.put_text(script.code);
+  }
+  out.put_text(model.shared_scripts);
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(model.r_options.size()));
+  for (const auto& option : model.r_options) {
+    out.put_text(option.first);
+    out.put_text(option.second);
+  }
+  out.put<std::uint64_t>(model.trees.size());
+  out.bytes.insert(out.bytes.end(), model.trees.begin(), model.trees.end());
+  out.put<std::uint64_t>(fnv1a(out.bytes.data(), out.bytes.size()));
+  return std::move(out.bytes);
+}
+
+ModelFile read_model(const unsigned char* bytes, std::size_t size) {
+  if (size < MODEL_MAGIC.size() || !std::equal(MODEL_MAGIC.begin(), MODEL_MAGIC.end(), bytes)) {
+    throw std::runtime_error("this is not a YARF model file, or one of a newer version of YARF");
+  }
+  const std::size_t checksum_size = sizeof(std::uint64_t);
+  if (size < MODEL_MAGIC.size() + checksum_size) {
+    throw std::runtime_error("the model file is damaged: it ends too early");
+  }
+  const std::size_t content = size - checksum_size;
+  if (Reader(bytes + content, checksum_size, "model file").get<std::uint64_t>() != fnv1a(bytes, content)) {
+    throw std::runtime_error("the model file is damaged: its checksum is wrong");
+  }
+  Reader in(bytes + MODEL_MAGIC.size(), content - MODEL_MAGIC.size(), "model file");
+  ModelFile model;
+  model.y = in.get_all<double>();
+  const std::size_t n = model.y.size();
+  model.y_levels = get_texts(in);
+  if (!model.y_levels.empty()) {
+    for (double value : model.y) {
+      if (!is_missing(value) && !(value >= 1 && value <= static_cast<double>(model.y_levels.size()) && value == std::floor(value))) {
+        in.damaged("a response is none of the classes");
+      }
+    }
+  }
+  model.X = get_columns(in, n);
+  model.Xother = get_columns(in, n);
+  if (n == 0 || model.X.empty()) {
+    in.damaged("it has no training data");
+  }
+  model.settings.mtry = in.get<std::int32_t>();
+  model.settings.nodesize = in.get<std::int32_t>();
+  model.settings.stop_at_convergence = in.get<std::uint8_t>() != 0;
+  model.settings.tolerance = in.get<double>();
+  if (model.settings.mtry < 1 || model.settings.nodesize < 1) {
+    in.damaged("mtry and nodesize must be positive");
+  }
+  model.seed = in.get<std::int64_t>();
+  model.tree_seeds = in.get_all<std::int64_t>();
+  model.bootstrap_indices = get_indices(in, n);
+  model.other_indices = get_indices(in, n);
+  if (model.tree_seeds.empty() || model.bootstrap_indices.size() != model.tree_seeds.size() ||
+      (!model.other_indices.empty() && model.other_indices.size() != model.tree_seeds.size())) {
+    in.damaged("there are not as many samples as trees");
+  }
+  for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
+    CustomScript script;
+    script.hook = in.get_text();
+    script.code = in.get_text();
+    model.scripts.push_back(std::move(script));
+  }
+  model.shared_scripts = in.get_text();
+  for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
+    const std::string name = in.get_text();
+    model.r_options[name] = in.get_text();
+  }
+  model.trees = in.get_bytes(in.get<std::uint64_t>());
+  if (in.left() > 0) {
+    in.damaged("it goes on after the trees");
+  }
+  return model;
+}
+
+}  // namespace yarf
