@@ -7,7 +7,7 @@ namespace yarf {
 
 namespace {
 
-const std::string MODEL_MAGIC = "YARFMOD1";
+const std::string MODEL_MAGIC = "YARFMOD2";
 
 void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
   out.put<std::uint32_t>(static_cast<std::uint32_t>(columns.size()));
@@ -97,6 +97,7 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<std::int32_t>(model.settings.nodesize);
   out.put<std::uint8_t>(model.settings.stop_at_convergence ? 1 : 0);
   out.put<double>(model.settings.tolerance);
+  out.put<std::uint8_t>(model.settings.missing_by_quantile ? 1 : 0);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
   put_indices(out, model.bootstrap_indices);
@@ -151,6 +152,7 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
   model.settings.nodesize = in.get<std::int32_t>();
   model.settings.stop_at_convergence = in.get<std::uint8_t>() != 0;
   model.settings.tolerance = in.get<double>();
+  model.settings.missing_by_quantile = in.get<std::uint8_t>() != 0;
   if (model.settings.mtry < 1 || model.settings.nodesize < 1) {
     in.damaged("mtry and nodesize must be positive");
   }

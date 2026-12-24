@@ -52,6 +52,9 @@ void sse(Node& node, double& result, std::string&) {
   result = (ys.array() - ys.mean()).square().sum();
 }
 
+void always_right(Node&, int, double, int& result, std::string&) { result = 1; }
+void undecided(Node&, int, double, int& result, std::string&) { result = 0; }
+
 }  // namespace
 
 TEST_CASE("choosing the lowest cost is what is done without the hook") {
@@ -77,4 +80,19 @@ TEST_CASE("any candidate can be chosen, and no other") {
 TEST_CASE("refits use the hooks") {
   const auto model = hooked_forest(example_data(100, 3), 5, 1, [](Hooks& h) { h.choose_split = &last; });
   CHECK(nodes_of(*model->refit(Refit(), 2, no_poll)) == nodes_of(*model));
+}
+
+TEST_CASE("the hook for missing values decides, or leaves it to YARF") {
+  for (int num_classes : {0, 3}) {
+    for (const TrainingData& data : {example_data(150, 3, num_classes), with_missing(example_data(150, 3, num_classes))}) {
+      const auto right = hooked_forest(data, 5, 1, [](Hooks& h) { h.missing_direction = &always_right; });
+      for (int t = 0; t < 5; t++) {
+        for (const std::unique_ptr<Node>& node : right->tree(t).nodes) {
+          CHECK((node->is_leaf || node->send_missing_data_right));
+        }
+      }
+      const auto usual = hooked_forest(data, 5, 1, [](Hooks&) {});
+      CHECK(nodes_of(*hooked_forest(data, 5, 4, [](Hooks& h) { h.missing_direction = &undecided; })) == nodes_of(*usual));
+    }
+  }
 }

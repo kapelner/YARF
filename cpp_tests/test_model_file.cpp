@@ -31,6 +31,7 @@ yarf::ModelFile example_file() {
   m.y.assign(data.y.data(), data.y.data() + 30);
   m.settings.mtry = 2;
   m.settings.tolerance = 0.125;
+  m.settings.missing_by_quantile = true;
   m.seed = -5;
   m.tree_seeds = {1, (std::int64_t{1} << 53) - 1};
   m.bootstrap_indices = {{0, 29}, {5}};
@@ -56,7 +57,7 @@ std::vector<unsigned char> with_checksum(std::vector<unsigned char> bytes) {
 TEST_CASE("a model file gives back what was written") {
   const yarf::ModelFile m = example_file();
   const std::vector<unsigned char> bytes = yarf::write_model(m);
-  CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "YARFMOD1");
+  CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "YARFMOD2");
   const yarf::ModelFile back = yarf::read_model(bytes.data(), bytes.size());
   CHECK(yarf::write_model(back) == bytes);
   REQUIRE(back.X.size() == 3);
@@ -67,6 +68,7 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.y == m.y);
   CHECK(back.settings.mtry == 2);
   CHECK(back.settings.tolerance == 0.125);
+  CHECK(back.settings.missing_by_quantile);
   CHECK(back.seed == -5);
   CHECK(back.tree_seeds == m.tree_seeds);
   CHECK(back.bootstrap_indices == m.bootstrap_indices);

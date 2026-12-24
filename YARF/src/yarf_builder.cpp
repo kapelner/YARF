@@ -152,6 +152,7 @@ struct Split {
   bool on_missing = false;
   bool missing_right = false;
   int num_left = 0;  // how many of the sorted, present observations go left
+  int num_missing = 0;
   double left_cost = 0;
   double right_cost = 0;
 };
@@ -285,9 +286,13 @@ class TreeBuilder {
     if (hooks_.cost_single_node != nullptr) {
       call_hook("cost_single_node_calc_script", hooks_.cost_single_node, node, node.node_cost);
     } else {
-      const std::vector<double> ys = ys_of(node.own_indices);
-      node.node_cost = data_.is_a_regression ? sum_sq_err(ys) : gini(ys);
+      node.node_cost = default_cost(node.own_indices);
     }
+  }
+
+  double default_cost(const std::vector<int>& rows) const {
+    const std::vector<double> ys = ys_of(rows);
+    return data_.is_a_regression ? sum_sq_err(ys) : gini(ys);
   }
 
   void after_birth(Node& node) {
@@ -352,7 +357,7 @@ class TreeBuilder {
   }
 
   // must all splits be listed, instead of only keeping the best one?
-  bool uses_candidates() const { return hooks_.choose_split != nullptr; }
+  bool uses_candidates() const { return hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr; }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -396,6 +401,12 @@ class TreeBuilder {
     const Contender* winner = by_scores_ ? choose(node, best) : nullptr;
     if (best.attribute < 0) {
       return false;
+    }
+    if (by_scores_) {
+      best.num_missing = static_cast<int>(winner->sorted.missing.size());
+    }
+    if (best.num_missing == 0) {
+      best.missing_right = side_without_missing(best.num_left, node.nodeSize(), best.missing_right);
     }
     std::unique_ptr<Node> &left = found.left, &right = found.right;
     if (by_scores_) {
@@ -447,6 +458,9 @@ class TreeBuilder {
     sources_.clear();
     num_sorted_ = 0;
     if (default_costs_) {
+      if (hooks_.choose_split == nullptr && !(node.node_cost > 0)) {
+        return false;  // no split can be better
+      }
       prepare(node);
     }
     if (sorted_.size() < features.size()) {
@@ -463,6 +477,11 @@ class TreeBuilder {
       return false;
     }
     found.rule = candidates_[k];
+    Candidate& rule = found.rule;
+    if (sorted_[sources_[k].sorted].missing.empty()) {
+      const int side = hooks_.missing_direction != nullptr ? missing_direction(node, rule.feature, rule.value) : 0;
+      rule.missing_right = side != 0 ? side > 0 : side_without_missing(rule.num_left, node.nodeSize(), rule.missing_right);
+    }
     // The daughters are made (again), so that their costs are exact and what a custom cost function writes to them is kept
     found.left = make_daughter(node);
     found.right = make_daughter(node);
@@ -501,8 +520,12 @@ class TreeBuilder {
       }
       c.value = value;
       const int num_left = num_at_or_below(j, value);
+      const int side = num_missing > 0 && hooks_.missing_direction != nullptr ? missing_direction(node, j, value) : 0;
       for (int direction = 0; direction < (num_missing > 0 ? 2 : 1); direction++) {
         c.missing_right = direction == 0 ? first_direction : !first_direction;
+        if (side != 0 && c.missing_right != (side > 0)) {
+          continue;
+        }
         add_candidate(node, c, num_left);
       }
     }
@@ -512,6 +535,22 @@ class TreeBuilder {
       add_candidate(node, c, m);
     }
     std::swap(sorted_[num_sorted_++], current_);
+  }
+
+  // -1: left, 1: right, 0: undecided
+  int missing_direction(Node& node, int j, double value) {
+    int side = 0;
+    call_hook("missing_direction_script", hooks_.missing_direction, node, j, value, side);
+    if (side < -1 || side > 1) {
+      throw std::runtime_error("the custom function of missing_direction_script returned " + std::to_string(side) +
+                               ", which is none of -1 (left), 1 (right) and 0 (undecided)");
+    }
+    return side;
+  }
+
+  // Do missing values go right in a split of a feature that has none in the node? `drawn`: a side drawn at random before
+  bool side_without_missing(int num_left, int num, bool drawn) {
+    return settings_.missing_by_quantile ? tree_.rng.rand() * num >= num_left : drawn;
   }
 
   // unless a daughter would be empty
@@ -552,7 +591,33 @@ class TreeBuilder {
       }
       return k;
     }
-    return -1;
+    // The first one with the lowest cost. The default costs of regressions are rounded, so those within rounding of the lowest are
+    // computed again as the costs of nodes are.
+    const bool rounded = default_costs_ && data_.is_a_regression;
+    double limit = std::numeric_limits<double>::infinity();
+    for (const Candidate& c : candidates_) {
+      limit = std::min(limit, c.cost);
+    }
+    limit += rounded ? 2 * tolerance_ : 0;
+    int best = -1;
+    double lowest = node.node_cost;
+    std::vector<int> left, right;
+    for (int k = 0; k < num; k++) {
+      double cost = candidates_[k].cost;
+      if (!(cost <= limit)) {
+        continue;
+      }
+      if (rounded) {
+        list_rows(k, false, left);
+        list_rows(k, true, right);
+        cost = combine(default_cost(left), default_cost(right), candidates_[k].num_left, candidates_[k].num_right);
+      }
+      if (cost < lowest) {
+        lowest = cost;
+        best = k;
+      }
+    }
+    return best;
   }
 
   const Node* splitting_ = nullptr;  // whose splits are in candidates_
@@ -1087,6 +1152,7 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
       Split split;
       split.attribute = j;
       split.value = value;
+      split.num_missing = num_missing;
       split.num_left = num_at_or_below(j, value);
       for (int direction = 0; direction < (num_missing > 0 ? 2 : 1); direction++) {
         split.missing_right = direction == 0 ? first_direction : !first_direction;
@@ -1100,6 +1166,7 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
     on_missing.on_missing = true;
     on_missing.missing_right = true;
     on_missing.num_left = m;
+    on_missing.num_missing = num_missing;
     try_nodes(node, on_missing, best);
   }
 

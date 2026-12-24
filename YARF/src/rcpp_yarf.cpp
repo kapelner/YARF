@@ -36,7 +36,8 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
-                    bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance) {
+                    bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
+                    bool missing_by_quantile) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -61,6 +62,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.nodesize = nodesize;
   settings.stop_at_convergence = stop_at_convergence;
   settings.tolerance = tolerance;
+  settings.missing_by_quantile = missing_by_quantile;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return ForestPtr(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed)));
@@ -113,6 +115,7 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
       YARF_SET_HOOK(cost_both_children)
       YARF_SET_HOOK(node_assign)
       YARF_SET_HOOK(after_node_birth)
+      YARF_SET_HOOK(missing_direction)
       YARF_SET_HOOK(choose_split)
       YARF_SET_HOOK(aggregation)
       YARF_SET_HOOK(oob_cost)

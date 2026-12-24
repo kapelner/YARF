@@ -49,6 +49,7 @@ YARF_export = function(yarf_mod, file){
 		y_levels = if (yarf_mod$pred_type == "classification") enc2utf8(yarf_mod$y_levels) else character(),
 		mtry = settings$mtry, nodesize = settings$nodesize, 
 		stop_at_convergence = yarf_mod$fit_until_convergence, tolerance = yarf_mod$tolerance,
+		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
 		other_indices = if (is.null(yarf_mod$other_indices)) list() else yarf_mod$other_indices[1 : yarf_mod$num_trees],
@@ -114,6 +115,7 @@ YARF_import = function(file, custom_functions = FALSE){
 		column
 	})
 	yarf_mod$predictors_which_are_factors = names(which(sapply(X, is.factor)))
+	yarf_mod$no_missing_data_split_rule = if (model$missing_by_quantile) "CONDITIONAL_ON_QUANTILE" else "RANDOM"
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance
 	
@@ -137,7 +139,7 @@ YARF_import = function(file, custom_functions = FALSE){
 
 ##private: components of a model that only R needs
 model_file_options = c("allow_missingness_in_y", "num_trees", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
-	"no_missing_data_split_rule", "serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices")
+	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices")
 
 ##private: a vector without missing values as text, "type:value,value,...", and back. No text from a file is ever evaluated.
 option_to_text = function(x){

@@ -44,6 +44,9 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - (Task 2) `test-forest.R` must not change, so the brute force `lowest_cost` stays there and `helper-yarf.R` has a copy, `lowest_split_cost`.
 - (Task 2) `test-r-layer.R` compares the whole generated source of all hooks with a fixture made before there were new ones. It now leaves out the parts of
   the hooks that were added since; the fixture and all other comparisons are as they were.
+- (Task 2, 3) Without `choose_split`, candidates whose default regression costs are within rounding of the lowest are computed again exactly before the first
+  lowest is taken, as `choose()` does in the default path. So hooks that change nothing give the same trees also where splits tie.
+- (Task 3) The format of model files changes a little with each task that adds a setting; the magic `YARFMOD2` stands for the format after Task 9.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -206,16 +209,16 @@ split that was chosen, and sets `send_missing_data_right`. The hook goes before 
 and no missing values in the node, missing goes left with probability `num_left / (num_left + num_right)`, drawn from `tree.rng` once the
 split is chosen. `RANDOM` draws nothing new. The quantile rule alone must not leave the SIMD path.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - a hook returning 1: `send_missing_data_right` is `TRUE` at every split node, on `X_reg` and `X_miss`; returning -1: `FALSE` at every split not on missingness;
   - a hook returning 0: identical forest to one with `choose_split_script = first_lowest` alone, both with `sse_cost`;
   - a hook returning 7: error matching `"missing_direction_script"`;
   - quantile rule: one feature `x = 1 : 100`, `y = as.numeric(x > 75)`, 2,000 trees, `nodesize = 99`, all rows in every tree:
     `mean(!right)` at the root is within 0.03 of 0.75; with `"RANDOM"` within 0.04 of 0.5.
-- [ ] **Step 2:** `TEST hooks-missing`. Expected: FAIL; the quantile test gives about 0.5.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: missing_direction_script; fix: no_missing_data_split_rule is no longer ignored`.
+- [x] **Step 2:** `TEST hooks-missing`. Expected: FAIL; the quantile test gives about 0.5.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: missing_direction_script; fix: no_missing_data_split_rule is no longer ignored`.
 
 ### Task 4: Growth order and convergence
 

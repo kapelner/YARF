@@ -350,6 +350,7 @@ struct Hooks {
   void (*cost_both_children)(Node&, Node&, double& result, std::string& error) = nullptr;
   void (*node_assign)(Node&, double& result, std::string& error) = nullptr;
   void (*after_node_birth)(Node&, std::string& error) = nullptr;
+  void (*missing_direction)(Node&, int j, double split_value, int& result, std::string& error) = nullptr;
   void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
   void (*aggregation)(const double* y_hats, int n, Forest&, double& result, std::string& error) = nullptr;
   void (*oob_cost)(double y_hat, double y, double& result, std::string& error) = nullptr;

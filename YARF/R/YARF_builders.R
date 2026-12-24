@@ -151,6 +151,18 @@
 #' 
 #' 											  \}
 #' 
+#' @param missing_direction_script			A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
+#' 											(from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node has missing values in the feature, and otherwise 
+#' 											once, for the split that is made. Whether the value is missing is still tried as a split of its own.
+#' 
+#' 											  int missingDirection(Node& node, int j, double split_value)\{
+#' 
+#' 											    ...
+#' 
+#' 											    return int //-1: left, 1: right, 0: as without this function
+#' 
+#' 											  \}
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -252,6 +264,7 @@ YARF = function(
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
 		choose_split_script = NULL,
+		missing_direction_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
@@ -289,6 +302,7 @@ YARF = function(
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
 		choose_split_script = choose_split_script,
+		missing_direction_script = missing_direction_script,
 		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts,
 		use_missing_data = use_missing_data,
@@ -355,6 +369,7 @@ prepare_YARF = function(
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
 		choose_split_script = NULL,
+		missing_direction_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
@@ -392,6 +407,7 @@ prepare_YARF = function(
 	assertCharacter(after_node_birth_function_script, null.ok = TRUE)
 	assertCharacter(aggregation_script, null.ok = TRUE)
 	assertCharacter(choose_split_script, null.ok = TRUE)
+	assertCharacter(missing_direction_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
@@ -437,6 +453,7 @@ prepare_YARF = function(
 		node_assign = node_assign_script,
 		after_node_birth = after_node_birth_function_script,
 		choose_split = choose_split_script,
+		missing_direction = missing_direction_script,
 		oob_cost = oob_cost_calculation_script,
 		aggregation = aggregation_script
 	))
@@ -645,6 +662,7 @@ prepare_YARF = function(
 		after_node_birth_function_script = custom_functions$after_node_birth,
 		aggregation_script = custom_functions$aggregation,
 		choose_split_script = custom_functions$choose_split,
+		missing_direction_script = custom_functions$missing_direction,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

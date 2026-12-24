@@ -29,6 +29,8 @@ struct Settings {
   int nodesize = 1;
   bool stop_at_convergence = false;
   double tolerance = 0.01;
+  // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
+  bool missing_by_quantile = false;
 };
 
 // The place of each value among the distinct values of its feature. Sorting the observations of a node is then sorting small
