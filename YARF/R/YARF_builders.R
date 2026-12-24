@@ -128,6 +128,18 @@
 #' 
 #' 											  \}
 #' 
+#' @param aggregation_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions of the trees
+#' 											for one observation (see below), also for the out-of-bag results and costs. It can be changed later by 
+#' 											\code{\link{YARF_set_aggregation_method}}. The default is \code{NULL} for the average in regression and the modal class in classification.
+#' 
+#' 											  double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
+#' 
+#' 											    ...
+#' 
+#' 											    return double //the prediction of the forest
+#' 
+#' 											  \}
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -228,6 +240,7 @@ YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = TRUE,
@@ -263,6 +276,7 @@ YARF = function(
 		cost_both_children_calc_script = cost_both_children_calc_script,
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
+		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts,
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
@@ -327,6 +341,7 @@ prepare_YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = TRUE,
@@ -361,6 +376,7 @@ prepare_YARF = function(
 	assertCharacter(cost_both_children_calc_script, null.ok = TRUE)
 	assertCharacter(node_assign_script, null.ok = TRUE)
 	assertCharacter(after_node_birth_function_script, null.ok = TRUE)
+	assertCharacter(aggregation_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
@@ -405,7 +421,8 @@ prepare_YARF = function(
 		cost_both_children = cost_both_children_calc_script,
 		node_assign = node_assign_script,
 		after_node_birth = after_node_birth_function_script,
-		oob_cost = oob_cost_calculation_script
+		oob_cost = oob_cost_calculation_script,
+		aggregation = aggregation_script
 	))
 	if (debug_log){
 		warning("'debug_log' is ignored since YARF 2.0.")
@@ -610,6 +627,7 @@ prepare_YARF = function(
 		cost_both_children_calc_script = custom_functions$cost_both_children,
 		node_assign_script = custom_functions$node_assign,
 		after_node_birth_function_script = custom_functions$after_node_birth,
+		aggregation_script = custom_functions$aggregation,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

@@ -99,7 +99,7 @@ The R-to-C++ move did most of this task: the hash of `YARF.h` in the generated s
 - Adapters choose between signatures with
   `auto f = [&](auto&&... a) -> decltype(%s::fun(a...)) { return %s::fun(a...); }; if constexpr (std::is_invocable_v<decltype(f), ...>)`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```r
 test_that("every argument reaches the wrappers", {
@@ -121,10 +121,10 @@ test_that("an aggregation given at the start is used and copied", {
   `YARFCART()` builds one tree, so it lacks these, and later `convergence_script`, `prepare_tree_script` and `trees_per_round`: add them there. Add a test that one file with a helper `double h()`, given to
   `node_assign_script` and `make_node_to_leaf_script`, compiles.
 
-- [ ] **Step 2:** `TEST hooks-plumbing`. Expected: FAIL, no `aggregation_script`.
-- [ ] **Step 3:** Implement. `yarf_duplicate()` passes it to `YARF()` instead of setting it afterwards.
-- [ ] **Step 4:** `TEST .` and `scripts/test.sh`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: aggregation_script is an argument of YARF()`.
+- [x] **Step 2:** `TEST hooks-plumbing`. Expected: FAIL, no `aggregation_script`.
+- [x] **Step 3:** Implement. `yarf_duplicate()` passes it to `YARF()` instead of setting it afterwards.
+- [x] **Step 4:** `TEST .` and `scripts/test.sh`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: aggregation_script is an argument of YARF()`.
 
 ### Task 2: The candidate path and `choose_split_script`
 

@@ -29,10 +29,10 @@
 #'   \code{print_at_leaf_script} \tab \code{std::string printAtLeaf(Node& node)}
 #' }
 #' Most are arguments of \code{\link{YARF}}, \code{\link{YARFBAG}} and \code{\link{YARFCART}}. The others belong to the functions that
-#' use them: \code{aggregation_script} to \code{\link{YARF_set_aggregation_method}}, \code{prune_if_script} to
+#' use them: \code{prune_if_script} to
 #' \code{\link{prune_YARF_model}}, \code{prox_single_node_calc_script} to \code{\link{proximity_info}} and the two
 #' \code{print_at_} scripts to \code{\link{illustrate_trees}}. \code{\link{YARF_update_with_oob_results}} takes an
-#' \code{oob_cost_calculation_script} too.
+#' \code{oob_cost_calculation_script} too, and \code{\link{YARF_set_aggregation_method}} an \code{aggregation_script}.
 #'
 #' Functions that return a vector may also return an Eigen vector. The code in \code{shared_scripts} can be used by all of them.
 #'

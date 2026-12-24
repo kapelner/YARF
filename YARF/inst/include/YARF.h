@@ -306,6 +306,10 @@ struct Hooks {
   void (*print_at_leaf)(Node&, std::string& result, std::string& error) = nullptr;
 };
 
+// for the static_assert of an adapter whose user function has none of the signatures that it may have
+template <class>
+inline constexpr bool no_valid_signature = false;
+
 template <class Function>
 void guard(std::string& error, Function f) noexcept {
   try {

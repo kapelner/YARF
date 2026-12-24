@@ -4,6 +4,7 @@
 #' trying random subsets of variables at each split. Here, all splits are considered. You can also think about
 #' this as model averaging many CART trees built from bootstrap samples (or specific samples you choose).
 #' 
+#' @inheritParams YARF
 #' @param X 								The data frame of training data
 #' @param y 								The vector of training responses
 #' @param Xy 								The data frame of training data where the last column is responses
@@ -185,10 +186,12 @@ YARFBAG = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = TRUE,
 		replace_missing_data_with_x_j_bar = FALSE,
+		no_missing_data_split_rule = "RANDOM",
 		#other arguments
 		serialize = FALSE,
 		seed = NULL,
@@ -220,10 +223,12 @@ YARFBAG = function(
 		cost_both_children_calc_script = cost_both_children_calc_script,
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
+		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
+		no_missing_data_split_rule = no_missing_data_split_rule,
 		#other arguments
 		serialize = serialize,
 		seed = seed,
