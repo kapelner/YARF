@@ -32,6 +32,8 @@ yarf::ModelFile example_file() {
   m.settings.mtry = 2;
   m.settings.tolerance = 0.125;
   m.settings.missing_by_quantile = true;
+  m.settings.max_leaves = 9;
+  m.weights.assign(30, 0.5);
   m.seed = -5;
   m.tree_seeds = {1, (std::int64_t{1} << 53) - 1};
   m.bootstrap_indices = {{0, 29}, {5}};
@@ -69,6 +71,8 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.settings.mtry == 2);
   CHECK(back.settings.tolerance == 0.125);
   CHECK(back.settings.missing_by_quantile);
+  CHECK(back.settings.max_leaves == 9);
+  CHECK(back.weights == m.weights);
   CHECK(back.seed == -5);
   CHECK(back.tree_seeds == m.tree_seeds);
   CHECK(back.bootstrap_indices == m.bootstrap_indices);
@@ -113,7 +117,8 @@ TEST_CASE("a file with a right checksum and wrong content does no harm") {
            +[](yarf::ModelFile& m) { m.X[2].values[0] = 3; }, +[](yarf::ModelFile& m) { m.bootstrap_indices[0][0] = 30; },
            +[](yarf::ModelFile& m) { m.bootstrap_indices.pop_back(); }, +[](yarf::ModelFile& m) { m.other_indices = {{1}}; },
            +[](yarf::ModelFile& m) { m.settings.mtry = 0; }, +[](yarf::ModelFile& m) { m.y_levels = {"a"}; },
-           +[](yarf::ModelFile& m) { m.X.clear(); }}) {
+           +[](yarf::ModelFile& m) { m.X.clear(); }, +[](yarf::ModelFile& m) { m.weights.pop_back(); },
+           +[](yarf::ModelFile& m) { m.weights[3] = -1; }, +[](yarf::ModelFile& m) { m.settings.max_leaves = -1; }}) {
     yarf::ModelFile m = example_file();
     damage(m);
     const std::vector<unsigned char> wrong = yarf::write_model(m);

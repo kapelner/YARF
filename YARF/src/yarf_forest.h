@@ -66,6 +66,13 @@ bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings,
 // the default costs, predictions and aggregations
 double sum_sq_err(const std::vector<double>& ys);
 double gini(const std::vector<double>& ys);
+// the same with a weight for each value
+double weighted_sum_sq_err(const std::vector<double>& ys, const std::vector<double>& weights);
+double weighted_gini(const std::vector<double>& ys, const std::vector<double>& weights);
+double weighted_mean(const std::vector<double>& ys, const std::vector<double>& weights);
+std::vector<double> weighted_modes_of(const std::vector<double>& values, const std::vector<double>& weights);
+// throws unless they are finite, not negative and not all 0, one for each of n rows. `whose`: for the message
+void check_weights(const std::vector<double>& weights, int n, const std::string& whose);
 double commons_mean(const double* values, int n);
 std::vector<double> modes_of(const std::vector<double>& values);  // the most frequent values, ascending
 double random_mode(const std::vector<double>& values, Random& rng);

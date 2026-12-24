@@ -82,6 +82,81 @@ double random_mode(const std::vector<double>& values, Random& rng) {
   return modes.empty() ? MISSING : modes[rng.rand_int(static_cast<int>(modes.size()))];
 }
 
+namespace {
+
+// the total weight of each value, in ascending order
+std::map<double, double> weights_of_values(const std::vector<double>& values, const std::vector<double>& weights) {
+  std::map<double, double> totals;
+  for (std::size_t i = 0; i < values.size(); i++) {
+    totals[is_missing(values[i]) ? 0 : values[i]] += weights[i];  // as class_of() does
+  }
+  return totals;
+}
+
+double total_of(const std::vector<double>& values) {
+  double sum = 0;
+  for (double value : values) {
+    sum += value;
+  }
+  return sum;
+}
+
+}  // namespace
+
+double weighted_mean(const std::vector<double>& ys, const std::vector<double>& weights) {
+  double sum = 0;
+  for (std::size_t i = 0; i < ys.size(); i++) {
+    sum += weights[i] * ys[i];
+  }
+  return sum / total_of(weights);
+}
+
+double weighted_sum_sq_err(const std::vector<double>& ys, const std::vector<double>& weights) {
+  const double mean = weighted_mean(ys, weights);
+  double sse = 0;
+  for (std::size_t i = 0; i < ys.size(); i++) {
+    sse += weights[i] * ((ys[i] - mean) * (ys[i] - mean));
+  }
+  return sse;
+}
+
+double weighted_gini(const std::vector<double>& ys, const std::vector<double>& weights) {
+  const double total = total_of(weights);
+  double sum = 0;
+  for (const auto& of_class : weights_of_values(ys, weights)) {
+    sum += of_class.second * (total - of_class.second);
+  }
+  return sum / (total * total);
+}
+
+std::vector<double> weighted_modes_of(const std::vector<double>& values, const std::vector<double>& weights) {
+  const std::map<double, double> totals = weights_of_values(values, weights);
+  double largest = 0;
+  for (const auto& of_value : totals) {
+    largest = std::max(largest, of_value.second);
+  }
+  std::vector<double> modes;
+  for (const auto& of_value : totals) {
+    if (of_value.second == largest) {
+      modes.push_back(of_value.first);
+    }
+  }
+  return modes;
+}
+
+void check_weights(const std::vector<double>& weights, int n, const std::string& whose) {
+  bool any = false;
+  for (double weight : weights) {
+    if (!std::isfinite(weight) || weight < 0) {
+      throw std::invalid_argument(whose + " must be finite numbers and not negative");
+    }
+    any = any || weight > 0;
+  }
+  if (weights.size() != static_cast<std::size_t>(n) || !any) {
+    throw std::invalid_argument(whose + " must be a number for each row of the training data, not all 0");
+  }
+}
+
 void FeatureRanks::compute(const TrainingData& data) {
   features_.resize(data.p);
   std::vector<std::pair<double, int>> sorted;
@@ -167,11 +242,12 @@ class TreeBuilder {
  public:
   TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
               const std::atomic<bool>& stop)
-      : tree_(tree), data_(*tree.data), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
+      : tree_(tree), data_(*tree.data), y_(tree.data->y.data()), weights_(tree.row_weights()),
+        regression_(tree.data->is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
         by_scores_(default_costs_ && hooks.split_vals == nullptr && !uses_candidates()) {
-    if (default_costs_ && !data_.is_a_regression) {
-      for (Eigen::Index i = 0; i < data_.y.size(); i++) {
+    if (default_costs_ && !regression_) {
+      for (Eigen::Index i = 0; i < data_.n; i++) {
         num_classes_ = std::max(num_classes_, class_of(static_cast<int>(i)) + 1);
       }
       left_counts_.resize(num_classes_);
@@ -184,6 +260,10 @@ class TreeBuilder {
     tree_.root = adopt(std::unique_ptr<Node>(new Node()));
     tree_.root->tree = &tree_;
     tree_.root->own_indices = tree_.bootstrap_indices;
+    if (weights_ != nullptr && !any_weight(tree_.bootstrap_indices)) {
+      throw std::runtime_error("the sample of tree " + std::to_string(tree_.tree_num + 1) +
+                               " has no observation with a positive weight. Other bootstrap_indices are needed.");
+    }
     compute_cost(*tree_.root);
     after_birth(*tree_.root);
     tree_.num_leaves = 1;
@@ -262,7 +342,7 @@ class TreeBuilder {
       call_hook("split_priority_script", hooks_.split_priority, node, split, priority);
       return priority;
     }
-    return (node.node_cost - split.cost) * (data_.is_a_regression ? 1 : node.nodeSize());
+    return (node.node_cost - split.cost) * (regression_ ? 1 : weight_of(node.own_indices));
   }
 
   void make_leaf(Node& node) {
@@ -272,6 +352,9 @@ class TreeBuilder {
 
   Tree& tree_;
   const TrainingData& data_;
+  const double* const y_;                   // the responses
+  const std::vector<double>* const weights_;  // nullptr: none
+  const bool regression_;
   const FeatureRanks& ranks_;
   const Settings& settings_;
   const Hooks& hooks_;
@@ -331,6 +414,12 @@ class TreeBuilder {
   int num_sorted_ = 0;
   // the default costs of the daughters if missing values go left [0] or right [1], for each number of present observations on the left
   std::vector<double> left_costs_[2], right_costs_[2];
+  std::vector<double> left_sizes_[2], right_sizes_[2];  // the total weights, or the numbers of observations
+  // with weights: those of the node, in its order; how many of the present observations up to each one have a positive weight
+  std::vector<double> node_weights_;
+  std::vector<int> num_weighted_;
+  int num_weighted_missing_ = 0;
+  std::vector<double> class_weights_;
 
   Node* adopt(std::unique_ptr<Node> node) {
     node->id = static_cast<int>(tree_.nodes.size());
@@ -341,7 +430,7 @@ class TreeBuilder {
   std::vector<double> ys_of(const std::vector<int>& rows) const {
     std::vector<double> ys(rows.size());
     for (std::size_t i = 0; i < rows.size(); i++) {
-      ys[i] = data_.y[rows[i]];
+      ys[i] = y_[rows[i]];
     }
     return ys;
   }
@@ -356,7 +445,28 @@ class TreeBuilder {
 
   double default_cost(const std::vector<int>& rows) const {
     const std::vector<double> ys = ys_of(rows);
-    return data_.is_a_regression ? sum_sq_err(ys) : gini(ys);
+    if (weights_ != nullptr) {
+      const std::vector<double> weights = weights_of(rows);
+      return regression_ ? weighted_sum_sq_err(ys, weights) : weighted_gini(ys, weights);
+    }
+    return regression_ ? sum_sq_err(ys) : gini(ys);
+  }
+
+  std::vector<double> weights_of(const std::vector<int>& rows) const {
+    std::vector<double> weights(rows.size());
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      weights[i] = (*weights_)[rows[i]];
+    }
+    return weights;
+  }
+
+  // the total weight, or the number if there are no weights
+  double weight_of(const std::vector<int>& rows) const {
+    return weights_ == nullptr ? static_cast<double>(rows.size()) : total_of(weights_of(rows));
+  }
+
+  bool any_weight(const std::vector<int>& rows) const {
+    return std::any_of(rows.begin(), rows.end(), [this](int row) { return (*weights_)[row] > 0; });
   }
 
   void after_birth(Node& node) {
@@ -373,7 +483,15 @@ class TreeBuilder {
       return;
     }
     const std::vector<double> ys = ys_of(node.own_indices);
-    if (data_.is_a_regression) {
+    if (weights_ != nullptr) {
+      const std::vector<double> weights = weights_of(node.own_indices);
+      if (regression_) {
+        node.y_pred = weighted_mean(ys, weights);
+      } else {
+        const std::vector<double> modes = weighted_modes_of(ys, weights);
+        node.y_pred = modes[tree_.rng.rand_int(static_cast<int>(modes.size()))];
+      }
+    } else if (regression_) {
       double sum = 0;
       for (double y : ys) {
         sum += y;
@@ -421,7 +539,7 @@ class TreeBuilder {
   }
 
   // must all splits be listed, instead of only keeping the best one?
-  bool uses_candidates() const { return hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr; }
+  bool uses_candidates() const { return hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -440,7 +558,7 @@ class TreeBuilder {
     }
     const std::vector<int> features = features_to_try(node);
     const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
-    if (default_costs_ && data_.is_a_regression && hooks_.choose_split == nullptr && all_equal(node)) {
+    if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
       return false;
     }
     if (uses_candidates()) {
@@ -565,12 +683,15 @@ class TreeBuilder {
     const int m = current_.size();
     const int num_missing = static_cast<int>(current_.missing.size());
     const std::vector<double> values = split_values(node, j);
+    if (weights_ != nullptr) {
+      count_weighted(node);
+    }
     if (default_costs_) {
       for (int right = 0; right < 2; right++) {
         if (num_missing == 0 && (right == 1) != first_direction) {
           continue;  // it would be the same
         }
-        if (data_.is_a_regression) {
+        if (regression_) {
           sum_regression(right == 1);
         } else {
           sum_classification(right == 1);
@@ -602,6 +723,19 @@ class TreeBuilder {
     std::swap(sorted_[num_sorted_++], current_);
   }
 
+  void count_weighted(const Node& node) {
+    const std::vector<int>& rows = node.own_indices;
+    const auto has_weight = [&](int position) { return (*weights_)[rows[position]] > 0 ? 1 : 0; };
+    num_weighted_.assign(1, 0);
+    for (int i = 0; i < current_.size(); i++) {
+      num_weighted_.push_back(num_weighted_.back() + has_weight(current_.position(i)));
+    }
+    num_weighted_missing_ = 0;
+    for (int position : current_.missing) {
+      num_weighted_missing_ += has_weight(position);
+    }
+  }
+
   // -1: left, 1: right, 0: undecided
   int missing_direction(Node& node, int j, double value) {
     int side = 0;
@@ -626,10 +760,17 @@ class TreeBuilder {
     if (c.num_left == 0 || c.num_right == 0) {
       return;
     }
+    if (weights_ != nullptr) {
+      const int left = num_weighted_[num_left] + (c.missing_right ? 0 : num_weighted_missing_);
+      if (left == 0 || left == num_weighted_.back() + num_weighted_missing_) {
+        return;  // all weights are 0 on one side
+      }
+    }
     if (default_costs_) {
-      c.left_cost = left_costs_[c.missing_right][num_left];
-      c.right_cost = right_costs_[c.missing_right][num_left];
-      c.cost = combine(c.left_cost, c.right_cost, c.num_left, c.num_right);
+      const bool right = c.missing_right;
+      c.left_cost = left_costs_[right][num_left];
+      c.right_cost = right_costs_[right][num_left];
+      c.cost = combine(c.left_cost, c.right_cost, left_sizes_[right][num_left], right_sizes_[right][num_left]);
     } else {
       Split split;
       split.missing_right = c.missing_right;
@@ -656,14 +797,14 @@ class TreeBuilder {
       }
       return k;
     }
-    // The first one with the lowest cost. The default costs of regressions are rounded, so those within rounding of the lowest are
-    // computed again as the costs of nodes are.
-    const bool rounded = default_costs_ && data_.is_a_regression;
+    // The first one with the lowest cost. The default costs are rounded, except those of classifications without weights, so those
+    // within rounding of the lowest are computed again as the costs of nodes are.
+    const bool rounded = default_costs_ && (regression_ || weights_ != nullptr);
     double limit = std::numeric_limits<double>::infinity();
     for (const Candidate& c : candidates_) {
       limit = std::min(limit, c.cost);
     }
-    limit += rounded ? 2 * tolerance_ : 0;
+    limit += !rounded ? 0 : regression_ ? 2 * tolerance_ : 1e-12;
     int best = -1;
     double lowest = node.node_cost;
     std::vector<int> left, right;
@@ -675,7 +816,7 @@ class TreeBuilder {
       if (rounded) {
         list_rows(k, false, left);
         list_rows(k, true, right);
-        cost = combine(default_cost(left), default_cost(right), candidates_[k].num_left, candidates_[k].num_right);
+        cost = combine(default_cost(left), default_cost(right), weight_of(left), weight_of(right));
       }
       if (cost < lowest) {
         lowest = cost;
@@ -718,16 +859,19 @@ class TreeBuilder {
   void sum_regression(bool missing_right) {
     const int m = current_.size();
     std::vector<double> &lefts = left_costs_[missing_right], &rights = right_costs_[missing_right];
-    lefts.resize(m + 1);
-    rights.resize(m + 1);
+    std::vector<double> &left_sizes = left_sizes_[missing_right], &right_sizes = right_sizes_[missing_right];
+    for (std::vector<double>* values : {&lefts, &rights, &left_sizes, &right_sizes}) {
+      values->resize(m + 1);
+    }
     const auto sse = [](double n, double sum, double sum_sq) { return n > 0 ? std::max(0.0, sum_sq - sum * sum / n) : 0; };
     const auto run = [&](bool left) {  // the right one backwards, so that small daughters have small rounding errors
       double n = 0, sum = 0, sum_sq = 0;
       const auto add = [&](int position) {
         const double y = node_centered_ys_[position];
-        n += 1;
-        sum += y;
-        sum_sq += y * y;
+        const double weight = weights_ == nullptr ? 1 : node_weights_[position];
+        n += weight;
+        sum += weight * y;
+        sum_sq += weight * (y * y);
       };
       if (missing_right != left) {
         for (int position : current_.missing) {
@@ -736,6 +880,7 @@ class TreeBuilder {
       }
       for (int i = 0; i <= m; i++) {
         (left ? lefts[i] : rights[m - i]) = sse(n, sum, sum_sq);
+        (left ? left_sizes[i] : right_sizes[m - i]) = n;
         if (i < m) {
           add(current_.position(left ? i : m - 1 - i));
         }
@@ -749,15 +894,19 @@ class TreeBuilder {
   void sum_classification(bool missing_right) {
     const int m = current_.size();
     std::vector<double> &lefts = left_costs_[missing_right], &rights = right_costs_[missing_right];
-    lefts.resize(m + 1);
-    rights.resize(m + 1);
+    std::vector<double> &left_sizes = left_sizes_[missing_right], &right_sizes = right_sizes_[missing_right];
+    for (std::vector<double>* values : {&lefts, &rights, &left_sizes, &right_sizes}) {
+      values->resize(m + 1);
+    }
     const auto run = [&](bool left) {
-      std::vector<std::int64_t>& counts = left ? left_counts_ : right_counts_;
-      std::fill(counts.begin(), counts.end(), 0);
-      std::int64_t n = 0, sum_sq = 0;
+      class_weights_.assign(num_classes_, 0);
+      double n = 0, sum_sq = 0;  // exact without weights: they are whole numbers
       const auto add = [&](int position) {
-        sum_sq += 2 * counts[node_classes_[position]]++ + 1;
-        n++;
+        const double weight = weights_ == nullptr ? 1 : node_weights_[position];
+        double& of_class = class_weights_[node_classes_[position]];
+        sum_sq += weight * (2 * of_class + weight);
+        of_class += weight;
+        n += weight;
       };
       if (missing_right != left) {
         for (int position : current_.missing) {
@@ -765,8 +914,8 @@ class TreeBuilder {
         }
       }
       for (int i = 0; i <= m; i++) {
-        const double size = static_cast<double>(n);
-        (left ? lefts[i] : rights[m - i]) = n > 0 ? (size * size - static_cast<double>(sum_sq)) / (size * size) : 0;
+        (left ? lefts[i] : rights[m - i]) = n > 0 ? std::max(0.0, (n * n - sum_sq) / (n * n)) : 0;
+        (left ? left_sizes[i] : right_sizes[m - i]) = n;
         if (i < m) {
           add(current_.position(left ? i : m - 1 - i));
         }
@@ -778,7 +927,7 @@ class TreeBuilder {
 
   // The cost of a split: the total over the observations for regression, the mean for classification
   double combine(double left_cost, double right_cost, double n_left, double n_right) const {
-    return data_.is_a_regression ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / (n_left + n_right);
+    return regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / (n_left + n_right);
   }
 
   // the values that are tried for the sorted feature
@@ -786,6 +935,18 @@ class TreeBuilder {
     std::vector<double> values;
     if (hooks_.split_vals != nullptr) {
       call_hook("split_vals_script", hooks_.split_vals, node, j, values);
+      return values;
+    }
+    if (weights_ != nullptr) {  // observations with weight 0 must not matter, so the values are between others
+      int last = -1;
+      for (int i = 0; i < current_.size(); i++) {
+        if ((*weights_)[node.own_indices[current_.position(i)]] > 0) {
+          if (last >= 0 && current_.rank(last) != current_.rank(i)) {
+            values.push_back((ranks_.value(j, current_.rank(last)) + ranks_.value(j, current_.rank(i))) / 2);
+          }
+          last = i;
+        }
+      }
       return values;
     }
     for (int i = 0; i + 1 < current_.size(); i++) {
@@ -828,13 +989,19 @@ class TreeBuilder {
       call_hook("cost_both_children_calc_script", hooks_.cost_both_children, left, right, cost);
       return cost;
     }
-    return combine(left.node_cost, right.node_cost, left.nodeSize(), right.nodeSize());
+    return combine(left.node_cost, right.node_cost, weight_of(left.own_indices), weight_of(right.own_indices));
   }
 
   bool all_equal(const Node& node) const {
-    const double first = data_.y[node.own_indices[0]];
-    for (int row : node.own_indices) {
-      if (data_.y[row] != first) {
+    const std::vector<int>& rows = node.own_indices;
+    if (weights_ != nullptr) {
+      const auto has_weight = [this](int row) { return (*weights_)[row] > 0; };
+      const double y = y_[*std::find_if(rows.begin(), rows.end(), has_weight)];
+      return std::all_of(rows.begin(), rows.end(), [&](int row) { return !has_weight(row) || y_[row] == y; });
+    }
+    const double first = y_[rows[0]];
+    for (int row : rows) {
+      if (y_[row] != first) {
         return false;
       }
     }
@@ -871,7 +1038,10 @@ class TreeBuilder {
     const std::size_t n = rows.size();
     num_contenders_ = 0;
     lowest_ = std::numeric_limits<double>::infinity();
-    if (!data_.is_a_regression) {
+    if (weights_ != nullptr) {
+      node_weights_ = weights_of(rows);
+    }
+    if (!regression_) {
       node_classes_.resize(n);
       std::fill(node_counts_.begin(), node_counts_.end(), 0);
       for (std::size_t i = 0; i < n; i++) {
@@ -891,20 +1061,22 @@ class TreeBuilder {
     node_centered_ys_.resize(n);
     double sum = 0, largest = 0;
     for (std::size_t i = 0; i < n; i++) {
-      node_ys_[i] = data_.y[rows[i]];
-      sum += node_ys_[i];
+      node_ys_[i] = y_[rows[i]];
+      sum += weights_ == nullptr ? node_ys_[i] : node_weights_[i] * node_ys_[i];
       largest = std::max(largest, std::abs(node_ys_[i]));
     }
-    const double mean = sum / static_cast<double>(n);
+    const double total = weights_ == nullptr ? static_cast<double>(n) : total_of(node_weights_);
+    const double mean = sum / total;
     double sum_sq = 0;
     for (std::size_t i = 0; i < n; i++) {
       node_centered_ys_[i] = node_ys_[i] - mean;
-      sum_sq += node_centered_ys_[i] * node_centered_ys_[i];
+      const double square = node_centered_ys_[i] * node_centered_ys_[i];
+      sum_sq += weights_ == nullptr ? square : node_weights_[i] * square;
     }
     // the score is the cost less the sum of all squares
     const double size = static_cast<double>(n);
     const double mean_error = size * 4e-16 * largest;
-    tolerance_ = 1e-13 * size * sum_sq + size * mean_error * mean_error;
+    tolerance_ = 1e-13 * size * sum_sq + total * mean_error * mean_error;
     to_beat_ = node.node_cost - sum_sq;
   }
 
@@ -948,7 +1120,7 @@ class TreeBuilder {
   }
 
   int class_of(int row) const {
-    const double y = data_.y[row];
+    const double y = y_[row];
     return is_missing(y) ? 0 : static_cast<int>(y);
   }
 
@@ -972,7 +1144,7 @@ class TreeBuilder {
     for (int direction = 0; direction < num_directions; direction++) {
       const bool missing_right = direction == 0 ? first_direction : !first_direction;
       scores_[direction].resize(m);
-      const double low = data_.is_a_regression ? score_regression(direction, missing_right, m, num_missing, count)
+      const double low = regression_ ? score_regression(direction, missing_right, m, num_missing, count)
                                                : score_classification(direction, missing_right, m, num_missing, count);
       lowest = std::min(lowest, low);
     }
@@ -1000,7 +1172,7 @@ class TreeBuilder {
     const auto add = [&](int direction, int i, int num_left, int at) {
       const bool missing_right = i < 0 || (direction == 0 ? first_direction : !first_direction);
       NearLowest c{scores_[direction][at], i, num_left, missing_right, 0, 0};
-      if (!data_.is_a_regression) {
+      if (!regression_) {
         c.left_sq = left_sq_[direction][num_left - 1];
         c.right_sq = right_sq_[direction][num_left - 1];
       }
@@ -1132,7 +1304,7 @@ class TreeBuilder {
       }
       const SortedFeature& sorted = contender.sorted;
       const int num_missing = static_cast<int>(sorted.missing.size());
-      if (data_.is_a_regression) {
+      if (regression_) {
         ys_.clear();
         for (std::uint64_t key : sorted.present) {
           ys_.push_back(node_ys_[key & 0xFFFFFFFFu]);
@@ -1147,14 +1319,14 @@ class TreeBuilder {
         }
         const double n_left = c.num_left + (c.missing_right ? 0 : num_missing), n_right = n - n_left;
         double left_cost, right_cost;
-        if (data_.is_a_regression) {
+        if (regression_) {
           exact_sses(c.num_left, sorted.size(), num_missing, c.missing_right, left_cost, right_cost);
         } else {
 left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
           right_cost = (n_right * n_right - c.right_sq) / (n_right * n_right);
         }
         // the total over the observations for regression, the mean for classification
-        const double cost = data_.is_a_regression ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
+        const double cost = regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;

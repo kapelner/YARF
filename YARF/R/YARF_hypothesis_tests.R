@@ -149,6 +149,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		split_priority_script = yarf_mod$split_priority_script,
 		convergence_script = yarf_mod$convergence_script,
 		max_leaves = yarf_mod$max_leaves,
+		weights = yarf_mod$weights,
 		shared_scripts = yarf_mod$shared_scripts, 
 		use_missing_data = yarf_mod$use_missing_data,
 		replace_missing_data_with_x_j_bar = yarf_mod$replace_missing_data_with_x_j_bar,

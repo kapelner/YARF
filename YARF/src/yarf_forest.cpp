@@ -3,6 +3,7 @@
 #include "yarf_bytes.h"
 
 #include <chrono>
+#include <numeric>
 #include <set>
 
 namespace yarf {
@@ -55,7 +56,12 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
   forest_.num_trees = static_cast<int>(bootstrap_indices.size());
   const TrainingData& d = forest_.data;
   std::vector<double> ys(d.y.data(), d.y.data() + d.y.size());
-  forest_.data.null_model_cost = d.is_a_regression ? sum_sq_err(ys) : gini(ys);
+  if (d.weights.empty()) {
+    forest_.data.null_model_cost = d.is_a_regression ? sum_sq_err(ys) : gini(ys);
+  } else {
+    check_weights(d.weights, d.n, "the weights");
+    forest_.data.null_model_cost = d.is_a_regression ? weighted_sum_sq_err(ys, d.weights) : weighted_gini(ys, d.weights);
+  }
   for (int t = 0; t < forest_.num_trees; t++) {
     std::unique_ptr<Tree> tree(new Tree());
     tree->tree_num = t;
@@ -382,6 +388,7 @@ double ForestModel::oob_aggregate(int i, const Hooks& hooks, Random& rng) {
 
 double ForestModel::current_oob_cost(const Hooks& hooks) {
   Random rng(static_cast<std::int64_t>(oob_costs_by_iteration_.size()));  // for ties between classes
+  const std::vector<double>& weights = forest_.data.weights;
   double cost = 0;
   for (int i = 0; i < n(); i++) {
     if (oob_counts_[i] == 0) {
@@ -394,15 +401,18 @@ double ForestModel::current_oob_cost(const Hooks& hooks) {
       call_hook("oob_cost_calculation_script", hooks.oob_cost, y_hat, y, c);
       cost += c;
     } else if (forest_.data.is_a_regression) {
-      cost += (y - y_hat) * (y - y_hat);
+      cost += (weights.empty() ? 1 : weights[i]) * ((y - y_hat) * (y - y_hat));
     } else {
-      cost += y != y_hat ? 1 : 0;
+      cost += y == y_hat ? 0 : weights.empty() ? 1 : weights[i];
     }
   }
   if (hooks.oob_cost != nullptr) {
     return cost;
   }
-  return cost / (forest_.data.is_a_regression ? forest_.data.null_model_cost : n());
+  if (forest_.data.is_a_regression) {
+    return cost / forest_.data.null_model_cost;
+  }
+  return cost / (weights.empty() ? n() : std::accumulate(weights.begin(), weights.end(), 0.0));
 }
 
 // The custom function, or from the first increase of the cost on: is the interval of the mean change +- its standard error within the tolerance?
@@ -720,6 +730,15 @@ void ForestModel::prune(int t) {
       double y_pred = MISSING;
       call_hook("node_assign_script", hooks.node_assign, node, y_pred);
       node.y_pred = y_pred;
+    } else if (tree.row_weights() != nullptr) {
+      const VectorXd ys = node.node_ys(), w = node.weights();
+      const std::vector<double> values(ys.data(), ys.data() + ys.size()), weights(w.data(), w.data() + w.size());
+      if (forest_.data.is_a_regression) {
+        node.y_pred = weighted_mean(values, weights);
+      } else {
+        const std::vector<double> modes = weighted_modes_of(values, weights);
+        node.y_pred = modes[tree.rng.rand_int(static_cast<int>(modes.size()))];
+      }
     } else {
       const VectorXd ys = node.node_ys();
       node.y_pred = forest_.data.is_a_regression

@@ -49,6 +49,10 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - (Task 3) The format of model files changes a little with each task that adds a setting; the magic `YARFMOD2` stands for the format after Task 9.
 - (Task 4) With `max_leaves` alone, the priority is the decrease in the cost of the tree. The costs of a classification are means over the observations of a
   node, so its decrease is multiplied by their number; otherwise tiny impure nodes would come first.
+- (Task 5) Split values are midpoints between observations with positive weights, so that rows with weight 0 change no prediction. A tree whose sample
+  has no positive weight is an error, as is a tree without observations.
+- (Task 5) A custom out-of-bag cost is not weighted: the function decides (from Task 7 on it can read `data.weights[row]`). The errors of the single classes
+  next to the confusion matrix belong to its counts; the overall one in the corner is the weighted `misclassification_error`.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -261,17 +265,17 @@ Weighted SSE is around the weighted mean. Gini uses sums of weights in place of 
 total weight. A leaf's class is the one with the largest total weight. `null_model_cost`, the default out-of-bag cost, and in R `L1/L2_err_oob`,
 `pseudo_rsq_oob`, `rmse_oob`, `mae_oob` and `misclassification_error` are weighted; the confusion matrix stays in counts.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - integer weights equal repeated rows: `w = rep(1 : 3, length.out = n)`, `mtry = "all"`, `nodesize = 1`, one feature. The tree on
     rows `1 : n` with `weights = w` has the same split values and predictions (`expect_equal`) as the tree on `rep(1 : n, w)`; for `y_reg` and `y_cls`;
   - `weights = rep(1, n)`: same splits and predictions as none (one feature, `expect_equal`);
   - rows with weight 0 do not change predictions: compare with leaving them out of `bootstrap_indices`; no leaf has total weight 0;
   - `node.weights()` in `assignYhatToNode` gives `weighted.mean(y_reg[idx], w[idx])`;
   - `weights` with an `NA`, a negative number, the wrong length, or all zero: an error naming `weights`.
-- [ ] **Step 2:** `TEST hooks-weights`. Expected: FAIL, unused argument `weights`.
-- [ ] **Step 3:** Implement on the candidate path. The kernels do not change.
-- [ ] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: observation weights`.
+- [x] **Step 2:** `TEST hooks-weights`. Expected: FAIL, unused argument `weights`.
+- [x] **Step 3:** Implement on the candidate path. The kernels do not change.
+- [x] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: observation weights`.
 
 ### Task 6: Honest estimation
 

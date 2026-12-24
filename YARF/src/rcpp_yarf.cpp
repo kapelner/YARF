@@ -37,7 +37,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves) {
+                    bool missing_by_quantile, int max_leaves, std::vector<double> weights) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -47,6 +47,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   data.Xother = copy_matrix(Xother);
   data.feature_names = feature_names;
   data.other_data_names = other_data_names;
+  data.weights = weights;
   if (y.size() != X.nrow() || Xother.nrow() != X.nrow()) {
     Rcpp::stop("X, y and Xother must have the same number of observations");
   }

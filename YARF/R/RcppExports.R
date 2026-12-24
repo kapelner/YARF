@@ -61,8 +61,8 @@ cpp_rank_interactions <- function(counts, p, without_self) {
     .Call(`_YARF_cpp_rank_interactions`, counts, p, without_self)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, weights) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, weights)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {

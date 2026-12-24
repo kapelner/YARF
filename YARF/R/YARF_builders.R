@@ -189,6 +189,10 @@
 #' 
 #' 											  \}
 #' 
+#' @param weights							A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
+#' 											total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
+#' 											bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -292,6 +296,7 @@ YARF = function(
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
+		weights = NULL,
 		convergence_script = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
@@ -333,6 +338,7 @@ YARF = function(
 		choose_split_script = choose_split_script,
 		split_priority_script = split_priority_script,
 		max_leaves = max_leaves,
+		weights = weights,
 		convergence_script = convergence_script,
 		missing_direction_script = missing_direction_script,
 		aggregation_script = aggregation_script,
@@ -403,6 +409,7 @@ prepare_YARF = function(
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
+		weights = NULL,
 		convergence_script = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
@@ -567,6 +574,14 @@ prepare_YARF = function(
 	}
 	
 	
+	if (!is.null(weights)){
+		assertNumeric(weights, lower = 0, finite = TRUE, any.missing = FALSE, len = n)
+		weights = as.numeric(weights)
+		if (all(weights == 0)){
+			stop("The 'weights' must not all be zero.")
+		}
+	}
+	
 	#now take a look at the "other" data
 	if (!is.null(Xother)){
 		if (!is.data.frame(Xother)){
@@ -709,6 +724,7 @@ prepare_YARF = function(
 		split_priority_script = custom_functions$split_priority,
 		convergence_script = custom_functions$converged,
 		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
+		weights = weights,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

@@ -132,7 +132,8 @@ struct TrainingData {
   MatrixXd Xother;  // n x 0 if no Xother was given
   std::vector<std::string> feature_names;
   std::vector<std::string> other_data_names;
-  double null_model_cost = 0;  // the default cost of a node with all observations
+  std::vector<double> weights;  // of the observations; empty: all count the same
+  double null_model_cost = 0;   // the default cost of a node with all observations
 };
 
 struct Node;
@@ -143,11 +144,17 @@ struct Tree {
   std::vector<int> bootstrap_indices;  // rows of the training data, from 0
   std::vector<int> other_indices;      // the user's other_indices; empty if there are none
   std::vector<char> is_oob;            // for each row: out of bag?
+  std::vector<double> weights;         // of all rows of the training data in this tree; empty: those of the training data
   Random rng;                          // the tree's own generator: use this one for random custom functions
   Node* root = nullptr;
   int num_leaves = 0;  // so far, while the tree grows: nodes that are not split yet count
   std::atomic<bool> completed{false};
   std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
+
+  // the weights of all rows of the training data in this tree; nullptr if all count the same
+  const std::vector<double>* row_weights() const {
+    return !weights.empty() ? &weights : !data->weights.empty() ? &data->weights : nullptr;
+  }
 };
 
 struct Node {
@@ -197,6 +204,15 @@ struct Node {
   VectorXd node_ys() const {
     std::vector<int> gathered;
     return take(tree->data->y.data(), rows(gathered));
+  }
+  // the weights of the observations, in the order of node_ys(); 1 if there are none
+  VectorXd weights() const {
+    const std::vector<double>* of_rows = tree->row_weights();
+    if (of_rows == nullptr) {
+      return VectorXd::Ones(nodeSize());
+    }
+    std::vector<int> gathered;
+    return take(of_rows->data(), rows(gathered));
   }
   double y_mean() const { return node_ys().mean(); }
   double y_quantile(double p) const { return percentile(node_ys(), p); }  // p in (0, 100]

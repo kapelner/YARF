@@ -143,3 +143,43 @@ TEST_CASE("a hook ends the building of trees") {
   CHECK(model.converged());
   CHECK(model.progress() == 3);
 }
+
+TEST_CASE("whole weights are repeated rows") {
+  for (int num_classes : {0, 3}) {
+    TrainingData data = example_data(80, 1, num_classes);
+    std::vector<int> once, repeated;
+    for (int i = 0; i < data.n; i++) {
+      once.push_back(i);
+      repeated.insert(repeated.end(), i % 3, i);  // some never
+    }
+    Settings settings;
+    ForestModel usual(data, settings, {repeated}, {}, {7}, 1);
+    for (int i = 0; i < data.n; i++) {
+      data.weights.push_back(i % 3);
+    }
+    ForestModel weighted(data, settings, {once}, {}, {7}, 1);
+    for (ForestModel* model : {&usual, &weighted}) {
+      model->build(1);
+      model->wait(no_poll);
+    }
+    REQUIRE(usual.tree(0).nodes.size() == weighted.tree(0).nodes.size());
+    const std::vector<double> a = usual.predict(data.X.data(), data.n, 1, no_poll), b = weighted.predict(data.X.data(), data.n, 1, no_poll);
+    for (int i = 0; i < data.n; i++) {
+      CHECK(a[i] == Catch::Approx(b[i]));
+    }
+    CHECK(weighted.tree(0).root->weights().sum() == 79);
+    CHECK(usual.tree(0).root->weights() == VectorXd::Ones(79));
+  }
+}
+
+TEST_CASE("wrong weights are refused") {
+  TrainingData data = example_data(10, 1);
+  for (const std::vector<double>& weights : {std::vector<double>(9, 1.0), std::vector<double>(10, 0.0), std::vector<double>(10, MISSING), std::vector<double>(10, -1.0)}) {
+    data.weights = weights;
+    CHECK_THROWS_WITH(ForestModel(data, Settings(), {{1, 2, 3}}, {}, {1}, 1), ContainsSubstring("weights"));
+  }
+  data.weights = {0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+  ForestModel model(data, Settings(), {{1, 2, 3}}, {}, {1}, 1);
+  model.build(1);
+  CHECK_THROWS_WITH(model.wait(no_poll), ContainsSubstring("positive weight"));
+}

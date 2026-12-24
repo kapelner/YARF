@@ -5,7 +5,8 @@
 
 namespace yarf {
 
-// How good the out-of-bag predictions are. What does not belong to the kind of model is empty or MISSING.
+// How good the out-of-bag predictions are. With weights of the observations, the errors are weighted, except those of single classes and
+// custom costs. What does not belong to the kind of model is empty or MISSING.
 struct OobSummary {
   int num_missing = 0;        // rows without an out-of-bag prediction; everything below leaves them out
   std::vector<double> y_hat;  // of the rows asked for; NaN: missing

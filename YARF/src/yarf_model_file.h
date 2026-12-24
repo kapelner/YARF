@@ -14,6 +14,7 @@ struct ModelFile {
   // The training data. A column that is no factor but has levels is ordered: the trees split on the numbers of its levels.
   std::vector<DataColumn> X, Xother;
   std::vector<double> y;              // of a classification: the number of the class, 1, 2, ...
+  std::vector<double> weights;        // of the observations; empty: none
   std::vector<std::string> y_levels;  // the classes; empty: a regression
   Settings settings;
   std::int64_t seed = 0;
