@@ -155,6 +155,8 @@ struct Tree {
   std::vector<int> bootstrap_indices;  // rows of the training data, from 0
   std::vector<int> other_indices;      // the user's other_indices; empty if there are none
   std::vector<char> is_oob;            // for each row: out of bag?
+  std::vector<double> y;               // the responses of all rows of the training data in this tree; empty: those of the training data
+  bool is_a_regression = true;         // are the responses numbers, not classes 1, 2, ...? As in the training data unless changed
   std::vector<double> weights;         // of all rows of the training data in this tree; empty: those of the training data
   Random rng;                          // the tree's own generator: use this one for random custom functions
   Node* root = nullptr;
@@ -162,6 +164,10 @@ struct Tree {
   std::atomic<bool> completed{false};
   std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
 
+  // --- internal ---
+  double null_model_cost = 0;         // as that of the training data, for the responses and weights of the tree
+  std::vector<double> fitted_values;  // see Forest::fitted()
+  const double* responses() const { return y.empty() ? data->y.data() : y.data(); }
   // the weights of all rows of the training data in this tree; nullptr if all count the same
   const std::vector<double>* row_weights() const {
     return !weights.empty() ? &weights : !data->weights.empty() ? &data->weights : nullptr;
@@ -214,9 +220,9 @@ struct Node {
     return all;
   }
 
-  VectorXd node_ys() const {
+  VectorXd node_ys() const {  // those of the tree, if prepareTree() has changed them
     std::vector<int> gathered;
-    return take(tree->data->y.data(), rows(gathered));
+    return take(tree->responses(), rows(gathered));
   }
   // the weights of the observations, in the order of node_ys(); 1 if there are none
   VectorXd weights() const {
@@ -276,14 +282,14 @@ struct Node {
   int otherSize() const {
     return static_cast<int>(left == nullptr ? own_other_indices.size() : other_node_indices().size());
   }
-  VectorXd other_ys() const { return take(tree->data->y.data(), other_node_indices()); }
+  VectorXd other_ys() const { return take(tree->responses(), other_node_indices()); }
   MatrixXd other_Xs() const { return take_rows(tree->data->X, other_node_indices()); }             // otherSize() x p
   MatrixXd other_X_others() const { return take_rows(tree->data->Xother, other_node_indices()); }  // otherSize() x ncol(Xother)
 
   // --- the node in its tree ---
 
   double cost() const { return node_cost; }
-  double parentCost() const { return parent == nullptr ? tree->data->null_model_cost : parent->node_cost; }
+  double parentCost() const { return parent == nullptr ? tree->null_model_cost : parent->node_cost; }
   const TrainingData& data() const { return *tree->data; }
   Random& rng() const { return tree->rng; }
 
@@ -393,6 +399,23 @@ struct Forest {
   TrainingData data;
   int num_trees = 0;
   std::vector<std::unique_ptr<Tree>> trees;
+
+  // What tree t (from 0) predicts for all rows of the training data: the k-th number of its predictions. Computed once for each tree,
+  // but only if there is a prepareTree(). The tree must be completed.
+  VectorXd fitted(int t, int k = 0) const {
+    if (t < 0 || t >= num_trees || !trees[t]->completed.load(std::memory_order_acquire)) {
+      throw std::out_of_range("fitted: there is no completed tree " + std::to_string(t));
+    }
+    const std::vector<double>& values = trees[t]->fitted_values;
+    const std::size_t n = static_cast<std::size_t>(data.n);
+    if (values.empty()) {
+      throw std::logic_error("fitted: this needs a prepare_tree_script");
+    }
+    if (k < 0 || static_cast<std::size_t>(k) >= values.size() / n) {
+      throw std::out_of_range("fitted: the trees do not predict a number " + std::to_string(k));
+    }
+    return Eigen::Map<const VectorXd>(values.data() + static_cast<std::size_t>(k) * n, data.n);
+  }
 };
 
 // The observation that is predicted, for aggregateYhatsIntoOneYhat()
@@ -430,6 +453,7 @@ struct Query {
 // Eigen object crosses either, because its memory layout depends on compiler flags such as -march=native.
 
 struct Hooks {
+  void (*prepare_tree)(Tree&, Forest&, std::string& error) = nullptr;
   void (*mtry)(Node&, std::vector<int>& result, std::string& error) = nullptr;
   void (*split_vals)(Node&, int j, std::vector<double>& result, std::string& error) = nullptr;
   void (*make_node_to_leaf)(Node&, bool& result, std::string& error) = nullptr;

@@ -78,6 +78,26 @@ void above_value(const double* rows, int p, int num_rows, const CustomSplit& spl
   }
 }
 
+void residuals(Tree& tree, Forest& forest, std::string& error) {
+  guard(error, [&] {
+    const int first = tree.tree_num / 5 * 5;
+    VectorXd r = forest.data.y;
+    for (int t = 0; t < forest.num_trees; t++) {
+      if (forest.trees[t]->completed != (t < first)) {
+        throw std::runtime_error("wrong trees are completed");
+      }
+      if (t < first) {
+        r -= 0.1 * forest.fitted(t);
+      }
+    }
+    tree.y.assign(r.data(), r.data() + r.size());
+    tree.weights.assign(r.size(), 1);
+    tree.bootstrap_indices.push_back(0);
+  });
+}
+void fails_later(Tree& tree, Forest&, std::string& error) { error = tree.tree_num == 11 ? "as expected" : ""; }
+void nothing(Tree&, Forest&, std::string&) {}
+
 void always_right(Node&, int, double, int& result, std::string&) { result = 1; }
 void undecided(Node&, int, double, int& result, std::string&) { result = 0; }
 
@@ -326,4 +346,62 @@ TEST_CASE("custom splits are made, walked, counted, saved and refitted") {
 
   CHECK_THROWS_WITH(hooked_forest(data, 2, 1, [](Hooks& h) { h.split_candidates = &halves; }), ContainsSubstring("together"));
   CHECK_THROWS_WITH(hooked_forest(data, 2, 1, [](Hooks& h) { h.split_candidates = &beyond; h.split_direction = &above_value; }), ContainsSubstring("feature 9"));
+}
+
+TEST_CASE("trees in rounds see the trees before their round, on any number of threads") {
+  const TrainingData data = with_missing(example_data(100, 3));
+  Settings settings;
+  settings.trees_per_round = 5;
+  const std::vector<std::vector<int>> samples(23, {1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 4, 6, 7, 9, 10, 11, 12, 14, 15});
+  std::vector<std::int64_t> seeds;
+  for (int t = 0; t < 23; t++) {
+    seeds.push_back(t);
+  }
+  const auto build = [&](int threads, void (*hook)(Tree&, Forest&, std::string&)) {
+    std::unique_ptr<ForestModel> model(new ForestModel(data, settings, samples, {}, seeds, 1));
+    model->set_hooks([&](Hooks& h) { h.prepare_tree = hook; });
+    model->build(threads);
+    model->wait(no_poll);
+    return model;
+  };
+  const auto one = build(1, &residuals);
+  for (int i = 0; i < 20; i++) {
+    CHECK(nodes_of(*build(4, &residuals)) == nodes_of(*one));
+  }
+  CHECK(one->tree(3).bootstrap_indices.size() == 20);
+  CHECK(!one->tree(3).is_oob[0]);
+  // a refit begins with the samples that were given
+  const auto again = one->refit(Refit(), 2, no_poll);
+  CHECK(again->tree(3).bootstrap_indices.size() == 20);
+  CHECK(nodes_of(*again) == nodes_of(*one));
+  // the changes are saved with the trees
+  const std::vector<unsigned char> bytes = one->serialize();
+  ForestModel back(data, settings, samples, {}, seeds, 1);
+  back.set_hooks([](Hooks& h) { h.prepare_tree = &residuals; });
+  back.deserialize(bytes.data(), bytes.size());
+  CHECK(back.tree(22).y == one->tree(22).y);
+  CHECK(back.tree(22).fitted_values == one->tree(22).fitted_values);
+  CHECK(back.tree(22).root->node_ys() == one->tree(22).root->node_ys());
+  CHECK(back.serialize() == bytes);
+  CHECK(nodes_of(*back.refit(Refit(), 2, no_poll)) == nodes_of(*one));
+  for (int threads : {1, 4}) {
+    CHECK_THROWS_WITH(build(threads, &fails_later), ContainsSubstring("as expected"));
+  }
+}
+
+TEST_CASE("building in rounds can be stopped and dropped at any moment") {
+  const TrainingData data = example_data(50, 2);
+  for (int i = 0; i < 60; i++) {
+    Settings settings;
+    settings.trees_per_round = i % 4 + 1;
+    ForestModel model(data, settings, std::vector<std::vector<int>>(20000, {1, 2, 3, 4, 5, 6, 7, 8}), {}, std::vector<std::int64_t>(20000, 1), 1);
+    model.set_hooks([](Hooks& h) { h.prepare_tree = &nothing; });
+    model.build(4);
+    std::this_thread::sleep_for(std::chrono::microseconds(100 * i));
+    if (i % 2 == 0) {
+      model.stop_building();
+      model.wait(no_poll);
+      CHECK(model.stopped());
+    }
+  }
 }

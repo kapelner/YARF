@@ -51,6 +51,7 @@ YARF_export = function(yarf_mod, file){
 		stop_at_convergence = yarf_mod$fit_until_convergence, tolerance = yarf_mod$tolerance,
 		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
+		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
 		weights = as.numeric(yarf_mod$weights),
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
@@ -121,6 +122,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod$no_missing_data_split_rule = if (model$missing_by_quantile) "CONDITIONAL_ON_QUANTILE" else "RANDOM"
 	yarf_mod["weights"] = list(if (length(model$weights) > 0) model$weights)
 	yarf_mod["output_names"] = list(if (length(model$output_names) > 0) model$output_names)
+	yarf_mod["trees_per_round"] = list(if ("prepare_tree" %in% model$hooks) model$trees_per_round)
 	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance

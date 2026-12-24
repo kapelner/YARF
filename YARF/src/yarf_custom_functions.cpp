@@ -8,6 +8,9 @@ namespace yarf {
 
 const std::vector<CustomFunctionSpec>& custom_function_specs() {
   static const std::vector<CustomFunctionSpec> specs = {
+      {"prepare_tree", "prepare_tree_script", "prepareTree",
+       "yarf::Tree& tree, yarf::Forest& forest",
+       "%s::prepareTree(tree, forest);"},
       {"mtry", "mtry_script", "tryVars",
        "yarf::Node& node, std::vector<int>& result",
        "yarf::copy_result(%s::tryVars(node), result);"},
@@ -204,7 +207,7 @@ std::string custom_functions_source(const std::vector<CustomScript>& scripts, co
   return source +
          "using Eigen::MatrixXd; using Eigen::VectorXd;\n"
          "using yarf::Candidate; using yarf::Candidates; using yarf::CustomSplit; "
-         "using yarf::Query; using yarf::TrainingData;\n"
+         "using yarf::Query; using yarf::TrainingData; using yarf::Tree;\n"
          "using yarf::Forest; using yarf::Node; using yarf::is_missing; using yarf::median; using yarf::percentile;\n" +
          shared + code + "#line 1 \"YARF\"\n" + hooks;
 }

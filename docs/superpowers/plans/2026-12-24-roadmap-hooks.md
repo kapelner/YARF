@@ -61,6 +61,7 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - (Task 7) The adapters of `node_assign`, `aggregation` and `oob_cost` changed, so `test-r-layer.R` leaves out their text too. C++ tests with such hooks have the new
   signatures.
 - (Task 8) Nodes in R (`YARFNode`) have the components `custom_features` and `custom_values` only if they have a custom split, so other nodes are as before.
+- (Task 9) `node.parentCost()` of the root of a tree with other responses or weights is the cost for those, so that such trees equal those of a model that has them.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -399,7 +400,7 @@ One thread calls `prepareTree` for all trees of a round, in order, after the rou
 The others wait on a condition variable that `stop_` and errors also wake. Afterwards indices are checked as in the constructor, and
 `is_oob` is computed again. `yarf_mod$bootstrap_indices` stays what the user gave; R code that needs out-of-bag rows asks `cpp_forest_is_oob`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - boosting: `tree.y` is `y` minus 0.1 times the sum of `fitted(s)` over the trees before, and the aggregation is 0.1 times the sum. With all rows in every tree,
     one feature and 30 trees, predictions equal a loop in R over `fit(X, residuals, num_trees = 1)` (`expect_equal`), and the training error falls each round;
   - 1 and 4 cores: identical trees with `trees_per_round` 1 and 5;
@@ -410,10 +411,10 @@ The others wait on a condition variable that `stop_` and errors also wake. After
   - `YARF_stop()` in the middle of a round, 4 cores, 100,000 trees: `building` becomes `FALSE` within 5 seconds and `predict()` works;
     an error thrown in `prepareTree` reaches R;
   - `trees_per_round` without `prepare_tree_script`: an error naming both.
-- [ ] **Step 2:** `TEST hooks-rounds`. Expected: FAIL, unused argument.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** `TEST .`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: prepare_tree_script for trees that depend on earlier ones`.
+- [x] **Step 2:** `TEST hooks-rounds`. Expected: FAIL, unused argument.
+- [x] **Step 3:** Implement.
+- [x] **Step 4:** `TEST .`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: prepare_tree_script for trees that depend on earlier ones`.
 
 ### Task 10: Together, speed and documentation
 

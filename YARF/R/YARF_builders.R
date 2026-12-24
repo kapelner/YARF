@@ -231,6 +231,19 @@
 #' 
 #' 											  \}
 #' 
+#' @param prepare_tree_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that is called for each tree before it is built and may set its responses (\code{tree.y}), weights 
+#' 											(\code{tree.weights}), observations (\code{tree.bootstrap_indices}) and other observations (\code{tree.other_indices}). It can use the trees of the rounds before,
+#' 											which makes boosting and adaptive sampling possible. The default is \code{NULL}: the trees do not depend on each other.
+#' 
+#' 											  void prepareTree(Tree& tree, Forest& yarf)\{ //yarf.fitted(t) has the predictions of tree t for the training data
+#' 
+#' 											    ...
+#' 
+#' 											  \}
+#' 
+#' @param trees_per_round					Only with a \code{prepare_tree_script}: how many trees are prepared together, when all trees before them are completed. They are built at the same time, on
+#' 											several cores, and cannot use each other. The default is \code{NULL} for 1. If the trees do not use earlier ones, \code{num_trees} is fastest.
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -339,6 +352,8 @@ YARF = function(
 		split_priority_script = NULL,
 		max_leaves = NULL,
 		weights = NULL,
+		prepare_tree_script = NULL,
+		trees_per_round = NULL,
 		convergence_script = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
@@ -385,6 +400,8 @@ YARF = function(
 		split_priority_script = split_priority_script,
 		max_leaves = max_leaves,
 		weights = weights,
+		prepare_tree_script = prepare_tree_script,
+		trees_per_round = trees_per_round,
 		convergence_script = convergence_script,
 		missing_direction_script = missing_direction_script,
 		aggregation_script = aggregation_script,
@@ -464,6 +481,8 @@ prepare_YARF = function(
 		split_priority_script = NULL,
 		max_leaves = NULL,
 		weights = NULL,
+		prepare_tree_script = NULL,
+		trees_per_round = NULL,
 		convergence_script = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
@@ -509,8 +528,10 @@ prepare_YARF = function(
 	assertCharacter(leaf_predict_script, null.ok = TRUE)
 	assertCharacter(split_direction_script, null.ok = TRUE)
 	assertCharacter(split_candidates_script, null.ok = TRUE)
+	assertCharacter(prepare_tree_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
+	assertCount(trees_per_round, positive = TRUE, null.ok = TRUE)
 	assertCharacter(output_names, any.missing = FALSE, unique = TRUE, min.len = 1, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
@@ -527,6 +548,12 @@ prepare_YARF = function(
 	
 	if (is.null(split_candidates_script) != is.null(split_direction_script)){
 		stop("'split_candidates_script' and 'split_direction_script' are needed together.")
+	}
+	if (is.null(prepare_tree_script) && !is.null(trees_per_round)){
+		stop("'trees_per_round' has no effect without 'prepare_tree_script'.")
+	}
+	if (!is.null(prepare_tree_script) && is.null(trees_per_round)){
+		trees_per_round = 1
 	}
 	if (!is.null(convergence_script) && !fit_until_convergence){
 		stop("'convergence_script' has no effect without 'fit_until_convergence = TRUE'.")
@@ -568,6 +595,7 @@ prepare_YARF = function(
 		leaf_predict = leaf_predict_script,
 		split_direction = split_direction_script,
 		split_candidates = split_candidates_script,
+		prepare_tree = prepare_tree_script,
 		oob_cost = oob_cost_calculation_script,
 		aggregation = aggregation_script
 	))
@@ -796,6 +824,8 @@ prepare_YARF = function(
 		output_names = output_names,
 		split_direction_script = custom_functions$split_direction,
 		split_candidates_script = custom_functions$split_candidates,
+		prepare_tree_script = custom_functions$prepare_tree,
+		trees_per_round = if (!is.null(prepare_tree_script)) as.integer(min(trees_per_round, num_trees)),
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

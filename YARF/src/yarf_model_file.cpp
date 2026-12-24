@@ -99,6 +99,7 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<double>(model.settings.tolerance);
   out.put<std::uint8_t>(model.settings.missing_by_quantile ? 1 : 0);
   out.put<std::int32_t>(model.settings.max_leaves);
+  out.put<std::int32_t>(model.settings.trees_per_round);
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -160,11 +161,12 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
   model.settings.tolerance = in.get<double>();
   model.settings.missing_by_quantile = in.get<std::uint8_t>() != 0;
   model.settings.max_leaves = in.get<std::int32_t>();
+  model.settings.trees_per_round = in.get<std::int32_t>();
   if (model.settings.mtry < 0 || model.settings.nodesize < 1) {
     in.damaged("mtry is negative or nodesize is not positive");
   }
-  if (model.settings.max_leaves < 0) {
-    in.damaged("the limit on the leaves is negative");
+  if (model.settings.max_leaves < 0 || model.settings.trees_per_round < 1) {
+    in.damaged("the limit on the leaves is negative or a round has no trees");
   }
   model.weights = in.get_all<double>();
   if (!model.weights.empty()) {

@@ -243,8 +243,8 @@ class TreeBuilder {
  public:
   TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
               const std::atomic<bool>& stop)
-      : tree_(tree), data_(*tree.data), y_(tree.data->y.data()), weights_(tree.row_weights()),
-        regression_(tree.data->is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
+      : tree_(tree), data_(*tree.data), y_(tree.responses()), weights_(tree.row_weights()),
+        regression_(tree.is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
         by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
         // what a custom cost function sees of the other observations must not change when the side of missing values is drawn

@@ -32,6 +32,7 @@ struct Settings {
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
   bool missing_by_quantile = false;
   int max_leaves = 0;  // of a tree; 0: no limit
+  int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
 // The place of each value among the distinct values of its feature. Sorting the observations of a node is then sorting small
@@ -223,6 +224,18 @@ class ForestModel {
   Hooks hooks_;
   const std::int64_t seed_;
   const std::vector<std::int64_t> tree_seeds_;
+  // the samples as they were given, of the trees that a hook has prepared, for refits
+  struct Samples {
+    std::vector<int> bootstrap_indices, other_indices;
+  };
+  std::vector<std::unique_ptr<Samples>> given_;  // for each tree; nullptr: not prepared
+
+  // the rounds of trees, if a hook prepares them
+  std::mutex round_mutex_;
+  std::condition_variable round_changed_;
+  int num_rounds_prepared_ = 0;
+  int num_trees_done_ = 0;
+  bool preparing_ = false;
 
   mutable std::mutex mutex_;  // for hooks_, error_ and the threads' last steps
   std::condition_variable finished_;
@@ -250,6 +263,14 @@ class ForestModel {
 
   Hooks hooks() const;
   void run_worker();
+  void stop_all();                                 // the threads stop as soon as they notice
+  bool wait_for_round(int t, const Hooks& hooks);  // false: stopped
+  void prepare_tree(Tree& tree, const Hooks& hooks);
+  void tree_done();
+  void check_samples(Tree& tree);  // and set is_oob
+  double null_model_cost(const Tree& tree) const;
+  void compute_fitted(int t, const Hooks& hooks);
+  int num_outputs_of(int t, const Hooks& hooks) const;
   void tree_completed();
   double current_oob_cost(const Hooks& hooks);
   void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);

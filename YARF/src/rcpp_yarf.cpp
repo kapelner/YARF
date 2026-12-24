@@ -39,7 +39,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves, std::vector<double> weights) {
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -72,6 +72,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.tolerance = tolerance;
   settings.missing_by_quantile = missing_by_quantile;
   settings.max_leaves = max_leaves;
+  settings.trees_per_round = trees_per_round;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return ForestPtr(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed)));
@@ -117,6 +118,7 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
     hooks.name = reinterpret_cast<decltype(hooks.name)>(f); \
     continue;               \
   }
+      YARF_SET_HOOK(prepare_tree)
       YARF_SET_HOOK(mtry)
       YARF_SET_HOOK(split_vals)
       YARF_SET_HOOK(make_node_to_leaf)
@@ -294,6 +296,13 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
       Rcpp::_["split_on_missing"] = split_on_missing, Rcpp::_["send_missing_data_right"] = send_missing_data_right,
       Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size,
       Rcpp::_["custom_features"] = custom_features, Rcpp::_["custom_values"] = custom_values);
+}
+
+// for each training observation, is it out of bag for tree t (from 0)?
+// [[Rcpp::export(rng = false)]]
+Rcpp::LogicalVector cpp_forest_is_oob(SEXP forest, int t) {
+  const std::vector<char>& is_oob = get(forest).tree(t).is_oob;
+  return Rcpp::LogicalVector(is_oob.begin(), is_oob.end());
 }
 
 // the training observations (from 1) in a node

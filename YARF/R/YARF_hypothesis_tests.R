@@ -154,6 +154,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		output_names = yarf_mod$output_names,
 		split_direction_script = yarf_mod$split_direction_script,
 		split_candidates_script = yarf_mod$split_candidates_script,
+		prepare_tree_script = yarf_mod$prepare_tree_script,
+		trees_per_round = yarf_mod$trees_per_round,
 		shared_scripts = yarf_mod$shared_scripts, 
 		use_missing_data = yarf_mod$use_missing_data,
 		replace_missing_data_with_x_j_bar = yarf_mod$replace_missing_data_with_x_j_bar,

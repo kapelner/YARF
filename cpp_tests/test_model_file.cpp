@@ -33,6 +33,7 @@ yarf::ModelFile example_file() {
   m.settings.tolerance = 0.125;
   m.settings.missing_by_quantile = true;
   m.settings.max_leaves = 9;
+  m.settings.trees_per_round = 4;
   m.weights.assign(30, 0.5);
   m.seed = -5;
   m.tree_seeds = {1, (std::int64_t{1} << 53) - 1};
@@ -73,6 +74,7 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.settings.tolerance == 0.125);
   CHECK(back.settings.missing_by_quantile);
   CHECK(back.settings.max_leaves == 9);
+  CHECK(back.settings.trees_per_round == 4);
   CHECK(back.weights == m.weights);
   CHECK(back.seed == -5);
   CHECK(back.tree_seeds == m.tree_seeds);

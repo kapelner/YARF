@@ -32,6 +32,19 @@ void visit_nodes(Node* root, Visit visit) {
   }
 }
 
+int num_blocks(int n) { return (n + BLOCK - 1) / BLOCK; }
+
+// the rows of a block of a column-major matrix, one after the other
+void copy_rows(const double* X, int n, int p, int begin, int end, std::vector<double>& rows) {
+  rows.resize(static_cast<std::size_t>(end - begin) * p);
+  for (int j = 0; j < p; j++) {
+    const double* column = X + static_cast<std::size_t>(j) * n;
+    for (int i = begin; i < end; i++) {
+      rows[static_cast<std::size_t>(i - begin) * p + j] = column[i];
+    }
+  }
+}
+
 }  // namespace
 
 // The mean as Apache Commons Math computes it: with a second pass that corrects the rounding of the first
@@ -67,29 +80,46 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
     tree->tree_num = t;
     tree->data = &forest_.data;
     tree->rng.set_seed(tree_seeds[t]);
-    tree->is_oob.assign(d.n, 1);
+    tree->is_a_regression = d.is_a_regression;
+    tree->null_model_cost = d.null_model_cost;
     tree->bootstrap_indices = std::move(bootstrap_indices[t]);
     if (!other_indices.empty()) {
       tree->other_indices = std::move(other_indices[t]);
     }
-    for (const std::vector<int>* used : {&tree->bootstrap_indices, &tree->other_indices}) {
-      for (int row : *used) {
-        if (row < 0 || row >= d.n) {
-          throw std::out_of_range("the indices of tree " + std::to_string(t + 1) + " are not all in 1, ..., n");
-        }
-        tree->is_oob[row] = 0;
-      }
-    }
-    if (tree->bootstrap_indices.empty()) {
-      throw std::invalid_argument("tree " + std::to_string(t + 1) + " has no observations");
-    }
+    check_samples(*tree);
     forest_.trees.push_back(std::move(tree));
   }
   flat_.resize(forest_.num_trees);
+  given_.resize(forest_.num_trees);
+}
+
+double ForestModel::null_model_cost(const Tree& tree) const {
+  const std::vector<double> ys(tree.responses(), tree.responses() + n());
+  const std::vector<double>* weights = tree.row_weights();
+  if (weights == nullptr) {
+    return tree.is_a_regression ? sum_sq_err(ys) : gini(ys);
+  }
+  return tree.is_a_regression ? weighted_sum_sq_err(ys, *weights) : weighted_gini(ys, *weights);
+}
+
+void ForestModel::check_samples(Tree& tree) {
+  const std::string name = "tree " + std::to_string(tree.tree_num + 1);
+  tree.is_oob.assign(n(), 1);
+  for (const std::vector<int>* used : {&tree.bootstrap_indices, &tree.other_indices}) {
+    for (int row : *used) {
+      if (row < 0 || row >= n()) {
+        throw std::out_of_range("the indices of " + name + " are not all in 1, ..., n");
+      }
+      tree.is_oob[row] = 0;
+    }
+  }
+  if (tree.bootstrap_indices.empty()) {
+    throw std::invalid_argument(name + " has no observations");
+  }
 }
 
 ForestModel::~ForestModel() {
-  stop_ = true;
+  stop_all();
   join();
 }
 
@@ -110,12 +140,13 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
   const std::vector<std::int64_t>& seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
   std::vector<std::vector<int>> samples = change.bootstrap_indices, others;
   bool any_other = false;
-  for (const std::unique_ptr<Tree>& tree : forest_.trees) {
+  for (int t = 0; t < forest_.num_trees; t++) {
+    const Tree& tree = *forest_.trees[t];
     if (change.bootstrap_indices.empty()) {
-      samples.push_back(tree->bootstrap_indices);
+      samples.push_back(given_[t] ? given_[t]->bootstrap_indices : tree.bootstrap_indices);
     }
-    others.push_back(tree->other_indices);
-    any_other = any_other || !tree->other_indices.empty();
+    others.push_back(given_[t] ? given_[t]->other_indices : tree.other_indices);
+    any_other = any_other || !others.back().empty();
   }
   if (samples.size() != forest_.trees.size() || seeds.size() != forest_.trees.size()) {
     throw std::invalid_argument("refit: there must be a sample and a seed for each tree");
@@ -194,24 +225,34 @@ void ForestModel::build(int num_threads) {
 void ForestModel::run_worker() {
   try {
     const Hooks hooks = this->hooks();
+    const bool in_rounds = hooks.prepare_tree != nullptr;
     for (int t = next_tree_++; t < forest_.num_trees && !stop_; t = next_tree_++) {
+      if (in_rounds && !wait_for_round(t, hooks)) {
+        break;
+      }
       if (build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_)) {
         flatten(t);
+        if (in_rounds) {
+          compute_fitted(t, hooks);
+        }
         forest_.trees[t]->completed.store(true, std::memory_order_release);
         tree_completed();
       } else {
         std::vector<std::unique_ptr<Node>>().swap(forest_.trees[t]->nodes);
         forest_.trees[t]->root = nullptr;
       }
+      if (in_rounds) {
+        tree_done();
+      }
     }
   } catch (const std::exception& e) {
-    stop_ = true;
+    stop_all();
     std::lock_guard<std::mutex> lock(mutex_);
     if (error_.empty()) {
       error_ = e.what();
     }
   } catch (...) {
-    stop_ = true;
+    stop_all();
     std::lock_guard<std::mutex> lock(mutex_);
     if (error_.empty()) {
       error_ = "unknown exception";
@@ -223,6 +264,92 @@ void ForestModel::run_worker() {
   }
   num_running_--;
   finished_.notify_all();
+}
+
+void ForestModel::stop_all() {
+  stop_ = true;
+  {
+    std::lock_guard<std::mutex> lock(round_mutex_);  // so that no thread is between looking at stop_ and waiting
+  }
+  round_changed_.notify_all();
+}
+
+// --- Rounds: one thread prepares all trees of a round, in order, once all trees before them are done. So what the hook sees does not
+// depend on the number of threads. ---
+
+bool ForestModel::wait_for_round(int t, const Hooks& hooks) {
+  const int size = std::max(1, settings_.trees_per_round), round = t / size, first = round * size;
+  std::unique_lock<std::mutex> lock(round_mutex_);
+  for (;;) {
+    if (stop_) {
+      return false;
+    }
+    if (num_rounds_prepared_ > round) {
+      return true;
+    }
+    if (!preparing_ && num_rounds_prepared_ == round && num_trees_done_ == first) {
+      preparing_ = true;
+      lock.unlock();
+      for (int s = first; s < std::min(first + size, forest_.num_trees) && !stop_; s++) {
+        prepare_tree(*forest_.trees[s], hooks);  // if it throws, all threads stop
+      }
+      lock.lock();
+      preparing_ = false;
+      num_rounds_prepared_++;
+      round_changed_.notify_all();
+      continue;
+    }
+    round_changed_.wait(lock);
+  }
+}
+
+void ForestModel::tree_done() {
+  std::lock_guard<std::mutex> lock(round_mutex_);
+  num_trees_done_++;
+  round_changed_.notify_all();
+}
+
+void ForestModel::prepare_tree(Tree& tree, const Hooks& hooks) {
+  given_[tree.tree_num].reset(new Samples{tree.bootstrap_indices, tree.other_indices});
+  call_hook("prepare_tree_script", hooks.prepare_tree, tree, forest_);
+  try {
+    check_samples(tree);
+    const std::string of_tree = " of tree " + std::to_string(tree.tree_num + 1);
+    if (!tree.weights.empty()) {
+      check_weights(tree.weights, n(), "the weights" + of_tree);
+    }
+    if (!tree.y.empty() && tree.y.size() != static_cast<std::size_t>(n())) {
+      throw std::invalid_argument("the responses" + of_tree + " must be a number for each row of the training data");
+    }
+    const double* y = tree.responses();
+    const double MAX_CLASS = 1e5;
+    if (!tree.is_a_regression &&
+        !std::all_of(y, y + n(), [&](double value) { return is_missing(value) || (value >= 1 && value <= MAX_CLASS && value == std::floor(value)); })) {
+      throw std::invalid_argument("the responses" + of_tree + " are not classes 1, 2, ..., so is_a_regression must be true");
+    }
+    tree.null_model_cost = null_model_cost(tree);
+  } catch (const std::exception& e) {
+    throw std::runtime_error(std::string("after the custom function of prepare_tree_script: ") + e.what());
+  }
+}
+
+// the predictions of a tree for all rows of the training data
+void ForestModel::compute_fitted(int t, const Hooks& hooks) {
+  const int num_outputs = num_outputs_of(t, hooks);
+  std::vector<double> rows, y_hat(num_outputs), fitted(static_cast<std::size_t>(n()) * num_outputs);
+  std::vector<const Node*> leaves;
+  for (int begin = 0; begin < n(); begin += BLOCK) {
+    const int end = std::min(n(), begin + BLOCK);
+    copy_rows(forest_.data.X.data(), n(), p(), begin, end, rows);
+    leaves_of(t, rows.data(), end - begin, hooks, leaves);
+    for (int i = begin; i < end; i++) {
+      outputs_of(*leaves[i - begin], rows.data() + static_cast<std::size_t>(i - begin) * p(), hooks, num_outputs, y_hat.data());
+      for (int l = 0; l < num_outputs; l++) {
+        fitted[static_cast<std::size_t>(l) * n() + i] = y_hat[l];
+      }
+    }
+  }
+  forest_.trees[t]->fitted_values = std::move(fitted);
 }
 
 void ForestModel::wait(const Poll& poll) {
@@ -249,7 +376,7 @@ void ForestModel::wait(const Poll& poll) {
 
 void ForestModel::stop_building() {
   if (progress() < forest_.num_trees) {
-    stop_ = true;
+    stop_all();
   }
 }
 
@@ -347,7 +474,10 @@ int ForestModel::num_outputs() {
   if (t == forest_.num_trees) {
     return 1;
   }
-  const Hooks hooks = this->hooks();
+  return num_outputs_of(t, hooks());
+}
+
+int ForestModel::num_outputs_of(int t, const Hooks& hooks) const {
   if (hooks.leaf_predict == nullptr) {
     return num_leaf_values_;
   }
@@ -439,7 +569,7 @@ void ForestModel::tree_completed() {
   oob_costs_by_iteration_.push_back(current_oob_cost(hooks));
   if (settings_.stop_at_convergence && has_converged(hooks)) {
     converged_ = true;
-    stop_ = true;
+    stop_all();
   }
 }
 
@@ -637,23 +767,6 @@ void ForestModel::aggregate(const TreesOfRow& of_row, int num_outputs, const dou
     result.push_back(commons_mean(columns.data() + static_cast<std::size_t>(l) * num, num));
   }
 }
-
-namespace {
-
-int num_blocks(int n) { return (n + BLOCK - 1) / BLOCK; }
-
-// the rows of a block of a column-major matrix, one after the other
-void copy_rows(const double* X, int n, int p, int begin, int end, std::vector<double>& rows) {
-  rows.resize(static_cast<std::size_t>(end - begin) * p);
-  for (int j = 0; j < p; j++) {
-    const double* column = X + static_cast<std::size_t>(j) * n;
-    for (int i = begin; i < end; i++) {
-      rows[static_cast<std::size_t>(i - begin) * p + j] = column[i];
-    }
-  }
-}
-
-}  // namespace
 
 // Aggregates block by block, so that the predictions of all trees are only kept for the rows of the current blocks
 std::vector<double> ForestModel::predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll,
@@ -945,7 +1058,7 @@ void ForestModel::prune(int t) {
     } else if (tree.row_weights() != nullptr) {
       const VectorXd ys = node.node_ys(), w = node.weights();
       const std::vector<double> values(ys.data(), ys.data() + ys.size()), weights(w.data(), w.data() + w.size());
-      if (forest_.data.is_a_regression) {
+      if (tree.is_a_regression) {
         node.y_pred = weighted_mean(values, weights);
       } else {
         const std::vector<double> modes = weighted_modes_of(values, weights);
@@ -953,12 +1066,15 @@ void ForestModel::prune(int t) {
       }
     } else {
       const VectorXd ys = node.node_ys();
-      node.y_pred = forest_.data.is_a_regression
+      node.y_pred = tree.is_a_regression
                         ? ys.sum() / static_cast<double>(ys.size())
                         : random_mode(std::vector<double>(ys.data(), ys.data() + ys.size()), tree.rng);
     }
   }
   flatten(t);
+  if (!tree.fitted_values.empty()) {
+    compute_fitted(t, hooks);
+  }
 }
 
 std::vector<int> ForestModel::attribute_counts(bool by_tree) const {
@@ -1050,6 +1166,16 @@ std::vector<unsigned char> ForestModel::serialize() const {
     if (!completed(t)) {
       continue;
     }
+    // what a hook may have changed
+    const Tree& tree = *forest_.trees[t];
+    out.put<std::uint8_t>(given_[t] ? 1 : 0);
+    if (given_[t]) {
+      out.put<std::uint8_t>(tree.is_a_regression ? 1 : 0);
+      out.put_all(tree.y);
+      out.put_all(tree.weights);
+      out.put_all(tree.bootstrap_indices);
+      out.put_all(tree.other_indices);
+    }
     // the nodes with parents first, left before right, so the structure follows from which are leaves
     std::uint32_t num_nodes = 0;
     visit_nodes(forest_.trees[t]->root, [&](Node&) { num_nodes++; });
@@ -1085,6 +1211,7 @@ std::vector<unsigned char> ForestModel::serialize() const {
 
 void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
   Reader in(bytes, size, "saved forest");
+  const Hooks hooks = this->hooks();
   for (char c : MAGIC) {
     if (in.get<char>() != c) {
       throw std::runtime_error("this is not a saved forest of this version of YARF");
@@ -1102,6 +1229,26 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
       continue;
     }
     Tree& tree = *forest_.trees[t];
+    if (in.get<std::uint8_t>() != 0) {
+      if (!given_[t]) {
+        given_[t].reset(new Samples{tree.bootstrap_indices, tree.other_indices});
+      }
+      tree.is_a_regression = in.get<std::uint8_t>() != 0;
+      tree.y = in.get_all<double>();
+      tree.weights = in.get_all<double>();
+      tree.bootstrap_indices = in.get_all<int>();
+      tree.other_indices = in.get_all<int>();
+      const std::size_t num = static_cast<std::size_t>(n());
+      if ((!tree.y.empty() && tree.y.size() != num) || (!tree.weights.empty() && tree.weights.size() != num)) {
+        throw std::runtime_error("the saved forest is damaged: a tree has not one response or weight for each observation");
+      }
+      try {
+        check_samples(tree);
+        tree.null_model_cost = null_model_cost(tree);
+      } catch (const std::exception& e) {
+        throw std::runtime_error(std::string("the saved forest is damaged: ") + e.what());
+      }
+    }
     tree.nodes.clear();
     const std::uint32_t num_nodes = in.get<std::uint32_t>();
     std::vector<Node*> open;  // split nodes that wait for a daughter
@@ -1167,6 +1314,9 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
       throw std::runtime_error("the saved forest is damaged: a tree is incomplete");
     }
     flatten(t);
+    if (hooks.prepare_tree != nullptr) {  // other custom functions may ask for the fitted values
+      compute_fitted(t, hooks);
+    }
     tree.completed.store(true, std::memory_order_release);
   }
 }
