@@ -66,6 +66,18 @@ void by_weights(const double*, int num_used, int num_outputs, const double* x, i
   });
 }
 
+void halves(Node& node, std::vector<CustomSplit>& result, std::string&) {
+  for (int j = 0; j < node.data().p; j++) {
+    result.push_back(CustomSplit{{j, 0}, {node.node_Xs_by_feature(j).mean()}});
+  }
+}
+void beyond(Node&, std::vector<CustomSplit>& result, std::string&) { result = {CustomSplit{{9}, {}}}; }
+void above_value(const double* rows, int p, int num_rows, const CustomSplit& split, char* right, std::string&) {
+  for (int i = 0; i < num_rows; i++) {
+    right[i] = rows[i * p + split.features[0]] > split.values[0];
+  }
+}
+
 void always_right(Node&, int, double, int& result, std::string&) { result = 1; }
 void undecided(Node&, int, double, int& result, std::string&) { result = 0; }
 
@@ -269,4 +281,49 @@ TEST_CASE("leaves with several numbers, predictions from x and aggregations with
     CHECK(averages[300 + i] == -1);
     CHECK((oob[300 + i] == i || is_missing(oob[300 + i])));
   }
+}
+
+TEST_CASE("custom splits are made, walked, counted, saved and refitted") {
+  const TrainingData data = example_data(300, 3);
+  const auto set = [](Hooks& h) {
+    h.split_candidates = &halves;
+    h.split_direction = &above_value;
+  };
+  Settings settings;
+  settings.mtry = 0;
+  std::vector<int> rows(data.n);
+  for (int i = 0; i < data.n; i++) {
+    rows[i] = i;
+  }
+  ForestModel model(data, settings, {rows, rows, rows}, {}, {1, 2, 3}, 1);
+  model.set_hooks(set);
+  model.build(2);
+  model.wait(no_poll);
+  int num_splits = 0;
+  for (const std::unique_ptr<Node>& node : model.tree(0).nodes) {
+    CHECK(node->is_leaf == (node->custom_split == nullptr));
+    CHECK(node->split_attribute == -1);
+    num_splits += node->is_leaf ? 0 : 1;
+  }
+  CHECK(num_splits > 20);
+  CHECK(model.attribute_counts(false)[0] == 3 * num_splits);  // feature 0 is in all of them, once each
+  CHECK(model.attribute_counts(true)[0] == 3);
+  CHECK(model.interaction_counts()[0] == 3);
+  const std::vector<double> y_hat = model.predict(data.X.data(), data.n, 2, no_poll);
+  std::vector<int> ids(3 * data.n);
+  model.predict_node_ids(data.X.data(), data.n, false, ids.data(), 1, no_poll);
+  for (int i = 0; i < data.n; i++) {
+    const std::vector<int> in_leaf = model.tree(1).nodes[ids[data.n + i]]->indices();
+    CHECK(std::count(in_leaf.begin(), in_leaf.end(), i) == 1);
+  }
+  const std::vector<unsigned char> bytes = model.serialize();
+  ForestModel back(data, settings, {rows, rows, rows}, {}, {1, 2, 3}, 1);
+  back.deserialize(bytes.data(), bytes.size());
+  CHECK_THROWS_WITH(back.predict(data.X.data(), data.n, 1, no_poll), ContainsSubstring("split_direction_script"));
+  back.set_hooks(set);
+  CHECK(back.predict(data.X.data(), data.n, 1, no_poll) == y_hat);
+  CHECK(model.refit(Refit(), 1, no_poll)->predict(data.X.data(), data.n, 1, no_poll) == y_hat);
+
+  CHECK_THROWS_WITH(hooked_forest(data, 2, 1, [](Hooks& h) { h.split_candidates = &halves; }), ContainsSubstring("together"));
+  CHECK_THROWS_WITH(hooked_forest(data, 2, 1, [](Hooks& h) { h.split_candidates = &beyond; h.split_direction = &above_value; }), ContainsSubstring("feature 9"));
 }

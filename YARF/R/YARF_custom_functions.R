@@ -200,9 +200,11 @@ new_forest_pointer = function(yarf_mod){
 	Xother = if (is.null(yarf_mod$Xother)) matrix(0, yarf_mod$n, 0) else data.matrix(yarf_mod$Xother)
 	X = yarf_mod$model_matrix_training_data
 	storage.mode(X) = storage.mode(Xother) = "double"
+	training = training_columns(yarf_mod)
 	pointer = cpp_forest_new(
 		X = X, y = as.numeric(yarf_mod$y), Xother = Xother,
 		feature_names = as.character(yarf_mod$training_data_features), other_data_names = as.character(colnames(Xother)),
+		feature_columns = cpp_feature_columns(training), feature_group_names = vapply(training, `[[`, character(1), "name"),
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
 		other_indices = if (is.null(yarf_mod$other_indices)) list() else yarf_mod$other_indices[1 : yarf_mod$num_trees],
 		tree_seeds = settings$tree_seeds, seed = settings$seed,

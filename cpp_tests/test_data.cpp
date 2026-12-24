@@ -95,3 +95,7 @@ TEST_CASE("the mean of infinite values is infinite") {
   REQUIRE(imputed.size() == 1);
   check_values(imputed[0].values, {1, INF, INF});
 }
+
+TEST_CASE("the features are grouped by the columns they come from") {
+  CHECK(yarf::feature_groups({0, 2, 1, 1}, 4) == std::vector<std::vector<int>>{{0}, {2, 3}, {1}, {}});
+}

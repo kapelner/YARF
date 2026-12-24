@@ -20,6 +20,9 @@ struct Feature {
   std::string name;
 };
 
+// for each of num_columns columns of the data the features that come from it. columns: the column of each feature
+std::vector<std::vector<int>> feature_groups(const std::vector<int>& columns, int num_columns);
+
 struct ModelMatrix {
   int n = 0;
   std::vector<double> x;  // n x features.size(), column-major

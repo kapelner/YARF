@@ -235,6 +235,7 @@ struct Split {
 // A split that can be carried out: the rule, and the daughters with their observations
 struct FoundSplit {
   Candidate rule;
+  std::unique_ptr<CustomSplit> custom;  // that of the rule
   std::unique_ptr<Node> left, right;
 };
 
@@ -409,7 +410,7 @@ class TreeBuilder {
 
   // If all splits of a node are listed: the splits, and where their observations are
   struct Source {
-    int sorted;    // position in sorted_
+    int sorted;    // position in sorted_; for custom splits -1 - (position in custom_splits_)
     int num_left;  // how many of the sorted, present observations go left
     bool side_is_settled;  // is missing_right decided?
   };
@@ -426,6 +427,9 @@ class TreeBuilder {
   std::vector<int> num_weighted_;
   int num_weighted_missing_ = 0;
   std::vector<double> class_weights_;
+  // the custom splits of the node, and for each of its observations, do they go right?
+  std::vector<CustomSplit> custom_splits_;
+  std::vector<std::vector<char>> custom_sides_;
 
   Node* adopt(std::unique_ptr<Node> node) {
     node->id = static_cast<int>(tree_.nodes.size());
@@ -544,7 +548,7 @@ class TreeBuilder {
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
-  bool needs_candidates() const { return hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
+  bool needs_candidates() const { return hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -632,9 +636,35 @@ class TreeBuilder {
   void send_others(const Node& node, const Candidate& rule, Node& left, Node& right) const {
     left.own_other_indices.clear();
     right.own_other_indices.clear();
-    for (int row : node.own_other_indices) {
-      (goes_right(rule, row) ? right : left).own_other_indices.push_back(row);
+    const std::vector<char> sides = sides_of(rule, node.own_other_indices);
+    for (std::size_t i = 0; i < sides.size(); i++) {
+      (sides[i] != 0 ? right : left).own_other_indices.push_back(node.own_other_indices[i]);
     }
+  }
+
+  // for each of these rows of the training data, does it go right?
+  std::vector<char> sides_of(const Candidate& rule, const std::vector<int>& rows) const {
+    std::vector<char> sides(rows.size());
+    if (rule.custom == nullptr) {
+      std::transform(rows.begin(), rows.end(), sides.begin(), [&](int row) { return goes_right(rule, row) ? 1 : 0; });
+    } else if (!rows.empty()) {
+      const std::vector<double> xs = xs_of(rows);
+      call_hook("split_direction_script", hooks_.split_direction, xs.data(), data_.p, static_cast<int>(rows.size()), *rule.custom, sides.data());
+    }
+    return sides;
+  }
+
+  // the features of these rows, one row after the other
+  std::vector<double> xs_of(const std::vector<int>& rows) const {
+    const std::size_t p = static_cast<std::size_t>(data_.p);
+    std::vector<double> xs(rows.size() * p);
+    for (std::size_t j = 0; j < p; j++) {
+      const double* column = data_.X.data() + j * static_cast<std::size_t>(data_.n);
+      for (std::size_t i = 0; i < rows.size(); i++) {
+        xs[i * p + j] = column[rows[i]];
+      }
+    }
+    return xs;
   }
 
   bool goes_right(const Candidate& rule, int row) const {
@@ -644,6 +674,7 @@ class TreeBuilder {
 
   void carry_out(Node& node, FoundSplit& found) {
     node.split_attribute = found.rule.feature;
+    node.custom_split = std::move(found.custom);
     node.split_value = found.rule.value;
     node.split_on_missing = found.rule.on_missing;
     node.send_missing_data_right = found.rule.missing_right;
@@ -681,6 +712,9 @@ class TreeBuilder {
       }
       list_candidates(node, j, first_direction);
     }
+    if (hooks_.split_candidates != nullptr && !stop_) {
+      list_custom_splits(node);
+    }
     const int k = stop_ || candidates_.empty() ? -1 : choose_candidate(node);
     if (k < 0) {
       return false;
@@ -690,6 +724,10 @@ class TreeBuilder {
     if (!sources_[k].side_is_settled) {
       settle_side(node, rule);
       candidates_[k] = rule;
+    }
+    if (rule.custom != nullptr) {
+      found.custom.reset(new CustomSplit(*rule.custom));
+      rule.custom = found.custom.get();
     }
     // The daughters are made (again), so that their costs are exact and what a custom cost function writes to them is kept
     found.left = make_daughter(node);
@@ -793,6 +831,57 @@ class TreeBuilder {
     return settings_.missing_by_quantile ? tree_.rng.rand() * num >= num_left : drawn;
   }
 
+  void list_custom_splits(Node& node) {
+    custom_splits_.clear();
+    call_hook("split_candidates_script", hooks_.split_candidates, node, custom_splits_);
+    if (custom_splits_.empty()) {
+      return;
+    }
+    const std::vector<int>& rows = node.own_indices;
+    const std::vector<double> xs = xs_of(rows);
+    custom_sides_.resize(custom_splits_.size());
+    std::vector<int> left, right;
+    for (std::size_t k = 0; k < custom_splits_.size() && !stop_; k++) {
+      const CustomSplit& split = custom_splits_[k];
+      for (int j : split.features) {
+        if (j < 0 || j >= data_.p) {
+          throw std::runtime_error("the custom function of split_candidates_script returned a split on feature " + std::to_string(j) +
+                                   ", but features are 0, ..., " + std::to_string(data_.p - 1));
+        }
+      }
+      std::vector<char>& sides = custom_sides_[k];
+      sides.resize(rows.size());
+      call_hook("split_direction_script", hooks_.split_direction, xs.data(), data_.p, static_cast<int>(rows.size()), split, sides.data());
+      left.clear();
+      right.clear();
+      for (std::size_t i = 0; i < rows.size(); i++) {
+        (sides[i] != 0 ? right : left).push_back(rows[i]);
+      }
+      if (left.empty() || right.empty() || (weights_ != nullptr && !(any_weight(left) && any_weight(right)))) {
+        continue;
+      }
+      Candidate c;
+      c.custom = &split;
+      c.num_left = static_cast<int>(left.size());
+      c.num_right = static_cast<int>(right.size());
+      if (default_costs_) {
+        c.left_cost = default_cost(left);
+        c.right_cost = default_cost(right);
+        c.cost = combine(c.left_cost, c.right_cost, weight_of(left), weight_of(right));
+      } else {
+        make_trial_daughters(node);
+        try_left_->own_indices = left;
+        try_right_->own_indices = right;
+        send_others(node, c, *try_left_, *try_right_);
+        c.cost = daughters_cost(*try_left_, *try_right_);
+        c.left_cost = try_left_->node_cost;
+        c.right_cost = try_right_->node_cost;
+      }
+      candidates_.push_back(c);
+      sources_.push_back(Source{-1 - static_cast<int>(k), 0, true});
+    }
+  }
+
   // unless a daughter would be empty
   void add_candidate(Node& node, Candidate c, int num_left, bool side_is_settled) {
     const int num_missing = static_cast<int>(current_.missing.size());
@@ -875,9 +964,11 @@ class TreeBuilder {
     try {
       const TreeBuilder& builder = *static_cast<const TreeBuilder*>(engine);
       if (other) {
-        for (int row : builder.splitting_->own_other_indices) {
-          if (builder.goes_right(builder.candidates_[k], row) == right) {
-            rows.push_back(row);
+        const std::vector<int>& others = builder.splitting_->own_other_indices;
+        const std::vector<char> sides = builder.sides_of(builder.candidates_[k], others);
+        for (std::size_t i = 0; i < others.size(); i++) {
+          if ((sides[i] != 0) == right) {
+            rows.push_back(others[i]);
           }
         }
       } else {
@@ -893,8 +984,17 @@ class TreeBuilder {
   void list_rows(int k, bool right, std::vector<int>& rows) const {
     const std::vector<int>& in_node = splitting_->own_indices;
     const Source& source = sources_[k];
-    const SortedFeature& sorted = sorted_[source.sorted];
     rows.clear();
+    if (source.sorted < 0) {
+      const std::vector<char>& sides = custom_sides_[-1 - source.sorted];
+      for (std::size_t i = 0; i < in_node.size(); i++) {
+        if ((sides[i] != 0) == right) {
+          rows.push_back(in_node[i]);
+        }
+      }
+      return;
+    }
+    const SortedFeature& sorted = sorted_[source.sorted];
     for (int i = right ? source.num_left : 0; i < (right ? sorted.size() : source.num_left); i++) {
       rows.push_back(in_node[sorted.position(i)]);
     }

@@ -109,6 +109,30 @@ inline bool goes_right(const Node& node, double x) {
   return !(x <= node.split_value);
 }
 
+// The daughter of a split node for an observation with the p features x
+inline Node* next_node(const Node& node, const double* x, int p, const Hooks& hooks) {
+  if (!node.custom_split) {
+    return goes_right(node, x[node.split_attribute]) ? node.right : node.left;
+  }
+  if (hooks.split_direction == nullptr) {
+    throw std::logic_error("the custom function of split_direction_script is missing");
+  }
+  char right = 0;
+  call_hook("split_direction_script", hooks.split_direction, x, p, 1, *node.custom_split, &right);
+  return right != 0 ? node.right : node.left;
+}
+
+// the features that a split node uses, each once
+inline std::vector<int> features_of(const Node& node) {
+  if (!node.custom_split) {
+    return std::vector<int>(1, node.split_attribute);
+  }
+  std::vector<int> features = node.custom_split->features;
+  std::sort(features.begin(), features.end());
+  features.erase(std::unique(features.begin(), features.end()), features.end());
+  return features;
+}
+
 // What is different when a model is fitted again. What is empty stays as it is.
 struct Refit {
   std::vector<double> X;  // n x p, column-major
@@ -181,7 +205,7 @@ class ForestModel {
 
  private:
   struct FlatTree {
-    std::vector<FlatNode> nodes;  // the root is first
+    std::vector<FlatNode> nodes;  // the root is first. Empty if the tree has custom splits: it must be walked node by node.
     std::vector<double> y_preds;  // Node::y_pred of each; only used at leaves
     std::vector<const Node*> nodes_of;
   };
@@ -234,7 +258,7 @@ class ForestModel {
   void flatten(int t);
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each
   void locate(int t, const double* rows, int num_rows, std::uint32_t* leaves) const;
-  void leaves_of(int t, const double* rows, int num_rows, std::vector<const Node*>& leaves) const;
+  void leaves_of(int t, const double* rows, int num_rows, const Hooks& hooks, std::vector<const Node*>& leaves) const;
   // what a leaf predicts for x: num_outputs numbers
   void outputs_of(const Node& leaf, const double* x, const Hooks& hooks, int num_outputs, double* out) const;
   // the numbers of the custom aggregation, or the mean of each number (unless the trees vote). row: of the training data, or -1

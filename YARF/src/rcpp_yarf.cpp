@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
+#include "yarf_data.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
 
@@ -35,6 +36,7 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
+                    std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
                     bool missing_by_quantile, int max_leaves, std::vector<double> weights) {
@@ -48,11 +50,16 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   data.feature_names = feature_names;
   data.other_data_names = other_data_names;
   data.weights = weights;
+  for (int& column : feature_columns) {
+    column--;
+  }
+  data.feature_groups = yarf::feature_groups(feature_columns, static_cast<int>(feature_group_names.size()));
+  data.feature_group_names = feature_group_names;
   if (y.size() != X.nrow() || Xother.nrow() != X.nrow()) {
     Rcpp::stop("X, y and Xother must have the same number of observations");
   }
-  if (mtry < 1 || mtry > data.p) {
-    Rcpp::stop("mtry must be in 1, ..., p");
+  if (mtry < 0 || mtry > data.p) {  // 0: only custom splits
+    Rcpp::stop("mtry must be in 0, ..., p");
   }
   if (bootstrap_indices.size() != tree_seeds.size() ||
       (other_indices.size() > 0 && other_indices.size() != tree_seeds.size())) {
@@ -119,6 +126,8 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
       YARF_SET_HOOK(leaf_predict)
       YARF_SET_HOOK(after_node_birth)
       YARF_SET_HOOK(missing_direction)
+      YARF_SET_HOOK(split_candidates)
+      YARF_SET_HOOK(split_direction)
       YARF_SET_HOOK(choose_split)
       YARF_SET_HOOK(split_priority)
       YARF_SET_HOOK(converged)
@@ -229,6 +238,7 @@ Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, bool
   return ids;
 }
 
+// custom_features and custom_values: of the custom splits, NULL for all other nodes. Their split_attribute is NA.
 // All nodes of tree t (from 0), parents first and left before right; ids are those of cpp_forest_node_ids()
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
@@ -237,6 +247,8 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
   std::vector<std::string> location;
   std::vector<bool> is_leaf, split_on_missing, send_missing_data_right;
   std::vector<double> split_value, y_pred, cost, parent_cost;
+  Rcpp::List custom_features(tree.nodes.size()), custom_values(tree.nodes.size());
+  R_xlen_t num = 0;
   std::vector<std::pair<const Node*, std::string>> todo(1, std::make_pair(tree.root, std::string()));
   while (!todo.empty()) {
     const Node& node = *todo.back().first;
@@ -249,8 +261,15 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
     location.push_back(at.empty() ? "P" : at);
     depth.push_back(node.depth);
     is_leaf.push_back(node.is_leaf);
-    split_attribute.push_back(node.is_leaf ? NA_INTEGER : node.split_attribute + 1);
-    split_value.push_back(node.is_leaf || node.split_on_missing ? NA_REAL : node.split_value);
+    const bool custom = !node.is_leaf && node.custom_split != nullptr;
+    split_attribute.push_back(node.is_leaf || custom ? NA_INTEGER : node.split_attribute + 1);
+    split_value.push_back(node.is_leaf || custom || node.split_on_missing ? NA_REAL : node.split_value);
+    if (custom) {
+      const std::vector<int>& features = node.custom_split->features;
+      custom_features[num] = Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1);
+      custom_values[num] = Rcpp::wrap(node.custom_split->values);
+    }
+    num++;
     split_on_missing.push_back(node.split_on_missing);
     send_missing_data_right.push_back(node.send_missing_data_right);
     y_pred.push_back(yarf::is_missing(node.y_pred) ? NA_REAL : node.y_pred);
@@ -262,12 +281,19 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
       todo.push_back(std::make_pair(node.left, at + "L"));
     }
   }
+  // pruning leaves nodes behind that are in no tree. The class makes as.data.frame() take a list as one column.
+  if (num < custom_features.size()) {
+    custom_features.erase(custom_features.begin() + num, custom_features.end());
+    custom_values.erase(custom_values.begin() + num, custom_values.end());
+  }
+  custom_features.attr("class") = custom_values.attr("class") = "AsIs";
   return Rcpp::List::create(
       Rcpp::_["id"] = id, Rcpp::_["parent"] = parent, Rcpp::_["left"] = left, Rcpp::_["right"] = right,
       Rcpp::_["location"] = location, Rcpp::_["depth"] = depth, Rcpp::_["is_leaf"] = is_leaf,
       Rcpp::_["split_attribute"] = split_attribute, Rcpp::_["split_value"] = split_value,
       Rcpp::_["split_on_missing"] = split_on_missing, Rcpp::_["send_missing_data_right"] = send_missing_data_right,
-      Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size);
+      Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size,
+      Rcpp::_["custom_features"] = custom_features, Rcpp::_["custom_values"] = custom_values);
 }
 
 // the training observations (from 1) in a node

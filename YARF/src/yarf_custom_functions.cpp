@@ -35,6 +35,14 @@ const std::vector<CustomFunctionSpec>& custom_function_specs() {
       {"missing_direction", "missing_direction_script", "missingDirection",
        "yarf::Node& node, int j, double split_value, int& result",
        "result = %s::missingDirection(node, j, split_value);"},
+      {"split_candidates", "split_candidates_script", "trySplits",
+       "yarf::Node& node, std::vector<yarf::CustomSplit>& result",
+       "result = %s::trySplits(node);"},
+      {"split_direction", "split_direction_script", "goesRight",
+       "const double* rows, int p, int num_rows, const yarf::CustomSplit& split, char* right",
+       "for (int i = 0; i < num_rows; i++) {\n"
+       "      const Eigen::Map<const Eigen::VectorXd> x(rows + static_cast<std::size_t>(i) * p, p);\n"
+       "      right[i] = %s::goesRight(x, split) ? 1 : 0;\n    }"},
       {"choose_split", "choose_split_script", "chooseSplit",
        "yarf::Node& node, const yarf::Candidates& candidates, int& result",
        "result = %s::chooseSplit(node, candidates);"},

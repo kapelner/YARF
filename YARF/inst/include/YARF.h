@@ -133,8 +133,18 @@ struct TrainingData {
   MatrixXd Xother;  // n x 0 if no Xother was given
   std::vector<std::string> feature_names;
   std::vector<std::string> other_data_names;
+  // for each column of the original X its columns in the matrix X: more than one for a factor, whose levels are dummies
+  std::vector<std::vector<int>> feature_groups;
+  std::vector<std::string> feature_group_names;
   std::vector<double> weights;  // of the observations; empty: all count the same
   double null_model_cost = 0;   // the default cost of a node with all observations
+};
+
+// A split of a form of your own. features: the features it uses (from 0); values: anything that it needs besides, such as
+// coefficients, levels or a threshold.
+struct CustomSplit {
+  std::vector<int> features;
+  std::vector<double> values;
 };
 
 struct Node;
@@ -172,6 +182,7 @@ struct Node {
   double split_value = MISSING;
   bool split_on_missing = false;
   bool send_missing_data_right = false;
+  std::unique_ptr<CustomSplit> custom_split;  // a rule of your own instead; split_attribute is -1 then
 
   double y_pred = MISSING;     // the prediction; may be set by a custom cost function
   std::vector<double> y_preds;  // all numbers that assignYhatToNode() returned for this leaf; y_pred is the first
@@ -329,13 +340,6 @@ struct Node {
   }
 };
 
-// A split of a form of your own. features: the features it uses (from 0); values: anything that it needs besides, such as
-// coefficients, levels or a threshold.
-struct CustomSplit {
-  std::vector<int> features;
-  std::vector<double> values;
-};
-
 // A split that could be made. X[, feature] <= value goes left; if on_missing, the rule is whether the value is missing.
 struct Candidate {
   int feature = -1;  // -1 for a custom split
@@ -435,6 +439,9 @@ struct Hooks {
   void (*leaf_predict)(const Node&, const double* x, int p, std::vector<double>& result, std::string& error) = nullptr;
   void (*after_node_birth)(Node&, std::string& error) = nullptr;
   void (*missing_direction)(Node&, int j, double split_value, int& result, std::string& error) = nullptr;
+  void (*split_candidates)(Node&, std::vector<CustomSplit>& result, std::string& error) = nullptr;
+  // rows: num_rows times p numbers, one row after the other; right: for each row, does it go right?
+  void (*split_direction)(const double* rows, int p, int num_rows, const CustomSplit&, char* right, std::string& error) = nullptr;
   void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
   void (*split_priority)(Node&, const Candidate&, double& result, std::string& error) = nullptr;
   void (*converged)(const double* costs, int num, Forest&, bool& result, std::string& error) = nullptr;

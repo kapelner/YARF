@@ -208,6 +208,29 @@
 #' 
 #' @param output_names						If the trees predict several numbers (see \code{\link{YARF_custom_functions}}): their names, for the columns of the predictions. The default is \code{NULL} for no names.
 #' 
+#' @param split_candidates_script			A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that returns splits of a form of your own, such as on a sum of features or on
+#' 											a group of categories. They compete with the usual splits; \code{mtry = 0} leaves only them. A \code{CustomSplit} has \code{features}, the numbers of the
+#' 											columns that it uses (from 0), and \code{values}, any numbers that \code{split_direction_script} needs. The default is \code{NULL} for no such splits.
+#' 
+#' 											  std::vector<CustomSplit> trySplits(Node& node)\{
+#' 
+#' 											    ...
+#' 
+#' 											    return \{\{\{0, 1\}, \{0.5\}\}\} //one split on the columns 0 and 1 with the value 0.5
+#' 
+#' 											  \}
+#' 
+#' @param split_direction_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side an observation goes, in training and prediction. It is needed
+#' 											together with \code{split_candidates_script}.
+#' 
+#' 											  bool goesRight(const VectorXd& x, const CustomSplit& split)\{ //x has the columns of model_matrix_training_data, NaN where a value is missing
+#' 
+#' 											    ...
+#' 
+#' 											    return boolean //where true means right
+#' 
+#' 											  \}
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -310,6 +333,8 @@ YARF = function(
 		after_node_birth_function_script = NULL,
 		leaf_predict_script = NULL,
 		output_names = NULL,
+		split_candidates_script = NULL,
+		split_direction_script = NULL,
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
@@ -354,6 +379,8 @@ YARF = function(
 		after_node_birth_function_script = after_node_birth_function_script,
 		leaf_predict_script = leaf_predict_script,
 		output_names = output_names,
+		split_candidates_script = split_candidates_script,
+		split_direction_script = split_direction_script,
 		choose_split_script = choose_split_script,
 		split_priority_script = split_priority_script,
 		max_leaves = max_leaves,
@@ -431,6 +458,8 @@ prepare_YARF = function(
 		after_node_birth_function_script = NULL,
 		leaf_predict_script = NULL,
 		output_names = NULL,
+		split_candidates_script = NULL,
+		split_direction_script = NULL,
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
@@ -478,6 +507,8 @@ prepare_YARF = function(
 	assertCharacter(split_priority_script, null.ok = TRUE)
 	assertCharacter(convergence_script, null.ok = TRUE)
 	assertCharacter(leaf_predict_script, null.ok = TRUE)
+	assertCharacter(split_direction_script, null.ok = TRUE)
+	assertCharacter(split_candidates_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
 	assertCharacter(output_names, any.missing = FALSE, unique = TRUE, min.len = 1, null.ok = TRUE)
@@ -494,6 +525,9 @@ prepare_YARF = function(
 	assertLogical(verbose)
 	assertLogical(debug_log)
 	
+	if (is.null(split_candidates_script) != is.null(split_direction_script)){
+		stop("'split_candidates_script' and 'split_direction_script' are needed together.")
+	}
 	if (!is.null(convergence_script) && !fit_until_convergence){
 		stop("'convergence_script' has no effect without 'fit_until_convergence = TRUE'.")
 	}
@@ -532,6 +566,8 @@ prepare_YARF = function(
 		split_priority = split_priority_script,
 		converged = convergence_script,
 		leaf_predict = leaf_predict_script,
+		split_direction = split_direction_script,
+		split_candidates = split_candidates_script,
 		oob_cost = oob_cost_calculation_script,
 		aggregation = aggregation_script
 	))
@@ -723,7 +759,10 @@ prepare_YARF = function(
 		if (mtry == "all"){
 			mtry = p
 		}
-		assertCount(mtry, positive = TRUE)
+		assertCount(mtry)
+		if (mtry == 0 && is.null(split_candidates_script)){
+			stop("'mtry = 0' switches off the usual splits, so 'split_candidates_script' and 'split_direction_script' are needed.")
+		}
 		assertTRUE(mtry <= p)
 		mtry_used = mtry
 	}
@@ -755,6 +794,8 @@ prepare_YARF = function(
 		weights = weights,
 		leaf_predict_script = custom_functions$leaf_predict,
 		output_names = output_names,
+		split_direction_script = custom_functions$split_direction,
+		split_candidates_script = custom_functions$split_candidates,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

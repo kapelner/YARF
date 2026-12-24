@@ -160,8 +160,8 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
   model.settings.tolerance = in.get<double>();
   model.settings.missing_by_quantile = in.get<std::uint8_t>() != 0;
   model.settings.max_leaves = in.get<std::int32_t>();
-  if (model.settings.mtry < 1 || model.settings.nodesize < 1) {
-    in.damaged("mtry and nodesize must be positive");
+  if (model.settings.mtry < 0 || model.settings.nodesize < 1) {
+    in.damaged("mtry is negative or nodesize is not positive");
   }
   if (model.settings.max_leaves < 0) {
     in.damaged("the limit on the leaves is negative");
@@ -187,6 +187,10 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     script.hook = in.get_text();
     script.code = in.get_text();
     model.scripts.push_back(std::move(script));
+  }
+  if (model.settings.mtry == 0 && std::none_of(model.scripts.begin(), model.scripts.end(),
+                                               [](const CustomScript& script) { return script.hook == "split_candidates"; })) {
+    in.damaged("mtry is 0, but there are no custom splits");
   }
   model.shared_scripts = in.get_text();
   model.output_names = get_texts(in);

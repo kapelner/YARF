@@ -59,6 +59,14 @@ std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::v
   return result;
 }
 
+std::vector<std::vector<int>> feature_groups(const std::vector<int>& columns, int num_columns) {
+  std::vector<std::vector<int>> groups(num_columns);
+  for (std::size_t j = 0; j < columns.size(); j++) {
+    groups.at(columns[j]).push_back(static_cast<int>(j));
+  }
+  return groups;
+}
+
 ModelMatrix model_matrix(const std::vector<DataColumn>& data, int n) {
   ModelMatrix m;
   m.n = n;

@@ -60,6 +60,7 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - (Task 7) `cov_importance_test()` and `YARFROC()` stop if the *forest* predicts several numbers for a row. An aggregation that makes one of several is fine.
 - (Task 7) The adapters of `node_assign`, `aggregation` and `oob_cost` changed, so `test-r-layer.R` leaves out their text too. C++ tests with such hooks have the new
   signatures.
+- (Task 8) Nodes in R (`YARFNode`) have the components `custom_features` and `custom_values` only if they have a custom split, so other nodes are as before.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -369,7 +370,7 @@ void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const 
 - The adapter gives the user's `goesRight` an `Eigen::Map`, so `const VectorXd&` works and `const Eigen::Ref<const VectorXd>&` avoids a copy.
 - `cpp_tree_nodes` gains `custom_features` and `custom_values` (lists); `split_attribute` is `NA` for custom splits.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - an ordinary threshold as a custom split with `mtry = 0`: `trySplits` returns the midpoints of feature 0. Same leaves and predictions as `X_reg["a"]`
     alone with `mtry = "all"`;
   - oblique split on `y = as.numeric(X$a + X$b > 0.5)` with candidates `a + b <= t`: the root's daughters have cost 0;
@@ -380,10 +381,10 @@ void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const 
     `illustrate_trees()` and pruning run; saving and loading gives equal predictions;
   - only one of the two arguments, or `mtry = 0` without them: an error naming them; a feature number outside 0, ..., p - 1: error matching `"split_candidates_script"`;
   - results are equal with 1 and 4 cores.
-- [ ] **Step 2:** `TEST hooks-shapes`. Expected: FAIL, unused argument.
-- [ ] **Step 3:** Implement. Default costs of custom candidates are computed directly from the rows of each side. Without them, forests keep `locate`.
-- [ ] **Step 4:** `TEST .`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: custom split shapes`.
+- [x] **Step 2:** `TEST hooks-shapes`. Expected: FAIL, unused argument.
+- [x] **Step 3:** Implement. Default costs of custom candidates are computed directly from the rows of each side. Without them, forests keep `locate`.
+- [x] **Step 4:** `TEST .`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: custom split shapes`.
 
 ### Task 9: Rounds of trees
 
