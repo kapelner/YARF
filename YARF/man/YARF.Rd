@@ -199,8 +199,8 @@ default is \code{"RANDOM"}.}
 time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 we will automatically serialize after other operations that add data (such as the OOB evaluation).}
 
-\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it. The default bootstrap samples
-are drawn by R, so call \code{set.seed()} too, or give \code{bootstrap_indices}.}
+\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it, for its
+bootstrap sample too. By default, R's random numbers give the seed, so \code{set.seed()} works as well.}
 
 \item{wait}{Should we hang R to wait for the YARF model to complete? The default is \code{TRUE}.}
 

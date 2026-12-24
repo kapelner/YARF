@@ -1,5 +1,7 @@
-// The interface to R: the only file of the engine that uses R
+// The interface to R of the forest. Only the files rcpp_*.cpp use R.
 #include "yarf_forest.h"
+
+#include "yarf_options.h"
 
 #include <Rcpp.h>
 
@@ -78,17 +80,29 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                                    seeds, static_cast<std::int64_t>(seed)));
 }
 
-// A seed for each tree, from the seed of the model. They have 53 bits, so that a double holds them exactly. The seed is mixed
-// first, so that the trees of models with neighboring seeds have nothing in common.
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
-  std::uint64_t state = static_cast<std::uint64_t>(static_cast<std::int64_t>(seed));
-  state = yarf::split_mix(state);
-  Rcpp::NumericVector seeds(num_trees);
-  for (double& tree_seed : seeds) {
-    tree_seed = static_cast<double>(yarf::split_mix(state) >> 11);
+  const std::vector<std::int64_t> seeds = yarf::tree_seeds(static_cast<std::int64_t>(seed), num_trees);
+  return Rcpp::NumericVector(seeds.begin(), seeds.end());
+}
+
+// a list with the rows (from 1) of the sample of each tree
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds) {
+  const auto samples = yarf::bootstrap(n, size, std::vector<std::int64_t>(tree_seeds.begin(), tree_seeds.end()));
+  Rcpp::List result(samples.size());
+  for (std::size_t t = 0; t < samples.size(); t++) {
+    const Rcpp::IntegerVector rows(samples[t].begin(), samples[t].end());
+    result[t] = rows + 1;
   }
-  return seeds;
+  return result;
+}
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_defaults(int p, bool is_a_regression) {
+  return Rcpp::List::create(Rcpp::_["mtry"] = yarf::default_mtry(p, is_a_regression),
+                            Rcpp::_["nodesize"] = yarf::default_nodesize(is_a_regression),
+                            Rcpp::_["num_trees"] = yarf::DEFAULT_NUM_TREES, Rcpp::_["max_trees"] = yarf::MAX_TREES);
 }
 
 // Replaces the custom functions that are named in `pointers`; NULL removes one

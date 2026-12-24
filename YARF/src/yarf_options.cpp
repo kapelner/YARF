@@ -1,0 +1,62 @@
+#include "yarf_forest.h"
+
+#include "yarf_options.h"
+
+namespace yarf {
+
+int default_mtry(int p, bool is_a_regression) {
+  return std::max(1, is_a_regression ? p / 3 : static_cast<int>(std::sqrt(static_cast<double>(p))));
+}
+
+int default_nodesize(bool is_a_regression) { return is_a_regression ? 5 : 1; }
+
+// They have 53 bits, so that a double (all that R has) holds them exactly. The seed is mixed first, so that the trees of
+// models with neighboring seeds have nothing in common.
+std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees) {
+  std::uint64_t state = static_cast<std::uint64_t>(seed);
+  state = split_mix(state);
+  std::vector<std::int64_t> seeds(num_trees);
+  for (std::int64_t& tree_seed : seeds) {
+    tree_seed = static_cast<std::int64_t>(split_mix(state) >> 11);
+  }
+  return seeds;
+}
+
+Random sampling_rng(std::int64_t tree_seed) {
+  std::uint64_t state = static_cast<std::uint64_t>(tree_seed) ^ 0x53414D504C494E47ULL;  // "SAMPLING"
+  return Random(static_cast<std::int64_t>(split_mix(state)));
+}
+
+std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds) {
+  std::vector<std::vector<int>> samples;
+  for (std::int64_t seed : tree_seeds) {
+    Random rng = sampling_rng(seed);
+    std::vector<int> sample(size);
+    for (int& row : sample) {
+      row = rng.rand_int(n);
+    }
+    samples.push_back(std::move(sample));
+  }
+  return samples;
+}
+
+std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& positives, const std::vector<int>& negatives,
+                                                   int num_positive, int num_negative,
+                                                   const std::vector<std::int64_t>& tree_seeds) {
+  std::vector<std::vector<int>> samples;
+  for (std::int64_t seed : tree_seeds) {
+    Random rng = sampling_rng(seed);
+    std::vector<int> sample;
+    sample.reserve(static_cast<std::size_t>(num_positive) + num_negative);
+    for (int i = 0; i < num_positive; i++) {
+      sample.push_back(positives[rng.rand_int(static_cast<int>(positives.size()))]);
+    }
+    for (int i = 0; i < num_negative; i++) {
+      sample.push_back(negatives[rng.rand_int(static_cast<int>(negatives.size()))]);
+    }
+    samples.push_back(std::move(sample));
+  }
+  return samples;
+}
+
+}  // namespace yarf

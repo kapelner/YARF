@@ -106,6 +106,29 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_bootstrap
+Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds);
+RcppExport SEXP _YARF_cpp_bootstrap(SEXP nSEXP, SEXP sizeSEXP, SEXP tree_seedsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type tree_seeds(tree_seedsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_bootstrap(n, size, tree_seeds));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_defaults
+Rcpp::List cpp_defaults(int p, bool is_a_regression);
+RcppExport SEXP _YARF_cpp_defaults(SEXP pSEXP, SEXP is_a_regressionSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type p(pSEXP);
+    Rcpp::traits::input_parameter< bool >::type is_a_regression(is_a_regressionSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_defaults(p, is_a_regression));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_set_hooks
 void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers);
 RcppExport SEXP _YARF_cpp_forest_set_hooks(SEXP forestSEXP, SEXP pointersSEXP) {
@@ -362,6 +385,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 14},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
+    {"_YARF_cpp_bootstrap", (DL_FUNC) &_YARF_cpp_bootstrap, 3},
+    {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
     {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 2},
     {"_YARF_cpp_forest_build", (DL_FUNC) &_YARF_cpp_forest_build, 3},
     {"_YARF_cpp_forest_status", (DL_FUNC) &_YARF_cpp_forest_status, 1},

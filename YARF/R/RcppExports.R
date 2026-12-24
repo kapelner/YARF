@@ -29,6 +29,14 @@ cpp_tree_seeds <- function(seed, num_trees) {
     .Call(`_YARF_cpp_tree_seeds`, seed, num_trees)
 }
 
+cpp_bootstrap <- function(n, size, tree_seeds) {
+    .Call(`_YARF_cpp_bootstrap`, n, size, tree_seeds)
+}
+
+cpp_defaults <- function(p, is_a_regression) {
+    .Call(`_YARF_cpp_defaults`, p, is_a_regression)
+}
+
 cpp_forest_set_hooks <- function(forest, pointers) {
     invisible(.Call(`_YARF_cpp_forest_set_hooks`, forest, pointers))
 }

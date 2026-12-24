@@ -1,0 +1,33 @@
+#ifndef YARF_OPTIONS_H
+#define YARF_OPTIONS_H
+
+#include "yarf_forest.h"
+
+// The defaults of a model, and everything random that is drawn before its trees are built
+namespace yarf {
+
+constexpr int DEFAULT_NUM_TREES = 500;
+constexpr int MAX_TREES = 10000;  // of a model that is built until it converges
+
+// Breiman's defaults
+int default_mtry(int p, bool is_a_regression);
+int default_nodesize(bool is_a_regression);
+
+// A seed for each tree, from the seed of the model
+std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees);
+
+// The generator that draws the sample of a tree. Its numbers have nothing in common with those that grow the tree, so the
+// tree is the same if its sample is given instead.
+Random sampling_rng(std::int64_t tree_seed);
+
+// For each tree, `size` of the rows 0, ..., n - 1 with replacement
+std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds);
+
+// For each tree, num_positive of the rows `positives`, then num_negative of the rows `negatives`, with replacement
+std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& positives, const std::vector<int>& negatives,
+                                                   int num_positive, int num_negative,
+                                                   const std::vector<std::int64_t>& tree_seeds);
+
+}  // namespace yarf
+
+#endif

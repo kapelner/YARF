@@ -164,8 +164,8 @@ default is \code{TRUE}.}
 time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 we will automatically serialize after other operations that add data (such as the OOB evaluation).}
 
-\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it. The default bootstrap samples
-are drawn by R, so call \code{set.seed()} too, or give \code{bootstrap_indices}.}
+\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it. By default, R's random numbers
+give the seed, so \code{set.seed()} works as well.}
 
 \item{calculate_oob_error}{Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
 \code{wait} becomes \code{FALSE}.}

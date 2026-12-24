@@ -19,6 +19,8 @@ constant nodes below. Only then were the random numbers and the regression split
   Models without a `seed` were not affected. The random numbers now come from the xoshiro256++ generator instead of Java's.
 * Custom functions (all arguments ending in `_script`, and `shared_scripts`) are written in C++ instead of JavaScript, and compiled
   when they are used. See `?YARF_custom_functions`. Java no longer comes with the JavaScript engine that they needed (since Java 15).
+* `seed` fixes the whole forest. The default bootstrap samples came from R's `sample()`, so two models with the same `seed` differed unless
+  `set.seed()` was called too. They now come from the seeds of the trees. **Results of all models without `bootstrap_indices` change.**
 * Models saved by 1.x hold Java objects and cannot be read. Please build them again.
 * The component `java_YARF` of a model is gone; `forest` holds the C++ forest.
 * `prediction_nodes()` and `compute_raw_proximity_info()` return nodes as `YARFNode` lists, not as references to Java objects:

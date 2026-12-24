@@ -1,7 +1,6 @@
 .onLoad = function(libname, pkgname) {
 	assign("YARF_globals", new.env(), envir = parent.env(environment()))
 	assign("YARF_NUM_CORES", 1, YARF_globals) #default for users
-	assign("MAX_TREES", 10000, YARF_globals)
 	assign("COMPILED_FUNCTIONS", list(), YARF_globals) #custom functions of this session
 }
 

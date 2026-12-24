@@ -57,6 +57,17 @@ test_that("every tree of a model with a seed has its own random numbers", {
 	expect_identical(YARF:::cpp_tree_seeds(3, 5), YARF:::cpp_tree_seeds(3, 9)[1 : 5])
 })
 
+test_that("a seed fixes the whole forest", {
+	a = fit(X_reg, y_reg, seed = 1)
+	b = fit(X_reg, y_reg, seed = 1)
+	expect_identical(a$bootstrap_indices, b$bootstrap_indices)
+	expect_identical(all_trees(a), all_trees(b))
+	expect_false(identical(a$bootstrap_indices, fit(X_reg, y_reg, seed = 2)$bootstrap_indices))
+	expect_identical(lengths(a$bootstrap_indices), rep(as.integer(n), 20))
+	expect_identical(lengths(fit(X_reg, y_reg, n_max_per_tree = 30)$bootstrap_indices), rep(30L, 20))
+	expect_identical(range(unlist(a$bootstrap_indices)), c(1L, as.integer(n)))
+})
+
 test_that("results depend on the seed but not on the number of cores", {
 	for (y in list(y_reg, y_cls)){
 		one = with_cores(1, fit(X_miss, y, seed = 5, bootstrap_indices = rep(list(1 : n), 20)))

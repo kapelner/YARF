@@ -1,0 +1,59 @@
+#include "yarf_options.h"
+
+#include "catch_amalgamated.hpp"
+
+TEST_CASE("the defaults are Breiman's") {
+  CHECK(yarf::default_mtry(10, true) == 3);
+  CHECK(yarf::default_mtry(2, true) == 1);
+  CHECK(yarf::default_mtry(10, false) == 3);
+  CHECK(yarf::default_mtry(16, false) == 4);
+  CHECK(yarf::default_nodesize(true) == 5);
+  CHECK(yarf::default_nodesize(false) == 1);
+}
+
+TEST_CASE("the sample of a tree depends on its seed and not on the number of trees") {
+  const auto many = yarf::bootstrap(50, 40, yarf::tree_seeds(7, 30)), few = yarf::bootstrap(50, 40, yarf::tree_seeds(7, 3));
+  REQUIRE(many.size() == 30);
+  CHECK(std::equal(few.begin(), few.end(), many.begin()));
+  CHECK(many[0] != many[1]);
+  CHECK(many != yarf::bootstrap(50, 40, yarf::tree_seeds(8, 30)));
+  for (const std::vector<int>& sample : many) {
+    CHECK(sample.size() == 40);
+    CHECK(std::all_of(sample.begin(), sample.end(), [](int row) { return row >= 0 && row < 50; }));
+  }
+}
+
+TEST_CASE("all rows are equally likely") {
+  std::vector<double> counts(10, 0);
+  for (const std::vector<int>& sample : yarf::bootstrap(10, 100, yarf::tree_seeds(1, 1000))) {
+    for (int row : sample) {
+      counts[row]++;
+    }
+  }
+  double chi_squared = 0;
+  for (double count : counts) {
+    chi_squared += (count - 10000) * (count - 10000) / 10000;
+  }
+  CHECK(chi_squared < 33.7);  // the 0.9999 quantile with 9 degrees of freedom
+}
+
+TEST_CASE("the sample uses other random numbers than the growth of the tree") {
+  yarf::Random growth(123), sampling = yarf::sampling_rng(123);
+  int same = 0;
+  for (int i = 0; i < 1000; i++) {
+    same += growth.rand_int(1000) == sampling.rand_int(1000) ? 1 : 0;
+  }
+  CHECK(same < 10);
+}
+
+TEST_CASE("a stratified sample has the numbers of positives and negatives asked for") {
+  const std::vector<int> positives = {1, 4, 6}, negatives = {0, 2, 3, 5};
+  for (const std::vector<int>& sample : yarf::stratified_bootstrap(positives, negatives, 5, 2, yarf::tree_seeds(3, 20))) {
+    REQUIRE(sample.size() == 7);
+    CHECK(std::count_if(sample.begin(), sample.end(), [&](int row) {
+            return std::find(positives.begin(), positives.end(), row) != positives.end();
+          }) == 5);
+  }
+  CHECK_THROWS(yarf::stratified_bootstrap({}, negatives, 1, 2, yarf::tree_seeds(3, 20)));
+  CHECK_THROWS(yarf::bootstrap(0, 3, yarf::tree_seeds(3, 20)));
+}

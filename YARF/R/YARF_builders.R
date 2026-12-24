@@ -146,8 +146,8 @@
 #' @param serialize 						Should the YARF model be saved? The default is \code{FALSE} as this is costly in processing
 #' 											time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 #' 											we will automatically serialize after other operations that add data (such as the OOB evaluation).
-#' @param seed								Set a random seed for reproducibility. Every tree gets random numbers of its own from it. The default bootstrap samples
-#' 											are drawn by R, so call \code{set.seed()} too, or give \code{bootstrap_indices}.
+#' @param seed								Set a random seed for reproducibility. Every tree gets random numbers of its own from it, for its
+#' 											bootstrap sample too. By default, R's random numbers give the seed, so \code{set.seed()} works as well.
 #' @param wait								Should we hang R to wait for the YARF model to complete? The default is \code{TRUE}.
 #' @param calculate_oob_error				Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
 #' 											\code{wait} becomes \code{FALSE}.
@@ -286,9 +286,9 @@ YARF = function(
 	
 	if (is.null(num_trees)){
 		if (fit_until_convergence){
-			num_trees = get("MAX_TREES", YARF_globals)
+			num_trees = cpp_defaults(1L, TRUE)$max_trees
 		} else {
-			num_trees = 500
+			num_trees = cpp_defaults(1L, TRUE)$num_trees
 		}
 	}
 	
@@ -389,33 +389,11 @@ YARF = function(
 	}
 	
 	#now take a look at the bootstrap indices data
+	#without a seed, R's random numbers decide, so that set.seed() makes models reproducible
+	model_seed = if (is.null(seed)) floor(runif(1, 0, 2^31)) else as.integer(seed)
+	tree_seeds = cpp_tree_seeds(model_seed, num_trees) #every tree has random numbers of its own
 	if (is.null(bootstrap_indices)){ #the user wants the standard non-parametric bootstrap sampling with replacement
-		bootstrap_indices = list()
-		one_to_n = seq(1, n)
-		
-		if (is.null(n_max_per_tree)){
-			num_to_sample = n	
-		} else {
-			num_to_sample = n_max_per_tree
-		}
-		
-		# if (!is.null(seed)){
-		# 	#save current RNG state
-		# 	current_RNG_state = .Random.seed
-		# 	#TEMPORARILY set the seed in R so that the boostrap indices will be the same
-		# 	set.seed(seed)
-		# }
-		
-		for (t in 1 : num_trees){
-#			bootstrap_indices[[t]] = sort(sample(one_to_n, replace = TRUE)) #easier to debug
-			bootstrap_indices[[t]] = sample(one_to_n, num_to_sample, replace = TRUE)
-		}
-		# if (!is.null(seed)){
-		# 	#pretend like it never happened: return the RNG state to what is just was
-		# 	.Random.seed = current_RNG_state
-		# }
-		
-		
+		bootstrap_indices = cpp_bootstrap(n, if (is.null(n_max_per_tree)) n else n_max_per_tree, tree_seeds)
 	} else {
 		#ensure the indicies is the correct format
 		if (!(class(bootstrap_indices) %in% c("list"))){
@@ -503,8 +481,9 @@ YARF = function(
 	}
 
 	#the settings of the trees
-	if (is.null(mtry)){ #use Breiman's default
-		mtry_used = max(1, floor(ifelse(pred_type == "regression", p / 3, sqrt(p))))
+	defaults = cpp_defaults(p, pred_type == "regression") #Breiman's
+	if (is.null(mtry)){
+		mtry_used = defaults$mtry
 	} else {
 		if (mtry == "all"){
 			mtry = p
@@ -513,11 +492,7 @@ YARF = function(
 		assertTRUE(mtry <= p)
 		mtry_used = mtry
 	}
-	if (is.null(nodesize)){ #Breiman defaults...
-		nodesize_used = ifelse(pred_type == "regression", 5, 1)
-	} else {
-		nodesize_used = nodesize
-	}
+	nodesize_used = if (is.null(nodesize)) defaults$nodesize else nodesize
 	
 	yarf_mod = list(
 		X = X,
@@ -563,12 +538,10 @@ YARF = function(
 	#the C++ forest is in an environment, so that all copies of the model in R share it
 	forest = new.env(parent = emptyenv())
 	forest$scripts = custom_functions
-	#without a seed, R's random numbers decide, so that set.seed() makes models reproducible
-	model_seed = if (is.null(seed)) floor(runif(1, 0, 2^31)) else as.integer(seed)
 	forest$settings = list(
 		mtry = as.integer(mtry_used),
 		nodesize = as.integer(nodesize_used),
-		tree_seeds = cpp_tree_seeds(model_seed, num_trees), #every tree has random numbers of its own
+		tree_seeds = tree_seeds,
 		seed = model_seed
 	)
 	yarf_mod$forest = forest
