@@ -83,9 +83,6 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 	assertClass(yarf_mod, "YARF")
 	assertDataFrame(new_data)
 	
-	if (!all(names(new_data) == names(yarf_mod$X))){
-		setNames(new_data, names(yarf_mod$X))
-	}
 	if (!yarf_mod$use_missing_data){
 		nrow_before = nrow(new_data)
 		new_data = na.omit(new_data)

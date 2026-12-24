@@ -12,6 +12,40 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// cpp_model_matrix
+Rcpp::NumericMatrix cpp_model_matrix(Rcpp::List columns, int n);
+RcppExport SEXP _YARF_cpp_model_matrix(SEXP columnsSEXP, SEXP nSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_model_matrix(columns, n));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_match_new_data
+Rcpp::List cpp_match_new_data(Rcpp::List columns, int n, Rcpp::List training);
+RcppExport SEXP _YARF_cpp_match_new_data(SEXP columnsSEXP, SEXP nSEXP, SEXP trainingSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type training(trainingSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_match_new_data(columns, n, training));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_impute
+Rcpp::List cpp_impute(Rcpp::List columns, Rcpp::List reference);
+RcppExport SEXP _YARF_cpp_impute(SEXP columnsSEXP, SEXP referenceSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type reference(referenceSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_impute(columns, reference));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_pairs
 Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatrix ids1, Rcpp::IntegerMatrix ids2, bool below_diagonal, bool verbose);
 RcppExport SEXP _YARF_cpp_forest_pairs(SEXP forest_pointerSEXP, SEXP forestSEXP, SEXP ids1SEXP, SEXP ids2SEXP, SEXP below_diagonalSEXP, SEXP verboseSEXP) {
@@ -321,6 +355,9 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_YARF_cpp_model_matrix", (DL_FUNC) &_YARF_cpp_model_matrix, 2},
+    {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
+    {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 14},

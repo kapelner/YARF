@@ -1,128 +1,61 @@
+##private: the columns of a data frame for the engine (see src/rcpp_data.cpp): numbers, or the numbers of the levels and the levels.
+##Characters become factors. Ordered factors are numbers, unless `ordered_as_factor`. Without `values`, only names and levels.
+data_columns = function(data, ordered_as_factor = FALSE, values = TRUE){
+	lapply(seq_along(data), function(j){
+		x = data[[j]]
+		if (is.character(x)){
+			x = as.factor(x)
+		}
+		categorical = is.factor(x) && (ordered_as_factor || !is.ordered(x))
+		list(
+			name = enc2utf8(names(data)[j]),
+			values = if (values) as.numeric(x) else numeric(),
+			levels = if (categorical) enc2utf8(levels(x))
+		)
+	})
+}
 
-##private function for filling in missing data with averages for cont. vars and modes for cat. vars
+##private function for filling in missing data with averages for cont. vars and modes for cat. vars. Columns with nothing but missing
+##numbers are dropped, and characters are left as they are.
 imputeMatrixByXbarjContinuousOrModalForBinary = function(X_with_missing, X_for_calculating_avgs){
-	for (j in 1 : ncol(X_with_missing)){
-		missing = is.na(X_with_missing[, j])
-		if (!any(missing)){
-			next
+	columns = names(X_with_missing)[!vapply(X_with_missing, is.character, logical(1))]
+	imputed = cpp_impute(data_columns(X_with_missing[columns], TRUE), data_columns(X_for_calculating_avgs[columns], TRUE))
+	for (name in columns){
+		missing = is.na(X_with_missing[[name]])
+		if (!(name %in% names(imputed))){
+			X_with_missing[[name]] = NULL
+		} else if (any(missing)){
+			values = imputed[[name]][missing]
+			X_with_missing[missing, name] = if (is.factor(X_with_missing[[name]])) levels(X_with_missing[[name]])[values] else values
 		}
-		#mode for factors, otherwise average
-		if (is.factor(X_with_missing[, j])){
-			X_with_missing[missing, j] = names(which.max(table(X_for_calculating_avgs[, j])))
-		} else {
-			X_with_missing[missing, j] = mean(X_for_calculating_avgs[, j], na.rm = TRUE)
-		}
-	}
-	#now we have to go through and drop columns that are all NaN's if need be
-	bad_cols = c()
-	for (j in colnames(X_with_missing)){
-		if (sum(is.nan(X_with_missing[, j])) == nrow(X_with_missing)){
-			bad_cols = c(bad_cols, j)
-		}
-	}
-	for (j in bad_cols){
-		X_with_missing[, j] = NULL
 	}
 	X_with_missing
 }
 
 ##private function that handles all pre-processing (dummification, missing data, etc.)
 pre_process_data = function(data){
-
-	#first convert characters to factors
-	character_vars = names(which(sapply(data, class) == "character"))
-	for (character_var in character_vars){
-		data[, character_var] = as.factor(data[, character_var])
-	}
-	
-	factors = names(which(sapply(data, class) == "factor")) #note: ordered factors don't count!!
-	
-	factor_lengths = c()
-	for (fac in factors){
-		#first create the dummies to be appended for this factor
-		dummied = do.call(cbind, lapply(levels(data[, fac]), function(lev){as.numeric(data[, fac] == lev)}))
-		#ensure they're named appropriately
-		colnames(dummied) = paste(fac, levels(data[, fac]), sep = "_")
-		#append them to the data
-		data = cbind(data, dummied)
-		#delete the factor covariate from the design matrix
-		data[, fac] = NULL
-		#record the length of this factor
-		factor_lengths = c(factor_lengths, ncol(dummied))
-	}
-	
-	
-
-
-	#make sure to cast it as a data matrix and return it along with the factor_lengths
-	list(data = data.matrix(data), factor_lengths = factor_lengths) #note: ordered factors get coerced to numbers at this step
+	columns = data_columns(data)
+	factor_lengths = lengths(lapply(columns, `[[`, "levels"))
+	list(data = cpp_model_matrix(columns, nrow(data)), factor_lengths = factor_lengths[factor_lengths > 0])
 }
 
-is.missing = function(x){
-	is.na(x) || is.nan(x)
-}
-
+##private: the matrix of new data, with the features of the training data
 pre_process_new_data = function(new_data, yarf_mod){
 	new_data = as.data.frame(new_data)
-	n = nrow(new_data)
-	
-	#preprocess the new data with the training data to ensure proper dummies
-	new_data_and_training_data = rbind(new_data, yarf_mod$X)
-	#kill all factors again
-	predictors_which_are_factors = names(which(sapply(new_data_and_training_data, is.factor)))
-	for (predictor in predictors_which_are_factors){
-		new_data_and_training_data[, predictor] = factor(new_data_and_training_data[, predictor])
-	}
-	
-	new_data = pre_process_data(new_data_and_training_data)$data
-	training_data_features = yarf_mod$training_data_features
-	
-	#The new data features has to be a superset of the training data features, so pare it down even more
-	new_data_features_before = colnames(new_data)	
-	
-	new_data = new_data[1 : n, training_data_features, drop = FALSE]
-	
-	differences = setdiff(new_data_features_before, training_data_features)
-	#never throw a warning if the "new" feature happened to be a created missing feature.
-	differences = Filter(function(name){!grepl("M_", name)}, differences)
-	if (length(differences) > 0){
-		warning("The following features were found in records for prediction which were not found in the original training data:\n    ", paste(differences, collapse = ", "), "\n  These features will be ignored during prediction.\n")
-	}
-	
-	new_data_features = colnames(new_data)
-	
-	if (!all(new_data_features == training_data_features)){
-		warning("Are you sure you have the same feature names in the new record(s) as the training data?", call. = FALSE)
-	}
-	
-	#iterate through and see
-	for (j in 1 : length(training_data_features)){
-		training_data_feature = training_data_features[j]
-		new_data_feature = new_data_features[j]
-		if (training_data_feature != new_data_feature){
-			#create a new col of zeroes
-			new_col = rep(0, n)
-			#wedge it into the data set
-			temp_new_data = cbind(new_data[, 1 : (j - 1)], new_col)
-			#give it the same name as in the training set
-			colnames(temp_new_data)[j] = training_data_feature
-			#tack on the rest of the stuff
-			if (ncol(new_data) >= j){
-				rhs = new_data[, j : ncol(new_data)]
-				if (class(rhs) == "numeric"){
-					rhs = as.matrix(rhs)
-					colnames(rhs)[1] = new_data_feature
-				}
-				temp_new_data = cbind(temp_new_data, rhs)
-			} 
-			new_data = temp_new_data
-			
-			#update list
-			new_data_features = colnames(new_data)
+	X = yarf_mod$X
+	#the same type as in the training data
+	for (name in intersect(names(new_data), names(X))){
+		if (is.ordered(X[[name]])){
+			new_data[[name]] = match(as.character(new_data[[name]]), levels(X[[name]]))
+		} else if (is.factor(X[[name]]) || is.character(X[[name]])){
+			if (!is.factor(new_data[[name]]) || is.ordered(new_data[[name]])){
+				new_data[[name]] = factor(as.character(new_data[[name]]))
+			}
 		}
 	}
-	#coerce to a numeric matrix
-	new_data = data.matrix(new_data)
-	mode(new_data) = "numeric"
-	new_data
+	matched = cpp_match_new_data(data_columns(new_data), nrow(new_data), data_columns(X, values = FALSE))
+	if (length(matched$ignored) > 0){
+		warning("The following features were found in records for prediction which were not found in the original training data:\n    ", paste(matched$ignored, collapse = ", "), "\n  These features will be ignored during prediction.\n")
+	}
+	matched$data
 }

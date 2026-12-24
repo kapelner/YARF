@@ -497,22 +497,7 @@ YARF = function(
 	model_matrix_training_data = pre_process_data(X)$data
 
 	p = ncol(model_matrix_training_data) # we subtract one because we tacked on the response as the last column
-	
 
-
-	
-	# # now take care of missing data - add each column as a missingness dummy
-    # predictor_columns_with_missingness = as.numeric(which(colSums(is.na(data)) > 0))
-	#
-    # # only do something if there are predictors with missingness
-    # if (length(predictor_columns_with_missingness) > 0){
-	# 	M = list()
-	# 	for (col in predictor_columns_with_missingness) {
-	# 		M[[as.character(col)]] = as.numeric(is.missing(model_matrix_training_data[,col]))
-	# 	}
-    # }
-
-#	factor_lengths = pre_process_obj$factor_lengths
 	if (verbose){
 		cat("YARF after data preprocessed...", ncol(model_matrix_training_data), "total features...\n")
 	}

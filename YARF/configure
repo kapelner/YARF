@@ -86,7 +86,7 @@ write_makevars() {
     echo "all: \$(SHLIB)"
     echo
     echo "# R does not know which headers an object needs, and one that is out of date crashes"
-    echo "rcpp_yarf.o rcpp_proximity.o yarf_builder.o yarf_forest.o yarf_kernels.o: yarf_forest.h yarf_kernels.h ../inst/include/YARF.h"
+    echo "$(cd src && ls *.cpp | grep -v RcppExports | sed 's/cpp$/o/' | tr '\n' ' '): $(cd src && ls yarf_*.h | grep -v yarf_build_flags | tr '\n' ' ')../inst/include/YARF.h"
     echo "rcpp_yarf.o: yarf_build_flags.h"
   } > "$1"
 }

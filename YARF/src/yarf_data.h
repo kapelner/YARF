@@ -1,0 +1,49 @@
+#ifndef YARF_DATA_H
+#define YARF_DATA_H
+
+#include "yarf_forest.h"
+
+// From columns with names and types to the numeric matrix that the trees split on
+namespace yarf {
+
+struct DataColumn {
+  std::string name;
+  std::vector<double> values;       // numbers; of a factor the level, 1, 2, ...; NaN: missing
+  bool is_factor = false;
+  std::vector<std::string> levels;  // of a factor
+};
+
+// A column of the matrix: a numeric column of the data (level 0) or the dummy of a level (1, 2, ...) of a factor
+struct Feature {
+  int column = 0;
+  int level = 0;
+  std::string name;
+};
+
+struct ModelMatrix {
+  int n = 0;
+  std::vector<double> x;  // n x features.size(), column-major
+  std::vector<Feature> features;
+};
+
+struct NewData {
+  std::vector<double> x;             // n x the number of features, column-major
+  std::vector<std::string> ignored;  // columns and dummies that the training data do not have
+};
+
+// Missing numbers become the mean of the column in `reference`, missing levels its most frequent level (the first one of
+// several). Columns that have no value there are left out. Both must have the same columns.
+std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::vector<DataColumn>& reference);
+
+// The numeric columns, then for each factor a dummy "<column>_<level>" for each of its levels
+ModelMatrix model_matrix(const std::vector<DataColumn>& data, int n);
+
+// The same features for new data. Columns are matched by name and levels by their text, so neither their order nor the levels
+// that the new data have matter. A level that the training data do not have is 0 in all dummies. Of the training data
+// only the names, types and levels are used.
+NewData match_new_data(const std::vector<DataColumn>& data, int n, const std::vector<DataColumn>& training,
+                       const std::vector<Feature>& features);
+
+}  // namespace yarf
+
+#endif
