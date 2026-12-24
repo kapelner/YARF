@@ -41,3 +41,14 @@ jobs:
           args: 'c("--no-manual")'
           error-on: '"warning"'
           artifact-name: YARF-check-${{ matrix.os }}
+
+  engine:
+    name: The engine without R
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
+      - run: python3 scripts/check_core_no_r.py
+      - run: cmake -S cpp_tests -B build -DYARF_EIGEN=/usr/include/eigen3
+      - run: cmake --build build -j 4
+      - run: ctest --test-dir build --output-on-failure -j 4
