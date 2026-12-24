@@ -183,3 +183,35 @@ TEST_CASE("wrong weights are refused") {
   model.build(1);
   CHECK_THROWS_WITH(model.wait(no_poll), ContainsSubstring("positive weight"));
 }
+
+TEST_CASE("other observations go where the rules send them, and change nothing") {
+  const TrainingData data = with_missing(example_data(120, 3));
+  std::vector<int> sample, others;
+  for (int i = 0; i < data.n; i++) {
+    (i % 2 == 0 ? sample : others).push_back(i);
+  }
+  const auto fit = [&](bool with_others) {
+    std::unique_ptr<ForestModel> model(new ForestModel(data, Settings(), {sample, sample}, with_others ? std::vector<std::vector<int>>{others, {1}} : std::vector<std::vector<int>>(), {1, 2}, 1));
+    model->build(2);
+    model->wait(no_poll);
+    return model;
+  };
+  const auto with = fit(true), without = fit(false);
+  CHECK(nodes_of(*with) == nodes_of(*without));
+  const std::vector<unsigned char> bytes = with->serialize();
+  ForestModel back(data, Settings(), {sample, sample}, {others, {1}}, {1, 2}, 1);
+  back.deserialize(bytes.data(), bytes.size());
+  for (ForestModel* model : {with.get(), &back}) {
+    std::vector<int> ids(2 * data.n);
+    model->predict_node_ids(data.X.data(), data.n, false, ids.data(), 1, no_poll);
+    CHECK(model->tree(0).root->otherSize() == 60);
+    CHECK(model->tree(1).root->otherSize() == 1);
+    for (const std::unique_ptr<Node>& node : model->tree(0).nodes) {
+      if (node->is_leaf) {
+        for (int row : node->other_node_indices()) {
+          CHECK(ids[row] == node->id);
+        }
+      }
+    }
+  }
+}

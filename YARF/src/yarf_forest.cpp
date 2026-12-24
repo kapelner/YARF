@@ -724,6 +724,7 @@ void ForestModel::prune(int t) {
       continue;
     }
     node.own_indices = node.indices();
+    node.own_other_indices = node.other_node_indices();
     node.left = node.right = nullptr;
     node.is_leaf = true;
     if (hooks.node_assign != nullptr) {
@@ -805,7 +806,7 @@ std::string ForestModel::print_at(const Node& node) {
 
 namespace {
 
-const char MAGIC[8] = {'Y', 'A', 'R', 'F', '0', '0', '0', '1'};
+const char MAGIC[8] = {'Y', 'A', 'R', 'F', '0', '0', '0', '2'};
 
 }  // namespace
 
@@ -844,6 +845,7 @@ std::vector<unsigned char> ForestModel::serialize() const {
       out.put<std::int32_t>(node.nodeSize());
       if (node.is_leaf) {
         out.put_all(node.own_indices);
+        out.put_all(node.own_other_indices);
       }
       out.put<std::uint32_t>(static_cast<std::uint32_t>(node.other_info.size()));
       for (const auto& info : node.other_info) {
@@ -907,10 +909,12 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
       node.node_cost = in.get<double>();
       node.size = in.get<std::int32_t>();
       if (node.is_leaf) {
-        node.own_indices = in.get_all<int>();
-        for (int row : node.own_indices) {
-          if (row < 0 || row >= n()) {
-            throw std::runtime_error("the saved forest is damaged: it has observations that the model has not");
+        for (std::vector<int>* rows : {&node.own_indices, &node.own_other_indices}) {
+          *rows = in.get_all<int>();
+          for (int row : *rows) {
+            if (row < 0 || row >= n()) {
+              throw std::runtime_error("the saved forest is damaged: it has observations that the model has not");
+            }
           }
         }
       } else {

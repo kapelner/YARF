@@ -24,7 +24,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | custom functions: the hook and its C++ code | list of (text, text) |
 | shared code of the custom functions | text |
 | options that only the R package needs: name and value | list of (text, text) |
-| trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0001` |
+| trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
 
 A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of

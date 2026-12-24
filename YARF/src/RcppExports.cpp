@@ -399,6 +399,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_node_other_indices
+Rcpp::IntegerVector cpp_node_other_indices(SEXP forest, int t, int id);
+RcppExport SEXP _YARF_cpp_node_other_indices(SEXP forestSEXP, SEXP tSEXP, SEXP idSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type t(tSEXP);
+    Rcpp::traits::input_parameter< int >::type id(idSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_node_other_indices(forest, t, id));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_tree_node_texts
 std::vector<std::string> cpp_tree_node_texts(SEXP forest, int t, std::vector<int> ids);
 RcppExport SEXP _YARF_cpp_tree_node_texts(SEXP forestSEXP, SEXP tSEXP, SEXP idsSEXP) {
@@ -537,6 +549,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_node_ids", (DL_FUNC) &_YARF_cpp_forest_node_ids, 4},
     {"_YARF_cpp_tree_nodes", (DL_FUNC) &_YARF_cpp_tree_nodes, 2},
     {"_YARF_cpp_node_indices", (DL_FUNC) &_YARF_cpp_node_indices, 3},
+    {"_YARF_cpp_node_other_indices", (DL_FUNC) &_YARF_cpp_node_other_indices, 3},
     {"_YARF_cpp_tree_node_texts", (DL_FUNC) &_YARF_cpp_tree_node_texts, 3},
     {"_YARF_cpp_forest_tree_sizes", (DL_FUNC) &_YARF_cpp_forest_tree_sizes, 1},
     {"_YARF_cpp_forest_attribute_counts", (DL_FUNC) &_YARF_cpp_forest_attribute_counts, 2},

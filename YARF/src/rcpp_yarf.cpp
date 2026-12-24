@@ -267,6 +267,18 @@ Rcpp::IntegerVector cpp_node_indices(SEXP forest, int t, int id) {
   return indices + 1;
 }
 
+// the other_indices (from 1) of the tree that are in a node
+// [[Rcpp::export(rng = false)]]
+Rcpp::IntegerVector cpp_node_other_indices(SEXP forest, int t, int id) {
+  yarf::Tree& tree = get(forest).tree(t);
+  if (id < 0 || id >= static_cast<int>(tree.nodes.size())) {
+    Rcpp::stop("there is no such node");
+  }
+  const std::vector<int> rows = tree.nodes[id]->other_node_indices();
+  Rcpp::IntegerVector indices(rows.begin(), rows.end());
+  return indices + 1;
+}
+
 // the texts of the custom print functions for the nodes `ids` of tree t
 // [[Rcpp::export(rng = false)]]
 std::vector<std::string> cpp_tree_node_texts(SEXP forest, int t, std::vector<int> ids) {

@@ -53,6 +53,8 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
   has no positive weight is an error, as is a tree without observations.
 - (Task 5) A custom out-of-bag cost is not weighted: the function decides (from Task 7 on it can read `data.weights[row]`). The errors of the single classes
   next to the confusion matrix belong to its counts; the overall one in the corner is the weighted `misclassification_error`.
+- (Task 6) If only the other observations of a node have a missing value in a feature, their side is decided for each candidate before the choice, not once
+  after it. Otherwise a script that demands other observations on both sides could get a split without them.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -287,17 +289,17 @@ total weight. A leaf's class is the one with the largest total weight. `null_mod
 - Produces on `Candidates`: `left_other_indices(int k)`, `right_other_indices(int k)`.
 - Produces: `cpp_node_other_indices(forest, t, id)`; the saved format `YARF0002` with the other indices of each leaf.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - with `other_indices` a random half: at every node the rows of `cpp_node_other_indices` are those that the rules send there from the root,
     computed in R; for `X_reg` and `X_miss`;
   - `other_indices` alone leaves `all_trees()` identical to a fit without it (same bootstrap indices);
   - `assignYhatToNode` returning `node.other_ys().mean()`, or `node.y_mean()` when `otherSize() == 0`: leaves equal the means in R;
   - `chooseSplit` that refuses sides with fewer than 5 other rows: all leaves have `otherSize() >= 5`;
   - after `saveRDS`/`readRDS` and after pruning, the node's other rows are still right.
-- [ ] **Step 2:** `TEST hooks-honest`. Expected: FAIL, no `cpp_node_other_indices`.
-- [ ] **Step 3:** Implement. Rows are sent on when a split is carried out, and for daughters on trial.
-- [ ] **Step 4:** `TEST "hooks|forest|nodes"`. Expected: all pass.
-- [ ] **Step 5:** Commit: `feat: other_indices are sent down the trees`.
+- [x] **Step 2:** `TEST hooks-honest`. Expected: FAIL, no `cpp_node_other_indices`.
+- [x] **Step 3:** Implement. Rows are sent on when a split is carried out, and for daughters on trial.
+- [x] **Step 4:** `TEST "hooks|forest|nodes"`. Expected: all pass.
+- [x] **Step 5:** Commit: `feat: other_indices are sent down the trees`.
 
 ### Task 7: Leaves with vectors and functions, aggregation with `x`
 

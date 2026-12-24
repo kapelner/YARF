@@ -245,7 +245,9 @@ class TreeBuilder {
       : tree_(tree), data_(*tree.data), y_(tree.data->y.data()), weights_(tree.row_weights()),
         regression_(tree.data->is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
-        by_scores_(default_costs_ && hooks.split_vals == nullptr && !uses_candidates()) {
+        by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
+        // what a custom cost function sees of the other observations must not change when the side of missing values is drawn
+        uses_candidates_(needs_candidates() || (!by_scores_ && settings.missing_by_quantile && !tree.other_indices.empty())) {
     if (default_costs_ && !regression_) {
       for (Eigen::Index i = 0; i < data_.n; i++) {
         num_classes_ = std::max(num_classes_, class_of(static_cast<int>(i)) + 1);
@@ -260,6 +262,7 @@ class TreeBuilder {
     tree_.root = adopt(std::unique_ptr<Node>(new Node()));
     tree_.root->tree = &tree_;
     tree_.root->own_indices = tree_.bootstrap_indices;
+    tree_.root->own_other_indices = tree_.other_indices;
     if (weights_ != nullptr && !any_weight(tree_.bootstrap_indices)) {
       throw std::runtime_error("the sample of tree " + std::to_string(tree_.tree_num + 1) +
                                " has no observation with a positive weight. Other bootstrap_indices are needed.");
@@ -361,6 +364,7 @@ class TreeBuilder {
   const std::atomic<bool>& stop_;
   const bool default_costs_;
   const bool by_scores_;  // the fast way for the usual splits
+  const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
 
   std::vector<int> all_features_;
@@ -407,12 +411,14 @@ class TreeBuilder {
   struct Source {
     int sorted;    // position in sorted_
     int num_left;  // how many of the sorted, present observations go left
+    bool side_is_settled;  // is missing_right decided?
   };
   std::vector<Candidate> candidates_;
   std::vector<Source> sources_;
   std::vector<SortedFeature> sorted_;  // of the features that are tried; more than num_sorted_, to keep the memory
   int num_sorted_ = 0;
-  // the default costs of the daughters if missing values go left [0] or right [1], for each number of present observations on the left
+  // the default costs of the daughters if missing values go left [0] or right [1] (only [0] if there are none), for each
+  // number of present observations on the left
   std::vector<double> left_costs_[2], right_costs_[2];
   std::vector<double> left_sizes_[2], right_sizes_[2];  // the total weights, or the numbers of observations
   // with weights: those of the node, in its order; how many of the present observations up to each one have a positive weight
@@ -539,7 +545,8 @@ class TreeBuilder {
   }
 
   // must all splits be listed, instead of only keeping the best one?
-  bool uses_candidates() const { return hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
+  bool uses_candidates() const { return uses_candidates_; }
+  bool needs_candidates() const { return hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -598,23 +605,43 @@ class TreeBuilder {
       left->own_indices.reserve(best.num_left + (best.missing_right ? 0 : num_missing));
       right->own_indices.reserve(winner->sorted.present.size() - best.num_left + (best.missing_right ? num_missing : 0));
       distribute(node, winner->sorted, best, *left, *right);
+      send_others(node, rule_of(best), *left, *right);
       left->node_cost = best.left_cost;
       right->node_cost = best.right_cost;
     } else {
       left = std::move(best_left_);
       right = std::move(best_right_);
     }
-    Candidate& rule = found.rule;
-    rule.feature = best.attribute;
-    rule.value = best.value;
-    rule.on_missing = best.on_missing;
-    rule.missing_right = best.missing_right;
+    Candidate& rule = found.rule = rule_of(best);
     rule.cost = best.cost;
     rule.left_cost = left->node_cost;
     rule.right_cost = right->node_cost;
     rule.num_left = left->nodeSize();
     rule.num_right = right->nodeSize();
     return true;
+  }
+
+  static Candidate rule_of(const Split& split) {
+    Candidate rule;
+    rule.feature = split.attribute;
+    rule.value = split.value;
+    rule.on_missing = split.on_missing;
+    rule.missing_right = split.missing_right;
+    return rule;
+  }
+
+  // the daughters' shares of the other observations
+  void send_others(const Node& node, const Candidate& rule, Node& left, Node& right) const {
+    left.own_other_indices.clear();
+    right.own_other_indices.clear();
+    for (int row : node.own_other_indices) {
+      (goes_right(rule, row) ? right : left).own_other_indices.push_back(row);
+    }
+  }
+
+  bool goes_right(const Candidate& rule, int row) const {
+    const double x = data_.X(row, rule.feature);
+    return is_missing(x) ? rule.missing_right : !(rule.on_missing || x <= rule.value);
   }
 
   void carry_out(Node& node, FoundSplit& found) {
@@ -628,6 +655,7 @@ class TreeBuilder {
     // the daughters know the observations now
     node.size = static_cast<int>(node.own_indices.size());
     std::vector<int>().swap(node.own_indices);
+    std::vector<int>().swap(node.own_other_indices);
     after_birth(*node.left);
     after_birth(*node.right);
   }
@@ -661,15 +689,16 @@ class TreeBuilder {
     }
     found.rule = candidates_[k];
     Candidate& rule = found.rule;
-    if (sorted_[sources_[k].sorted].missing.empty()) {
-      const int side = hooks_.missing_direction != nullptr ? missing_direction(node, rule.feature, rule.value) : 0;
-      rule.missing_right = side != 0 ? side > 0 : side_without_missing(rule.num_left, node.nodeSize(), rule.missing_right);
+    if (!sources_[k].side_is_settled) {
+      settle_side(node, rule);
+      candidates_[k] = rule;
     }
     // The daughters are made (again), so that their costs are exact and what a custom cost function writes to them is kept
     found.left = make_daughter(node);
     found.right = make_daughter(node);
     list_rows(k, false, found.left->own_indices);
     list_rows(k, true, found.right->own_indices);
+    send_others(node, rule, *found.left, *found.right);
     found.rule.cost = daughters_cost(*found.left, *found.right);
     found.rule.left_cost = found.left->node_cost;
     found.rule.right_cost = found.right->node_cost;
@@ -688,8 +717,8 @@ class TreeBuilder {
     }
     if (default_costs_) {
       for (int right = 0; right < 2; right++) {
-        if (num_missing == 0 && (right == 1) != first_direction) {
-          continue;  // it would be the same
+        if (num_missing == 0 && right == 1) {
+          continue;  // the side of missing values makes no difference
         }
         if (regression_) {
           sum_regression(right == 1);
@@ -698,6 +727,10 @@ class TreeBuilder {
         }
       }
     }
+    // If only other observations have a missing value, scripts must see where they go. So the side is decided before the choice.
+    const bool settle_now = num_missing == 0 && (hooks_.missing_direction != nullptr || settings_.missing_by_quantile) &&
+                            std::any_of(node.own_other_indices.begin(), node.own_other_indices.end(),
+                                        [&](int row) { return is_missing(data_.X(row, j)); });
     Candidate c;
     c.feature = j;
     for (double value : values) {
@@ -712,13 +745,17 @@ class TreeBuilder {
         if (side != 0 && c.missing_right != (side > 0)) {
           continue;
         }
-        add_candidate(node, c, num_left);
+        if (settle_now) {
+          c.num_left = num_left;
+          settle_side(node, c);
+        }
+        add_candidate(node, c, num_left, num_missing > 0 || settle_now);
       }
     }
     if (num_missing > 0) {
       c.value = MISSING;
       c.on_missing = c.missing_right = true;
-      add_candidate(node, c, m);
+      add_candidate(node, c, m, true);
     }
     std::swap(sorted_[num_sorted_++], current_);
   }
@@ -747,13 +784,19 @@ class TreeBuilder {
     return side;
   }
 
+  // decides where missing values go if the node has none; num_left is set
+  void settle_side(Node& node, Candidate& c) {
+    const int side = hooks_.missing_direction != nullptr ? missing_direction(node, c.feature, c.value) : 0;
+    c.missing_right = side != 0 ? side > 0 : side_without_missing(c.num_left, node.nodeSize(), c.missing_right);
+  }
+
   // Do missing values go right in a split of a feature that has none in the node? `drawn`: a side drawn at random before
   bool side_without_missing(int num_left, int num, bool drawn) {
     return settings_.missing_by_quantile ? tree_.rng.rand() * num >= num_left : drawn;
   }
 
   // unless a daughter would be empty
-  void add_candidate(Node& node, Candidate c, int num_left) {
+  void add_candidate(Node& node, Candidate c, int num_left, bool side_is_settled) {
     const int num_missing = static_cast<int>(current_.missing.size());
     c.num_left = num_left + (c.missing_right ? 0 : num_missing);
     c.num_right = node.nodeSize() - c.num_left;
@@ -767,7 +810,7 @@ class TreeBuilder {
       }
     }
     if (default_costs_) {
-      const bool right = c.missing_right;
+      const bool right = num_missing > 0 && c.missing_right;
       c.left_cost = left_costs_[right][num_left];
       c.right_cost = right_costs_[right][num_left];
       c.cost = combine(c.left_cost, c.right_cost, left_sizes_[right][num_left], right_sizes_[right][num_left]);
@@ -777,12 +820,13 @@ class TreeBuilder {
       split.num_left = num_left;
       make_trial_daughters(node);
       distribute(node, current_, split, *try_left_, *try_right_);
+      send_others(node, c, *try_left_, *try_right_);
       c.cost = daughters_cost(*try_left_, *try_right_);
       c.left_cost = try_left_->node_cost;
       c.right_cost = try_right_->node_cost;
     }
     candidates_.push_back(c);
-    sources_.push_back(Source{num_sorted_, num_left});
+    sources_.push_back(Source{num_sorted_, num_left, side_is_settled});
   }
 
   // -1: none
@@ -829,9 +873,18 @@ class TreeBuilder {
   const Node* splitting_ = nullptr;  // whose splits are in candidates_
 
   // for Candidates, which are used in the library of the custom function
-  static bool list_rows_of(const void* engine, int k, bool right, std::vector<int>& rows) {
+  static bool list_rows_of(const void* engine, int k, bool right, bool other, std::vector<int>& rows) {
     try {
-      static_cast<const TreeBuilder*>(engine)->list_rows(k, right, rows);
+      const TreeBuilder& builder = *static_cast<const TreeBuilder*>(engine);
+      if (other) {
+        for (int row : builder.splitting_->own_other_indices) {
+          if (builder.goes_right(builder.candidates_[k], row) == right) {
+            rows.push_back(row);
+          }
+        }
+      } else {
+        builder.list_rows(k, right, rows);
+      }
       return true;
     } catch (...) {
       return false;
@@ -1415,6 +1468,7 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
     if (left.own_indices.empty() || right.own_indices.empty()) {
       return false;
     }
+    send_others(node, rule_of(split), left, right);
     split.cost = daughters_cost(left, right);
     if (split.cost < best.cost) {
       best = split;

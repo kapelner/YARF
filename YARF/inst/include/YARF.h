@@ -239,6 +239,34 @@ struct Node {
     return x.head(n_unique);
   }
 
+  // --- the other observations in the node: the other_indices of the tree that the rules send here ---
+  // They play no role in the default costs, predictions and stopping rule. There can be none.
+
+  std::vector<int> other_node_indices() const {  // rows of the training data, from 0
+    if (left == nullptr) {
+      return own_other_indices;
+    }
+    std::vector<int> all;
+    std::vector<const Node*> todo(1, this);
+    while (!todo.empty()) {
+      const Node* node = todo.back();
+      todo.pop_back();
+      if (node->left == nullptr) {
+        all.insert(all.end(), node->own_other_indices.begin(), node->own_other_indices.end());
+      } else {
+        todo.push_back(node->right);
+        todo.push_back(node->left);
+      }
+    }
+    return all;
+  }
+  int otherSize() const {
+    return static_cast<int>(left == nullptr ? own_other_indices.size() : other_node_indices().size());
+  }
+  VectorXd other_ys() const { return take(tree->data->y.data(), other_node_indices()); }
+  MatrixXd other_Xs() const { return take_rows(tree->data->X, other_node_indices()); }             // otherSize() x p
+  MatrixXd other_X_others() const { return take_rows(tree->data->Xother, other_node_indices()); }  // otherSize() x ncol(Xother)
+
   // --- the node in its tree ---
 
   double cost() const { return node_cost; }
@@ -261,6 +289,7 @@ struct Node {
 
   // --- internal ---
   std::vector<int> own_indices;  // released once the node is split: use indices()
+  std::vector<int> own_other_indices;  // the same for the other observations
   int size = -1;                 // set when own_indices is released
   int id = -1;                   // position in tree->nodes
 
@@ -284,7 +313,10 @@ struct Node {
 
   MatrixXd take_rows(const MatrixXd& M) const {
     std::vector<int> gathered;
-    const std::vector<int>& in_node = rows(gathered);
+    return take_rows(M, rows(gathered));
+  }
+
+  static MatrixXd take_rows(const MatrixXd& M, const std::vector<int>& in_node) {
     MatrixXd values(static_cast<Eigen::Index>(in_node.size()), M.cols());
     for (Eigen::Index j = 0; j < M.cols(); j++) {
       for (std::size_t i = 0; i < in_node.size(); i++) {
@@ -320,12 +352,15 @@ class Candidates {
   const Candidate& operator[](int k) const { return first_[k]; }
 
   // the rows of the training data on each side, from 0; made when asked for
-  std::vector<int> left_indices(int k) const { return rows(k, false); }
-  std::vector<int> right_indices(int k) const { return rows(k, true); }
+  std::vector<int> left_indices(int k) const { return rows(k, false, false); }
+  std::vector<int> right_indices(int k) const { return rows(k, true, false); }
+  // those of the other observations of the node
+  std::vector<int> left_other_indices(int k) const { return rows(k, false, true); }
+  std::vector<int> right_other_indices(int k) const { return rows(k, true, true); }
 
   // --- internal ---
   // of the engine; false: it failed. No exception may cross from one shared library into another.
-  typedef bool (*ListRows)(const void* engine, int k, bool right, std::vector<int>& rows);
+  typedef bool (*ListRows)(const void* engine, int k, bool right, bool other, std::vector<int>& rows);
   Candidates(const Candidate* first, int size, const void* engine, ListRows list_rows)
       : first_(first), size_(size), engine_(engine), list_rows_(list_rows) {}
 
@@ -335,12 +370,12 @@ class Candidates {
   const void* engine_;
   ListRows list_rows_;
 
-  std::vector<int> rows(int k, bool right) const {
+  std::vector<int> rows(int k, bool right, bool other) const {
     if (k < 0 || k >= size_) {
       throw std::out_of_range("there is no candidate " + std::to_string(k));
     }
     std::vector<int> result;
-    if (!list_rows_(engine_, k, right, result)) {
+    if (!list_rows_(engine_, k, right, other, result)) {
       throw std::runtime_error("the rows of a candidate could not be listed");
     }
     return result;
