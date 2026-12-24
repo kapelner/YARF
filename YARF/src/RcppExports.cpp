@@ -23,6 +23,16 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_feature_columns
+std::vector<int> cpp_feature_columns(Rcpp::List columns);
+RcppExport SEXP _YARF_cpp_feature_columns(SEXP columnsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_feature_columns(columns));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_match_new_data
 Rcpp::List cpp_match_new_data(Rcpp::List columns, int n, Rcpp::List training);
 RcppExport SEXP _YARF_cpp_match_new_data(SEXP columnsSEXP, SEXP nSEXP, SEXP trainingSEXP) {
@@ -69,6 +79,23 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::List >::type raw(rawSEXP);
     Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type keys(keysSEXP);
     rcpp_result_gen = Rcpp::wrap(cpp_average_pairs(raw, keys));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_permutation_test
+Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, std::vector<int> features, int num_permutations, double seed, Rcpp::Function on_step, int num_cores);
+RcppExport SEXP _YARF_cpp_permutation_test(SEXP forestSEXP, SEXP num_classesSEXP, SEXP custom_costSEXP, SEXP featuresSEXP, SEXP num_permutationsSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< bool >::type custom_cost(custom_costSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type features(featuresSEXP);
+    Rcpp::traits::input_parameter< int >::type num_permutations(num_permutationsSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_permutation_test(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -147,6 +174,15 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     Rcpp::traits::input_parameter< bool >::type wait(waitSEXP);
     cpp_forest_build(forest, num_cores, wait);
+    return R_NilValue;
+END_RCPP
+}
+// cpp_forest_wait
+void cpp_forest_wait(SEXP forest);
+RcppExport SEXP _YARF_cpp_forest_wait(SEXP forestSEXP) {
+BEGIN_RCPP
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    cpp_forest_wait(forest);
     return R_NilValue;
 END_RCPP
 }
@@ -371,16 +407,19 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_model_matrix", (DL_FUNC) &_YARF_cpp_model_matrix, 2},
+    {"_YARF_cpp_feature_columns", (DL_FUNC) &_YARF_cpp_feature_columns, 1},
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
+    {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 14},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_bootstrap", (DL_FUNC) &_YARF_cpp_bootstrap, 3},
     {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
     {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 2},
     {"_YARF_cpp_forest_build", (DL_FUNC) &_YARF_cpp_forest_build, 3},
+    {"_YARF_cpp_forest_wait", (DL_FUNC) &_YARF_cpp_forest_wait, 1},
     {"_YARF_cpp_forest_status", (DL_FUNC) &_YARF_cpp_forest_status, 1},
     {"_YARF_cpp_forest_stop", (DL_FUNC) &_YARF_cpp_forest_stop, 1},
     {"_YARF_cpp_forest_track_oob_costs", (DL_FUNC) &_YARF_cpp_forest_track_oob_costs, 2},

@@ -54,6 +54,12 @@ constant nodes below. Only then were the random numbers and the regression split
 * `y_oob_median_cost` leaves out observations that are never out of bag. They counted as observations with cost 0.
 * `YARF_update_with_oob_results()` uses the `oob_cost_calculation_script` it is given, not the one given to `YARF()`.
 * `yarf_duplicate()`, and so `cov_importance_test()`, turned classification into regression and dropped two of the custom functions.
+* `cov_importance_test()` ignored covariates given by number and names that do not exist, and with a `seed` reported p = 0 for them. Numbers are now
+  those of the columns of `X`, and an unknown covariate is an error.
+* `cov_importance_test()` for a regression with a custom out-of-bag cost took high costs for good ones, so that the p-value of a covariate that matters was near 1.
+* `cov_importance_test()` fits the permuted data with the random numbers and the aggregation function of the model. Without a `seed` it used other random
+  numbers, so that the luck of the model counted as evidence.
+* `yarf_duplicate()` keeps the aggregation function, `fit_until_convergence`, `tolerance` and `no_missing_data_split_rule`.
 * `YARFBAG()` and `YARFCART()` ignored `cost_both_children_calc_script`.
 * `other_indices` could not be used.
 * `tree_average_proximity_info()` stopped with an error for the proximities of the training data with themselves.

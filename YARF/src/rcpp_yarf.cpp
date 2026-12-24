@@ -154,6 +154,10 @@ void cpp_forest_build(SEXP forest, int num_cores, bool wait) {
   }
 }
 
+// waits until a forest that is being built is finished
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_wait(SEXP forest) { get(forest).wait(poll); }
+
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_forest_status(SEXP forest) {
   ForestModel& model = get(forest);

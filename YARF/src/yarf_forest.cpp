@@ -49,7 +49,7 @@ double commons_mean(const double* values, int n) {
 ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vector<std::vector<int>> bootstrap_indices,
                          std::vector<std::vector<int>> other_indices, const std::vector<std::int64_t>& tree_seeds,
                          std::int64_t seed)
-    : settings_(settings), seed_(seed) {
+    : settings_(settings), seed_(seed), tree_seeds_(tree_seeds) {
   forest_.data = std::move(data);
   forest_.num_trees = static_cast<int>(bootstrap_indices.size());
   const TrainingData& d = forest_.data;
@@ -84,6 +84,44 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
 ForestModel::~ForestModel() {
   stop_ = true;
   join();
+}
+
+std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_threads, const Poll& poll) const {
+  TrainingData data = forest_.data;
+  if (!change.X.empty()) {
+    if (change.X.size() != static_cast<std::size_t>(data.X.size())) {
+      throw std::invalid_argument("refit: X has another size than the training data");
+    }
+    std::copy(change.X.begin(), change.X.end(), data.X.data());
+  }
+  if (!change.y.empty()) {
+    if (change.y.size() != static_cast<std::size_t>(data.y.size())) {
+      throw std::invalid_argument("refit: y has another size than the training data");
+    }
+    std::copy(change.y.begin(), change.y.end(), data.y.data());
+  }
+  const std::vector<std::int64_t>& seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
+  std::vector<std::vector<int>> samples = change.bootstrap_indices, others;
+  bool any_other = false;
+  for (const std::unique_ptr<Tree>& tree : forest_.trees) {
+    if (change.bootstrap_indices.empty()) {
+      samples.push_back(tree->bootstrap_indices);
+    }
+    others.push_back(tree->other_indices);
+    any_other = any_other || !tree->other_indices.empty();
+  }
+  if (samples.size() != forest_.trees.size() || seeds.size() != forest_.trees.size()) {
+    throw std::invalid_argument("refit: there must be a sample and a seed for each tree");
+  }
+  if (!any_other) {
+    others.clear();
+  }
+  std::unique_ptr<ForestModel> model(
+      new ForestModel(std::move(data), settings_, std::move(samples), std::move(others), seeds, seed_));
+  model->hooks_ = hooks();
+  model->build(num_threads);
+  model->wait(poll);
+  return model;
 }
 
 void ForestModel::set_hooks(const std::function<void(Hooks&)>& change) {

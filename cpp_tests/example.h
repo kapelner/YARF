@@ -8,8 +8,8 @@
 inline void no_poll() {}
 
 // n observations with p features; y = 3 x_0 + noise, or for num_classes > 0 a class 1, 2, ... that depends on x_0
-inline yarf::TrainingData example_data(int n, int p, int num_classes = 0) {
-  yarf::Random rng(17);
+inline yarf::TrainingData example_data(int n, int p, int num_classes = 0, int seed = 17) {
+  yarf::Random rng(seed);
   yarf::TrainingData data;
   data.n = n;
   data.p = p;

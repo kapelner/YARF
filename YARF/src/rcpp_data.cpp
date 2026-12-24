@@ -51,6 +51,20 @@ Rcpp::NumericMatrix cpp_model_matrix(Rcpp::List columns, int n) {
   return matrix_from(m.x, n, m.features);
 }
 
+// for each feature of the matrix the column of the data it comes from (from 1); the values of `columns` are not used
+// [[Rcpp::export(rng = false)]]
+std::vector<int> cpp_feature_columns(Rcpp::List columns) {
+  std::vector<yarf::DataColumn> without_values = columns_from(columns);
+  for (yarf::DataColumn& column : without_values) {
+    column.values.clear();
+  }
+  std::vector<int> result;
+  for (const yarf::Feature& feature : yarf::model_matrix(without_values, 0).features) {
+    result.push_back(feature.column + 1);
+  }
+  return result;
+}
+
 // `training`: the columns of the training data; their values are not used
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_match_new_data(Rcpp::List columns, int n, Rcpp::List training) {

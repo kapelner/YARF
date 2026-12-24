@@ -5,6 +5,10 @@ cpp_model_matrix <- function(columns, n) {
     .Call(`_YARF_cpp_model_matrix`, columns, n)
 }
 
+cpp_feature_columns <- function(columns) {
+    .Call(`_YARF_cpp_feature_columns`, columns)
+}
+
 cpp_match_new_data <- function(columns, n, training) {
     .Call(`_YARF_cpp_match_new_data`, columns, n, training)
 }
@@ -19,6 +23,10 @@ cpp_forest_pairs <- function(forest_pointer, forest, ids1, ids2, below_diagonal,
 
 cpp_average_pairs <- function(raw, keys) {
     .Call(`_YARF_cpp_average_pairs`, raw, keys)
+}
+
+cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores) {
+    .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }
 
 cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance) {
@@ -43,6 +51,10 @@ cpp_forest_set_hooks <- function(forest, pointers) {
 
 cpp_forest_build <- function(forest, num_cores, wait) {
     invisible(.Call(`_YARF_cpp_forest_build`, forest, num_cores, wait))
+}
+
+cpp_forest_wait <- function(forest) {
+    invisible(.Call(`_YARF_cpp_forest_wait`, forest))
 }
 
 cpp_forest_status <- function(forest) {

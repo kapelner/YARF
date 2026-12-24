@@ -88,6 +88,14 @@ inline bool goes_right(const Node& node, double x) {
   return !(x <= node.split_value);
 }
 
+// What is different when a model is fitted again. What is empty stays as it is.
+struct Refit {
+  std::vector<double> X;  // n x p, column-major
+  std::vector<double> y;
+  std::vector<std::vector<int>> bootstrap_indices;  // for each tree
+  std::vector<std::int64_t> tree_seeds;             // for each tree
+};
+
 class ForestModel {
  public:
   ForestModel(TrainingData data, const Settings& settings, std::vector<std::vector<int>> bootstrap_indices,
@@ -97,6 +105,9 @@ class ForestModel {
   ForestModel& operator=(const ForestModel&) = delete;
 
   void set_hooks(const std::function<void(Hooks&)>& change);
+
+  // A new forest with all settings and custom functions of this one, built. This one need not be built.
+  std::unique_ptr<ForestModel> refit(const Refit& change, int num_threads, const Poll& poll) const;
 
   void build(int num_threads);            // starts the threads and returns
   void wait(const Poll& poll);            // until they are done; throws what a tree threw
@@ -155,6 +166,7 @@ class ForestModel {
   std::vector<FlatTree> flat_;
   Hooks hooks_;
   const std::int64_t seed_;
+  const std::vector<std::int64_t> tree_seeds_;
 
   mutable std::mutex mutex_;  // for hooks_, error_ and the threads' last steps
   std::condition_variable finished_;

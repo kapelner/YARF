@@ -23,85 +23,33 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	assertClass(yarf_mod, "YARF")
 	assertCount(num_permutation_samples, positive = TRUE)
 	assertLogical(plot)
-	#covariates not checked with assert... possible bugs...TO DO
-	
-	all_covariates = yarf_mod$training_data_features
+	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
 	
 	if (is.null(covariates)){
 		title = "YARF omnibus test for covariate importance\n"
 	} else if (length(covariates) <= 3){
-		if (class(covariates[1]) == "numeric"){
-			cov_names = paste(all_covariates[covariates], collapse = ", ")
-		} else {
-			cov_names = paste(covariates, collapse = ", ")
-		}
+		cov_names = paste(if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else covariates, collapse = ", ")
 		title = paste("YARF test for importance of covariate(s):", cov_names, "\n")
 	} else {
 		title = paste("YARF test for importance of", length(covariates), "covariates", "\n")
 	}
 	cat(title)
 	
-	#get this model's results if necessary
-	if (is.null(yarf_mod$y_oob)){
-		yarf_mod = YARF_update_with_oob_results(yarf_mod)
-	}
-	
-	#the error in the true, unpermuted model - the yardstick we'll be comparing to
-	if (!is.null(yarf_mod$oob_cost_calculation)){
-		observed_error_estimate = yarf_mod$y_oob_average_cost
-	} else if (yarf_mod$pred_type == "regression"){
-		observed_error_estimate = yarf_mod$pseudo_rsq_oob
-	} else {
-		observed_error_estimate = yarf_mod$misclassification_error
-	}
-	
-	permutation_samples_of_error = array(NA, num_permutation_samples)
-	for (nsim in 1 : num_permutation_samples){
-		cat(".")
-		if (nsim %% 50 == 0){
-			cat("\n")
-		}	
-		indices_permutation = sample(1 : yarf_mod$n)
-		
-		if (is.null(covariates)){
-			#omnibus F-like test - just permute y (same as permuting ALL the columns of X and it's faster)
-			yarf_samp = yarf_duplicate(yarf_mod, y = yarf_mod$y[indices_permutation]) #we have to turn verbose off otherwise there would be too many outputs
-			
-		} else {
-			#partial F-like test - permute the columns that we're interested in seeing if they matter
-			X_samp = yarf_mod$X #copy original design matrix
-			
-			
-			for (cov in covariates){
-				if (cov %in% colnames(X_samp)){
-					X_samp[, cov] = X_samp[indices_permutation, cov]
-				}
-			}
-			
-			#build a model then get its oob results
-			yarf_samp = yarf_duplicate(yarf_mod, X = X_samp)
-			yarf_samp = YARF_update_with_oob_results(yarf_samp)
-		}
-		#record permutation result
-		if (!is.null(yarf_mod$oob_cost_calculation)){
-			permutation_samples_of_error[nsim] = yarf_samp$y_oob_average_cost
-		} else if (yarf_mod$pred_type == "regression"){
-			permutation_samples_of_error[nsim] = yarf_samp$pseudo_rsq_oob
-		} else {
-			permutation_samples_of_error[nsim] = yarf_samp$misclassification_error
-		}
-	}
+	#the error in the true, unpermuted model is the yardstick for those of the permuted ones
+	custom_cost = !is.null(yarf_mod$oob_cost_calculation_script)
+	test = cpp_permutation_test(forest_pointer(yarf_mod), yarf_mod$num_y_levels, custom_cost, features, as.integer(num_permutation_samples), 
+		floor(runif(1, 0, 2^31)), function(nsim) cat(if (nsim %% 50 == 0) ".\n" else "."), as.integer(get("YARF_NUM_CORES", YARF_globals)))
 	cat("\n")
-	
-	##compute p-value
-	pval = ifelse(yarf_mod$pred_type == "regression", sum(observed_error_estimate < permutation_samples_of_error), sum(observed_error_estimate > permutation_samples_of_error)) / (num_permutation_samples + 1)
+	observed_error_estimate = test$observed
+	permutation_samples_of_error = test$permuted
+	pval = test$p_value
 	
 	if (plot){
 		hist(permutation_samples_of_error, 
 				xlim = c(min(permutation_samples_of_error, 0.99 * observed_error_estimate), max(permutation_samples_of_error, 1.01 * observed_error_estimate)),
 				xlab = paste("permutation samples\n pval = ", round(pval, 3)),
 				br = num_permutation_samples / 10,
-				main = paste(title, "Null Samples of", ifelse(yarf_mod$pred_type == "regression", "Pseudo-R^2's", "Misclassification Errors")))
+				main = paste(title, "Null Samples of", if (custom_cost) "Out-of-bag Costs" else if (yarf_mod$pred_type == "regression") "Pseudo-R^2's" else "Misclassification Errors"))
 		abline(v = observed_error_estimate, col = "blue", lwd = 3)
 	}
 	cat("p_val = ", pval, "\n")
@@ -110,6 +58,16 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 		observed_error_estimate = observed_error_estimate, 
 		pval = pval
 	))
+}
+
+##private: the columns of the model matrix that come from these columns of X, given by name or number
+feature_columns = function(yarf_mod, covariates){
+	numbers = if (is.numeric(covariates)) covariates else match(covariates, names(yarf_mod$X))
+	unknown = is.na(numbers) | !(numbers %in% seq_along(yarf_mod$X))
+	if (any(unknown)){
+		stop("These covariates are not among the columns of X: ", paste(covariates[unknown], collapse = ", "), call. = FALSE)
+	}
+	which(cpp_feature_columns(data_columns(yarf_mod$X, values = FALSE)) %in% numbers)
 }
 
 #' Convenience method for testing a model's fit. The strategy is simple: one builds a YARF model from the 
@@ -169,7 +127,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
 		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
 	}
-	YARF(X = X, y = y,
+	aggregation_script = yarf_mod$forest$scripts$aggregation
+	copy = YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
 		num_trees = yarf_mod$num_trees,
@@ -188,10 +147,19 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		shared_scripts = yarf_mod$shared_scripts, 
 		use_missing_data = yarf_mod$use_missing_data,
 		replace_missing_data_with_x_j_bar = yarf_mod$replace_missing_data_with_x_j_bar,
+		no_missing_data_split_rule = yarf_mod$no_missing_data_split_rule,
+		fit_until_convergence = yarf_mod$fit_until_convergence,
+		tolerance = yarf_mod$tolerance,
 		seed = yarf_mod$seed,
 		wait = TRUE, #we need to wait because it goes in serial
+		calculate_oob_error = FALSE, #below, when everything is set
 		serialize = FALSE, #we do not want to waste CPU time here since these are created internally by us
 		verbose = FALSE, #no way 
 		debug_log = FALSE #no way
 	)
+	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
+	if (!is.null(aggregation_script)){
+		copy = YARF_set_aggregation_method(copy, aggregation_script)
+	}
+	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }
