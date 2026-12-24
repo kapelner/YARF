@@ -1,6 +1,7 @@
 // The interface to R of the forest. Only the files rcpp_*.cpp use R.
 #include "yarf_forest.h"
 
+#include "yarf_oob.h"
 #include "yarf_options.h"
 
 #include <Rcpp.h>
@@ -180,9 +181,24 @@ std::vector<double> cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int n
   return model.predict(X.begin(), X.nrow(), num_cores, poll);
 }
 
+// `rows` (from 1): only these rows, or NULL. `custom_cost`: summarize the custom out-of-bag cost.
 // [[Rcpp::export(rng = false)]]
-std::vector<double> cpp_forest_predict_oob(SEXP forest, int num_cores) {
-  return get(forest).predict_out_of_bag(num_cores, poll);
+Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, bool custom_cost,
+                                  int num_cores) {
+  std::vector<int> from_0;
+  if (rows.isNotNull()) {
+    for (int row : Rcpp::IntegerVector(rows)) {
+      from_0.push_back(row - 1);
+    }
+  }
+  const yarf::OobSummary s =
+      yarf::oob_summary(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, custom_cost, num_cores, poll);
+  return Rcpp::List::create(
+      Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["y_hat"] = s.y_hat, Rcpp::_["residuals"] = s.residuals, Rcpp::_["l1"] = s.l1,
+      Rcpp::_["l2"] = s.l2, Rcpp::_["pseudo_rsq"] = s.pseudo_rsq, Rcpp::_["rmse"] = s.rmse, Rcpp::_["mae"] = s.mae,
+      Rcpp::_["costs"] = s.costs, Rcpp::_["total_cost"] = s.total_cost, Rcpp::_["average_cost"] = s.average_cost,
+      Rcpp::_["median_cost"] = s.median_cost, Rcpp::_["confusion"] = s.confusion, Rcpp::_["model_errors"] = s.model_errors,
+      Rcpp::_["use_errors"] = s.use_errors, Rcpp::_["misclassification"] = s.misclassification);
 }
 
 // [[Rcpp::export(rng = false)]]
@@ -198,16 +214,11 @@ Rcpp::NumericMatrix cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatri
 }
 
 // [[Rcpp::export(rng = false)]]
-std::vector<double> cpp_forest_oob_costs(SEXP forest, std::vector<double> y, std::vector<double> y_hats) {
-  return get(forest).oob_costs(y, y_hats);
-}
-
-// [[Rcpp::export(rng = false)]]
-Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
   ForestModel& model = get(forest);
   check_features(model, X);
   Rcpp::IntegerMatrix ids(X.nrow(), model.num_trees());
-  model.predict_node_ids(X.begin(), X.nrow(), ids.begin(), num_cores, poll);
+  model.predict_node_ids(X.begin(), X.nrow(), only_oob, ids.begin(), num_cores, poll);
   return ids;
 }
 

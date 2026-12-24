@@ -176,6 +176,24 @@ test_that("the bagging and tree wrappers, missForest and the tests of covariates
 	expect_length(quiet(YARF_update_with_oob_test_results(mod))$y_oob, 30)
 })
 
+test_that("validation and test results of a classification are those of their rows", {
+	mod = fit(X_reg, y_cls)
+	validation = quiet(YARF_update_with_oob_validation_results(mod))
+	test = quiet(YARF_update_with_oob_test_results(validation))
+	rows = list(mod$validation_test_indices[1 : 120], mod$validation_test_indices[121 : 150])
+	for (i in 1 : 2){
+		part = list(validation, test)[[i]]
+		expect_identical(part$y_oob, mod$y_oob[rows[[i]]])
+		expect_equal(unname(data.matrix(part$confusion_matrix)[1 : 3, 1 : 3]), unclass(unname(table(y_cls[rows[[i]]], part$y_oob))), ignore_attr = TRUE)
+		expect_equal(part$misclassification_error, mean(y_cls[rows[[i]]] != part$y_oob, na.rm = TRUE))
+	}
+	#a class without observations
+	y = factor(y_cls, levels = c(levels(y_cls), "none"))
+	confusion = fit(X_reg, y)$confusion_matrix
+	expect_true(all(confusion["actual none", 1 : 4] == 0))
+	expect_identical(dim(confusion), c(5L, 5L))
+})
+
 test_that("an asynchronous model can be followed and stopped", {
 	mod = fit(X_reg, y_reg, num_trees = 100000, bootstrap_indices = rep(list(1 : n), 100000), wait = FALSE)
 	Sys.sleep(0.3)

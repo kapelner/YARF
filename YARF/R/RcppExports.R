@@ -65,20 +65,16 @@ cpp_forest_predict <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_predict`, forest, X, num_cores)
 }
 
-cpp_forest_predict_oob <- function(forest, num_cores) {
-    .Call(`_YARF_cpp_forest_predict_oob`, forest, num_cores)
+cpp_forest_oob_summary <- function(forest, num_classes, rows, custom_cost, num_cores) {
+    .Call(`_YARF_cpp_forest_oob_summary`, forest, num_classes, rows, custom_cost, num_cores)
 }
 
 cpp_forest_predict_all_trees <- function(forest, X, only_oob, num_cores) {
     .Call(`_YARF_cpp_forest_predict_all_trees`, forest, X, only_oob, num_cores)
 }
 
-cpp_forest_oob_costs <- function(forest, y, y_hats) {
-    .Call(`_YARF_cpp_forest_oob_costs`, forest, y, y_hats)
-}
-
-cpp_forest_node_ids <- function(forest, X, num_cores) {
-    .Call(`_YARF_cpp_forest_node_ids`, forest, X, num_cores)
+cpp_forest_node_ids <- function(forest, X, only_oob, num_cores) {
+    .Call(`_YARF_cpp_forest_node_ids`, forest, X, only_oob, num_cores)
 }
 
 cpp_tree_nodes <- function(forest, t) {

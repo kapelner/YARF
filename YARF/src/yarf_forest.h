@@ -114,6 +114,7 @@ class ForestModel {
   int n() const { return forest_.data.n; }
   int p() const { return forest_.data.p; }
   int num_trees() const { return forest_.num_trees; }
+  const TrainingData& data() const { return forest_.data; }
   Tree& tree(int t);  // throws unless t is a completed tree
   bool completed(int t) const { return forest_.trees[t]->completed.load(std::memory_order_acquire); }
 
@@ -122,7 +123,8 @@ class ForestModel {
   std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll);
   // n_star x num_trees, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll);
-  void predict_node_ids(const double* X, int n_star, int* out, int num_threads, const Poll& poll);  // -1: no tree
+  // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
+  void predict_node_ids(const double* X, int n_star, bool only_oob, int* out, int num_threads, const Poll& poll);
   std::vector<double> oob_costs(const std::vector<double>& y, const std::vector<double>& y_hats);
 
   // for every row and tree the way to the leaf and the cost of each node on it

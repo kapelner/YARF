@@ -1,6 +1,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_data.h"
+#include "yarf_math.h"
 
 #include <unordered_map>
 
@@ -23,29 +24,6 @@ void check_column(const DataColumn& column, int n) {
 }
 
 std::string dummy_name(const DataColumn& column, std::size_t level) { return column.name + "_" + column.levels[level]; }
-
-// The mean as R computes it, so that imputed values stay those of earlier versions
-double mean_of(const std::vector<double>& values) {
-  long double sum = 0;
-  int num = 0;
-  for (double value : values) {
-    if (!is_missing(value)) {
-      sum += value;
-      num++;
-    }
-  }
-  if (num == 0) {
-    return MISSING;
-  }
-  const long double mean = sum / num;
-  long double correction = 0;
-  for (double value : values) {
-    if (!is_missing(value)) {
-      correction += value - mean;
-    }
-  }
-  return static_cast<double>(mean + correction / num);
-}
 
 // 1, 2, ...; MISSING if there are no levels
 double most_frequent_level(const DataColumn& column) {

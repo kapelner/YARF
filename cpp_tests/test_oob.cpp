@@ -1,0 +1,106 @@
+#include "example.h"
+
+#include "yarf_oob.h"
+
+#include "catch_amalgamated.hpp"
+
+#include <numeric>
+
+using Catch::Approx;
+
+namespace {
+void absolute_error(double y_hat, double y, double& result, std::string&) { result = std::abs(y_hat - y); }
+}  // namespace
+
+TEST_CASE("the summary of a regression leaves out rows that are never out of bag") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto model = example_forest(data, 2, 1);  // so few trees that some rows are in both samples
+  const yarf::OobSummary s = yarf::oob_summary(*model, 0, nullptr, false, 1, no_poll);
+  REQUIRE(s.num_missing > 0);
+  double l1 = 0, l2 = 0, total = 0;
+  int num_missing = 0;
+  for (int i = 0; i < 100; i++) {
+    total += (data.y[i] - data.y.mean()) * (data.y[i] - data.y.mean());
+    if (yarf::is_missing(s.y_hat[i])) {
+      num_missing++;
+      CHECK(yarf::is_missing(s.residuals[i]));
+      continue;
+    }
+    l1 += std::abs(data.y[i] - s.y_hat[i]);
+    l2 += (data.y[i] - s.y_hat[i]) * (data.y[i] - s.y_hat[i]);
+  }
+  CHECK(s.num_missing == num_missing);
+  CHECK(s.l1 == Approx(l1));
+  CHECK(s.l2 == Approx(l2));
+  CHECK(s.mae == Approx(l1 / (100 - num_missing)));
+  CHECK(s.rmse == Approx(std::sqrt(l2 / (100 - num_missing))));
+  CHECK(s.pseudo_rsq == Approx(1 - l2 / total));
+  CHECK(yarf::oob_error(s) == s.pseudo_rsq);
+  CHECK(yarf::larger_error_is_better(s));
+}
+
+TEST_CASE("a class without observations gives zeros in the confusion matrix") {
+  const yarf::TrainingData data = example_data(120, 3, 3);
+  const auto model = example_forest(data, 20, 1);
+  const yarf::OobSummary s = yarf::oob_summary(*model, 4, nullptr, false, 1, no_poll);  // there is no class 4
+  REQUIRE(s.confusion.size() == 16);
+  int total = 0, right = 0;
+  for (int k = 0; k < 4; k++) {
+    CHECK(s.confusion[3 + 4 * k] == 0);
+    CHECK(s.confusion[k + 4 * 3] == 0);
+    right += s.confusion[k + 4 * k];
+  }
+  for (int count : s.confusion) {
+    total += count;
+  }
+  CHECK(total == 120 - s.num_missing);
+  CHECK(s.misclassification == Approx(1 - static_cast<double>(right) / total));
+  CHECK(yarf::is_missing(s.model_errors[3]));
+  CHECK(s.model_errors[0] == Approx(1 - s.confusion[0] / static_cast<double>(s.confusion[0] + s.confusion[4] + s.confusion[8])));
+  CHECK(yarf::oob_error(s) == s.misclassification);
+  CHECK_FALSE(yarf::larger_error_is_better(s));
+}
+
+TEST_CASE("a summary of some rows is that of these rows") {
+  const auto model = example_forest(example_data(120, 3, 3), 20, 1);
+  const yarf::OobSummary all = yarf::oob_summary(*model, 3, nullptr, false, 1, no_poll);
+  const std::vector<int> rows = {5, 3, 90};
+  const yarf::OobSummary some = yarf::oob_summary(*model, 3, &rows, false, 1, no_poll);
+  CHECK(some.y_hat == std::vector<double>{all.y_hat[5], all.y_hat[3], all.y_hat[90]});
+  CHECK(std::accumulate(some.confusion.begin(), some.confusion.end(), 0) == 3 - some.num_missing);
+  const std::vector<int> wrong = {120};
+  CHECK_THROWS(yarf::oob_summary(*model, 3, &wrong, false, 1, no_poll));
+}
+
+TEST_CASE("the median of custom costs leaves out rows that are never out of bag") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto model = example_forest(data, 2, 1);
+  CHECK_THROWS(yarf::oob_summary(*model, 0, nullptr, true, 1, no_poll));  // there is no custom cost yet
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.oob_cost = &absolute_error; });
+  const yarf::OobSummary s = yarf::oob_summary(*model, 0, nullptr, true, 1, no_poll);
+  std::vector<double> costs;
+  for (int i = 0; i < 100; i++) {
+    if (!yarf::is_missing(s.y_hat[i])) {
+      costs.push_back(std::abs(s.y_hat[i] - data.y[i]));
+    }
+  }
+  std::sort(costs.begin(), costs.end());
+  const std::size_t half = costs.size() / 2;
+  CHECK(s.median_cost == Approx(costs.size() % 2 == 1 ? costs[half] : (costs[half - 1] + costs[half]) / 2));
+  CHECK(s.average_cost == Approx(s.total_cost / static_cast<double>(costs.size())));
+  CHECK(yarf::oob_error(s) == s.average_cost);
+  CHECK_FALSE(yarf::larger_error_is_better(s));
+}
+
+TEST_CASE("node ids can be asked for the trees where a row is out of bag") {
+  const yarf::TrainingData data = example_data(50, 2);
+  const auto model = example_forest(data, 4, 1);
+  std::vector<int> all(200), oob(200);
+  model->predict_node_ids(data.X.data(), 50, false, all.data(), 1, no_poll);
+  model->predict_node_ids(data.X.data(), 50, true, oob.data(), 1, no_poll);
+  for (int t = 0; t < 4; t++) {
+    for (int i = 0; i < 50; i++) {
+      CHECK(oob[t * 50 + i] == (model->tree(t).is_oob[i] ? all[t * 50 + i] : -1));
+    }
+  }
+}

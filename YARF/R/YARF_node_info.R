@@ -29,15 +29,11 @@ prediction_nodes = function(yarf_mod, X = NULL, oob_only = TRUE){
 	nodes = list()	
 	#if the user just wants nodes oob for the training data's prediction nodes
 	if (is.null(X) && oob_only){
-		nodes_matrix = get_nodes_matrix(yarf_mod$X, yarf_mod)
-		is_oob = sapply(1 : yarf_mod$num_trees, function(t){
-			!(1 : yarf_mod$n %in% c(yarf_mod$bootstrap_indices[[t]], yarf_mod$other_indices[[t]]))
-		})
-		
+		nodes_matrix = get_nodes_matrix(yarf_mod$X, yarf_mod, only_oob = TRUE)
 		for (i in 1 : nrow(nodes_matrix)){
 			oob_nodes = list()
 			for (t in 1 : yarf_mod$num_trees){
-				if (is_oob[i, t]){
+				if (!is.null(nodes_matrix[i, t][[1]])){
 					oob_nodes[[t]] = nodes_matrix[i, t][[1]]
 				}
 			}
@@ -73,19 +69,21 @@ prediction_nodes = function(yarf_mod, X = NULL, oob_only = TRUE){
 	nodes
 }
 
-##private: a matrix of lists with the leaf of every row of X (rows) in every tree (columns), NULL for trees not completed
-get_nodes_matrix = function(X, yarf_mod){	
+##private: a matrix of lists with the leaf of every row of X (rows) in every tree (columns), NULL for trees not completed and, if
+##`only_oob`, where the row is not out of bag
+get_nodes_matrix = function(X, yarf_mod, only_oob = FALSE){	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))	
 	X = pre_process_new_data(X, yarf_mod)
-	ids = cpp_forest_node_ids(forest_pointer(yarf_mod), X, num_cores)
+	ids = cpp_forest_node_ids(forest_pointer(yarf_mod), X, only_oob, num_cores)
 	nodes = matrix(list(), nrow(ids), ncol(ids))
 	for (t in 1 : ncol(ids)){
-		if (ids[1, t] < 0){
+		known = which(ids[, t] >= 0)
+		if (length(known) == 0){
 			next
 		}
 		table = cpp_tree_nodes(forest_pointer(yarf_mod), t - 1L)
-		leaves = unique(ids[, t])
-		nodes[, t] = lapply(leaves, function(id) new_YARFNode(yarf_mod$forest, t, table, id))[match(ids[, t], leaves)]
+		leaves = unique(ids[known, t])
+		nodes[known, t] = lapply(leaves, function(id) new_YARFNode(yarf_mod$forest, t, table, id))[match(ids[known, t], leaves)]
 	}
 	nodes
 }
@@ -175,13 +173,8 @@ compute_raw_proximity_info = function(yarf_mod, X1 = NULL, X2 = NULL, oob_only_1
 				stop("No rows to return proximity information in ", name, ".\n")
 			}
 		}
-		ids = cpp_forest_node_ids(forest_pointer(yarf_mod), pre_process_new_data(X, yarf_mod), as.integer(get("YARF_NUM_CORES", YARF_globals)))
-		ids[ids < 0] = NA #trees that are not completed
-		if (oob_only){
-			for (t in 1 : ncol(ids)){
-				ids[c(yarf_mod$bootstrap_indices[[t]], yarf_mod$other_indices[[t]]), t] = NA
-			}
-		}
+		ids = cpp_forest_node_ids(forest_pointer(yarf_mod), pre_process_new_data(X, yarf_mod), oob_only, as.integer(get("YARF_NUM_CORES", YARF_globals)))
+		ids[ids < 0] = NA #trees that are not completed or whose sample has the row
 		list(X = X, ids = ids)
 	}
 	first = leaves(X1, oob_only_1, "X1")

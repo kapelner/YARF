@@ -566,7 +566,11 @@ void ForestModel::predict_all_trees(const double* X, int n_star, bool only_oob, 
   });
 }
 
-void ForestModel::predict_node_ids(const double* X, int n_star, int* out, int num_threads, const Poll& poll) {
+void ForestModel::predict_node_ids(const double* X, int n_star, bool only_oob, int* out, int num_threads,
+                                   const Poll& poll) {
+  if (only_oob && n_star != n()) {
+    throw std::invalid_argument("only the training data can be out of bag");
+  }
   parallel_for(num_blocks(n_star), num_threads, poll, [&](int b) {
     const int begin = b * BLOCK, end = std::min(n_star, begin + BLOCK);
     std::vector<double> rows;
@@ -578,8 +582,8 @@ void ForestModel::predict_node_ids(const double* X, int n_star, int* out, int nu
         locate(t, rows.data(), end - begin, leaves.data());
       }
       for (int i = begin; i < end; i++) {
-        out[static_cast<std::size_t>(t) * n_star + i] =
-            use ? flat_[t].ids[leaves[i - begin]] : -1;
+        const bool known = use && (!only_oob || forest_.trees[t]->is_oob[i]);
+        out[static_cast<std::size_t>(t) * n_star + i] = known ? flat_[t].ids[leaves[i - begin]] : -1;
       }
     }
   });

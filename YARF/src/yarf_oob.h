@@ -1,0 +1,38 @@
+#ifndef YARF_OOB_H
+#define YARF_OOB_H
+
+#include "yarf_forest.h"
+
+namespace yarf {
+
+// How good the out-of-bag predictions are. What does not belong to the kind of model is empty or MISSING.
+struct OobSummary {
+  int num_missing = 0;        // rows without an out-of-bag prediction; everything below leaves them out
+  std::vector<double> y_hat;  // of the rows asked for; NaN: missing
+
+  // a regression
+  std::vector<double> residuals;
+  double l1 = MISSING, l2 = MISSING, pseudo_rsq = MISSING, rmse = MISSING, mae = MISSING;
+
+  // a custom cost
+  std::vector<double> costs;  // 0 where the prediction is missing
+  double total_cost = MISSING, average_cost = MISSING, median_cost = MISSING;
+
+  // a classification
+  int num_classes = 0;
+  std::vector<int> confusion;                    // actual x predicted, column-major
+  std::vector<double> model_errors, use_errors;  // of each actual and of each predicted class; NaN: no observations
+  double misclassification = MISSING;
+};
+
+// num_classes: 0 for a regression. rows: only these, or nullptr for all. custom_cost: summarize the custom function for the cost
+OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
+                       const Poll& poll);
+
+// The number that stands for the whole summary: the average custom cost, the pseudo R^2 or the misclassification rate
+double oob_error(const OobSummary& s);
+bool larger_error_is_better(const OobSummary& s);  // only for the pseudo R^2
+
+}  // namespace yarf
+
+#endif

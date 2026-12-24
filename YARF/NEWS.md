@@ -49,7 +49,9 @@ constant nodes below. Only then were the random numbers and the regression split
 * `prune_YARF_model()` prunes the trees asked for, not the ones after them, and pruned forests can predict.
 * `prediction_nodes(oob_only = TRUE)`, the default, returned the trees where an observation is in the bag, not out of it.
 * `proximity_info()` sends missing values the way the trees do, and works for splits on missingness.
-* `YARF_update_with_oob_validation_results()` and `YARF_update_with_oob_test_results()` stopped with an error.
+* `YARF_update_with_oob_validation_results()` and `YARF_update_with_oob_test_results()` stopped with an error. So they did for classification after that was fixed.
+* A class of the response without observations no longer stops a classification: it has zeros in the confusion matrix.
+* `y_oob_median_cost` leaves out observations that are never out of bag. They counted as observations with cost 0.
 * `YARF_update_with_oob_results()` uses the `oob_cost_calculation_script` it is given, not the one given to `YARF()`.
 * `yarf_duplicate()`, and so `cov_importance_test()`, turned classification into regression and dropped two of the custom functions.
 * `YARFBAG()` and `YARFCART()` ignored `cost_both_children_calc_script`.

@@ -2,6 +2,9 @@ source(test_path("fixtures", "r_layer_results.R"), local = TRUE)
 
 test_that("results around the trees are those of commit 2ae9c1f, when they were computed in R", {
 	expected = readRDS(test_path("fixtures", "r_layer.rds"))
+	#a correction: this median counted rows that are never out of bag as rows without a cost
+	custom = expected$oob_custom
+	expected$oob_custom$y_oob_median_cost = median(custom$y_oob_costs[!is.na(custom$y_oob)])
 	now = r_layer_results(with_compiler = has_compiler() && identical(Sys.getenv("NOT_CRAN"), "true"))
 	for (name in names(now)){
 		if (name == "auc"){

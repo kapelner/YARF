@@ -25,11 +25,8 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 	assertCharacter(oob_cost_calculation_script, null.ok = TRUE)
 
 	
-	y = yarf_mod$y
-	n = yarf_mod$n
-	
 	if (!is.null(indices)){
-		assertSubset(indices, 1 : n)
+		assertSubset(indices, 1 : yarf_mod$n)
 	}
 	
 	oob_cost_calculation_script = read_custom_function(oob_cost_calculation_script, "oob_cost_calculation_script", "oobCost")
@@ -38,63 +35,38 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 	}
 	yarf_mod$oob_cost_calculation_script = oob_cost_calculation_script
 
-	#get it multithreaded
+	custom_cost = !is.null(oob_cost_calculation_script)
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	y_oob = cpp_forest_predict_oob(forest_pointer(yarf_mod), num_cores)
+	oob = cpp_forest_oob_summary(forest_pointer(yarf_mod), yarf_mod$num_y_levels, indices, custom_cost, num_cores)
 	yarf_mod$num_trees_completed = cpp_forest_status(forest_pointer(yarf_mod))$num_trees_completed
+	yarf_mod$num_oob_obs_missing = oob$num_missing
+	oob = lapply(oob, function(x) replace(x, is.nan(x), NA))
 	
-	if (!is.null(indices)){
-		y = y[indices]
-		y_oob = y_oob[indices]
-		n = length(indices)
-	}
-	
-	y_oob[is.nan(y_oob)] = NA
-	yarf_mod$num_oob_obs_missing = sum(is.na(y_oob))
-	n = n - yarf_mod$num_oob_obs_missing
-	
-	if (!is.null(yarf_mod$oob_cost_calculation)){
-		yarf_mod$y_oob = y_oob
-		yarf_mod$y_oob_costs = cpp_forest_oob_costs(forest_pointer(yarf_mod), as.numeric(y), as.numeric(y_oob))
-		yarf_mod$y_oob_total_cost = sum(yarf_mod$y_oob_costs)
-		yarf_mod$y_oob_average_cost = yarf_mod$y_oob_total_cost / n
-		yarf_mod$y_oob_median_cost = median(yarf_mod$y_oob_costs)
+	if (custom_cost){
+		yarf_mod$y_oob = oob$y_hat
+		yarf_mod$y_oob_costs = oob$costs
+		yarf_mod$y_oob_total_cost = oob$total_cost
+		yarf_mod$y_oob_average_cost = oob$average_cost
+		yarf_mod$y_oob_median_cost = oob$median_cost
 	} else if (yarf_mod$pred_type == "regression"){
-		yarf_mod$y_oob = y_oob
-		yarf_mod$residuals = y - y_oob
-		yarf_mod$L1_err_oob = sum(abs(yarf_mod$residuals), na.rm = TRUE)
-		yarf_mod$L2_err_oob = sum(yarf_mod$residuals^2, na.rm = TRUE)
-		yarf_mod$pseudo_rsq_oob = 1 - yarf_mod$L2_err_oob / sum((y - mean(y))^2)
-		yarf_mod$rmse_oob = sqrt(yarf_mod$L2_err_oob / n)
-		yarf_mod$mae_oob = yarf_mod$L1_err_oob / n
+		yarf_mod$y_oob = oob$y_hat
+		yarf_mod$residuals = oob$residuals
+		yarf_mod$L1_err_oob = oob$l1
+		yarf_mod$L2_err_oob = oob$l2
+		yarf_mod$pseudo_rsq_oob = oob$pseudo_rsq
+		yarf_mod$rmse_oob = oob$rmse
+		yarf_mod$mae_oob = oob$mae
 	} else {		
-		#convert results to factor
-		numeric_labels = names(table(yarf_mod$y))
-		yarf_mod$y_oob = factor(y_oob, levels = numeric_labels, labels = yarf_mod$y_levels)
-		y = factor(yarf_mod$y, levels = numeric_labels, labels = yarf_mod$y_levels)
-		
-		#calculate confusion matrix
-		n_levels = yarf_mod$num_y_levels
-		
-		confusion_matrix = as.data.frame(matrix(NA, nrow = n_levels + 1, ncol = n_levels + 1))
+		yarf_mod$y_oob = factor(oob$y_hat, levels = seq_len(yarf_mod$num_y_levels), labels = yarf_mod$y_levels)
+		yarf_mod$misclassification_error = oob$misclassification
+		yarf_mod$classification_accuracy = 1 - oob$misclassification
+		#the counts, with the errors of each actual class on the right, those of each predicted class below and the overall error in the corner
+		confusion_matrix = as.data.frame(rbind(
+			cbind(matrix(oob$confusion, yarf_mod$num_y_levels), round(oob$model_errors, 3)),
+			round(c(oob$use_errors, oob$misclassification), 3)
+		))
 		rownames(confusion_matrix) = c(paste("actual", yarf_mod$y_levels), "use errors")
 		colnames(confusion_matrix) = c(paste("predicted", yarf_mod$y_levels), "model errors")
-		
-		#set the confusion counts
-		confusion_matrix[1 : n_levels, 1 : n_levels] = data.matrix(table(y, yarf_mod$y_oob, useNA = "no")) #should coerce to ints so we get rounding nicely later
-		#set all test errors
-		for (k in 1 : n_levels){
-			confusion_matrix[k, n_levels + 1] = round(1 - confusion_matrix[k, k] / sum(confusion_matrix[k, 1 : n_levels]), 3)
-		}
-		#set all use errors
-		for (k in 1 : n_levels){
-			confusion_matrix[n_levels + 1, k] = round(1 - confusion_matrix[k, k] / sum(confusion_matrix[1 : n_levels, k]), 3)
-		}
-		#set overall error
-		yarf_mod$misclassification_error = (sum(confusion_matrix[1 : n_levels, 1 : n_levels]) - sum(diag(as.matrix(confusion_matrix[1 : n_levels, 1 : n_levels])))) / n
-		yarf_mod$classification_accuracy = 1 - yarf_mod$misclassification_error
-		confusion_matrix[n_levels + 1, n_levels + 1] = round(yarf_mod$misclassification_error, 3)
-		#return the whole thing
 		yarf_mod$confusion_matrix = confusion_matrix
 	}
 	if (yarf_mod$serialize){ #if they did it before, do it now too
