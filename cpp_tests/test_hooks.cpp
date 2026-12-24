@@ -405,3 +405,27 @@ TEST_CASE("building in rounds can be stopped and dropped at any moment") {
     }
   }
 }
+
+TEST_CASE("a refit keeps every setting, the weights and the other observations") {
+  TrainingData data = with_missing(example_data(120, 3));
+  for (int i = 0; i < data.n; i++) {
+    data.weights.push_back(1 + i % 4);
+  }
+  Settings settings;
+  settings.max_leaves = 7;
+  settings.missing_by_quantile = true;
+  std::vector<int> sample, others;
+  for (int i = 0; i < data.n; i++) {
+    (i % 3 == 0 ? others : sample).push_back(i);
+  }
+  ForestModel model(data, settings, {sample, sample, sample}, {others, others, others}, {1, 2, 3}, 1);
+  model.set_hooks([](Hooks& h) { h.leaf_predict = &first_x; });
+  model.build(1);
+  model.wait(no_poll);
+  const auto again = model.refit(Refit(), 2, no_poll);
+  CHECK(nodes_of(*again) == nodes_of(model));
+  CHECK(again->tree(2).num_leaves == 7);
+  CHECK(again->tree(2).root->other_node_indices() == model.tree(2).root->other_node_indices());
+  CHECK(again->data().weights == data.weights);
+  CHECK(again->num_outputs() == 3);
+}

@@ -62,6 +62,7 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
   signatures.
 - (Task 8) Nodes in R (`YARFNode`) have the components `custom_features` and `custom_values` only if they have a custom split, so other nodes are as before.
 - (Task 9) `node.parentCost()` of the root of a tree with other responses or weights is the cost for those, so that such trees equal those of a model that has them.
+- (Task 10) Timings are of user and system CPU time as well as elapsed time, since other work loaded the machine: 120 runs each, alternating, besides the 10 (times 2) runs.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -420,16 +421,16 @@ The others wait on a condition variable that `stop_` and errors also wake. After
 
 **Files:** Modify `YARF_custom_functions.R` (roxygen), `YARF/vignettes/getting-started.Rmd`, `YARF/NEWS.md`, `ROADMAP.md`, `YARF/README.md`; regenerate `man/`. Test: `test-hooks-together.R`.
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
   - a small generalized random forest: honest `other_indices`, `weights`, `chooseSplit` with a minimum of other rows, and an aggregation solving a
     weighted regression with `query.other_weights()`. It equals the same calculation in R from `cpp_node_other_indices`;
   - boosting with custom splits, `max_leaves` and `convergence_script` runs and is saved and loaded with equal predictions;
   - for each new hook, a script that throws `"boom"` gives an R error with the argument's name and `boom`, with 4 cores.
-- [ ] **Step 2:** `TEST .`. Fix what fails. Expected: all pass.
-- [ ] **Step 3:** Time 500 default trees on `MASS::Boston` and 20 trees with n = 5,000, p = 10, one core, 10 runs each, on the commit before Task 1 and now.
+- [x] **Step 2:** `TEST .`. Fix what fails. Expected: all pass.
+- [x] **Step 3:** Time 500 default trees on `MASS::Boston` and 20 trees with n = 5,000, p = 10, one core, 10 runs each, on the commit before Task 1 and now.
   Expected: medians within 3%. Report both numbers.
-- [ ] **Step 4:** Document: all signatures, members and `Query` in `?YARF_custom_functions`; examples of honest leaves, linear leaves, oblique splits and
+- [x] **Step 4:** Document: all signatures, members and `Query` in `?YARF_custom_functions`; examples of honest leaves, linear leaves, oblique splits and
   boosting in the vignette; the bug fixes and features in `NEWS.md` under 2.0.0. In `ROADMAP.md`, replace the "Now" column by the argument that does it.
   Run `Rscript -e 'roxygen2::roxygenise("YARF")'`.
-- [ ] **Step 5:** `R CMD build YARF && R CMD check --no-manual YARF_2.0.0.tar.gz` in `$TMPDIR`. Expected: no errors or warnings that were not there before Task 1.
-- [ ] **Step 6:** Commit: `docs: the new custom functions`.
+- [x] **Step 5:** `R CMD build YARF && R CMD check --no-manual YARF_2.0.0.tar.gz` in `$TMPDIR`. Expected: no errors or warnings that were not there before Task 1.
+- [x] **Step 6:** Commit: `docs: the new custom functions`.

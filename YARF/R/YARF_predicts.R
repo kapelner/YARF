@@ -10,7 +10,8 @@
 #' 									p is the same length as the original training data.
 #' @param ... 						Other methods passed to predict
 #' @method predict YARF
-#' @return 							The yhat prediction for the \code{new_data} record(s).
+#' @return 							The yhat prediction for the \code{new_data} record(s). If the forest predicts several numbers for each record 
+#' 									(see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #' 
 #' @author Kapelner
 #' @export
@@ -78,7 +79,7 @@ predict.YARF = function(object, new_data, ...){
 #' 									column names. If a matrix object is passed in, it is automatically cast to a data frame. 
 #' 									This may not always give you what you want. 
 #' @return 							A matrix of yhat predictions for the \code{new_data} record(s) for all trees 
-#' 									(size n* x num_trees).
+#' 									(size n* x num_trees), or an array (n* x num_trees x K) if each tree predicts K > 1 numbers.
 #' 
 #' @author Adam Kapelner
 #' @export
@@ -150,7 +151,8 @@ check_output_names = function(yarf_mod){
 #' 
 #' @param yarf_mod 					The yarf model object
 #' @param aggregation_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
-#' 									into one scalar prediction (see below). 
+#' 									into one scalar prediction (see below), or several numbers. With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it
+#' 									can also use the observation and its leaves: see \code{\link{YARF_custom_functions}}. 
 #' 
 #' 									double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
 #' 										//and yarf provides access to the entire random forest if needed

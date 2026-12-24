@@ -37,7 +37,8 @@
 #' @param mtry 								The number of variables tried at every split. The default is \code{NULL} which indicates
 #' 											the out-of-box RF default which is floor(p / 3) for regression and floor(sqrt(p)) for
 #' 											classification. If you want to use all possible features, set this parameter to "all".
-#' 											If you want a custom function, leave this NULL and see next parameter. 
+#' 											If you want a custom function, leave this NULL and see next parameter. 0 tries no feature, only the splits of
+#' 											\code{split_candidates_script}.
 #' @param mtry_script						A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the variables to be greedily searched (see below)
 #' 											The default is \code{NULL} which employs the \code{mtry} argument. If you specify your function
 #' 											please randomize the order of the returned attributes to arbitrate ties.
@@ -278,6 +279,8 @@
 #' 											within the window created by plus or minus \code{tolerance} (i.e. from zero), then the algorithm has "converged".
 #' 											Upon convergence, the model is stopped and a message is printed to the console. Note that specification 
 #' 											of the \code{oob_cost_calculation_script} and a proper \code{tolerance} level is essential.
+#' 
+#' 											A \code{convergence_script} replaces this rule by your own.
 #' 
 #' 											It is strongly recommended to set the \code{num_trees} parameter large, otherwise the model can halt before
 #' 											it has converged since \code{num_trees} represents an upper limit. If left unspecified, \code{num_trees}

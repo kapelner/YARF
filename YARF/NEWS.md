@@ -35,6 +35,20 @@ constant nodes below. Only then were the random numbers and the regression split
 ## New features
 
 * Custom functions can be in a text file: give its path, e.g. `cost_single_node_calc_script = "my_custom_split.cpp"`.
+* Every part of the forest can be replaced by a custom function. `?YARF_custom_functions` describes them, and the vignette has examples. New arguments of `YARF()`, `YARFBAG()` and `YARFCART()`:
+    * `leaf_predict_script`: a leaf predicts from `x`, e.g. with a linear model.
+    * `node_assign_script` may return several numbers (class probabilities, curves, several outcomes), which `output_names` names. Predictions are matrices then.
+    * `aggregation_script`, so far only set by `YARF_set_aggregation_method()`. The function may also get the observation, its leaves and the weights of the training data for it.
+    * `split_candidates_script` and `split_direction_script`: splits of any form, e.g. on combinations of features or groups of categories. `mtry = 0` tries only them.
+    * `choose_split_script`: which of all possible splits is made, if any.
+    * `missing_direction_script`: where missing values go.
+    * `weights` of the observations.
+    * `split_priority_script` and `max_leaves`: trees that grow best split first.
+    * `convergence_script`: when there are enough trees (not for `YARFCART()`).
+    * `prepare_tree_script` and `trees_per_round`: trees that depend on earlier ones, as in boosting (not for `YARFCART()`).
+* `other_indices` are sent down the trees, so that leaves can be estimated from other observations than those that chose the splits (`node.other_ys()` etc.).
+* An `oob_cost_calculation_script` may read the row and all training data, `Xother` included.
+* `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
   format is in `inst/model_file_format.md`.
 * Errors in custom functions stop the model with an R error that has their message.
@@ -77,6 +91,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * The p-value of `cov_importance_test()` and `model_fit_test()` is (1 + count) / (1 + permutations), so it is never 0. The 1 was missing above the line.
 * `yarf_duplicate()` keeps the aggregation function, `fit_until_convergence`, `tolerance` and `no_missing_data_split_rule`.
 * `YARFBAG()` and `YARFCART()` ignored `cost_both_children_calc_script`.
+* `no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE"` was accepted and ignored. It does what its documentation says now.
 * `other_indices` could not be used.
 * `tree_average_proximity_info()` stopped with an error for the proximities of the training data with themselves.
 * Predictions of a forest that is not complete use all finished trees. Equal predictions were counted once.

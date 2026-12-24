@@ -15,7 +15,8 @@ p is the same length as the original training data.}
 \item{...}{Other methods passed to predict}
 }
 \value{
-The yhat prediction for the \code{new_data} record(s).
+The yhat prediction for the \code{new_data} record(s). If the forest predicts several numbers for each record 
+									(see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 }
 \description{
 Predictions are an aggregation from each of the 
