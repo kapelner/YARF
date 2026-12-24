@@ -1,0 +1,43 @@
+#!/usr/bin/env Rscript
+# One timing pass of one installed copy of YARF, for scripts/speed/run_ab.sh.
+#
+# Usage: Rscript scripts/speed/run_bench.R --lib LIBRARY --label base|head --round N [--reps 2] --out timings.csv
+# Appends a row for every timing: label, round, rep, workload, op, seconds. The data are simulated, with fixed seeds.
+args <- commandArgs(trailingOnly = TRUE)
+opts <- list(reps = "2")
+for (i in seq(1, length(args), by = 2)) opts[[sub("^--", "", args[i])]] <- args[i + 1]
+.libPaths(c(opts$lib, .libPaths()))
+suppressPackageStartupMessages(library(YARF, lib.loc = opts$lib))
+invisible(capture.output(set_YARF_num_cores(1)))
+
+set.seed(1)
+simulate <- function(n, p, missing = 0, levels = 0) {
+	X <- matrix(runif(n * p), n)
+	if (levels > 0) X <- floor(X * levels)
+	y <- 3 * X[, 1] / max(1, levels) + X[, 2]^2 / max(1, levels^2) + rnorm(n, sd = 0.5)
+	X[runif(n * p) < missing] <- NA
+	list(X = as.data.frame(X), y = y)
+}
+large <- simulate(10000, 10)
+workloads <- list(
+	regression = c(large, num_trees = 30),
+	ties = c(simulate(500, 13, levels = 20), num_trees = 300),
+	missing = c(simulate(5000, 10, missing = 0.1), num_trees = 30),
+	wide = c(simulate(300, 1000), num_trees = 60),
+	classification = list(X = large$X, y = factor(cut(large$y, 3, labels = FALSE)), num_trees = 40)
+)
+timings <- NULL
+for (rep in seq_len(as.integer(opts$reps))) {
+	for (name in names(workloads)) {
+		w <- workloads[[name]]
+		bootstrap <- lapply(seq_len(w$num_trees), function(t) (seq_len(nrow(w$X)) * (2 * t + 1)) %% nrow(w$X) + 1)
+		fit <- NULL
+		seconds <- c(
+			fit = system.time(invisible(capture.output(fit <- YARF(w$X, w$y, num_trees = w$num_trees, bootstrap_indices = bootstrap, seed = 1,
+				calculate_oob_error = FALSE, verbose = FALSE))))[["elapsed"]],
+			predict = system.time(for (k in 1:3) predict(fit, w$X))[["elapsed"]]
+		)
+		timings <- rbind(timings, data.frame(label = opts$label, round = opts$round, rep = rep, workload = name, op = names(seconds), seconds = seconds))
+	}
+}
+write.table(timings, opts$out, sep = ",", row.names = FALSE, col.names = !file.exists(opts$out), append = file.exists(opts$out))

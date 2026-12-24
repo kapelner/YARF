@@ -30,7 +30,7 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	if (is.null(covariates)){
 		title = "YARF omnibus test for covariate importance\n"
 	} else if (length(covariates) <= 3){
-		if (class(covariates[1]) == "numeric"){
+		if (is.numeric(covariates)){
 			cov_names = paste(all_covariates[covariates], collapse = ", ")
 		} else {
 			cov_names = paste(covariates, collapse = ", ")

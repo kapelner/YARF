@@ -5,7 +5,7 @@
 #ifndef YARF_H
 #define YARF_H
 
-#include <Eigen/Core>
+#include "YARF_eigen.h"
 
 #include <algorithm>
 #include <atomic>

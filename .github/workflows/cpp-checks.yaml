@@ -1,0 +1,98 @@
+# Checks of the C++ engine beyond R CMD check:
+#   engine:      cpp_tests/ (no R) with GCC and clang, plain, without SIMD, under AddressSanitizer / UndefinedBehaviorSanitizer and
+#                under ThreadSanitizer, and on macOS (arm64). It also makes sure that the engine is free of R.
+#   sanitizers:  the R package's tests under AddressSanitizer / UndefinedBehaviorSanitizer, and under valgrind
+#   native:      the build tuned to one machine (YARF_PORTABLE=0) gives the same forests
+on:
+  push:
+    branches: [master, main]
+    paths: ['YARF/src/**', 'YARF/inst/include/**', 'YARF/configure', 'YARF/tests/**', 'cpp_tests/**', 'scripts/sanitizer_valgrind_check.sh', '.github/workflows/cpp-checks.yaml']
+  pull_request:
+    paths: ['YARF/src/**', 'YARF/inst/include/**', 'YARF/configure', 'YARF/tests/**', 'cpp_tests/**', 'scripts/sanitizer_valgrind_check.sh', '.github/workflows/cpp-checks.yaml']
+  workflow_dispatch:
+
+name: cpp-checks
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: gcc, cxx: g++}
+          - {os: ubuntu-latest, name: gcc without SIMD, cxx: g++, flags: '-DYARF_NO_SIMD -fno-tree-vectorize'}
+          - {os: ubuntu-latest, name: clang, cxx: clang++}
+          - {os: ubuntu-latest, name: asan-ubsan, cxx: g++, flags: '-fsanitize=address,undefined -fno-sanitize-recover=undefined'}
+          - {os: ubuntu-latest, name: tsan, cxx: g++, flags: '-fsanitize=thread'}
+          - {os: macos-latest, name: macos-arm64, cxx: clang++}
+    runs-on: ${{ matrix.os }}
+    name: engine (${{ matrix.name }})
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install the Eigen headers
+        run: install.packages("RcppEigen")
+        shell: Rscript {0}
+      - name: Test
+        env:
+          CXX: ${{ matrix.cxx }}
+          CXXFLAGS: ${{ matrix.flags }}
+        run: cpp_tests/run.sh
+
+  sanitizers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [asan, valgrind]
+    name: R package (${{ matrix.mode }})
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+      - if: matrix.mode == 'valgrind'
+        run: sudo apt-get update && sudo apt-get install -y valgrind
+      - run: scripts/sanitizer_valgrind_check.sh ${{ matrix.mode }}
+
+  native:
+    runs-on: ubuntu-latest
+    name: R package (tuned build)
+    timeout-minutes: 60
+    env:
+      YARF_PORTABLE: '0'
+      NOT_CRAN: 'true'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+      - run: R CMD INSTALL --no-docs YARF
+      - name: Test
+        run: |
+          library(YARF)
+          info <- YARF_build_info()
+          str(info)
+          stopifnot(!info$portable)
+          testthat::test_dir("YARF/tests/testthat", package = "YARF", load_package = "installed", stop_on_failure = TRUE)
+        shell: Rscript {0}

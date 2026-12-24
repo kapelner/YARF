@@ -377,7 +377,7 @@ YARF = function(
 	
 	#now take a look at the "other" data
 	if (!is.null(Xother)){
-		if (class(Xother) != "data.frame"){
+		if (!is.data.frame(Xother)){
 			stop(paste("The other data, Xother, must be a data frame."), call. = FALSE)	
 		}
 		if (nrow(X) != n){
@@ -448,12 +448,12 @@ YARF = function(
 	#now take care of classification or regression
 	y_levels = levels(y)
 	num_y_levels = length(y_levels)
-	if (class(y) == "numeric" || class(y) == "integer"){ #if y is numeric, then it's a regression problem
+	if (is.numeric(y)){ #if y is numeric, then it's a regression problem
 		pred_type = "regression"
-		if (class(y) == "integer"){
+		if (is.integer(y)){
 			cat("Warning: The response y is integer, YARF will default to regression.\n")
 		}
-	} else if (class(y) == "factor"){ #if y is a factor and binary
+	} else if (is.factor(y)){ #if y is a factor and binary
 		if (num_y_levels > 5){
 			cat("Warning: You are doing classification with more than 5 classes. Cast y to numeric if you wish to do regression.\n")
 		}		

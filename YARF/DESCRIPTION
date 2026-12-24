@@ -30,11 +30,11 @@ Imports:
     graphics,
     grDevices,
     gridExtra,
-    pander,
     R6,
     readr,
     rlang,
     Rcpp,
+    RcppEigen,
     stats,
     stringr,
     utils

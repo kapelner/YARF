@@ -15,7 +15,7 @@ authors:
     given-names: Abhinav
 repository-code: "https://github.com/kapelner/YARF"
 url: "https://kapelner.github.io/YARF/"
-license: GPL-3.0
+license: GPL-3.0-only
 keywords:
   - random forest
   - machine learning

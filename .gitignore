@@ -103,3 +103,14 @@ vignettes/*.pdf
 /YARF/src/Makevars
 /YARF/src/Makevars.win
 /YARF/src/yarf_build_flags.h
+/YARF/src/unity_*.cpp
+
+# written by scripts/speed (see .github/workflows/speed-benchmark.yaml)
+/timings.csv
+/speed-timings.csv
+/speed-report.md
+/speed-report-table.csv
+
+# written by .github/workflows/test-coverage.yaml
+/r-coverage.xml
+/cpp-coverage.xml

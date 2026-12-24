@@ -7,7 +7,9 @@
 A data frame with 201 rows and 25 variables.
 }
 \source{
-Distributed with the YARF project.
+Schlimmer, J. (1985). Automobile. UCI Machine Learning Repository, \doi{10.24432/C5B01C}, licensed under
+  \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}. Changed: the 201 rows with a price,
+  whose logarithm is \code{log_price}, without the variable \code{make}, and with other names.
 }
 \description{
 A 201-row, 25-variable automobile dataset distributed with YARF for

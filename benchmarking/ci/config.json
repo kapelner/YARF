@@ -1,0 +1,20 @@
+{
+  "grids": {
+    "smoke": {"n": [1000], "p": [10], "threads": [1, 2], "tasks": ["regression", "classification"],
+              "num_trees": 200, "reps": 3, "timeout_s": 120, "one_shard": true},
+    "full": {"n": [1000, 10000, 100000], "p": [10, 100], "threads": [1, 2, 4], "tasks": ["regression", "classification"],
+             "num_trees": 500, "num_trees_by_n": {"100000": 50}, "reps": 3, "timeout_s": 1200, "one_shard": false}
+  },
+  "n_test": 10000,
+  "min_split": {"regression": 6, "classification": 2},
+  "tolerance": 0.05,
+  "packages": {
+    "YARF": {"runner": "R", "splits": "exact"},
+    "ranger": {"runner": "R", "splits": "exact", "reference": true},
+    "randomForestSRC": {"runner": "R", "splits": "exact", "reference": true},
+    "scikit-learn": {"runner": "python", "splits": "exact", "reference": true},
+    "YDF": {"runner": "python", "splits": "exact"},
+    "LightGBM": {"runner": "python", "splits": "histogram"},
+    "H2O": {"runner": "python", "splits": "histogram"}
+  }
+}

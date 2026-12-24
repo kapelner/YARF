@@ -107,7 +107,7 @@ YARFMissForest = function(Xtrain, ytrain, Xtest = NULL, maxiter = 10, converge_a
 				if (class(Xy[, j]) %in% c("numeric", "integer")){
 					nrmse = nrmse + 
 							sqrt(mean((Xy_hat[, j] - Xy[, j])^2, na.rm = TRUE)) / sd_js[j]
-				} else if (class(Xy[, j]) == "factor"){
+				} else if (is.factor(Xy[, j])){
 					npfc = npfc +
 							sum(Xy_hat[, j] != Xy[, j], na.rm = TRUE) / n_imp
 				}

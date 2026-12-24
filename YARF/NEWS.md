@@ -26,6 +26,9 @@ constant nodes below. Only then were the random numbers and the regression split
 * `illustrate_trees()` draws with R's graphics, places leaves evenly, and writes "png" and "jpg" but no "gif" files.
 * `debug_log` is ignored, with a warning.
 
+* `benchmark_datasets` no longer has `ankara`, `baseball`, `boston`, `compactiv`, `ozone` and `pole`, whose terms conflict with the
+  package's license or are not stated.
+
 ## New features
 
 * Custom functions can be in a text file: give its path, e.g. `cost_single_node_calc_script = "my_custom_split.cpp"`.
@@ -38,6 +41,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * Predicting the same data again gives the same classes. Ties between classes were broken differently in every call.
 * Models saved with `serialize = TRUE` can do everything after loading, out-of-bag results included.
 * Faster on one core: about 40 times for 500 trees on the Boston housing data, and 150 times for 20 trees with n = 5,000 and p = 10.
+* Compiling the package takes about a third less compiler time: the sources are merged into two files (`YARF_UNITY=0` turns this off).
+* Compilers show no warnings about Eigen any more, neither for the package nor for custom functions.
 
 ## Bug fixes
 
