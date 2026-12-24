@@ -1,6 +1,6 @@
 # Moving YARF's R code into the C++ engine: design
 
-Status: approved by Adam on 2026-12-24, except the two points under "Open".
+Status: approved by Adam on 2026-12-24.
 
 ## Intent
 
@@ -19,7 +19,6 @@ that 13 language packages can later use the engine without writing this logic 13
 
 - The C and C++ interfaces, the binding contract and the 13 packages. Each is a later project.
 - The hooks of `ROADMAP.md`. They come after this, or their session rebases.
-- missForest: it stays in R as it is (see Open).
 
 ### Anti-goals
 
@@ -28,8 +27,7 @@ that 13 language packages can later use the engine without writing this logic 13
 ## What stays in R
 
 Argument checks and their messages, turning data frames into columns, S3 methods, printing, plots, the progress messages, reading script files,
-compiling custom functions with `sourceCpp()`, `YARFBAG()` and `YARFCART()` (they only pass arguments on), the `lm()` of `model_fit_test()`,
-and `YARFMissForest()`. The names of the components of a model do not change.
+compiling custom functions with `sourceCpp()`, `YARFBAG()` and `YARFCART()` (they only pass arguments on), and the `lm()` of `model_fit_test()`. The names of the components of a model do not change.
 
 ## Decisions
 
@@ -61,7 +59,7 @@ All but the last were confirmed by running commit 2ae9c1f.
 2. **Move only the preprocessing.** Quick, but tests, ROC and summaries would be written in every language.
 3. **Bind the other languages to the engine as it is.** The same, and preprocessing 13 times too.
 
-## Open (Adam)
+## Decided by Adam on 2026-12-24
 
-- **Order.** This was approved to go before the roadmap hooks, but the session of the hooks was then told to start. One must wait.
-- **missForest.** YARF does not need it, as its trees handle missing values. Keep it in R only (the plan's assumption) or deprecate it?
+- **Order.** This goes before the roadmap hooks. Their session waits until this is merged.
+- **missForest.** `YARFMissForest()` is removed: the trees handle missing values, and the package missForest does the rest.

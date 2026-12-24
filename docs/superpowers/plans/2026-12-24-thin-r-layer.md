@@ -265,7 +265,8 @@ R: `YARF_export(yarf_mod, file)` and `YARF_import(file, custom_functions = FALSE
 
 ### Task 9: Together
 
-- [ ] **Step 1:** Delete private R functions that nothing calls. `python3 scripts/check_core_no_r.py`. Expected: exit 0.
+- [ ] **Step 1:** Remove `YARFMissForest()`: `R/YARF_missForest_imputation.R`, its export, Rd file, test, `demos/demo_miss_forest.R`, and the mentions in `_pkgdown.yml`, `DESCRIPTION`,
+  `codemeta.json`, the READMEs and the vignette. NEWS names the package missForest as the replacement. Then delete private R functions that nothing calls. `python3 scripts/check_core_no_r.py`. Expected: exit 0.
 - [ ] **Step 2:** `cpp_tests` with `-fsanitize=address,undefined` and with `-fsanitize=thread`, in two build directories. Expected: no reports.
 - [ ] **Step 3:** Run `demos/*.R` and `test_scripts/basic_tests.R` on both 2ae9c1f and now. Expected: no error that is new.
 - [ ] **Step 4:** Time 500 trees on `MASS::Boston`, and `predict()` of 1 row, before and now, interleaved, 10 runs each. Expected: neither slower by more than 3%. Report the numbers.
