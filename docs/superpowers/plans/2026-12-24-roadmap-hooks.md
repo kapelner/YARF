@@ -39,14 +39,29 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - `aggregation_script` also becomes an argument of `YARF()`.
 - `missingDirection` runs for each candidate only where the node has missing values in that feature; elsewhere once, for the chosen split.
 - `node.y_preds` is filled only when `node_assign_script` is given, so that default forests use no extra memory.
-- **Order (Adam, 2026-12-24):** the R-to-C++ move (branch `thin-r-layer`, plan `2026-12-24-thin-r-layer.md` there) goes first. Start Task 1 only once
-  it is merged into master. Then update this plan: the hook specs, source generation and parts of Task 1 will have moved to C++.
-- New source and header files must be added to the object dependencies that `YARF/configure` writes: a stale object crashes R.
+- **Order (Adam, 2026-12-24):** the R-to-C++ move (`thin-r-layer`) goes first. Start Task 1 from master once it is merged there.
+- `YARF/configure` now finds new source and header files itself.
+
+## Where a hook or setting must be known (after the R-to-C++ move)
+
+A new **hook**: `Hooks` in `YARF.h`; `custom_function_specs()` in `yarf_custom_functions.cpp` (hook, argument, function, parameters, body; `%s` may
+occur several times); `YARF_SET_HOOK` in `rcpp_yarf.cpp`; `using yarf::...` lines in `custom_functions_source()` for new public types; the arguments of `YARF()`
+(also its preparing function), `YARFBAG()`, `YARFCART()` and `yarf_duplicate()`; `?YARF_custom_functions`.
+
+A new **setting or data** (`max_leaves`, `trees_per_round`, `weights`, `missing_by_quantile`, `output_names`): also `cpp_forest_new`, `new_forest_pointer()`,
+`ForestModel::refit()` (used by the permutation tests and ROC), and the model file: `ModelFile`, `write_model`, `read_model`, `YARF_export()`, `YARF_import()`,
+`inst/model_file_format.md` with the magic `YARFMOD2`. The trees inside have their own magic, `YARF0002`.
+
+`refit()` must start from the samples that the user gave, not from those that `prepareTree` changed (Task 9). With permuted `y`, weights stay with their rows.
+`oob_summary()` in `yarf_oob.cpp` now computes the out-of-bag errors: weights (Task 5) and K > 1 (Task 7) go there, not into R.
+`permutation_test()` and `roc_search()` stop with a clear error when K > 1.
+
+`cpp_tests/` (Catch2) tests the engine without R, where hooks are plain function pointers. Each task adds its engine tests there too: no compiler is needed at run time.
 
 ## Review Focus
 
 - One script file passed to several arguments, with helpers of the same name: works as now (Task 1).
-- A compiled-function cache left by an older YARF (`rcpp.cache.dir`): recompiled, never a crash (Task 1).
+- A model refitted by `cov_importance_test()` with any new hook or setting: the refits use it too (each task tests its own).
 - New data with missing values where training had none, with a custom split or `predictAtLeaf`: the script sees NaN, no crash (Tasks 7, 8).
 - A forest stopped early or asynchronous, then predicted: only completed trees count, no deadlock between rounds (Task 9).
 - A node where a hook leaves nothing usable (no candidates, all weights zero on one side, no other indices): becomes a leaf (Tasks 2, 5, 6).
@@ -59,58 +74,57 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 | `YARF/src/yarf_builder.cpp` | choosing and carrying out splits, growth order |
 | `YARF/src/yarf_forest.{h,cpp}` | rounds, convergence, prediction, out-of-bag costs, saving |
 | `YARF/src/rcpp_yarf.cpp`, `rcpp_proximity.cpp` | bindings, and the proximity walk of the other session; regenerate `RcppExports.*` |
-| `YARF/R/YARF_custom_functions.R` | specs, adapters, documentation of the hooks |
+| `YARF/src/yarf_custom_functions.cpp`, `YARF/R/YARF_custom_functions.R` | specs and adapters; documentation of the hooks |
+| `YARF/src/yarf_oob.cpp`, `yarf_studies.cpp`, `yarf_model_file.cpp`, `YARF/R/YARF_model_file.R` | weights and K values in errors; refits; the model file |
+| `cpp_tests/` | engine tests without R |
 | `YARF/R/YARF_builders.R`, `YARFBAG.R`, `YARFCART.R`, `YARF_hypothesis_tests.R` | arguments; `yarf_duplicate()` |
 | `YARF/R/YARF_predicts.R`, `YARF_oob_and_validation.R`, `YARF_prints.R`, `YARF_node_info.R`, `YARF_imaging.R` | matrices of predictions, custom splits |
 | `YARF/tests/testthat/test-hooks-*.R` | one new file per task |
 
 **In every task that adds an argument**, add it to `YARF()`, `YARFBAG()`, `YARFCART()`, `yarf_duplicate()`, the model list, the roxygen
-block and `custom_function_specs` / `YARF_SET_HOOK` as applicable. Task 1's `test-hooks-plumbing.R` enforces this.
+block, and everywhere named in "Where a hook or setting must be known". Task 1's `test-hooks-plumbing.R` enforces this.
 
 ---
 
 ### Task 1: Plumbing
 
-**Files:** Modify `YARF_custom_functions.R`, `YARF_builders.R`, `YARFBAG.R`, `YARFCART.R`, `YARF_hypothesis_tests.R`. Test: `test-hooks-plumbing.R`.
+The R-to-C++ move did most of this task: the hash of `YARF.h` in the generated source, several uses of the namespace in an adapter, and a complete `yarf_duplicate()`.
+
+**Files:** Modify `YARF.h`, `YARF_builders.R`, `YARFBAG.R`, `YARFCART.R`, `YARF_hypothesis_tests.R`, `YARF_model_file.R`. Test: `test-hooks-plumbing.R`.
 
 **Interfaces:**
 - Produces, in `YARF.h`: `template <class> inline constexpr bool no_valid_signature = false;` for `static_assert` in adapters.
-- Produces, in R: `custom_function_specs[[hook]]$call` may hold several statements separated by newlines, and `%s` may occur more than once (use `gsub`, not `sprintf`).
-- Produces: adapters choose between signatures with
+- Produces: `aggregation_script` (default `NULL`) as an argument of `YARF()` and the wrappers. Until now it could only be set after the build, too late for the
+  out-of-bag costs of boosting with a convergence rule. The wrappers also get `no_missing_data_split_rule`.
+- Adapters choose between signatures with
   `auto f = [&](auto&&... a) -> decltype(%s::fun(a...)) { return %s::fun(a...); }; if constexpr (std::is_invocable_v<decltype(f), ...>)`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```r
-test_that("every argument reaches the wrappers and yarf_duplicate", {
+test_that("every argument reaches the wrappers", {
 	args = setdiff(names(formals(YARF)), c("Xy", "mtry"))
-	expect_setequal(setdiff(args, names(formals(YARFBAG))), character())
 	expect_true("aggregation_script" %in% args)
-	skip_if_no_compiler()
-	mean_script = "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return y_hats.maxCoeff(); }"
-	mod = YARF_set_aggregation_method(fit(X_reg, y_reg, num_trees = 5, tolerance = 0.5), mean_script)
-	mod$no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE"
-	dup = quiet(yarf_duplicate(mod))
-	expect_identical(dup$aggregation_script, mod$aggregation_script)
-	expect_identical(dup$tolerance, 0.5)
-	expect_identical(dup$no_missing_data_split_rule, "CONDITIONAL_ON_QUANTILE")
-	expect_equal(predict(dup, X_reg), apply(YARF_predict_all_trees(dup, X_reg), 1, max))
+	expect_setequal(setdiff(args, names(formals(YARFBAG))), character())
+	expect_setequal(setdiff(args, names(formals(YARFCART))), c("num_trees", "n_max_per_tree", "wait", "fit_until_convergence", "tolerance"))
 })
-test_that("compiled code depends on the header", {
-	src = YARF:::custom_functions_source(list(node_assign = "double assignYhatToNode(Node& node) { return 0; }"), NULL)
-	expect_match(src, unname(tools::md5sum(system.file("include", "YARF.h", package = "YARF"))), fixed = TRUE)
+test_that("an aggregation given at the start is used and copied", {
+	skip_if_no_compiler()
+	largest = "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return y_hats.maxCoeff(); }"
+	mod = fit(X_reg, y_reg, num_trees = 5, aggregation_script = largest)
+	expect_equal(predict(mod, X_reg), apply(YARF_predict_all_trees(mod, X_reg), 1, max))
+	dup = quiet(yarf_duplicate(mod))
+	expect_equal(predict(dup, X_reg), apply(YARF_predict_all_trees(dup, X_reg), 1, max))
 })
 ```
 
-Add a test that one file with a helper `double h()` given to `node_assign_script` and `make_node_to_leaf_script` compiles.
+  `YARFCART()` builds one tree, so it lacks these, and later `convergence_script`, `prepare_tree_script` and `trees_per_round`: add them there. Add a test that one file with a helper `double h()`, given to
+  `node_assign_script` and `make_node_to_leaf_script`, compiles.
 
-- [ ] **Step 2:** `TEST hooks-plumbing`. Expected: failures on `YARFBAG` arguments (if any), `aggregation_script`, and the md5.
-- [ ] **Step 3:** Put a comment line `// YARF.h <md5>` at the top of the generated source. Add the argument `aggregation_script` (default `NULL`) to
-  `YARF()` and the wrappers: until now it could only be set after the build, too late for the out-of-bag costs of boosting with a convergence rule.
-  Give the wrappers `no_missing_data_split_rule`. In `yarf_duplicate()`, pass `aggregation_script`, `tolerance`, `no_missing_data_split_rule`
-  and `fit_until_convergence` to `YARF()`. That mode forces `wait = FALSE`, so `yarf_duplicate()` then waits until `cpp_forest_status()$building` is `FALSE` before returning.
-- [ ] **Step 4:** `TEST "hooks-plumbing|custom-functions|forest"`. Expected: all pass.
-- [ ] **Step 5:** Commit: `fix: yarf_duplicate keeps all settings; tie compiled hooks to the header`.
+- [ ] **Step 2:** `TEST hooks-plumbing`. Expected: FAIL, no `aggregation_script`.
+- [ ] **Step 3:** Implement. `yarf_duplicate()` passes it to `YARF()` instead of setting it afterwards.
+- [ ] **Step 4:** `TEST .` and `scripts/test.sh`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: aggregation_script is an argument of YARF()`.
 
 ### Task 2: The candidate path and `choose_split_script`
 
@@ -229,7 +243,7 @@ Best-first growth runs if `split_priority` is set or `max_leaves > 0`. It holds 
 
 ### Task 5: Weights
 
-**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, R plumbing, `YARF_oob_and_validation.R`. Test: `test-hooks-weights.R`.
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, `yarf_oob.cpp`, R plumbing, `YARF_oob_and_validation.R`. Test: `test-hooks-weights.R`.
 
 **Interfaces:**
 - Produces: `TrainingData::weights` and `Tree::weights` (`std::vector<double>` of length n; empty: none; the tree's go first);
@@ -275,7 +289,7 @@ total weight. A leaf's class is the one with the largest total weight. `null_mod
 
 ### Task 7: Leaves with vectors and functions, aggregation with `x`
 
-**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, `YARF_custom_functions.R`, `YARF_predicts.R`,
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `yarf_oob.cpp`, `yarf_studies.cpp`, `rcpp_yarf.cpp`, `yarf_custom_functions.cpp`, `YARF_predicts.R`,
 `YARF_oob_and_validation.R`, `YARF_prints.R`, `YARF_ROC.R`, R plumbing. Test: `test-hooks-leaves.R`.
 
 **Interfaces:**
@@ -324,7 +338,7 @@ void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const 
 
 ### Task 8: Split shapes
 
-**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, `rcpp_proximity.cpp`, `YARF_data_preprocessing.R`, `YARF_node_info.R`, `YARF_imaging.R`, R plumbing. Test: `test-hooks-shapes.R`.
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, `rcpp_proximity.cpp`, `yarf_data.cpp`, `YARF_node_info.R`, `YARF_imaging.R`, R plumbing. Test: `test-hooks-shapes.R`.
 
 **Interfaces:**
 - Consumes: `CustomSplit`, `Candidate::custom` (Task 2).
