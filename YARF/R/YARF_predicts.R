@@ -16,7 +16,6 @@
 #' @export
 predict.YARF = function(object, new_data, ...){
 	assertClass(object, "YARF")
-	check_serialization(object) #ensure the Java object exists and fire an error if not
 	assertDataFrame(new_data)
 	
 	#cast it just to make sure (doesn't work with tbl_df's e.g.) but ensure it keeps the same column names. Casting using data.frame 
@@ -57,7 +56,7 @@ predict.YARF = function(object, new_data, ...){
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
-	y_hats = .jcall(object$java_YARF, "[D", "Evaluate", .jarray(new_data, dispatch = TRUE), num_cores, simplify = TRUE)
+	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
 	if (object$pred_type == "classification"){ #convert back to the native factor representation
 		y_hats = factor(y_hats, labels = object$y_levels, levels = 1 : length(object$y_levels))
 	}
@@ -82,7 +81,6 @@ predict.YARF = function(object, new_data, ...){
 #' @export
 YARF_predict_all_trees = function(yarf_mod, new_data){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
 	assertDataFrame(new_data)
 	
 	if (!all(names(new_data) == names(yarf_mod$X))){
@@ -103,23 +101,15 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 	#now process and make dummies if necessary
 	new_data = pre_process_new_data(new_data, yarf_mod)
 	
-	y_hats = matrix(NA, nrow = nrow(new_data), ncol = yarf_mod$num_trees)
-	for (i in 1 : nrow(new_data)){
-		y_hats[i, ] = .jcall(yarf_mod$java_YARF, "[D", "allNodeAssignments", as.numeric(new_data[i, ]), simplify = TRUE)
-
-	}
+	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
+	y_hats = cpp_forest_predict_all_trees(forest_pointer(yarf_mod), new_data, FALSE, num_cores)
+	y_hats[is.nan(y_hats)] = NA #trees that are not completed
 	if (yarf_mod$pred_type == "classification"){ #convert back to the native factor representation
-		y_hats = factor(y_hats, labels = yarf_mod$y_levels)
+		y_hats = factor(y_hats, labels = yarf_mod$y_levels, levels = 1 : length(yarf_mod$y_levels))
 	}
 	y_hats
 }
 
-#private method to see if the user saved the Java object within the R object and throw an error if not.
-check_serialization = function(yarf){
-	if (is.jnull(yarf$java_YARF)){
-		stop("This YARF object was loaded from an R image but was not serialized.\n  Please build YARF using the option \"serialize = TRUE\" next time.\n")
-	}
-}
 #see http://stackoverflow.com/questions/2547402/is-there-a-built-in-function-for-finding-the-mode
 sample_mode = function(arr) {
 	ux = unique(arr)
@@ -138,11 +128,11 @@ sample_mode = function(arr) {
 #' wish to reset. 
 #' 
 #' @param yarf_mod 					The yarf model object
-#' @param aggregation_script		A custom javascript function which aggregates the predictions in the trees for one observations 
+#' @param aggregation_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
 #' 									into one scalar prediction (see below). 
 #' 
-#' 									function aggregateYhatsIntoOneYhat(y_hats, yarf)\{ //y_hats is an array of doubles of size num_trees
-#' 										//and yarf provides access to the entire random forest object if needed (of type YARF.YARF)
+#' 									double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
+#' 										//and yarf provides access to the entire random forest if needed
 #' 
 #' 										...
 #' 
@@ -156,18 +146,10 @@ sample_mode = function(arr) {
 YARF_set_aggregation_method = function(yarf_mod, aggregation_script){
 	assertClass(yarf_mod, "YARF")
 	assertCharacter(aggregation_script, null.ok = TRUE)
-	assertStringContains(aggregation_script, "function aggregateYhatsIntoOneYhat(y_hats, yarf){")
 	
-	if (is.null(aggregation_script)){
-		.jcall(yarf_mod$java_YARF, "V", "setAggregation_function_str", .jnull("java/lang/String"))
-	} else {
-		if (class(aggregation_script) != "character"){
-			stop("'aggregation_script' must be a character string of Javascript code if non-null")
-		}
-		.jcall(yarf_mod$java_YARF, "V", "setAggregation_function_str", aggregation_script)
-	}
+	set_custom_functions(yarf_mod, list(aggregation = aggregation_script))
 	
-	yarf_mod$aggregation_script = aggregation_script
+	yarf_mod["aggregation_script"] = list(yarf_mod$forest$scripts$aggregation)
 	invisible(yarf_mod)
 }
 

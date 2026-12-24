@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 
 
@@ -51,21 +50,13 @@ illustrate_trees(yarf_mod, open_file = TRUE)
 
 YARF_update_with_oob_results(yarf_mod)
 
-print_at_split_node_script = "function printAtSplitNode(node){
-  return '' + 
-    Java.type('YARF.StatToolbox').sample_minimum(node.node_ys()).toFixed(2)
-    + '-' +
-    Java.type('YARF.StatToolbox').sample_average(node.node_ys()).toFixed(2)
-    + '-' +
-    Java.type('YARF.StatToolbox').sample_maximum(node.node_ys()).toFixed(2);
+print_at_split_node_script = "std::string printAtSplitNode(Node& node){
+  VectorXd ys = node.node_ys();
+  return std::to_string(ys.minCoeff()) + \"-\" + std::to_string(ys.mean()) + \"-\" + std::to_string(ys.maxCoeff());
 }";
-print_at_leaf_script = "function printAtLeaf(node){
-  return '' + 
-    Java.type('YARF.StatToolbox').sample_minimum(node.node_ys()).toFixed(2)
-    + '\\n' +
-    Java.type('YARF.StatToolbox').sample_average(node.node_ys()).toFixed(2)
-    + '\\n' +
-    Java.type('YARF.StatToolbox').sample_maximum(node.node_ys()).toFixed(2);
+print_at_leaf_script = "std::string printAtLeaf(Node& node){
+  VectorXd ys = node.node_ys();
+  return std::to_string(ys.minCoeff()) + \"\\n\" + std::to_string(ys.mean()) + \"\\n\" + std::to_string(ys.maxCoeff());
 }";
 
 illustrate_trees(yarf_mod, trees = c(1), max_depth = 2,
@@ -118,7 +109,6 @@ y_hat = predict(yarf_mod, data.frame(x1 = xstar))
 plot(xstar, y_hat)
 y_hat[1]
 
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 
 n = 100
@@ -130,7 +120,6 @@ yarf_mod = YARF_update_with_oob_results(yarf_mod)
 yarf_mod
 
 
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 set_YARF_num_cores(2)
 library(MASS)
@@ -157,7 +146,6 @@ rf_mod
 plot(y_hat_rf, y_hat_yarf)
 
 ##verify on classification it works
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 set_YARF_num_cores(2)
 
@@ -206,7 +194,7 @@ YARF_update_with_oob_results(yarf_mod)
 #can set up a process to notify you about the progress which
 #will return to the prompt when the model is completed
 #and you can also see a illustration of the convergence
-YARF_progress_reports(yarf_mod, time_delay_in_seconds = 4, plot_oob_error = TRUE, trail = 30)
+YARF_convergence(yarf_mod, time_delay_in_seconds = 4, trail_pts = 30)
 #you can "stop" this function at any time without stopping the
 #model construction if you would like to return to the console
 
@@ -221,7 +209,7 @@ gc()
 ##and a logit
 y = factor(rbinom(rep(1, n), rep(1, n), prob = exp(y_expe) / (1 + exp(y_expe))), labels = c("Yes", "No"))
 yarf_mod = YARF(X, y, num_trees = 5000, wait = FALSE)
-YARF_progress_reports(yarf_mod, time_delay_in_seconds = 4, plot_oob_error = TRUE, trail = 30)
+YARF_convergence(yarf_mod, time_delay_in_seconds = 4, trail_pts = 30)
 
 
 
@@ -232,7 +220,7 @@ YARF_progress_reports(yarf_mod, time_delay_in_seconds = 4, plot_oob_error = TRUE
 
 
 
-options(java.parameters = c("-Xmx4000m")); library(YARF)
+library(YARF)
 n = 2000
 p = 1
 
@@ -246,13 +234,13 @@ plot(X[,1], y)
 yarf_mod = YARF(X, y, num_trees = 500, wait = FALSE)
 yarf_mod
 YARF_update_with_oob_results(yarf_mod)
-YARF_progress_reports(yarf_mod)
+YARF_convergence(yarf_mod)
 
 
-library(readr)
-cost_single_node_calc_script = read_file("scr03.js")
-shared_scripts = read_file("scr04.js")
-node_assign_script = read_file("scr02.js")
+#custom functions can be text files; these paths are relative to the test_scripts folder
+cost_single_node_calc_script = "../demos/cpp/absolute_error_cost.cpp"
+shared_scripts = "../demos/cpp/shared_functions.cpp"
+node_assign_script = "../demos/cpp/median_assignment.cpp"
 yarf_mod2 = YARF(X, y, num_trees = 500, 
                 node_assign_script = node_assign_script,
                 cost_single_node_calc_script = cost_single_node_calc_script, 
@@ -260,11 +248,11 @@ yarf_mod2 = YARF(X, y, num_trees = 500,
                 wait = FALSE)
 yarf_mod2
 YARF_update_with_oob_results(yarf_mod2)
-YARF_progress_reports(yarf_mod)
+YARF_convergence(yarf_mod2)
 
 
 #test construction time
-options(java.parameters = c("-Xmx4000m")); library(YARF)
+library(YARF)
 n = 2000
 p = 1
 
@@ -278,9 +266,12 @@ yarf_mod = YARF(X, y, num_trees = 500)
 yarf_mod
 YARF_update_with_oob_results(yarf_mod)
 
-library(readr)
-cost_single_node_calc_script = read_file("scr05.js")
-shared_scripts = read_file("scr04.js")
+#the default cost, the sum of squared errors, as custom C++ code: the same forest, but slower
+cost_single_node_calc_script = "double nodeCost(Node& node){
+  VectorXd ys = node.node_ys();
+  return (ys.array() - sample_avg(ys)).square().sum();
+}"
+shared_scripts = "../demos/cpp/shared_functions.cpp"
 yarf_mod2 = YARF(X, y, num_trees = 500,
                  cost_single_node_calc_script = cost_single_node_calc_script, 
                  shared_scripts = shared_scripts)

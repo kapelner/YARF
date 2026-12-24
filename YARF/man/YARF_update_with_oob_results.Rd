@@ -14,12 +14,12 @@ YARF_update_with_oob_results(
 \arguments{
 \item{yarf_mod}{The yarf model object}
 
-\item{oob_cost_calculation_script}{An optional custom Javascript function which calculates the cost of a prediction given the true
+\item{oob_cost_calculation_script}{An optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
                                             value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
                                             is recommended to share code between them by writing a function included in \code{shared_scripts} which is
                                             passed into \code{YARF} upon construction and can be referenced when calculating OOB results.
 
-                                              function oobCost(y_hat, y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
+                                              double oobCost(double y_hat, double y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
 
                                                 ...
 

@@ -1,3 +1,4 @@
+library(YARF)
 
 boston_raw = MASS::Boston
 boston_raw$chas = factor(boston_raw$chas)

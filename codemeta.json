@@ -2,9 +2,9 @@
   "@context": "https://w3id.org/codemeta/3.1",
   "@type": "SoftwareSourceCode",
   "name": "YARF: Yet Another Random Forests Package",
-  "description": "A customizable, asynchronous, and parallelized random forest implementation for R with user-defined JavaScript splitting and aggregation rules, missingness incorporated in attributes, imputation, variable importance, interaction analysis, and tree inspection.",
-  "version": "1.2.0",
-  "dateReleased": "2026-09-01",
+  "description": "A customizable, asynchronous, and parallelized random forest implementation for R with user-defined C++ splitting and aggregation rules, missingness incorporated in attributes, imputation, variable importance, interaction analysis, and tree inspection.",
+  "version": "2.0.0",
+  "dateReleased": "2026-12-24",
   "license": "https://spdx.org/licenses/GPL-3.0-only",
   "codeRepository": "https://github.com/kapelner/YARF",
   "issueTracker": "https://github.com/kapelner/YARF/issues",
@@ -13,8 +13,7 @@
   "developmentStatus": "active",
   "programmingLanguage": [
     {"@type": "ComputerLanguage", "name": "R"},
-    {"@type": "ComputerLanguage", "name": "Java"},
-    {"@type": "ComputerLanguage", "name": "JavaScript"}
+    {"@type": "ComputerLanguage", "name": "C++"}
   ],
   "keywords": [
     "random forest",
@@ -25,7 +24,7 @@
     "interaction detection",
     "parallel computing",
     "R package",
-    "Java"
+    "Rcpp"
   ],
   "author": [
     {

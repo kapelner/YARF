@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 set_YARF_num_cores(7)
 

@@ -1,13 +1,13 @@
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 library(mlbench)
 library(randomForest)
 
 
 set_YARF_num_cores(2)
-shared_scripts = read_file("scr04.js") #the median function and sample_avg function
-cost_single_node_calc_script = read_file("scr03.js")
-node_assign_script = read_file("scr02.js") #assign node median
+#custom functions are C++ code, given as strings or as text files; these paths are relative to the demos folder
+shared_scripts = "cpp/shared_functions.cpp" #the sample_avg function; median() comes with YARF
+cost_single_node_calc_script = "cpp/absolute_error_cost.cpp"
+node_assign_script = "cpp/median_assignment.cpp" #assign node median
 
 set.seed(1984)
 n = 500; p = 1
@@ -25,11 +25,6 @@ yarf_mod = YARF(X, y, num_trees = 500,
 		shared_scripts = shared_scripts,
 		wait = TRUE)
 YARF_update_with_oob_results(yarf_mod)
-yarf_mod = YARF_update_with_oob_results(yarf_mod)
-
-mae_validation_results[i] = yarf_mod$mae_oob
-yarf_mod = YARF_update_with_oob_test_results(yarf_mod)
-mae_test_results[i] = yarf_mod$mae_oob
 
 
 powers = seq(0.25, 2, by = 0.25)
@@ -39,12 +34,12 @@ mae_test_results = array(NA, length(powers))
 
 for (i in 1 : length(powers)){
   cost_single_node_calc_script = paste("
-    function nodeCost(node){
-       var ys = Java.from(node.node_ys());
-       var y_avg = sample_avg(ys);
-       var sum_err = 0.0;
-       for (i = 0; i < ys.length; i++){
-        sum_err += Math.pow(Math.abs(ys[i] - y_avg), ", powers[i], ");
+    double nodeCost(Node& node){
+       VectorXd ys = node.node_ys();
+       double y_avg = sample_avg(ys);
+       double sum_err = 0;
+       for (int i = 0; i < ys.size(); i++){
+        sum_err += std::pow(std::abs(ys[i] - y_avg), ", powers[i], ");
        }
        return sum_err;
     }

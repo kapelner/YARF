@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use YARF, please cite it as below."
 type: software
 title: "YARF: Yet Another Random Forests Package"
-version: 1.2.0
-date-released: "2026-09-01"
+version: 2.0.0
+date-released: "2026-12-24"
 authors:
   - family-names: Kapelner
     given-names: Adam
@@ -24,10 +24,10 @@ keywords:
   - variable importance
   - parallel computing
   - R package
-  - Java
+  - Rcpp
 abstract: >
   YARF is a customizable, asynchronous, and parallelized random forest
-  implementation for R. It supports user-defined JavaScript splitting and
+  implementation for R. It supports user-defined C++ splitting and
   aggregation behavior, missingness incorporated in attributes,
   random-forest-based imputation, variable importance, interaction analysis,
-  and tree inspection. Its forest engine is implemented in Java.
+  and tree inspection. Its forest engine is implemented in C++.

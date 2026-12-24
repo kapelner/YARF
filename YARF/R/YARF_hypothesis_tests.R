@@ -21,7 +21,6 @@
 #' @export
 cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samples = 100, plot = TRUE){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
 	assertCount(num_permutation_samples, positive = TRUE)
 	assertLogical(plot)
 	#covariates not checked with assert... possible bugs...TO DO
@@ -167,6 +166,9 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	if (is.null(y)){
 		y = yarf_mod$y
 	}
+	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
+		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
+	}
 	YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
@@ -176,8 +178,10 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,
 		mtry_script = yarf_mod$mtry_script,
+		split_vals_script = yarf_mod$split_vals_script,
 		make_node_to_leaf_script = yarf_mod$make_node_to_leaf_script,
 		cost_single_node_calc_script = yarf_mod$cost_single_node_calc_script,
+		cost_both_children_calc_script = yarf_mod$cost_both_children_calc_script,
 		node_assign_script = yarf_mod$node_assign_script,
 		after_node_birth_function_script = yarf_mod$after_node_birth_function_script,
 		oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script,

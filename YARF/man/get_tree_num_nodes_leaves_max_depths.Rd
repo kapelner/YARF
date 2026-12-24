@@ -11,7 +11,7 @@ get_tree_num_nodes_leaves_max_depths(yarf_mod)
 }
 \value{
 A list with three integer vector components all of which have length equal to the 
-						number of trees completes: (1) \code{num_nodes} has entries equal to the number of nodes
+						number of trees (\code{NA} for trees that are not completed): (1) \code{num_nodes} has entries equal to the number of nodes
 						in each tree, (2) \code{num_leaves} has entries equal to the number of leaves (terminal
 						nodes) in each tree and (3) \code{max_depths} has entries equal to the maximum depth of
 						each tree.

@@ -15,7 +15,7 @@ summary.YARF = function(object, ...){
 	}
 	n = object$n
 	#first print out characteristics of the training data
-	converged = .jcall(object$java_YARF, "Z", "converged")
+	converged = cpp_forest_status(forest_pointer(object))$converged
 	if (converged){
 		cat(paste("training data n =", n, "and p =", object$p, "\n"))
 	} else {

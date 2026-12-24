@@ -1,6 +1,7 @@
-options(java.parameters = "-Xmx5000m")
 library(YARF)
 library(MASS)
+library(missForest)
+library(randomForest)
 set_YARF_num_cores(2)
 
 ###constants for simulation

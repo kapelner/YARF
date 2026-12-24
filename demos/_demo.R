@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m")) #this means 4GB of RAM for YARF
 library(YARF)
 library(randomForest)
 
@@ -32,11 +31,11 @@ yarf_mod_cores_all
 
 illustrate_trees(yarf_mod_cores_1, trees = c(159), open_file = TRUE, max_depth = 4)
 
-print_at_split_node_script = "function printAtSplitNode(node){
-		return '' + Math.round(node.cost() / node.nodeSize() * 100) / 100; //avg cost
+print_at_split_node_script = "std::string printAtSplitNode(Node& node){
+		return std::to_string(node.cost() / node.nodeSize()); //avg cost
     }";
-print_at_leaf_script = "function printAtLeaf(node){
-		return '' + Math.round(node.cost() / node.nodeSize() * 100) / 100; //avg cost
+print_at_leaf_script = "std::string printAtLeaf(Node& node){
+		return std::to_string(node.cost() / node.nodeSize()); //avg cost
 		}";
 
 illustrate_trees(yarf_mod_cores_1, trees = c(159), max_depth = 4,
@@ -78,7 +77,7 @@ first_order_interaction_investigator(yarf_mod_cores_1)
 #(4) demonstrate missing data
 
 #(4) demonstrate quantile YARF
-#### see file test_quantile.R
+#### see file demo_quantile_yarf.R
 
 #(5) demonstrate node information
 library(MASS); data(Boston)

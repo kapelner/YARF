@@ -8,7 +8,7 @@ home:
   title: YARF — Yet Another Random Forests Package
   description: >
     A customizable, asynchronous, and parallelized random forest implementation
-    for R with user-defined JavaScript splitting and aggregation rules,
+    for R with user-defined C++ splitting and aggregation rules,
     missingness incorporated in attributes, imputation, variable importance,
     interaction analysis, and tree inspection.
 
@@ -35,6 +35,7 @@ reference:
   - YARFCART
   - YARFMissForest
   - YARFROC
+  - YARF_custom_functions
 
 - title: Predict and evaluate
   contents:
@@ -53,6 +54,7 @@ reference:
   - YARF_convergence
   - YARF_stop
   - set_YARF_num_cores
+  - YARF_build_info
   - YARF_serialize
 
 - title: Inspect trees and observations

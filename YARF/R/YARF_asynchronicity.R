@@ -8,28 +8,31 @@
 #' @export
 YARF_progress = function(yarf_mod, console_message = TRUE){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
 	assertLogical(console_message)
 	
-	num_trees_completed = .jcall(yarf_mod$java_YARF, "I", "progress")
+	status = cpp_forest_status(forest_pointer(yarf_mod))
+	num_trees_completed = status$num_trees_completed
 	progress = num_trees_completed / yarf_mod$num_trees
 	
 	if (progress < 1){
 		time_elapsed_in_min = (as.numeric(Sys.time()) - as.numeric(yarf_mod$t0)) / 60
 	} else {
-		time_elapsed_in_min = (.jcall(yarf_mod$java_YARF, "J", "getCompletionTime") / 1000 - as.numeric(yarf_mod$t0)) / 60
+		time_elapsed_in_min = (status$completion_time - as.numeric(yarf_mod$t0)) / 60
 	}	
 	time_remaining_estimate = NULL
 	
-	converged = .jcall(yarf_mod$java_YARF, "Z", "converged")
-	stopped = .jcall(yarf_mod$java_YARF, "Z", "stopped")
+	converged = status$converged
+	stopped = status$stopped
+	if (nzchar(status$error)){
+		warning("The construction of this model failed: ", status$error, call. = FALSE)
+	}
 	if (console_message && stopped && !converged){
 		if (yarf_mod$fit_until_convergence){
 			cat("Construction of this model was halted at", num_trees_completed, "trees.\n")
 		} else {
 			cat("Construction of this model was halted at", num_trees_completed, "trees before all", yarf_mod$num_trees, "trees were constructed.\n")
 		}
-	} else if (console_message && .jcall(yarf_mod$java_YARF, "Z", "converged")){
+	} else if (console_message && converged){
 		cat("This model converged in", 
 			num_trees_completed, 
 			"trees (as defined by the user-specified\noob cost function and tolerance level) within", 
@@ -92,10 +95,12 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		ylab = "OOB misclassification rate"
 	}
 	
-	.jcall(yarf_mod$java_YARF, "V", "iterativelyCalcOob")
+	pointer = forest_pointer(yarf_mod)
+	cpp_forest_track_oob_costs(pointer, TRUE)
+	on.exit(cpp_forest_track_oob_costs(pointer, FALSE))
 	repeat {
 		#first get the iteration data
-		oob_costs_by_iteration = .jcall(yarf_mod$java_YARF, "[D", "OOBCostsByIteration", simplify = TRUE)
+		oob_costs_by_iteration = cpp_forest_oob_costs_by_iteration(pointer)
 		t = length(oob_costs_by_iteration)
 #		cat("t", t, "trail_pts", trail_pts, "oob_costs_by_iteration", oob_costs_by_iteration, "\n")
 		
@@ -116,7 +121,7 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 
 		}
 		#now ditch if the model is done, converged or halted by the user
-		if (.jcall(yarf_mod$java_YARF, "Z", "stopped")){
+		if (cpp_forest_status(pointer)$stopped){
 			break
 		}
 		progress = YARF_progress(yarf_mod)
@@ -129,7 +134,6 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		#otherwise take a break and then do it again
 		Sys.sleep(time_delay_in_seconds)
 	}
-	.jcall(yarf_mod$java_YARF, "V", "stopIterativelyCalcOob")
 	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration))
 }
 
@@ -143,7 +147,7 @@ YARF_stop = function(yarf_mod){
 	assertClass(yarf_mod, "YARF")
 	
 	yarf_mod$stopped = TRUE
-	.jcall(yarf_mod$java_YARF, "V", "StopBuilding")
+	cpp_forest_stop(forest_pointer(yarf_mod))
 	cat("stopped\n")
 	invisible(yarf_mod)
 }

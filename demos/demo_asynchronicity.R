@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m")) #this means 4GB of RAM for YARF
 library(YARF)
 set_YARF_num_cores(7)
 
@@ -38,6 +37,6 @@ YARF_stop(yarf_mod)
 #at this point you can still query the model but if you want
 #to remove it and return the memory, you must remove the object 
 rm(yarf_mod)
-#and then you MUST garbage collect in R to force Java to release 
-#its memory hold (R only sees the Java object as a single pointer)
+#and then garbage collect in R to release 
+#its memory (R only sees the forest as a single pointer)
 gc()

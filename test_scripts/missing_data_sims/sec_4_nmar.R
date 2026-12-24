@@ -1,6 +1,6 @@
-options(java.parameters = "-Xmx5000m")
 library(YARF)
 library(MASS)
+library(ggplot2)
 set_YARF_num_cores(8)
 
 seed = 1105

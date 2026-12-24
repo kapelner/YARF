@@ -6,14 +6,15 @@
 [![License: GPL-3](https://img.shields.io/badge/license-GPL--3-blue.svg)](../LICENSE)
 
 YARF—Yet Another Random Forests package—is a customizable, asynchronous, and
-parallelized random-forest implementation for R. It supports custom JavaScript
+parallelized random-forest implementation for R. It supports custom C++
 splitting and aggregation behavior, missingness incorporated in attributes,
 and random-forest-based imputation.
 
 ## Highlights
 
 - Classification and regression forests with out-of-bag diagnostics
-- Custom JavaScript split rules and aggregation functions
+- Custom split rules, costs and aggregation functions in C++, compiled on the fly
+- A fast C++ engine: no Java needed
 - Missingness incorporated in attributes (MIA)
 - Random-forest-based missing-value imputation
 - Asynchronous and parallel tree construction
@@ -33,8 +34,6 @@ install.packages(
 )
 ```
 
-Java 8 or newer is required.
-
 ## Quick start
 
 ```r
@@ -53,6 +52,32 @@ See the [package website](https://kapelner.github.io/YARF/) for the getting-star
 guide and reference, and the
 [R-universe package page](https://kapelner.r-universe.dev/YARF) for builds and
 binaries.
+
+## Custom functions
+
+The steps of the algorithm can be replaced by C++ functions, given as code or as the path of a text file. YARF compiles
+them on the fly, so they run at the speed of the built-in steps, on all cores:
+
+```r
+fit <- YARF(
+  X, y,
+  cost_single_node_calc_script = "my_custom_cost.cpp",
+  node_assign_script = "double assignYhatToNode(Node& node) { return median(node.node_ys()); }"
+)
+```
+
+with, in `my_custom_cost.cpp`:
+
+```cpp
+double nodeCost(Node& node) {
+  VectorXd ys = node.node_ys();
+  return (ys.array() - median(ys)).abs().sum();
+}
+```
+
+See `?YARF_custom_functions` for all functions and what they can use. They need a C++ compiler (Rtools on Windows, the
+Xcode command line tools on macOS); everything else in YARF does not once the package is installed. YARF 1.x used Java and
+JavaScript.
 
 ## Citation and license
 

@@ -1,0 +1,334 @@
+// The types that custom functions of YARF see. This header is compiled into the YARF package and into every custom
+// function (see ?YARF_custom_functions), so it holds everything inline and needs no linking.
+//
+// Custom functions run on worker threads: they must not call R (no Rcpp types, no Rprintf, no R random numbers).
+#ifndef YARF_H
+#define YARF_H
+
+#include <Eigen/Core>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace yarf {
+
+using Eigen::MatrixXd;
+using Eigen::VectorXd;
+
+const double MISSING = std::numeric_limits<double>::quiet_NaN();
+
+inline bool is_missing(double x) { return std::isnan(x); }
+
+// SplitMix64: a well mixed number for each state, used to make seeds
+inline std::uint64_t split_mix(std::uint64_t& state) {
+  state += 0x9E3779B97F4A7C15ULL;
+  std::uint64_t z = state;
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+  return z ^ (z >> 31);
+}
+
+// The xoshiro256++ generator (Blackman and Vigna, https://prng.di.unimi.it). A seed gives the same numbers on every platform.
+class Random {
+ public:
+  explicit Random(std::int64_t seed = 0) { set_seed(seed); }
+
+  void set_seed(std::int64_t seed) {
+    std::uint64_t state = static_cast<std::uint64_t>(seed);
+    for (std::uint64_t& s : state_) {
+      s = split_mix(state);
+    }
+  }
+
+  // 64 random bits
+  std::uint64_t next() {
+    const std::uint64_t result = rotate(state_[0] + state_[3], 23) + state_[0];
+    const std::uint64_t t = state_[1] << 17;
+    state_[2] ^= state_[0];
+    state_[3] ^= state_[1];
+    state_[1] ^= state_[2];
+    state_[0] ^= state_[3];
+    state_[2] ^= t;
+    state_[3] = rotate(state_[3], 45);
+    return result;
+  }
+
+  // uniform on [0, 1)
+  double rand() { return static_cast<double>(next() >> 11) * 0x1.0p-53; }
+
+  // uniform on 0, ..., bound - 1, without bias (Lemire 2019, https://doi.org/10.1145/3230636)
+  int rand_int(int bound) {
+    if (bound <= 0) {
+      throw std::invalid_argument("rand_int: the bound must be positive");
+    }
+    const std::uint32_t range = static_cast<std::uint32_t>(bound);
+    std::uint64_t product = (next() >> 32) * range;
+    if (static_cast<std::uint32_t>(product) < range) {
+      const std::uint32_t threshold = (0u - range) % range;
+      while (static_cast<std::uint32_t>(product) < threshold) {
+        product = (next() >> 32) * range;
+      }
+    }
+    return static_cast<int>(product >> 32);
+  }
+
+  template <class Container>
+  void shuffle(Container& values) {
+    for (int i = static_cast<int>(values.size()) - 1; i > 0; i--) {
+      std::swap(values[rand_int(i + 1)], values[i]);
+    }
+  }
+
+ private:
+  std::uint64_t state_[4];
+
+  static std::uint64_t rotate(std::uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
+};
+
+// The percentile p in (0, 100] of the values, with the interpolation of Apache Commons Math (position p (n + 1) / 100)
+inline double percentile(VectorXd values, double p) {
+  const int n = static_cast<int>(values.size());
+  if (n == 0) {
+    return MISSING;
+  }
+  if (!(p > 0 && p <= 100)) {
+    throw std::invalid_argument("percentile: p must be in (0, 100]");
+  }
+  const double position = p * (n + 1) / 100;
+  double* begin = values.data();
+  double* end = begin + n;
+  if (position < 1) {
+    return *std::min_element(begin, end);
+  }
+  if (position >= n) {
+    return *std::max_element(begin, end);
+  }
+  // the k-th smallest value and the next one, without sorting them all
+  const double below = std::floor(position);
+  double* at = begin + (static_cast<int>(below) - 1);
+  std::nth_element(begin, at, end);
+  const double next = *std::min_element(at + 1, end);
+  return *at + (position - below) * (next - *at);
+}
+
+inline double median(const VectorXd& values) { return percentile(values, 50); }
+
+// What the trees are built from. The matrices are column-major, n rows. Class k of a classification has y = k (1, 2, ...).
+struct TrainingData {
+  int n = 0;
+  int p = 0;
+  bool is_a_regression = true;
+  MatrixXd X;
+  VectorXd y;
+  MatrixXd Xother;  // n x 0 if no Xother was given
+  std::vector<std::string> feature_names;
+  std::vector<std::string> other_data_names;
+  double null_model_cost = 0;  // the default cost of a node with all observations
+};
+
+struct Node;
+
+struct Tree {
+  int tree_num = 0;  // 0, 1, ...
+  const TrainingData* data = nullptr;
+  std::vector<int> bootstrap_indices;  // rows of the training data, from 0
+  std::vector<int> other_indices;      // the user's other_indices; empty if there are none
+  std::vector<char> is_oob;            // for each row: out of bag?
+  Random rng;                          // the tree's own generator: use this one for random custom functions
+  Node* root = nullptr;
+  std::atomic<bool> completed{false};
+  std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
+};
+
+struct Node {
+  Tree* tree = nullptr;
+  Node* parent = nullptr;  // nullptr at the root
+  Node* left = nullptr;    // nullptr at leaves
+  Node* right = nullptr;
+  int depth = 1;  // the root has depth 1
+  bool is_leaf = false;
+
+  // The rule of a split node: X[, split_attribute] <= split_value goes left. If split_on_missing, the rule is instead
+  // whether the value is missing (there is no split_value then).
+  int split_attribute = -1;
+  double split_value = MISSING;
+  bool split_on_missing = false;
+  bool send_missing_data_right = false;
+
+  double y_pred = MISSING;     // the prediction; may be set by a custom cost function
+  double node_cost = MISSING;  // set by YARF
+  std::map<std::string, std::vector<double>> other_info;  // free for custom functions
+
+  // --- the observations in the node ---
+
+  int nodeSize() const { return size >= 0 ? size : static_cast<int>(own_indices.size()); }
+
+  // the rows of the training data, from 0; rows drawn twice by the bootstrap are there twice
+  std::vector<int> indices() const {
+    if (!own_indices.empty() || left == nullptr) {
+      return own_indices;
+    }
+    std::vector<int> all;
+    all.reserve(nodeSize());
+    std::vector<const Node*> todo(1, this);
+    while (!todo.empty()) {
+      const Node* node = todo.back();
+      todo.pop_back();
+      if (!node->own_indices.empty() || node->left == nullptr) {
+        all.insert(all.end(), node->own_indices.begin(), node->own_indices.end());
+      } else {
+        todo.push_back(node->right);
+        todo.push_back(node->left);
+      }
+    }
+    return all;
+  }
+
+  VectorXd node_ys() const {
+    std::vector<int> gathered;
+    return take(tree->data->y.data(), rows(gathered));
+  }
+  double y_mean() const { return node_ys().mean(); }
+  double y_quantile(double p) const { return percentile(node_ys(), p); }  // p in (0, 100]
+
+  // feature j (from 0) of the observations in the node
+  VectorXd node_Xs_by_feature(int j) const {
+    if (j < 0 || j >= tree->data->p) {
+      throw std::out_of_range("node_Xs_by_feature: there is no feature " + std::to_string(j));
+    }
+    std::vector<int> gathered;
+    return take(tree->data->X.col(j).data(), rows(gathered));
+  }
+
+  MatrixXd node_Xs() const { return take_rows(tree->data->X); }             // nodeSize() x p
+  MatrixXd node_X_others() const { return take_rows(tree->data->Xother); }  // nodeSize() x ncol(Xother)
+
+  // the sorted distinct values of feature j in the node, without missings
+  VectorXd uniqueXvals(int j) const {
+    VectorXd x = node_Xs_by_feature(j);
+    double* end = std::remove_if(x.data(), x.data() + x.size(), is_missing);
+    std::sort(x.data(), end);
+    end = std::unique(x.data(), end);
+    const Eigen::Index n_unique = end - x.data();
+    return x.head(n_unique);
+  }
+
+  // --- the node in its tree ---
+
+  double cost() const { return node_cost; }
+  double parentCost() const { return parent == nullptr ? tree->data->null_model_cost : parent->node_cost; }
+  const TrainingData& data() const { return *tree->data; }
+  Random& rng() const { return tree->rng; }
+
+  // "P" for the root, otherwise the way from the root, e.g. "LRL"
+  std::string stringLocation() const {
+    if (parent == nullptr) {
+      return "P";
+    }
+    std::string location;
+    for (const Node* node = this; node->parent != nullptr; node = node->parent) {
+      location.push_back(node->parent->right == node ? 'R' : 'L');
+    }
+    std::reverse(location.begin(), location.end());
+    return location;
+  }
+
+  // --- internal ---
+  std::vector<int> own_indices;  // released once the node is split: use indices()
+  int size = -1;                 // set when own_indices is released
+  int id = -1;                   // position in tree->nodes
+
+ private:
+  // like indices(), but without a copy while the node still has its own
+  const std::vector<int>& rows(std::vector<int>& gathered) const {
+    if (!own_indices.empty() || left == nullptr) {
+      return own_indices;
+    }
+    gathered = indices();
+    return gathered;
+  }
+
+  static VectorXd take(const double* column, const std::vector<int>& rows) {
+    VectorXd values(static_cast<Eigen::Index>(rows.size()));
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      values[static_cast<Eigen::Index>(i)] = column[rows[i]];
+    }
+    return values;
+  }
+
+  MatrixXd take_rows(const MatrixXd& M) const {
+    std::vector<int> gathered;
+    const std::vector<int>& in_node = rows(gathered);
+    MatrixXd values(static_cast<Eigen::Index>(in_node.size()), M.cols());
+    for (Eigen::Index j = 0; j < M.cols(); j++) {
+      for (std::size_t i = 0; i < in_node.size(); i++) {
+        values(static_cast<Eigen::Index>(i), j) = M(in_node[i], j);
+      }
+    }
+    return values;
+  }
+};
+
+// What aggregateYhatsIntoOneYhat() gets as its second argument. Skip trees that are not completed.
+struct Forest {
+  TrainingData data;
+  int num_trees = 0;
+  std::vector<std::unique_ptr<Tree>> trees;
+};
+
+// --- The interface between the engine and compiled custom functions (written by YARF, not by users) ---
+//
+// Failures come back as text in `error`: no exception may cross from one shared library into a thread of another. No
+// Eigen object crosses either, because its memory layout depends on compiler flags such as -march=native.
+
+struct Hooks {
+  void (*mtry)(Node&, std::vector<int>& result, std::string& error) = nullptr;
+  void (*split_vals)(Node&, int j, std::vector<double>& result, std::string& error) = nullptr;
+  void (*make_node_to_leaf)(Node&, bool& result, std::string& error) = nullptr;
+  void (*cost_single_node)(Node&, double& result, std::string& error) = nullptr;
+  void (*cost_both_children)(Node&, Node&, double& result, std::string& error) = nullptr;
+  void (*node_assign)(Node&, double& result, std::string& error) = nullptr;
+  void (*after_node_birth)(Node&, std::string& error) = nullptr;
+  void (*aggregation)(const double* y_hats, int n, Forest&, double& result, std::string& error) = nullptr;
+  void (*oob_cost)(double y_hat, double y, double& result, std::string& error) = nullptr;
+  void (*prune_if)(Node&, bool& result, std::string& error) = nullptr;
+  void (*prox_single_node)(Node&, double& result, std::string& error) = nullptr;
+  void (*print_at_split_node)(Node&, std::string& result, std::string& error) = nullptr;
+  void (*print_at_leaf)(Node&, std::string& result, std::string& error) = nullptr;
+};
+
+template <class Function>
+void guard(std::string& error, Function f) noexcept {
+  try {
+    f();
+  } catch (const std::exception& e) {
+    error = e.what();
+    if (error.empty()) {
+      error = "unknown exception";
+    }
+  } catch (...) {
+    error = "unknown exception";
+  }
+}
+
+// accepts what custom functions may return: std::vector, Eigen::VectorXd, Eigen::VectorXi, ...
+template <class T, class Container>
+void copy_result(const Container& from, std::vector<T>& to) {
+  to.resize(static_cast<std::size_t>(from.size()));
+  for (std::size_t i = 0; i < to.size(); i++) {
+    to[i] = static_cast<T>(from[i]);
+  }
+}
+
+}  // namespace yarf
+
+#endif

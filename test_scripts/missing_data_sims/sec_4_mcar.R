@@ -1,4 +1,3 @@
-options(java.parameters = "-Xmx5000m")
 library(YARF)
 library(MASS)
 library(ggplot2)

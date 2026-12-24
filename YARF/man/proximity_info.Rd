@@ -13,10 +13,13 @@ proximity_info(yarf_mod, X, prox_single_node_calc_script = NULL)
 \item{X}{A n* x p data frame where each row is an observation. If \code{NULL} (the default), 
 then this parameter is set to the model's training data.}
 
-\item{prox_single_node_calc_script}{Script ...}
+\item{prox_single_node_calc_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the value of
+each node, \code{double proxNodeCost(Node& node)}. The default is \code{NULL} for the cost of the node.}
 }
 \value{
-(For now, a list of raw information for rows in each dataset)
+A list with (a) \code{path}, a matrix with a row per observation and a column per tree of the way to the
+									leaf, e.g. \code{"LRT"} for left, right and terminal, and (b) \code{vals}, for each observation a list
+									over the trees of the values of the nodes on this way.
 }
 \description{
 Computes information about the "proximity" of observations within the YARF model. Given two datasets,

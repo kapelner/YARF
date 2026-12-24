@@ -41,7 +41,7 @@ YARF(
 \arguments{
 \item{X}{The data frame of training data}
 
-\item{y}{The vector of training responses which is either numeric (for regression
+\item{y}{The vector of training responses which is either numeric (for regression 
 or factor (for classification).}
 
 \item{Xy}{The data frame of training data where the last column is responses}
@@ -51,24 +51,24 @@ or factor (for classification).}
 \item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. If the missings are not
 handled (somehow) in the custom functions, YARF will crash!! Default is \code{FALSE}.}
 
-\item{num_trees}{The number of trees in the RF. Default is \code{NULL} which sets the value to \code{500}
-if \code{fit_until_convergence} is set to \code{FALSE} and 10,000 if \code{fit_until_convergence}
+\item{num_trees}{The number of trees in the RF. Default is \code{NULL} which sets the value to \code{500} 
+if \code{fit_until_convergence} is set to \code{FALSE} and 10,000 if \code{fit_until_convergence} 
 is set to \code{TRUE}.
 
 If the model is fit asynchronously via the \code{wait} parameter
-being set to \code{TRUE}, this number represents a vague contract between the user and the
-software as the model fitting can be (a) halted by the user or the model can be (b) set
+being set to \code{TRUE}, this number represents a vague contract between the user and the 
+software as the model fitting can be (a) halted by the user or the model can be (b) set 
 to converge automatically (by setting the \code{fit_until_convergence} parameter
 to \code{TRUE}). In the latter case, this parameter functions as the maximum number of trees
 that can be created and thus, it is recommended that this number is very large, hence the default
 of 10,000.}
 
 \item{bootstrap_indices}{A list with keys 1, 2, ..., num_trees where each value is the indices of the training data
-you wish to use for each tree. The default is \code{NULL} indicating the default algorithm
+you wish to use for each tree. The default is \code{NULL} indicating the default algorithm 
 of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap default). Needless
 to say indices specified here will not be part of the out-of-bag collection of indices.    You may
 specify more than enough (i.e. more than \code{num_trees}) elements in this list. Only the first
-\code{num_trees} will be used. No warning message will be displayed if you include too many. If
+\code{num_trees} will be used. No warning message will be displayed if you include too many. If 
 this parameter is specified, there is no need to specify \code{n_max_per_tree}.}
 
 \item{n_max_per_tree}{An upper limit on the number of observations used to build each tree. If this parameter is specified,
@@ -76,7 +76,7 @@ there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function. If not custom function
-is specified which makes use of this, it will be ignored. However, indices specified here will not be part of
+is specified which makes use of this, it will be ignored. However, indices specified here will not be part of 
 the out-of-bag collection of indices. If this is not your wish, the elements in the vectors
 specified in this list's values should be a subset of those in the values of \code{bootstrap_indices}.
 The default is \code{NULL} indicating you do not wish to specify any "other" data records.}
@@ -87,37 +87,37 @@ classification. If you want to use all possible features, set this parameter to 
 If you want a custom function, leave this NULL and see next parameter.}
 
 \item{nodesize}{The minimum number of observations in a node. YARF will stop splitting at this point.
-If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification
+If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification 
 will be used.}
 
-\item{mtry_script}{A custom javascript function which selects the variables to be greedily searched (see below)
+\item{mtry_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the variables to be greedily searched (see below)
                                             The default is \code{NULL} which employs the \code{mtry} argument. If you specify your function
                                             please randomize the order of the returned attributes to arbitrate ties.
 
-                                              function tryVars(node)\{ //node is of type YARF.YARFNode
+                                              std::vector<int> tryVars(Node& node)\{
 
                                                 ...
 
-                                                return int_array //a subset of 0,...,p-1, indices indicating the variables to perform the exhaustive search on
+                                                return a vector of ints //a subset of 0,...,p-1, indices indicating the variables to perform the exhaustive search on
 
                                               \}}
 
-\item{split_vals_script}{A custom javascript function which selects the split values to be greedily searched in feature j.
+\item{split_vals_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the split values to be greedily searched in feature j.
                                             The default is \code{NULL} which employs the midpoints of all sorted values.
 
-                                              function tryVals(node, j)\{ //node is of type YARF.YARFNode and j is the feature number in 0,...,p-1
+                                              std::vector<double> tryVals(Node& node, int j)\{ //j is the feature number in 0,...,p-1
 
                                                 ...
 
-                                                return double_array //a vector of split vals to greedily assess
+                                                return a vector of doubles //a vector of split vals to greedily assess
 
                                               \}}
 
-\item{make_node_to_leaf_script}{A custom javascript function to be used to calculate nodesize (see below).
-                                            The default is \code{NULL} where nodesize will be calculated as a static constant (see the
+\item{make_node_to_leaf_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) to be used to calculate nodesize (see below).
+                                            The default is \code{NULL} where nodesize will be calculated as a static constant (see the 
                                             \code{nodesize} argument).
 
-                                              function makeNodeIntoLeaf(node)\{ //node is of type YARF.YARFNode
+                                              bool makeNodeIntoLeaf(Node& node)\{
 
                                                 ...
 
@@ -125,13 +125,13 @@ will be used.}
 
                                               \}}
 
-\item{cost_single_node_calc_script}{A custom cost calculation for a potential node (when considering a split) in Javascript (see below).
+\item{cost_single_node_calc_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the cost of a potential node (when considering a split, see below). 
                                             The default is \code{NULL} which means the out-of-the-box default of sum of squared error relative
-                                            to the sample average (if regression) and sum of entropy (if classification). You may find it
-                                            convenient to also made a node assignment here. If so, make sure you specify the node assignment
-                                            function as a blank function (not \code{NULL}).
+                                            to the sample average (if regression) and the Gini impurity (if classification). You may find it 
+                                            convenient to also make the node assignment here, by setting \code{node.y_pred}. If so, let the node assignment
+                                            function return that value: \code{double assignYhatToNode(Node& node) \{ return node.y_pred; \}}.
 
-                                              function nodeCost(node)\{ //node is of type YARF.YARFNode
+                                              double nodeCost(Node& node)\{
 
                                                 ...
 
@@ -139,12 +139,13 @@ will be used.}
 
                                               \}}
 
-\item{cost_both_children_calc_script}{A custom cost calculation in Javascript for an entire split considering both the putative left and right children
+\item{cost_both_children_calc_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the cost of an entire split considering both the putative left and right children
                                             nodes (see below). The default is \code{NULL} which means the out-of-the-box default for Random Forests which is
-                                            sum of left and right nodes' costs for regression and average of left and right nodes' cost (relative
-                                            to the number of observations in each node).
+                                            sum of left and right nodes' costs for regression and average of left and right nodes' cost (weighted by
+                                            the number of observations in each node) for classification. So a custom \code{cost_single_node_calc_script}
+                                            for regression should return a total over the observations of the node, not a mean.
 
-                                              function totalChildrenCost(leftNode, rightNode)\{ //both nodes are of type YARF.YARFNode
+                                              double totalChildrenCost(Node& leftNode, Node& rightNode)\{
 
                                                 ...
 
@@ -152,11 +153,11 @@ will be used.}
 
                                               \}}
 
-\item{node_assign_script}{A custom node assignment function in Javascript (see below). This function is run after RF greedily finds the
-                                            "lowest cost" split. The default is \code{NULL} corresponding to the sample average of the node responses
-                                            in regression or the modal class during classification.
+\item{node_assign_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of a node (see below). This function is run after RF greedily finds the 
+                                            "lowest cost" split. The default is \code{NULL} corresponding to the sample average of the node responses 
+                                            in regression or the modal class during classification. 
 
-                                              function assignYhatToNode(node)\{ //node is of type YARF.YARFNode
+                                              double assignYhatToNode(Node& node)\{
 
                                                 ...
 
@@ -164,26 +165,26 @@ will be used.}
 
                                               \}}
 
-\item{after_node_birth_function_script}{A custom function in Javascript which is executed after a node is given birth to. The default is
+\item{after_node_birth_function_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which is executed after a node is given birth to. The default is 
                                             \code{NULL} which implies nothing special is done, the Random Forest default. This is particularly
-                                            useful to record extra information in the node (e.g. by writing a hash to the \code{other_info}
-                                            field in the node).
+                                            useful to record extra information in the node (e.g.
+                                            \code{node.other_info["name"] = \{1.5, 2\};}).
 
-                                              function nodeAfterNodeBirth(node)\{ //node is of type YARF.YARFNode
+                                              void nodeAfterNodeBirth(Node& node)\{
 
                                                 ...
 
                                               \}}
 
-\item{shared_scripts}{Custom Javascript code that are always in scope when running all your custom methods.
+\item{shared_scripts}{C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 The default is \code{NULL} for no shared scripts.}
 
-\item{use_missing_data}{Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The
+\item{use_missing_data}{Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
 default is \code{TRUE}.}
 
 \item{replace_missing_data_with_x_j_bar}{Replace missing predictor values with their training-column means before fitting.}
 
-\item{no_missing_data_split_rule}{What rule should be used for missing data seen in testing for nodes that did not
+\item{no_missing_data_split_rule}{What rule should be used for missing data seen in testing for nodes that did not 
 see missing data in training? Choices: \code{"RANDOM"} and \code{"CONDITIONAL_ON_QUANTILE"}.
 \code{"RANDOM"} will assign a split rule for missing data at such nodes purely arbitrarily
 and with equal probability, i.e. 50% for either left or right. \code{"CONDITIONAL_ON_QUANTILE"}
@@ -198,7 +199,8 @@ default is \code{"RANDOM"}.}
 time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 we will automatically serialize after other operations that add data (such as the OOB evaluation).}
 
-\item{seed}{Set a random seed for reproducibility.}
+\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it. The default bootstrap samples
+are drawn by R, so call \code{set.seed()} too, or give \code{bootstrap_indices}.}
 
 \item{wait}{Should we hang R to wait for the YARF model to complete? The default is \code{TRUE}.}
 
@@ -207,33 +209,33 @@ we will automatically serialize after other operations that add data (such as th
 
 \item{fit_until_convergence}{Default is \code{FALSE}. If \code{TRUE}, then the \code{wait} parameter is set to \code{FALSE}
                                             regardless of the user-specified value. Then, the Random Forest model is fit until "convergence"
-                                            as defined below:
+                                            as defined below:  
 
                                             After each tree is completed, the OOB cost is computed. If the cost
-                                            decreases the algorithm does not engage. However, upon the first
+                                            decreases the algorithm does not engage. However, upon the first 
                                             increase in cost, the model checks for convergence by calculating the average change in cost
                                             and the standard deviation of change in cost. If a 95\% confidence interval of the average cost is
                                             within the window created by plus or minus \code{tolerance} (i.e. from zero), then the algorithm has "converged".
-                                            Upon convergence, the model is stopped and a message is printed to the console. Note that specification
+                                            Upon convergence, the model is stopped and a message is printed to the console. Note that specification 
                                             of the \code{oob_cost_calculation_script} and a proper \code{tolerance} level is essential.
 
                                             It is strongly recommended to set the \code{num_trees} parameter large, otherwise the model can halt before
                                             it has converged since \code{num_trees} represents an upper limit. If left unspecified, \code{num_trees}
                                             is set to 10,000 when \code{fit_until_convergence} set to \code{TRUE}.
 
-                                            If the user wishes to view the convergence in real time, we recommend the \code{\link{YARF_progress}}
+                                            If the user wishes to view the convergence in real time, we recommend the \code{\link{YARF_progress}} 
                                             function. However, this function will lock the console.}
 
 \item{oob_cost_calculation_script}{This parameter will determine the out-of-bag cost of the RF forest model. Default is \code{NULL}. If
-                                            it is \code{NULL}, then the cost will be 1-R^2 for regression models and misclassification error for classification
+                                            it is \code{NULL}, then the cost will be 1-R^2 for regression models and misclassification error for classification 
                                             models.
 
-                                            If non-null, an optional custom Javascript function which calculates the cost of a prediction given the true
+                                            If non-null, an optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
                                             value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
-                                            is recommended to share code between them by writing a function included in the \code{shared_scripts} argument
+                                            is recommended to share code between them by writing a function included in the \code{shared_scripts} argument  
                                             which can be referenced when calculating OOB results.
 
-                                              function oobCost(y_hat, y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
+                                              double oobCost(double y_hat, double y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
 
                                                 ...
 
@@ -241,25 +243,25 @@ we will automatically serialize after other operations that add data (such as th
 
                                               \}
 
-                                            If this script is specified (i.e. the argument is non-\code{NULL}), this will also affect the output of the
+                                            If this script is specified (i.e. the argument is non-\code{NULL}), this will also affect the output of the 
                                             \code{\link{YARF_update_with_oob_results}} function. This script can be reset after the model is built if necessary.}
 
 \item{tolerance}{This parameter is ignored unless \code{fit_until_convergence} is set to \code{TRUE}. If so, this controls the tolerance
-used when assessing the convergence of the RF model. Default is \code{0.1}. If \code{oob_cost_calculation_script} is
+used when assessing the convergence of the RF model. Default is \code{0.1}. If \code{oob_cost_calculation_script} is 
 specified, this should also be specified as 0.1 may not be appropriate for a custom oob cost function.}
 
 \item{verbose}{Should we print out messages verbosely during construction? Default is \code{FALSE}.}
 
-\item{debug_log}{Should we print out messages from Java? Default is \code{FALSE}.}
+\item{debug_log}{Should we print out debug messages? Ignored since version 2.0: there is no log any more.}
 }
 \value{
-A list that (a) reiterates all ob the above arguments passed in and (b) \code{pred_type} is the
-											guess as to modeling type: regression or classification (c) \code{java_YARF} is the Java object
+A list that (a) reiterates all ob the above arguments passed in and (b) \code{pred_type} is the 
+											guess as to modeling type: regression or classification (c) \code{forest} holds the C++ forest
 											(d) \code{y_levels} is the unique values of the response variable (e) \code{model_matrix_training_data}
 											is the data matrix with factor variables converted to dummies that is fed into YARF as the X variables
 											(f) \code{training_data_features} is the names of the features (g) \code{predictors_which_are_factors}
 											is a list of the variables that are factors and (h) \code{n} and \code{p} which are the dimensions of
-											the training data model matrix and (i) various other convenient data and internal data of use to
+											the training data model matrix and (i) various other convenient data and internal data of use to 
 											other functions in this package.
 }
 \description{

@@ -18,6 +18,11 @@
 # RStudio files
 .Rproj.user/
 
+# compiled code
+*.o
+*.so
+*.dll
+
 # JAR
 *.jar
 
@@ -93,3 +98,8 @@ vignettes/*.pdf
 
 # pkgdown output is deployed as a GitHub Pages artifact, not committed.
 /YARF/docs/
+
+# written by YARF/configure
+/YARF/src/Makevars
+/YARF/src/Makevars.win
+/YARF/src/yarf_build_flags.h

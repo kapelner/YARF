@@ -2,11 +2,11 @@
 #' the tree structure.
 #' 
 #' @param yarf_mod 			The YARF model whose trees are to be pruned.
-#' @param prune_if_script	A custom javascript function (see below) which determines the pruning of 
+#' @param prune_if_script	A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) (see below) which determines the pruning of 
 #' 							a node (i.e. deletes the node's children and sets the node to a leaf and 
 #' 							then sets a y_hat using the assign function).
 #' 
-#' 							function pruneIf(node)\{ //node is of type YARF.YARFNode
+#' 							bool pruneIf(Node& node)\{
 #' 
 #' 								...
 #' 								
@@ -21,10 +21,10 @@
 prune_YARF_model = function(yarf_mod, prune_if_script, trees_to_prune = NULL){
 	assertClass(yarf_mod, "YARF")
 	assertCharacter(prune_if_script, null.ok = TRUE)
-	assertStringContains(prune_if_script, "function pruneIf(node){")
-	java_YARF = yarf_mod$java_YARF
-	
-	.jcall(java_YARF, "V", "setPrune_if_function_str", prune_if_script)
+	if (is.null(prune_if_script)){
+		stop("'prune_if_script' is needed to prune")
+	}
+	set_custom_functions(yarf_mod, list(prune_if = prune_if_script))
 	
 	if (is.null(trees_to_prune)){
 		trees_to_prune = 1 : yarf_mod$num_trees
@@ -35,7 +35,9 @@ prune_YARF_model = function(yarf_mod, prune_if_script, trees_to_prune = NULL){
 		stop("\"trees_to_prune\" must be a subset of {1, 2, ..., num_trees}")
 	}
 	
-	for (tree in trees_to_prune){
-		.jcall(java_YARF, "V", "pruneTree", as.integer(tree))
+	cpp_forest_prune(forest_pointer(yarf_mod), as.integer(trees_to_prune) - 1L)
+	if (!is.null(yarf_mod$forest$bytes)){ #keep the saved form up to date
+		yarf_mod$forest$bytes = cpp_forest_serialize(forest_pointer(yarf_mod))
 	}
+	invisible(yarf_mod)
 }

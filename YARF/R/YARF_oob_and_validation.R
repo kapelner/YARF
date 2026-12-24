@@ -2,12 +2,12 @@
 #' This gives a good sense of out-of-sample performance in the future.
 #' 
 #' @param yarf_mod 							The yarf model object
-#' @param oob_cost_calculation_script		An optional custom Javascript function which calculates the cost of a prediction given the true
+#' @param oob_cost_calculation_script		An optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
 #' 											value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
 #' 											is recommended to share code between them by writing a function included in \code{shared_scripts} which is
 #' 											passed into \code{YARF} upon construction and can be referenced when calculating OOB results.
 #' 
-#' 											  function oobCost(y_hat, y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
+#' 											  double oobCost(double y_hat, double y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
 #' 
 #' 											    ...
 #' 
@@ -23,7 +23,6 @@
 YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = NULL, indices = NULL){
 	assertClass(yarf_mod, "YARF")
 	assertCharacter(oob_cost_calculation_script, null.ok = TRUE)
-	assertStringContains(oob_cost_calculation_script, "function oobCost(y_hat, y){")
 
 	
 	y = yarf_mod$y
@@ -33,21 +32,16 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 		assertSubset(indices, 1 : n)
 	}
 	
-#	if (is.null(oob_cost_calculation_script)){
-#		.jcall(yarf_mod$java_YARF, "V", "setOob_cost_calculation_str", .jnull(class = "java/lang/String"))
-#	} else {
-#		if (class(oob_cost_calculation_script) != "character"){
-#			stop("'oob_cost_calculation_script' must be a character string of Javascript code")
-#		}
-#		.jcall(yarf_mod$java_YARF, "V", "setOob_cost_calculation_str", oob_cost_calculation_script)
-#	}
-	
+	oob_cost_calculation_script = read_custom_function(oob_cost_calculation_script, "oob_cost_calculation_script", "oobCost")
+	if (!is.null(oob_cost_calculation_script) && !identical(oob_cost_calculation_script, yarf_mod$forest$scripts$oob_cost)){
+		set_custom_functions(yarf_mod, list(oob_cost = oob_cost_calculation_script))
+	}
 	yarf_mod$oob_cost_calculation_script = oob_cost_calculation_script
 
-	#get it from java multithreaded
+	#get it multithreaded
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	y_oob = .jcall(yarf_mod$java_YARF, "[D", "predictOutOfBag", num_cores, simplify = TRUE)
-	yarf_mod$num_trees_completed = .jcall(yarf_mod$java_YARF, "I", "progress")
+	y_oob = cpp_forest_predict_oob(forest_pointer(yarf_mod), num_cores)
+	yarf_mod$num_trees_completed = cpp_forest_status(forest_pointer(yarf_mod))$num_trees_completed
 	
 	if (!is.null(indices)){
 		y = y[indices]
@@ -61,7 +55,7 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 	
 	if (!is.null(yarf_mod$oob_cost_calculation)){
 		yarf_mod$y_oob = y_oob
-		yarf_mod$y_oob_costs = .jcall(yarf_mod$java_YARF, "[D", "customOutOfBagCostCalc", y, y_oob, simplify = TRUE)
+		yarf_mod$y_oob_costs = cpp_forest_oob_costs(forest_pointer(yarf_mod), as.numeric(y), as.numeric(y_oob))
 		yarf_mod$y_oob_total_cost = sum(yarf_mod$y_oob_costs)
 		yarf_mod$y_oob_average_cost = yarf_mod$y_oob_total_cost / n
 		yarf_mod$y_oob_median_cost = median(yarf_mod$y_oob_costs)
@@ -126,7 +120,7 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 	n = yarf_mod$n
 	n_validation = round(n * validation_proportion)
 	validation_indices = yarf_mod$validation_test_indices[1 : n_validation]
-	yarf_mod = YARF_update_with_oob_results(yarf_mod, validation_indices)
+	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, validation_indices)
 	cat("Validation Results (", round(validation_proportion * 100, 1), "% of the data) for...\n", sep = "")
 	print(yarf_mod)
 	#it's critical to return n_validation so the test results function can be run
@@ -156,7 +150,7 @@ YARF_update_with_oob_test_results = function(yarf_mod){
 		warning("You have already peeked at the test data!!!")
 	}
 	test_indices = yarf_mod$validation_test_indices[(n_validation + 1) : n]
-	yarf_mod = YARF_update_with_oob_results(yarf_mod, test_indices)
+	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, test_indices)
 	cat("FINAL Test Results (", round((n - n_validation - 1) / n * 100, 1), "% of the data) for...\n", sep = "")
 	print(yarf_mod)
 	yarf_mod$test_data_revealed = TRUE
@@ -180,7 +174,7 @@ YARF_all_oob_results_matrix = function(yarf_mod){
 	assertClass(yarf_mod, "YARF")
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	oob_matrix = .jcall(yarf_mod$java_YARF, "[[D", "outOfBagByObservationAndTree", num_cores, simplify = TRUE)
+	oob_matrix = cpp_forest_predict_all_trees(forest_pointer(yarf_mod), yarf_mod$model_matrix_training_data, TRUE, num_cores)
 	oob_matrix[is.nan(oob_matrix)] = NA
 	oob_matrix
 }

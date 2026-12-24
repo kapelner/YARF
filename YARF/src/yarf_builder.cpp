@@ -1,0 +1,850 @@
+#include "yarf_forest.h"
+
+namespace yarf {
+
+double sum_sq_err(const std::vector<double>& ys) {
+  double sum = 0;
+  for (double y : ys) {
+    sum += y;
+  }
+  const double mean = sum / static_cast<double>(ys.size());
+  double sse = 0;
+  for (double y : ys) {
+    sse += (y - mean) * (y - mean);
+  }
+  return sse;
+}
+
+double gini(const std::vector<double>& ys) {
+  std::vector<double> sorted(ys);
+  std::sort(sorted.begin(), sorted.end());
+  const double n = static_cast<double>(ys.size());
+  double sum = 0;
+  for (std::size_t i = 0; i < sorted.size();) {
+    std::size_t end = i + 1;
+    while (end < sorted.size() && sorted[end] == sorted[i]) {
+      end++;
+    }
+    const double count = static_cast<double>(end - i);
+    sum += count * (n - count);
+    i = end;
+  }
+  return sum / (n * n);
+}
+
+std::vector<double> modes_of(const std::vector<double>& values) {
+  // classes are small whole numbers: count them
+  const int MAX_CLASS = 255;
+  int counts[MAX_CLASS + 1] = {0};
+  bool countable = true;
+  int last = 0;
+  for (double value : values) {
+    if (!(value >= 0 && value <= MAX_CLASS) || value != static_cast<int>(value)) {
+      countable = false;
+      break;
+    }
+    const int k = static_cast<int>(value);
+    counts[k]++;
+    last = std::max(last, k);
+  }
+  std::vector<double> modes;  // in ascending order
+  if (countable) {
+    const int largest = *std::max_element(counts, counts + last + 1);
+    for (int k = 0; k <= last && largest > 0; k++) {
+      if (counts[k] == largest) {
+        modes.push_back(k);
+      }
+    }
+  } else {
+    std::vector<double> sorted(values);
+    std::sort(sorted.begin(), sorted.end());
+    std::size_t largest = 0;
+    for (std::size_t i = 0; i < sorted.size();) {
+      std::size_t end = i + 1;
+      while (end < sorted.size() && sorted[end] == sorted[i]) {
+        end++;
+      }
+      if (end - i > largest) {
+        largest = end - i;
+        modes.clear();
+      }
+      if (end - i == largest) {
+        modes.push_back(sorted[i]);
+      }
+      i = end;
+    }
+  }
+  return modes;
+}
+
+double random_mode(const std::vector<double>& values, Random& rng) {
+  const std::vector<double> modes = modes_of(values);
+  return modes.empty() ? MISSING : modes[rng.rand_int(static_cast<int>(modes.size()))];
+}
+
+void FeatureRanks::compute(const TrainingData& data) {
+  features_.resize(data.p);
+  std::vector<std::pair<double, int>> sorted;
+  for (int j = 0; j < data.p; j++) {
+    Feature& feature = features_[j];
+    feature.ranks.assign(data.n, MISSING_RANK);
+    feature.values.clear();
+    sorted.clear();
+    for (int i = 0; i < data.n; i++) {
+      if (!is_missing(data.X(i, j))) {
+        sorted.push_back(std::make_pair(data.X(i, j), i));
+      }
+    }
+    feature.missing = sorted.size() < static_cast<std::size_t>(data.n);
+    std::sort(sorted.begin(), sorted.end());
+    for (const std::pair<double, int>& entry : sorted) {
+      std::vector<double>& values = feature.values;
+      if (values.empty() || values.back() != entry.first) {
+        feature.touching = feature.touching || (!values.empty() && (values.back() + entry.first) / 2 >= entry.first);
+        values.push_back(entry.first);
+      }
+      feature.ranks[entry.second] = static_cast<std::uint32_t>(values.size() - 1);
+    }
+  }
+}
+
+namespace {
+
+// the observations of a node sorted on one feature, and those with a missing value in the order of the node
+struct SortedFeature {
+  // the rank of the value above the position in the node, which breaks ties as a stable sort does
+  std::vector<std::uint64_t> present;
+  std::vector<int> missing;  // positions in the node
+  int size() const { return static_cast<int>(present.size()); }
+  std::uint32_t rank(int i) const { return static_cast<std::uint32_t>(present[i] >> 32); }
+  int position(int i) const { return static_cast<int>(present[i] & 0xFFFFFFFFu); }
+};
+
+// Sorts on the ranks (below num_ranks) in the upper halves of the keys. The lower halves must be ascending.
+void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>& buffer, int num_ranks) {
+  const std::size_t RADIX_MIN = 64;  // below, comparing is faster than counting
+  if (keys.size() < RADIX_MIN) {
+    std::sort(keys.begin(), keys.end());
+    return;
+  }
+  const int BITS = 8;
+  const std::uint32_t MASK = (1u << BITS) - 1;
+  buffer.resize(keys.size());
+  for (int shift = 0; shift < 32 && ((num_ranks - 1) >> shift) > 0; shift += BITS) {
+    std::uint32_t starts[(1u << BITS) + 1] = {0};
+    for (std::uint64_t key : keys) {
+      starts[((key >> (32 + shift)) & MASK) + 1]++;
+    }
+    for (std::uint32_t digit = 0; digit < MASK; digit++) {
+      starts[digit + 1] += starts[digit];
+    }
+    for (std::uint64_t key : keys) {
+      buffer[starts[(key >> (32 + shift)) & MASK]++] = key;
+    }
+    keys.swap(buffer);
+  }
+}
+
+struct Split {
+  double cost = 0;  // to beat
+  int attribute = -1;
+  double value = MISSING;
+  bool on_missing = false;
+  bool missing_right = false;
+  int num_left = 0;  // how many of the sorted, present observations go left
+  double left_cost = 0;
+  double right_cost = 0;
+};
+
+class TreeBuilder {
+ public:
+  TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
+              const std::atomic<bool>& stop)
+      : tree_(tree), data_(*tree.data), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
+        default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr) {
+    if (default_costs_ && !data_.is_a_regression) {
+      for (Eigen::Index i = 0; i < data_.y.size(); i++) {
+        num_classes_ = std::max(num_classes_, class_of(static_cast<int>(i)) + 1);
+      }
+      left_counts_.resize(num_classes_);
+      right_counts_.resize(num_classes_);
+      node_counts_.resize(num_classes_);
+    }
+  }
+
+  bool build() {
+    tree_.root = adopt(std::unique_ptr<Node>(new Node()));
+    tree_.root->tree = &tree_;
+    tree_.root->own_indices = tree_.bootstrap_indices;
+    compute_cost(*tree_.root);
+    after_birth(*tree_.root);
+    // depth first, left before right; no recursion because trees can be as deep as there are observations
+    std::vector<Node*> todo(1, tree_.root);
+    while (!todo.empty()) {
+      if (stop_) {
+        return false;
+      }
+      Node* node = todo.back();
+      todo.pop_back();
+      if (split(*node)) {
+        todo.push_back(node->right);
+        todo.push_back(node->left);
+      } else if (!stop_) {
+        node->is_leaf = true;
+        assign_prediction(*node);
+      }
+    }
+    return !stop_;
+  }
+
+ private:
+  Tree& tree_;
+  const TrainingData& data_;
+  const FeatureRanks& ranks_;
+  const Settings& settings_;
+  const Hooks& hooks_;
+  const std::atomic<bool>& stop_;
+  const bool default_costs_;
+  const Kernels& kernels_ = kernels();
+
+  std::vector<int> all_features_;
+  SortedFeature current_;
+  std::vector<std::uint64_t> sort_buffer_;
+  // of the node being split, in its order: the responses (centered, too) or the classes and how many there are of each
+  std::vector<double> node_ys_, node_centered_ys_;
+  std::vector<int> node_classes_;
+  std::vector<std::int64_t> node_counts_;
+  std::int64_t node_counts_sq_ = 0;
+  // of the sorted observations up to each one: the sum of the responses, or for each direction of the missing values the sums
+  // of squared class counts on the left and right
+  std::vector<double> first_sums_, left_sq_[2], right_sq_[2];
+  std::vector<double> scores_[2];  // for the two directions of missing values
+  std::vector<double> ys_;         // sorted, the missing ones last
+
+  // A split whose score is within rounding of the lowest
+  struct Candidate {
+    double score;
+    int i;  // the split is after this observation; -1: missing or not
+    int num_left;
+    bool missing_right;
+    double left_sq, right_sq;  // classification: the sums of squared class counts
+  };
+  // The features that have such splits
+  struct Contender {
+    int attribute;
+    double lowest;
+    SortedFeature sorted;
+    std::vector<Candidate> candidates;
+  };
+  std::vector<Contender> contenders_;  // more than num_contenders_, to keep the memory
+  int num_contenders_ = 0;
+  double part_sums_[4];
+  double lowest_ = 0;  // score in the node
+  double to_beat_ = 0;
+  double tolerance_ = 0;  // how far the scores can be off
+  int num_classes_ = 0;
+  std::vector<std::int64_t> left_counts_, right_counts_;
+  // for custom costs: the daughters being tried, and the best ones so far
+  std::unique_ptr<Node> try_left_, try_right_, best_left_, best_right_;
+
+  Node* adopt(std::unique_ptr<Node> node) {
+    node->id = static_cast<int>(tree_.nodes.size());
+    tree_.nodes.push_back(std::move(node));
+    return tree_.nodes.back().get();
+  }
+
+  std::vector<double> ys_of(const std::vector<int>& rows) const {
+    std::vector<double> ys(rows.size());
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      ys[i] = data_.y[rows[i]];
+    }
+    return ys;
+  }
+
+  void compute_cost(Node& node) {
+    if (hooks_.cost_single_node != nullptr) {
+      call_hook("cost_single_node_calc_script", hooks_.cost_single_node, node, node.node_cost);
+    } else {
+      const std::vector<double> ys = ys_of(node.own_indices);
+      node.node_cost = data_.is_a_regression ? sum_sq_err(ys) : gini(ys);
+    }
+  }
+
+  void after_birth(Node& node) {
+    if (hooks_.after_node_birth != nullptr) {
+      call_hook("after_node_birth_function_script", hooks_.after_node_birth, node);
+    }
+  }
+
+  void assign_prediction(Node& node) {
+    if (hooks_.node_assign != nullptr) {
+      double y_pred = MISSING;
+      call_hook("node_assign_script", hooks_.node_assign, node, y_pred);
+      node.y_pred = y_pred;
+      return;
+    }
+    const std::vector<double> ys = ys_of(node.own_indices);
+    if (data_.is_a_regression) {
+      double sum = 0;
+      for (double y : ys) {
+        sum += y;
+      }
+      node.y_pred = sum / static_cast<double>(ys.size());
+    } else {
+      node.y_pred = random_mode(ys, tree_.rng);
+    }
+  }
+
+  bool must_be_leaf(Node& node) {
+    if (hooks_.make_node_to_leaf != nullptr) {
+      bool leaf = false;
+      call_hook("make_node_to_leaf_script", hooks_.make_node_to_leaf, node, leaf);
+      return leaf;
+    }
+    return node.nodeSize() < settings_.nodesize;
+  }
+
+  // in random order, so that ties between features are broken at random
+  std::vector<int> features_to_try(Node& node) {
+    if (hooks_.mtry != nullptr) {
+      std::vector<int> features;
+      call_hook("mtry_script", hooks_.mtry, node, features);
+      for (int j : features) {
+        if (j < 0 || j >= data_.p) {
+          throw std::runtime_error("the custom function of mtry_script returned feature " + std::to_string(j) +
+                                   ", but features are 0, ..., " + std::to_string(data_.p - 1));
+        }
+      }
+      tree_.rng.shuffle(features);
+      return features;
+    }
+    // The first mtry steps of a shuffle. It can start from the order that the last node left: any order does.
+    if (all_features_.empty()) {
+      all_features_.resize(data_.p);
+      for (int j = 0; j < data_.p; j++) {
+        all_features_[j] = j;
+      }
+    }
+    for (int i = 0; i < settings_.mtry; i++) {
+      std::swap(all_features_[i], all_features_[i + tree_.rng.rand_int(data_.p - i)]);
+    }
+    return std::vector<int>(all_features_.begin(), all_features_.begin() + settings_.mtry);
+  }
+
+  // Looks for the best split and makes the daughters. False: the node stays a leaf.
+  bool split(Node& node) {
+    if (must_be_leaf(node)) {
+      return false;
+    }
+    const std::vector<int> features = features_to_try(node);
+    const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
+    if (default_costs_ && data_.is_a_regression && all_equal(node)) {
+      return false;
+    }
+    const bool by_scores = default_costs_ && hooks_.split_vals == nullptr;
+    if (by_scores) {
+      prepare(node);
+    }
+    Split best;
+    best.cost = node.node_cost;
+    for (int j : features) {
+      if (stop_) {
+        return false;
+      }
+      sort_on(node, j);
+      if (by_scores) {
+        score(j, first_direction);
+      } else {
+        try_with_nodes(node, j, first_direction, best);
+      }
+    }
+    const Contender* winner = by_scores ? choose(node, best) : nullptr;
+    if (best.attribute < 0) {
+      return false;
+    }
+    std::unique_ptr<Node> left, right;
+    if (by_scores) {
+      left = make_daughter(node);
+      right = make_daughter(node);
+      const std::size_t num_missing = winner->sorted.missing.size();
+      left->own_indices.reserve(best.num_left + (best.missing_right ? 0 : num_missing));
+      right->own_indices.reserve(winner->sorted.present.size() - best.num_left + (best.missing_right ? num_missing : 0));
+      distribute(node, winner->sorted, best, *left, *right);
+      left->node_cost = best.left_cost;
+      right->node_cost = best.right_cost;
+    } else {
+      left = std::move(best_left_);
+      right = std::move(best_right_);
+    }
+    node.split_attribute = best.attribute;
+    node.split_value = best.value;
+    node.split_on_missing = best.on_missing;
+    node.send_missing_data_right = best.missing_right;
+    node.left = adopt(std::move(left));
+    node.right = adopt(std::move(right));
+    // the daughters know the observations now
+    node.size = static_cast<int>(node.own_indices.size());
+    std::vector<int>().swap(node.own_indices);
+    after_birth(*node.left);
+    after_birth(*node.right);
+    return true;
+  }
+
+  bool all_equal(const Node& node) const {
+    const double first = data_.y[node.own_indices[0]];
+    for (int row : node.own_indices) {
+      if (data_.y[row] != first) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void sort_on(const Node& node, int j) {
+    const std::uint32_t* ranks = ranks_.ranks(j);
+    const std::vector<int>& rows = node.own_indices;
+    current_.present.resize(rows.size());
+    current_.missing.clear();
+    std::size_t num_present = 0;
+    if (!ranks_.has_missing(j)) {
+      for (std::size_t i = 0; i < rows.size(); i++) {
+        current_.present[i] = (static_cast<std::uint64_t>(ranks[rows[i]]) << 32) | i;
+      }
+      num_present = rows.size();
+    }
+    for (std::size_t i = num_present; i < rows.size(); i++) {
+      const std::uint32_t rank = ranks[rows[i]];
+      if (rank == FeatureRanks::MISSING_RANK) {
+        current_.missing.push_back(static_cast<int>(i));
+      } else {
+        current_.present[num_present++] = (static_cast<std::uint64_t>(rank) << 32) | i;
+      }
+    }
+    current_.present.resize(num_present);
+    sort_on_ranks(current_.present, sort_buffer_, ranks_.num_values(j));
+  }
+
+  // what all features need of a node
+  void prepare(const Node& node) {
+    const std::vector<int>& rows = node.own_indices;
+    const std::size_t n = rows.size();
+    num_contenders_ = 0;
+    lowest_ = std::numeric_limits<double>::infinity();
+    if (!data_.is_a_regression) {
+      node_classes_.resize(n);
+      std::fill(node_counts_.begin(), node_counts_.end(), 0);
+      for (std::size_t i = 0; i < n; i++) {
+        node_classes_[i] = class_of(rows[i]);
+        node_counts_[node_classes_[i]]++;
+      }
+      node_counts_sq_ = 0;
+      for (std::int64_t count : node_counts_) {
+        node_counts_sq_ += count * count;
+      }
+      // the score is n (cost - 1)
+      tolerance_ = 1e-13 * static_cast<double>(n);
+      to_beat_ = static_cast<double>(n) * (node.node_cost - 1);
+      return;
+    }
+    node_ys_.resize(n);
+    node_centered_ys_.resize(n);
+    double sum = 0, largest = 0;
+    for (std::size_t i = 0; i < n; i++) {
+      node_ys_[i] = data_.y[rows[i]];
+      sum += node_ys_[i];
+      largest = std::max(largest, std::abs(node_ys_[i]));
+    }
+    const double mean = sum / static_cast<double>(n);
+    double sum_sq = 0;
+    for (std::size_t i = 0; i < n; i++) {
+      node_centered_ys_[i] = node_ys_[i] - mean;
+      sum_sq += node_centered_ys_[i] * node_centered_ys_[i];
+    }
+    // the score is the cost less the sum of all squares
+    const double size = static_cast<double>(n);
+    const double mean_error = size * 4e-16 * largest;
+    tolerance_ = 1e-13 * size * sum_sq + size * mean_error * mean_error;
+    to_beat_ = node.node_cost - sum_sq;
+  }
+
+  std::unique_ptr<Node> make_daughter(Node& node) {
+    std::unique_ptr<Node> daughter(new Node());
+    daughter->tree = &tree_;
+    daughter->parent = &node;
+    daughter->depth = node.depth + 1;
+    return daughter;
+  }
+
+  static void distribute(const Node& node, const SortedFeature& sorted, const Split& split, Node& left, Node& right) {
+    const std::vector<int>& rows = node.own_indices;
+    left.own_indices.clear();
+    right.own_indices.clear();
+    for (int i = 0; i < split.num_left; i++) {
+      left.own_indices.push_back(rows[sorted.position(i)]);
+    }
+    for (int i = split.num_left; i < sorted.size(); i++) {
+      right.own_indices.push_back(rows[sorted.position(i)]);
+    }
+    std::vector<int>& home = (split.missing_right ? right : left).own_indices;
+    for (int position : sorted.missing) {
+      home.push_back(rows[position]);
+    }
+  }
+
+  // The split value between two neighbors in the sorted sample
+  double midpoint(const SortedFeature& sorted, int j, int i) const {
+    return (ranks_.value(j, sorted.rank(i)) + ranks_.value(j, sorted.rank(i + 1))) / 2;
+  }
+
+  // How many observations are at or below the midpoint after i: i + 1, unless it is rounded to the next value
+  int num_at_or_below_midpoint(int j, int i) const {
+    const double value = midpoint(current_, j, i);
+    int num = i + 1;
+    while (num < current_.size() && ranks_.value(j, current_.rank(num)) <= value) {
+      num++;
+    }
+    return num;
+  }
+
+  int class_of(int row) const {
+    const double y = data_.y[row];
+    return is_missing(y) ? 0 : static_cast<int>(y);
+  }
+
+  // Scores all splits on a feature in one pass, up to rounding. If some could be the best of the node, the feature becomes a
+  // contender.
+  void score(int j, bool first_direction) {
+    const int m = current_.size();
+    const int num_missing = static_cast<int>(current_.missing.size());
+    if (m == 0) {
+      return;
+    }
+    // The split after the last present observation is that on missingness, so it is scored too. It must not look like one
+    // between equal values: the next key has another rank.
+    const int count = num_missing > 0 ? m : m - 1;
+    if (count == 0) {
+      return;
+    }
+    current_.present.push_back(~std::uint64_t(0));
+    double lowest = std::numeric_limits<double>::infinity();
+    const int num_directions = num_missing > 0 ? 2 : 1;
+    for (int direction = 0; direction < num_directions; direction++) {
+      const bool missing_right = direction == 0 ? first_direction : !first_direction;
+      scores_[direction].resize(m);
+      const double low = data_.is_a_regression ? score_regression(direction, missing_right, m, num_missing, count)
+                                               : score_classification(direction, missing_right, m, num_missing, count);
+      lowest = std::min(lowest, low);
+    }
+    current_.present.pop_back();
+    if (!(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_) {
+      return;
+    }
+    const bool touching = ranks_.has_touching_values(j);
+    if (touching) {
+      lowest = correct_touching(j, first_direction, m, num_missing);
+    }
+
+    if (lowest < lowest_ - 2 * tolerance_) {
+      num_contenders_ = 0;
+    }
+    lowest_ = std::min(lowest_, lowest);
+    if (num_contenders_ == static_cast<int>(contenders_.size())) {
+      contenders_.emplace_back();
+    }
+    Contender& contender = contenders_[num_contenders_++];
+    contender.attribute = j;
+    contender.lowest = lowest;
+    contender.candidates.clear();
+    const double limit = lowest_ + 2 * tolerance_;
+    const auto add = [&](int direction, int i, int num_left, int at) {
+      const bool missing_right = i < 0 || (direction == 0 ? first_direction : !first_direction);
+      Candidate c{scores_[direction][at], i, num_left, missing_right, 0, 0};
+      if (!data_.is_a_regression) {
+        c.left_sq = left_sq_[direction][num_left - 1];
+        c.right_sq = right_sq_[direction][num_left - 1];
+      }
+      contender.candidates.push_back(c);
+    };
+    const int right = first_direction ? 0 : 1;  // the direction with the missing values on the right
+    for (int i = 0; i + 1 < m; i++) {
+      for (int direction = 0; direction < num_directions; direction++) {
+        if (scores_[direction][i] <= limit) {
+          add(direction, i, touching ? num_at_or_below_midpoint(j, i) : i + 1, i);
+        }
+      }
+    }
+    if (num_missing > 0 && scores_[right][m - 1] <= limit) {
+      add(right, -1, m, m - 1);
+    }
+    std::swap(contender.sorted, current_);
+  }
+
+  double score_regression(int direction, bool missing_right, int m, int num_missing, int count) {
+    // Four sums at a time over four parts of the sample. Later the sums of the parts before come on top.
+    const int PARTS = 4;
+    const int part = m / PARTS;
+    double sums[PARTS + 1] = {0};
+    const std::uint64_t* keys = current_.present.data();
+    const double* ys = node_centered_ys_.data();
+    if (direction == 0) {
+      first_sums_.resize(m);
+      double* first = first_sums_.data();
+      double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+      for (int i = 0; i < part; i++) {
+        first[i] = s0 += ys[keys[i] & 0xFFFFFFFFu];
+        first[part + i] = s1 += ys[keys[part + i] & 0xFFFFFFFFu];
+        first[2 * part + i] = s2 += ys[keys[2 * part + i] & 0xFFFFFFFFu];
+        first[3 * part + i] = s3 += ys[keys[3 * part + i] & 0xFFFFFFFFu];
+      }
+      for (int i = PARTS * part; i < m; i++) {
+        first[i] = s3 += ys[keys[i] & 0xFFFFFFFFu];
+      }
+      part_sums_[0] = s0;
+      part_sums_[1] = s1;
+      part_sums_[2] = s2;
+      part_sums_[3] = s3;
+    }
+    double missing_sum = 0;
+    for (int position : current_.missing) {
+      missing_sum += ys[position];
+    }
+    for (int k = 0; k < PARTS; k++) {
+      sums[k + 1] = sums[k] + part_sums_[k];
+    }
+    RegressionSums s;
+    s.n = m + num_missing;
+    s.total_sum = sums[PARTS] + missing_sum;
+    double lowest = std::numeric_limits<double>::infinity();
+    for (int k = part > 0 ? 0 : PARTS - 1; k < PARTS; k++) {
+      const int begin = k * part, end = k == PARTS - 1 ? count : (k + 1) * part;
+      s.first_n = begin + 1 + (missing_right ? 0 : num_missing);
+      s.left_sum = sums[k] + (missing_right ? 0 : missing_sum);
+      // without any on the right, the last split is none
+      const int scored = missing_right ? end : std::min(end, m - 1);
+      lowest = std::min(lowest, kernels_.score_regression(keys + begin, first_sums_.data() + begin, scored - begin, s,
+                                                          scores_[direction].data() + begin));
+    }
+    return lowest;
+  }
+
+  double score_classification(int direction, bool missing_right, int m, int num_missing, int count) {
+    std::int64_t *left = left_counts_.data(), *right = right_counts_.data();
+    std::fill(left_counts_.begin(), left_counts_.end(), 0);
+    std::copy(node_counts_.begin(), node_counts_.end(), right);
+    std::int64_t left_sq = 0, right_sq = node_counts_sq_;
+    if (!missing_right) {
+      for (int position : current_.missing) {
+        const int k = node_classes_[position];
+        left_sq += 2 * left[k]++ + 1;
+        right_sq -= 2 * right[k]-- - 1;
+      }
+    }
+    left_sq_[direction].resize(m);
+    right_sq_[direction].resize(m);
+    double *lefts = left_sq_[direction].data(), *rights = right_sq_[direction].data();
+    const std::uint64_t* keys = current_.present.data();
+    for (int i = 0; i < m; i++) {
+      const int k = node_classes_[keys[i] & 0xFFFFFFFFu];
+      left_sq += 2 * left[k]++ + 1;
+      right_sq -= 2 * right[k]-- - 1;
+      lefts[i] = static_cast<double>(left_sq);
+      rights[i] = static_cast<double>(right_sq);
+    }
+    const int scored = missing_right ? count : m - 1;
+    return kernels_.score_classification(keys, lefts, rights, scored,
+                                         1 + (missing_right ? 0 : num_missing), m + num_missing, scores_[direction].data());
+  }
+
+  // If the midpoint of two values is rounded to the larger one, the observations with that value go left too: the split is the
+  // one after them. Returns the lowest score.
+  double correct_touching(int j, bool first_direction, int m, int num_missing) {
+    const double INF = std::numeric_limits<double>::infinity();
+    double lowest = INF;
+    for (int i = 0; i + 1 < m; i++) {
+      if (current_.rank(i) == current_.rank(i + 1)) {
+        continue;
+      }
+      const int num_left = num_at_or_below_midpoint(j, i);
+      for (int direction = 0; direction < (num_missing > 0 ? 2 : 1); direction++) {
+        double& score = scores_[direction][i];
+        if (num_left == m && !(num_missing > 0 && first_direction && direction == 0)) {
+          score = INF;  // nothing is on the right
+        } else if (num_left != i + 1) {
+          score = scores_[direction][num_left - 1];
+        }
+        lowest = std::min(lowest, score);
+      }
+    }
+    return num_missing > 0 ? std::min(lowest, scores_[first_direction ? 0 : 1][m - 1]) : lowest;
+  }
+
+  // Computes the splits within rounding of the lowest score from scratch and takes the first with the lowest cost. So the
+  // choice between (nearly) equal splits does not depend on how the scores are rounded.
+  const Contender* choose(const Node& node, Split& best) {
+    const double n = static_cast<double>(node.own_indices.size());
+    const double limit = lowest_ + 2 * tolerance_;
+    const Contender* winner = nullptr;
+    for (int k = 0; k < num_contenders_; k++) {
+      const Contender& contender = contenders_[k];
+      if (contender.lowest > limit) {
+        continue;
+      }
+      const SortedFeature& sorted = contender.sorted;
+      const int num_missing = static_cast<int>(sorted.missing.size());
+      if (data_.is_a_regression) {
+        ys_.clear();
+        for (std::uint64_t key : sorted.present) {
+          ys_.push_back(node_ys_[key & 0xFFFFFFFFu]);
+        }
+        for (int position : sorted.missing) {
+          ys_.push_back(node_ys_[position]);
+        }
+      }
+      for (const Candidate& c : contender.candidates) {
+        if (c.score > limit) {
+          continue;
+        }
+        const double n_left = c.num_left + (c.missing_right ? 0 : num_missing), n_right = n - n_left;
+        double left_cost, right_cost;
+        if (data_.is_a_regression) {
+          exact_sses(c.num_left, sorted.size(), num_missing, c.missing_right, left_cost, right_cost);
+        } else {
+left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
+          right_cost = (n_right * n_right - c.right_sq) / (n_right * n_right);
+        }
+        // the total over the observations for regression, the mean for classification
+        const double cost = data_.is_a_regression ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
+        if (cost < best.cost) {
+          best.cost = cost;
+          best.attribute = contender.attribute;
+          best.on_missing = c.i < 0;
+          best.value = c.i < 0 ? MISSING : midpoint(sorted, contender.attribute, c.i);
+          best.missing_right = c.missing_right;
+          best.num_left = c.num_left;
+          best.left_cost = left_cost;
+          best.right_cost = right_cost;
+          winner = &contender;
+        }
+      }
+    }
+    return winner;
+  }
+
+  // The sums of squared errors of both daughters. Each adds its observations in the order it will have them in, first the
+  // present and then the missing ones; the two are independent, so the processor can do them at the same time.
+  void exact_sses(int num_left, int m, int num_missing, bool missing_right, double& left_cost, double& right_cost) const {
+    const double* ys = ys_.data();
+    const int num_right = m - num_left, both = std::min(num_left, num_right);
+    const auto add_up = [&](double left_mean, double right_mean, bool squares, double& left, double& right) {
+      double l = 0, r = 0;
+      const auto term = [squares](double y, double mean) { return squares ? (y - mean) * (y - mean) : y; };
+      for (int i = 0; i < both; i++) {
+        l += term(ys[i], left_mean);
+        r += term(ys[num_left + i], right_mean);
+      }
+      for (int i = both; i < num_left; i++) {
+        l += term(ys[i], left_mean);
+      }
+      for (int i = both; i < num_right; i++) {
+        r += term(ys[num_left + i], right_mean);
+      }
+      double& home = missing_right ? r : l;
+      for (int i = 0; i < num_missing; i++) {
+        home += term(ys[m + i], missing_right ? right_mean : left_mean);
+      }
+      left = l;
+      right = r;
+    };
+    double left_sum, right_sum;
+    add_up(0, 0, false, left_sum, right_sum);
+    add_up(left_sum / (num_left + (missing_right ? 0 : num_missing)), right_sum / (num_right + (missing_right ? num_missing : 0)),
+           true, left_cost, right_cost);
+  }
+
+  // With custom costs or split values: makes both daughters for every split
+  void try_with_nodes(Node& node, int j, bool first_direction, Split& best) {
+    const int m = current_.size();
+    const int num_missing = static_cast<int>(current_.missing.size());
+
+    std::vector<double> values;
+    if (hooks_.split_vals != nullptr) {
+      call_hook("split_vals_script", hooks_.split_vals, node, j, values);
+    } else if (m == 0) {
+      return;
+    } else {
+      for (int i = 0; i + 1 < m; i++) {
+        if (current_.rank(i) != current_.rank(i + 1)) {
+          values.push_back(midpoint(current_, j, i));
+        }
+      }
+    }
+    for (double value : values) {
+      if (stop_) {
+        return;
+      }
+      Split split;
+      split.attribute = j;
+      split.value = value;
+      if (!is_missing(value)) {
+        const std::vector<std::uint64_t>& present = current_.present;
+        const auto above = std::upper_bound(present.begin(), present.end(), value, [&](double v, std::uint64_t key) {
+          return v < ranks_.value(j, static_cast<std::uint32_t>(key >> 32));
+        });
+        split.num_left = static_cast<int>(above - present.begin());
+      }
+      for (int direction = 0; direction < (num_missing > 0 ? 2 : 1); direction++) {
+        split.missing_right = direction == 0 ? first_direction : !first_direction;
+        if (!try_nodes(node, split, best)) {
+          break;
+        }
+      }
+    }
+    Split on_missing;
+    on_missing.attribute = j;
+    on_missing.on_missing = true;
+    on_missing.missing_right = true;
+    on_missing.num_left = m;
+    try_nodes(node, on_missing, best);
+  }
+
+  // false: a daughter would be empty
+  bool try_nodes(Node& node, Split split, Split& best) {
+    if (!try_left_ || try_left_->parent != &node) {
+      try_left_ = make_daughter(node);
+      try_right_ = make_daughter(node);
+    }
+    Node &left = *try_left_, &right = *try_right_;
+    distribute(node, current_, split, left, right);
+    if (left.own_indices.empty() || right.own_indices.empty()) {
+      return false;
+    }
+    left.y_pred = right.y_pred = MISSING;
+    left.other_info.clear();
+    right.other_info.clear();
+    compute_cost(left);
+    compute_cost(right);
+    if (hooks_.cost_both_children != nullptr) {
+      call_hook("cost_both_children_calc_script", hooks_.cost_both_children, left, right, split.cost);
+    } else if (data_.is_a_regression) {  // costs are sums over the observations
+      split.cost = left.node_cost + right.node_cost;
+    } else {  // costs are means over the observations
+      const double n_left = left.nodeSize(), n_right = right.nodeSize();
+      split.cost = (n_left * left.node_cost + n_right * right.node_cost) / (n_left + n_right);
+    }
+    if (split.cost < best.cost) {
+      best = split;
+      best_left_ = std::move(try_left_);
+      best_right_ = std::move(try_right_);
+    }
+    return true;
+  }
+};
+
+}  // namespace
+
+bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
+                const std::atomic<bool>& stop) {
+  return TreeBuilder(tree, ranks, settings, hooks, stop).build();
+}
+
+}  // namespace yarf

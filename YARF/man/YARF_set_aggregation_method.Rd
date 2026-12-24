@@ -9,11 +9,11 @@ YARF_set_aggregation_method(yarf_mod, aggregation_script)
 \arguments{
 \item{yarf_mod}{The yarf model object}
 
-\item{aggregation_script}{A custom javascript function which aggregates the predictions in the trees for one observations 
+\item{aggregation_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
                                     into one scalar prediction (see below). 
 
-                                    function aggregateYhatsIntoOneYhat(y_hats, yarf)\{ //y_hats is an array of doubles of size num_trees
-                                        //and yarf provides access to the entire random forest object if needed (of type YARF.YARF)
+                                    double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
+                                        //and yarf provides access to the entire random forest if needed
 
                                         ...
 

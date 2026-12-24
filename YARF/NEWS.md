@@ -1,3 +1,60 @@
+# YARF 2.0.0
+
+The Java engine is replaced by a C++ engine, and custom functions are written in C++. **Java, rJava and YARFJARs are no
+longer needed**, and `options(java.parameters = ...)` has no effect. With the same random numbers and bootstrap indices, the new
+engine gave the same trees, costs and predictions as the Java engine, bit for bit, on 22 models, apart from the change to
+constant nodes below. Only then were the random numbers and the regression split rule changed.
+
+## Breaking changes
+
+* Regression trees split where the sum of the squared errors of the two daughters is lowest, the usual CART criterion. Before, each sum of
+  squared errors was also weighted by the number of observations in the daughter, so their size counted twice. **Results of all regression
+  models change.** In 30 simulations with the Friedman function (n = 500, p = 10), the test RMSE fell
+  by 12%, from 2.61 to 2.29, the same as that of ranger. Classification (the mean Gini impurity,
+  weighted by size) was right and does not change.
+* A custom `cost_single_node_calc_script` for regression without a `cost_both_children_calc_script`: the costs of the daughters are now
+  summed, as documented, not averaged by size. It should return a total over the observations of the node, not a mean.
+* Results for a fixed `seed` change: every tree now has random numbers of its own. Before, all trees of a model with a `seed` used the
+  same ones, so all of them tried the same `mtry` features at the root, which made the trees more alike than they should be.
+  Models without a `seed` were not affected. The random numbers now come from the xoshiro256++ generator instead of Java's.
+* Custom functions (all arguments ending in `_script`, and `shared_scripts`) are written in C++ instead of JavaScript, and compiled
+  when they are used. See `?YARF_custom_functions`. Java no longer comes with the JavaScript engine that they needed (since Java 15).
+* Models saved by 1.x hold Java objects and cannot be read. Please build them again.
+* The component `java_YARF` of a model is gone; `forest` holds the C++ forest.
+* `prediction_nodes()` and `compute_raw_proximity_info()` return nodes as `YARFNode` lists, not as references to Java objects:
+  `node$cost` instead of `node$cost()`. See `?prediction_nodes`.
+* `illustrate_trees()` draws with R's graphics, places leaves evenly, and writes "png" and "jpg" but no "gif" files.
+* `debug_log` is ignored, with a warning.
+
+## New features
+
+* Custom functions can be in a text file: give its path, e.g. `cost_single_node_calc_script = "my_custom_split.cpp"`.
+* Errors in custom functions stop the model with an R error that has their message.
+* Building a model and predicting can be interrupted.
+* `compute_raw_proximity_info()` and `tree_average_proximity_info()` are written in C++, about 50 times faster.
+* The innermost loops use AVX2 instructions where the processor has them. A package installed from source can be tuned to one computer
+  with the environment variable `YARF_PORTABLE=0`. `YARF_build_info()` tells how the package was compiled.
+* Without `seed`, the forest depends on R's random numbers, so `set.seed()` makes it reproducible. Results do not depend on the number of cores.
+* Predicting the same data again gives the same classes. Ties between classes were broken differently in every call.
+* Models saved with `serialize = TRUE` can do everything after loading, out-of-bag results included.
+* Faster on one core: about 40 times for 500 trees on the Boston housing data, and 150 times for 20 trees with n = 5,000 and p = 10.
+
+## Bug fixes
+
+* A regression node whose responses are all equal is a leaf. Rounding errors could split it before; predictions were the same.
+* `query_variable_counts(type = "trees")` counts trees. It returned at most 2.
+* `max_depths` of `get_tree_num_nodes_leaves_max_depths()` is the depth of the deepest leaf (the root has depth 1), not nearly twice that.
+* `prune_YARF_model()` prunes the trees asked for, not the ones after them, and pruned forests can predict.
+* `prediction_nodes(oob_only = TRUE)`, the default, returned the trees where an observation is in the bag, not out of it.
+* `proximity_info()` sends missing values the way the trees do, and works for splits on missingness.
+* `YARF_update_with_oob_validation_results()` and `YARF_update_with_oob_test_results()` stopped with an error.
+* `YARF_update_with_oob_results()` uses the `oob_cost_calculation_script` it is given, not the one given to `YARF()`.
+* `yarf_duplicate()`, and so `cov_importance_test()`, turned classification into regression and dropped two of the custom functions.
+* `YARFBAG()` and `YARFCART()` ignored `cost_both_children_calc_script`.
+* `other_indices` could not be used.
+* `tree_average_proximity_info()` stopped with an error for the proximities of the training data with themselves.
+* Predictions of a forest that is not complete use all finished trees. Equal predictions were counted once.
+
 # YARF 1.2.0
 
 * Added R-universe installation metadata, a pkgdown website, and GitHub Actions checks.

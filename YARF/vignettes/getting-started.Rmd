@@ -13,7 +13,6 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", eval = FALSE)
 
 YARF fits regression and classification forests while exposing the splitting,
 node-assignment, aggregation, and out-of-bag calculations for customization.
-Java 8 or newer is required.
 
 ## Fit a classification forest
 
@@ -58,5 +57,24 @@ fit_missing = YARF(
 )
 ```
 
-See the function reference for custom JavaScript hooks and tree-inspection
-utilities.
+## Custom functions
+
+The steps of the algorithm can be replaced by functions in C++. They are given as code or as the path of a text file such as
+`"my_custom_cost.cpp"`, and compiled on the fly, which needs a C++ compiler. This forest uses absolute errors and medians:
+
+```{r custom}
+fit_median = YARF(
+  X = iris[, 2:4],
+  y = iris$Sepal.Length,
+  num_trees = 50,
+  cost_single_node_calc_script = "
+    double nodeCost(Node& node) {
+      VectorXd ys = node.node_ys();
+      node.y_pred = median(ys);
+      return (ys.array() - node.y_pred).abs().sum();
+    }",
+  node_assign_script = "double assignYhatToNode(Node& node) { return node.y_pred; }"
+)
+```
+
+See `?YARF_custom_functions` for all functions and the function reference for tree-inspection utilities.

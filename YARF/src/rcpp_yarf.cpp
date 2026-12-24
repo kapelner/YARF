@@ -1,0 +1,355 @@
+// The interface to R: the only file of the engine that uses R
+#include "yarf_forest.h"
+
+#include <Rcpp.h>
+
+#include "yarf_build_flags.h"
+
+using yarf::ForestModel;
+using yarf::Node;
+
+namespace {
+
+typedef Rcpp::XPtr<ForestModel, Rcpp::PreserveStorage, Rcpp::standard_delete_finalizer<ForestModel>, true> ForestPtr;
+
+void poll() { Rcpp::checkUserInterrupt(); }
+
+ForestModel& get(SEXP forest) {
+  if (TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr) {
+    Rcpp::stop("this forest is not in memory");
+  }
+  return *static_cast<ForestModel*>(R_ExternalPtrAddr(forest));
+}
+
+std::vector<std::vector<int>> index_lists(const Rcpp::List& lists) {
+  std::vector<std::vector<int>> result(lists.size());
+  for (R_xlen_t t = 0; t < lists.size(); t++) {
+    result[t] = Rcpp::as<std::vector<int>>(lists[t]);
+    for (int& i : result[t]) {
+      i--;  // R counts from 1
+    }
+  }
+  return result;
+}
+
+yarf::MatrixXd copy_matrix(const Rcpp::NumericMatrix& M) {
+  return Eigen::Map<const yarf::MatrixXd>(M.begin(), M.nrow(), M.ncol());
+}
+
+void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
+  if (X.ncol() != model.p()) {
+    Rcpp::stop("the data has %d features but the forest has %d", X.ncol(), model.p());
+  }
+}
+
+}  // namespace
+
+// [[Rcpp::export(rng = false)]]
+SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
+                    std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
+                    Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
+                    bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance) {
+  yarf::TrainingData data;
+  data.n = X.nrow();
+  data.p = X.ncol();
+  data.is_a_regression = is_a_regression;
+  data.X = copy_matrix(X);
+  data.y = Eigen::Map<const yarf::VectorXd>(y.begin(), y.size());
+  data.Xother = copy_matrix(Xother);
+  data.feature_names = feature_names;
+  data.other_data_names = other_data_names;
+  if (y.size() != X.nrow() || Xother.nrow() != X.nrow()) {
+    Rcpp::stop("X, y and Xother must have the same number of observations");
+  }
+  if (mtry < 1 || mtry > data.p) {
+    Rcpp::stop("mtry must be in 1, ..., p");
+  }
+  if (bootstrap_indices.size() != tree_seeds.size() ||
+      (other_indices.size() > 0 && other_indices.size() != tree_seeds.size())) {
+    Rcpp::stop("there must be indices for every tree");
+  }
+  yarf::Settings settings;
+  settings.mtry = mtry;
+  settings.nodesize = nodesize;
+  settings.stop_at_convergence = stop_at_convergence;
+  settings.tolerance = tolerance;
+  const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
+  return ForestPtr(new ForestModel(std::move(data), settings, index_lists(bootstrap_indices), index_lists(other_indices),
+                                   seeds, static_cast<std::int64_t>(seed)));
+}
+
+// A seed for each tree, from the seed of the model. They have 53 bits, so that a double holds them exactly. The seed is mixed
+// first, so that the trees of models with neighboring seeds have nothing in common.
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
+  std::uint64_t state = static_cast<std::uint64_t>(static_cast<std::int64_t>(seed));
+  state = yarf::split_mix(state);
+  Rcpp::NumericVector seeds(num_trees);
+  for (double& tree_seed : seeds) {
+    tree_seed = static_cast<double>(yarf::split_mix(state) >> 11);
+  }
+  return seeds;
+}
+
+// Replaces the custom functions that are named in `pointers`; NULL removes one
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
+  ForestModel& model = get(forest);
+  if (pointers.size() == 0) {
+    return;
+  }
+  const std::vector<std::string> names = Rcpp::as<std::vector<std::string>>(pointers.names());
+  model.set_hooks([&](yarf::Hooks& hooks) {
+    for (std::size_t i = 0; i < names.size(); i++) {
+      SEXP pointer = pointers[i];
+      DL_FUNC f = Rf_isNull(pointer) ? nullptr : R_ExternalPtrAddrFn(pointer);
+      if (!Rf_isNull(pointer) && f == nullptr) {
+        Rcpp::stop("the custom function of %s is not in memory", names[i]);
+      }
+#define YARF_SET_HOOK(name) \
+  if (names[i] == #name) {  \
+    hooks.name = reinterpret_cast<decltype(hooks.name)>(f); \
+    continue;               \
+  }
+      YARF_SET_HOOK(mtry)
+      YARF_SET_HOOK(split_vals)
+      YARF_SET_HOOK(make_node_to_leaf)
+      YARF_SET_HOOK(cost_single_node)
+      YARF_SET_HOOK(cost_both_children)
+      YARF_SET_HOOK(node_assign)
+      YARF_SET_HOOK(after_node_birth)
+      YARF_SET_HOOK(aggregation)
+      YARF_SET_HOOK(oob_cost)
+      YARF_SET_HOOK(prune_if)
+      YARF_SET_HOOK(prox_single_node)
+      YARF_SET_HOOK(print_at_split_node)
+      YARF_SET_HOOK(print_at_leaf)
+#undef YARF_SET_HOOK
+      Rcpp::stop("there is no custom function called %s", names[i]);
+    }
+  });
+}
+
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_build(SEXP forest, int num_cores, bool wait) {
+  ForestModel& model = get(forest);
+  model.build(num_cores);
+  if (wait) {
+    model.wait(poll);
+  }
+}
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_forest_status(SEXP forest) {
+  ForestModel& model = get(forest);
+  // building first: once it is false, the rest does not change any more
+  const bool building = model.is_building();
+  return Rcpp::List::create(Rcpp::_["building"] = building, Rcpp::_["num_trees_completed"] = model.progress(),
+                            Rcpp::_["stopped"] = model.stopped(), Rcpp::_["converged"] = model.converged(),
+                            Rcpp::_["completion_time"] = model.completion_time_ms() / 1000,
+                            Rcpp::_["error"] = model.error());
+}
+
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_stop(SEXP forest) { get(forest).stop_building(); }
+
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_track_oob_costs(SEXP forest, bool on) { get(forest).track_oob_costs(on); }
+
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_forest_oob_costs_by_iteration(SEXP forest) { return get(forest).oob_costs_by_iteration(); }
+
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  return model.predict(X.begin(), X.nrow(), num_cores, poll);
+}
+
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_forest_predict_oob(SEXP forest, int num_cores) {
+  return get(forest).predict_out_of_bag(num_cores, poll);
+}
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericMatrix cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  if (only_oob && X.nrow() != model.n()) {
+    Rcpp::stop("out-of-bag predictions are for the training data");
+  }
+  Rcpp::NumericMatrix y_hats(X.nrow(), model.num_trees());
+  model.predict_all_trees(X.begin(), X.nrow(), only_oob, y_hats.begin(), num_cores, poll);
+  return y_hats;
+}
+
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_forest_oob_costs(SEXP forest, std::vector<double> y, std::vector<double> y_hats) {
+  return get(forest).oob_costs(y, y_hats);
+}
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  Rcpp::IntegerMatrix ids(X.nrow(), model.num_trees());
+  model.predict_node_ids(X.begin(), X.nrow(), ids.begin(), num_cores, poll);
+  return ids;
+}
+
+// All nodes of tree t (from 0), parents first and left before right; ids are those of cpp_forest_node_ids()
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
+  yarf::Tree& tree = get(forest).tree(t);
+  std::vector<int> id, parent, left, right, depth, split_attribute, size;
+  std::vector<std::string> location;
+  std::vector<bool> is_leaf, split_on_missing, send_missing_data_right;
+  std::vector<double> split_value, y_pred, cost, parent_cost;
+  std::vector<std::pair<const Node*, std::string>> todo(1, std::make_pair(tree.root, std::string()));
+  while (!todo.empty()) {
+    const Node& node = *todo.back().first;
+    const std::string at = todo.back().second;
+    todo.pop_back();
+    id.push_back(node.id);
+    parent.push_back(node.parent == nullptr ? NA_INTEGER : node.parent->id);
+    left.push_back(node.is_leaf ? NA_INTEGER : node.left->id);
+    right.push_back(node.is_leaf ? NA_INTEGER : node.right->id);
+    location.push_back(at.empty() ? "P" : at);
+    depth.push_back(node.depth);
+    is_leaf.push_back(node.is_leaf);
+    split_attribute.push_back(node.is_leaf ? NA_INTEGER : node.split_attribute + 1);
+    split_value.push_back(node.is_leaf || node.split_on_missing ? NA_REAL : node.split_value);
+    split_on_missing.push_back(node.split_on_missing);
+    send_missing_data_right.push_back(node.send_missing_data_right);
+    y_pred.push_back(yarf::is_missing(node.y_pred) ? NA_REAL : node.y_pred);
+    cost.push_back(node.cost());
+    parent_cost.push_back(node.parentCost());
+    size.push_back(node.nodeSize());
+    if (!node.is_leaf) {
+      todo.push_back(std::make_pair(node.right, at + "R"));
+      todo.push_back(std::make_pair(node.left, at + "L"));
+    }
+  }
+  return Rcpp::List::create(
+      Rcpp::_["id"] = id, Rcpp::_["parent"] = parent, Rcpp::_["left"] = left, Rcpp::_["right"] = right,
+      Rcpp::_["location"] = location, Rcpp::_["depth"] = depth, Rcpp::_["is_leaf"] = is_leaf,
+      Rcpp::_["split_attribute"] = split_attribute, Rcpp::_["split_value"] = split_value,
+      Rcpp::_["split_on_missing"] = split_on_missing, Rcpp::_["send_missing_data_right"] = send_missing_data_right,
+      Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size);
+}
+
+// the training observations (from 1) in a node
+// [[Rcpp::export(rng = false)]]
+Rcpp::IntegerVector cpp_node_indices(SEXP forest, int t, int id) {
+  yarf::Tree& tree = get(forest).tree(t);
+  if (id < 0 || id >= static_cast<int>(tree.nodes.size())) {
+    Rcpp::stop("there is no such node");
+  }
+  const std::vector<int> rows = tree.nodes[id]->indices();
+  Rcpp::IntegerVector indices(rows.begin(), rows.end());
+  return indices + 1;
+}
+
+// the texts of the custom print functions for the nodes `ids` of tree t
+// [[Rcpp::export(rng = false)]]
+std::vector<std::string> cpp_tree_node_texts(SEXP forest, int t, std::vector<int> ids) {
+  ForestModel& model = get(forest);
+  yarf::Tree& tree = model.tree(t);
+  std::vector<std::string> texts;
+  for (int id : ids) {
+    texts.push_back(model.print_at(*tree.nodes.at(id)));
+  }
+  return texts;
+}
+
+// for each tree the number of nodes, of leaves and the largest depth; NA for trees that are not completed
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_forest_tree_sizes(SEXP forest) {
+  ForestModel& model = get(forest);
+  Rcpp::IntegerVector num_nodes(model.num_trees(), NA_INTEGER), num_leaves(model.num_trees(), NA_INTEGER),
+      max_depths(model.num_trees(), NA_INTEGER);
+  for (int t = 0; t < model.num_trees(); t++) {
+    if (!model.completed(t)) {
+      continue;
+    }
+    num_nodes[t] = num_leaves[t] = max_depths[t] = 0;
+    std::vector<const Node*> todo(1, model.tree(t).root);
+    while (!todo.empty()) {
+      const Node& node = *todo.back();
+      todo.pop_back();
+      num_nodes[t]++;
+      num_leaves[t] += node.is_leaf ? 1 : 0;
+      max_depths[t] = std::max(static_cast<int>(max_depths[t]), node.depth);
+      if (!node.is_leaf) {
+        todo.push_back(node.left);
+        todo.push_back(node.right);
+      }
+    }
+  }
+  return Rcpp::List::create(Rcpp::_["num_nodes"] = num_nodes, Rcpp::_["num_leaves"] = num_leaves,
+                            Rcpp::_["max_depths"] = max_depths);
+}
+
+// [[Rcpp::export(rng = false)]]
+std::vector<int> cpp_forest_attribute_counts(SEXP forest, bool by_tree) { return get(forest).attribute_counts(by_tree); }
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::IntegerMatrix cpp_forest_interaction_counts(SEXP forest) {
+  ForestModel& model = get(forest);
+  const std::vector<int> counts = model.interaction_counts();
+  return Rcpp::IntegerMatrix(model.p(), model.p(), counts.begin());
+}
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_forest_proximity(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  const int n = X.nrow(), num_trees = model.num_trees();
+  std::vector<std::string> paths;
+  std::vector<std::vector<double>> costs;
+  model.proximity(X.begin(), n, paths, costs, num_cores, poll);
+  Rcpp::CharacterMatrix path(n, num_trees);
+  std::copy(paths.begin(), paths.end(), path.begin());
+  Rcpp::List vals(n);
+  for (int i = 0; i < n; i++) {
+    Rcpp::List by_tree(num_trees);
+    for (int t = 0; t < num_trees; t++) {
+      by_tree[t] = costs[static_cast<std::size_t>(t) * n + i];
+    }
+    vals[i] = by_tree;
+  }
+  return Rcpp::List::create(Rcpp::_["path"] = path, Rcpp::_["vals"] = vals);
+}
+
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_prune(SEXP forest, std::vector<int> trees) {
+  ForestModel& model = get(forest);
+  for (int t : trees) {
+    if (model.completed(t)) {
+      model.prune(t);
+    }
+  }
+}
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::RawVector cpp_forest_serialize(SEXP forest) {
+  const std::vector<unsigned char> bytes = get(forest).serialize();
+  return Rcpp::RawVector(bytes.begin(), bytes.end());
+}
+
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_deserialize(SEXP forest, Rcpp::RawVector bytes) {
+  get(forest).deserialize(bytes.begin(), static_cast<std::size_t>(bytes.size()));
+}
+
+// is this pointer dead, as after loading a model from a file?
+// [[Rcpp::export(rng = false)]]
+bool cpp_forest_is_dead(SEXP forest) { return TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr; }
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_build_info() {
+  return Rcpp::List::create(Rcpp::_["portable"] = std::string(YARF_BUILD_PORTABLE) == "1",
+                            Rcpp::_["link_time_optimization"] = std::string(YARF_BUILD_LTO) == "1",
+                            Rcpp::_["profile_guided_optimization"] = YARF_BUILD_PGO, Rcpp::_["flags"] = YARF_BUILD_FLAGS,
+                            Rcpp::_["compiler"] = __VERSION__, Rcpp::_["kernels"] = yarf::kernels().name);
+}

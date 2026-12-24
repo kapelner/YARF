@@ -2,3 +2,4 @@
 ^docs$
 ^README\.Rmd$
 ^pkgdown$
+^src/.*\.(o|so|dll)$

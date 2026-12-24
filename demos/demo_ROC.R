@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m")) #this means 4GB of RAM for YARF
 library(YARF)
 set_YARF_num_cores(7)
 library(MASS); data(Pima.tr)

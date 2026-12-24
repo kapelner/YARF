@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 set_YARF_num_cores(7)
 library(MASS)
@@ -59,20 +58,22 @@ for (nsim in 1 : Nsim){
   # points(X$x1, predict(yarf_mod_vanilla, X), type = "l", col = "darkgreen", lwd = 1)
   # YARF_update_with_oob_results(yarf_mod_vanilla, oob_cost_calculation_script = 
   #                                gsub("quantile_from_R", quantile,
-  #                                     read_file("js/quantile_cost_oob.js")))
+  #                                     readr::read_file("cpp/quantile_cost_oob.cpp")))
   
 
   
+  #the custom functions are C++ files (paths relative to the demos folder). They are read here to put the quantile
+  #into the code; without such changes, give the path itself to YARF
   yarf_mod = YARF(Xtrain, ytrain, 
                   num_trees = num_trees, 
                   nodesize = nodesize,
-                  node_assign_script = read_file("js/null_assignment.js"),
+                  node_assign_script = "cpp/null_assignment.cpp",
                   cost_single_node_calc_script = gsub("quantile_from_R", as.character(quantile),
-                                                      read_file("js/quantile_cost.js"))
+                                                      readr::read_file("cpp/quantile_cost.cpp"))
   )
   YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = 
                                  gsub("quantile_from_R", as.character(quantile),
-                                      read_file("js/quantile_cost_oob.js")))
+                                      readr::read_file("cpp/quantile_cost_oob.cpp")))
   
   quantile = as.numeric(quantile)
   

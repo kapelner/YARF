@@ -1,16 +1,16 @@
 
 ##private function for filling in missing data with averages for cont. vars and modes for cat. vars
 imputeMatrixByXbarjContinuousOrModalForBinary = function(X_with_missing, X_for_calculating_avgs){
-	for (i in 1 : nrow(X_with_missing)){
-		for (j in 1 : ncol(X_with_missing)){
-			if (is.na(X_with_missing[i, j])){
-				#mode for factors, otherwise average
-				if (class(X_with_missing[, j]) == "factor"){
-					X_with_missing[i, j] = names(which.max(table(X_for_calculating_avgs[, j])))
-				} else {
-					X_with_missing[i, j] = mean(X_for_calculating_avgs[, j], na.rm = TRUE)
-				}
-			}
+	for (j in 1 : ncol(X_with_missing)){
+		missing = is.na(X_with_missing[, j])
+		if (!any(missing)){
+			next
+		}
+		#mode for factors, otherwise average
+		if (is.factor(X_with_missing[, j])){
+			X_with_missing[missing, j] = names(which.max(table(X_for_calculating_avgs[, j])))
+		} else {
+			X_with_missing[missing, j] = mean(X_for_calculating_avgs[, j], na.rm = TRUE)
 		}
 	}
 	#now we have to go through and drop columns that are all NaN's if need be

@@ -2,7 +2,7 @@
 % Please edit documentation in R/YARF_imaging.R
 \name{illustrate_trees}
 \alias{illustrate_trees}
-\title{Illustrates trees to PNG files in the local directory.}
+\title{Illustrates trees to image files in the local directory.}
 \usage{
 illustrate_trees(
   yarf_mod,
@@ -31,7 +31,7 @@ illustrate_trees(
 \item{trees}{A vector of the tree indices (a subset of 1...num_trees)}
 
 \item{max_depth}{Illustrate the tree only up to this depth. Default is \code{-1}
-indicating no restriction.}
+indicating no restriction. Images can be at most 32,767 pixels wide, so large trees need this.}
 
 \item{background_rgb_color}{A vector with 3 elements in \code{0, 1, ..., 255} specifying the RGB color
 of the background. Default is \code{c(255, 255, 255)} for white.}
@@ -42,9 +42,7 @@ of the lines. Default is \code{c(100, 100, 100)} for grey.}
 \item{text_rgb_color}{A vector with 3 elements in \code{0, 1, ..., 255} specifying the RGB color
 of the text. Default is \code{c(0, 0, 0)} for black.}
 
-\item{font_family}{The font family of the text in the illustration. This string is passed in
-as the first argument in a new \code{java.awt.Font} object. You can find
-a list of legal arguments in the Java 8 documentation. Default is \code{arial}.}
+\item{font_family}{The font family of the text in the illustration. Default is \code{"Arial"}.}
 
 \item{font_size}{The font size in the illustrations in pixels. Default is \code{12}.}
 
@@ -53,14 +51,14 @@ is \code{70}.}
 
 \item{character_width_in_px}{Estimate as to the size of the character width in pixels. Differs based on fonts.}
 
-\item{length_in_px_per_half_split}{The length of half of a split in pixels. Default is \code{20}.}
+\item{length_in_px_per_half_split}{A quarter of the distance between neighboring leaves in pixels. Default is \code{20}.}
 
 \item{depth_in_px_per_split}{The length of the depth of a split in pixels. Default is \code{100}.}
 
-\item{print_at_split_node_script}{A custom javascript function which creates a special custom message to be printed
+\item{print_at_split_node_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which creates a special custom message to be printed
                                         at split nodes (see below). The default is \code{NULL} which prints no special message.
 
-                                        function printAtSplitNode(node)\{ //node is of type YARF.YARFNode
+                                        std::string printAtSplitNode(Node& node)\{
 
                                             ...
 
@@ -68,10 +66,10 @@ is \code{70}.}
 
                                         \}}
 
-\item{print_at_leaf_script}{A custom javascript function which creates a special custom message to be printed
+\item{print_at_leaf_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which creates a special custom message to be printed
                                         at leaf nodes (see below). The default is \code{NULL} which prints no special message.
 
-                                        function printAtLeaf(node)\{ //node is of type YARF.YARFNode
+                                        std::string printAtLeaf(Node& node)\{
 
                                             ...
 
@@ -79,7 +77,7 @@ is \code{70}.}
 
                                         \}}
 
-\item{file_format}{The image format of the resulting illustration. Legal values are "jpg", "gif", "png". Default is "png".}
+\item{file_format}{The image format of the resulting illustration. Legal values are "png" and "jpg". Default is "png".}
 
 \item{use_real_names}{In the illustrations of split rules, set this to \code{TRUE} to use the names in the data frame.
 and \code{FALSE} to use "X_1", "X_2", etc. Default is \code{TRUE}.}
@@ -91,7 +89,7 @@ Default is "yarf_mod_tree".}
 \item{open_file}{Should the first file be opened by the operating system? Default is \code{FALSE}.}
 }
 \description{
-Illustrates trees to PNG files in the local directory.
+Illustrates trees to image files in the local directory.
 }
 \author{
 Adam Kapelner

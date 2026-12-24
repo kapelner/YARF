@@ -1,4 +1,3 @@
-options(java.parameters = c("-Xmx4000m"))
 library(YARF)
 library(MASS); data(Boston)
 

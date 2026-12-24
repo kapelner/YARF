@@ -11,13 +11,12 @@
 #' @export
 query_variable_counts = function(yarf_mod, type = "splits"){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
 	assertChoice(type, c("splits", "trees"))
 	
 	if (!(type %in% c("trees", "splits"))){
 		stop("type must be \"trees\" or \"splits\"")
 	}
-	count_matrix = .jcall(yarf_mod$java_YARF, "[I", "getCountsForAllAttribute", type, simplify = TRUE)
+	count_matrix = cpp_forest_attribute_counts(forest_pointer(yarf_mod), type == "trees")
 	names(count_matrix) = yarf_mod$training_data_features
 	count_matrix
 }
@@ -35,7 +34,6 @@ query_variable_counts = function(yarf_mod, type = "splits"){
 #' @export
 query_variable_proportions_across_trees = function(yarf_mod, type = "splits"){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
 	assertChoice(type, c("splits", "trees"))
 	
 	counts = query_variable_counts(yarf_mod, type)
@@ -63,14 +61,13 @@ query_variable_proportions_across_trees = function(yarf_mod, type = "splits"){
 #' @export
 first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_self_interactions = FALSE, num_var_plot = 50){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
 	assertLogical(plot)
 	assertLogical(only_non_self_interactions)
 	if (num_var_plot != Inf){
 		assertCount(num_var_plot, positive = TRUE)
 	}	
 	
-	interaction_counts = .jcall(yarf_mod$java_YARF, "[[I", "getInteractionCounts", simplify = TRUE)
+	interaction_counts = cpp_forest_interaction_counts(forest_pointer(yarf_mod))
 	rownames(interaction_counts) = yarf_mod$training_data_features
 	colnames(interaction_counts) = yarf_mod$training_data_features
 	
@@ -119,7 +116,7 @@ first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_
 #' 
 #' @param yarf_mod		The YARF model in which to query 
 #' @return 				A list with three integer vector components all of which have length equal to the 
-#' 						number of trees completes: (1) \code{num_nodes} has entries equal to the number of nodes
+#' 						number of trees (\code{NA} for trees that are not completed): (1) \code{num_nodes} has entries equal to the number of nodes
 #' 						in each tree, (2) \code{num_leaves} has entries equal to the number of leaves (terminal
 #' 						nodes) in each tree and (3) \code{max_depths} has entries equal to the maximum depth of
 #' 						each tree.
@@ -128,10 +125,5 @@ first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_
 #' @export
 get_tree_num_nodes_leaves_max_depths = function(yarf_mod){
 	assertClass(yarf_mod, "YARF")
-	check_serialization(yarf_mod) #ensure the Java object exists and fire an error if not
-	list(
-		num_nodes = .jcall(yarf_mod$java_YARF, "[I", "getNumNodes", simplify = TRUE),
-		num_leaves = .jcall(yarf_mod$java_YARF, "[I", "getNumLeaves", simplify = TRUE),
-		max_depths = .jcall(yarf_mod$java_YARF, "[I", "getMaxDepths", simplify = TRUE)
-	)
+	cpp_forest_tree_sizes(forest_pointer(yarf_mod))
 }

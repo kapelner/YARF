@@ -20,11 +20,18 @@ for trees where each observation is out-of-bag. If \code{X} is not \code{NULL}, 
 parameter has no effect on output.}
 }
 \value{
-A list where values are rJava YARFNode objects for all the prediction nodes. The first key 
+A list where values are \code{YARFNode} objects for all the prediction nodes (see Details). The first key 
 									indexes the row number in \code{X} and the second, the tree number.
 }
 \description{
 Returns the leaf nodes that are responsible for predictions for a given dataset.
+}
+\details{
+A \code{YARFNode} is a list with the \code{tree} number, \code{location} (\code{"P"} for the root, otherwise the way from
+the root such as \code{"LRL"}), \code{depth}, \code{is_leaf}, \code{split_attribute} (the column number in
+\code{model_matrix_training_data}), \code{split_value}, \code{split_on_missing}, \code{send_missing_data_right}, \code{y_pred},
+\code{cost}, \code{parent_cost} and \code{size}. Also, \code{node$parent}, \code{node$left} and \code{node$right} are the nodes
+around it (\code{NULL} if there is none) and \code{node$indices} the rows of the training data in it.
 }
 \author{
 Kapelner

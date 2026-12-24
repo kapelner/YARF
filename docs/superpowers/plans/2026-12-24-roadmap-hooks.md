@@ -1,0 +1,397 @@
+# Roadmap Hooks Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Let users replace every part of the forest listed in `ROADMAP.md` with their own C++ code.
+
+**Architecture:** Each new hook is a function pointer in `yarf::Hooks`, filled from a `_script` argument by the present compile step
+(`custom_function_specs` in R). The present SIMD path runs whenever no new feature is in use. A second, scalar path
+that lists all candidate splits serves the new hooks and weights. Forests with custom splits or leaf functions predict by walking nodes.
+
+**Tech Stack:** C++17, Eigen (RcppEigen), Rcpp, R, testthat 3.
+
+**Spec:** `docs/superpowers/specs/2026-12-24-roadmap-hooks-design.md`
+
+## Global Constraints
+
+- With no new argument set, forests are bit-identical: `test-forest.R` and both fixtures pass **unchanged**.
+- Scripts with the current 3.0.0 signatures keep working unchanged.
+- For a fixed seed, results do not depend on the number of cores (except when stopping at convergence).
+- No R API in `YARF/src` outside `rcpp_*.cpp`. No exception and no Eigen object crosses a hook: pass pointers and sizes.
+- An argument that would have no effect is an error, never silently ignored.
+- C++17. No new package dependencies except base R's `tools`.
+- Names and signatures are those of the spec's table, verbatim.
+- Do not start before the other session has released `YARF/src/*`, `YARF/configure*` and `YARF/R/YARF_node_info.R`, and Adam has
+  committed the C++ port. Then work on the branch `roadmap-hooks`. Stage files by name, never `git add -A`.
+
+**Running tests** (called `TEST <filter>` below). Custom functions compile against the *installed* `YARF.h`, so `load_all()` is not enough:
+
+```bash
+mkdir -p "$TMPDIR/lib" && R CMD INSTALL --library="$TMPDIR/lib" YARF && \
+R_LIBS="$TMPDIR/lib" Rscript -e 'testthat::test_local("YARF", load_package = "installed", filter = "<filter>")'
+```
+
+After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::compileAttributes("YARF")'`.
+
+## Refinements of the spec
+
+- `aggregation_script` also becomes an argument of `YARF()`.
+- `missingDirection` runs for each candidate only where the node has missing values in that feature; elsewhere once, for the chosen split.
+- `node.y_preds` is filled only when `node_assign_script` is given, so that default forests use no extra memory.
+- The engine line references were read before the other session finished: read its changes again before Task 1.
+
+## Review Focus
+
+- One script file passed to several arguments, with helpers of the same name: works as now (Task 1).
+- A compiled-function cache left by an older YARF (`rcpp.cache.dir`): recompiled, never a crash (Task 1).
+- New data with missing values where training had none, with a custom split or `predictAtLeaf`: the script sees NaN, no crash (Tasks 7, 8).
+- A forest stopped early or asynchronous, then predicted: only completed trees count, no deadlock between rounds (Task 9).
+- A node where a hook leaves nothing usable (no candidates, all weights zero on one side, no other indices): becomes a leaf (Tasks 2, 5, 6).
+
+## Files
+
+| File | Responsibility |
+|---|---|
+| `YARF/inst/include/YARF.h` | public types: `CustomSplit`, `Candidate`, `Candidates`, `Query`, new members of `Node`, `Tree`, `Forest`, `TrainingData`, and `Hooks` |
+| `YARF/src/yarf_builder.cpp` | choosing and carrying out splits, growth order |
+| `YARF/src/yarf_forest.{h,cpp}` | rounds, convergence, prediction, out-of-bag costs, saving |
+| `YARF/src/rcpp_yarf.cpp`, `rcpp_proximity.cpp` | bindings, and the proximity walk of the other session; regenerate `RcppExports.*` |
+| `YARF/R/YARF_custom_functions.R` | specs, adapters, documentation of the hooks |
+| `YARF/R/YARF_builders.R`, `YARFBAG.R`, `YARFCART.R`, `YARF_hypothesis_tests.R` | arguments; `yarf_duplicate()` |
+| `YARF/R/YARF_predicts.R`, `YARF_oob_and_validation.R`, `YARF_prints.R`, `YARF_node_info.R`, `YARF_imaging.R` | matrices of predictions, custom splits |
+| `YARF/tests/testthat/test-hooks-*.R` | one new file per task |
+
+**In every task that adds an argument**, add it to `YARF()`, `YARFBAG()`, `YARFCART()`, `yarf_duplicate()`, the model list, the roxygen
+block and `custom_function_specs` / `YARF_SET_HOOK` as applicable. Task 1's `test-hooks-plumbing.R` enforces this.
+
+---
+
+### Task 1: Plumbing
+
+**Files:** Modify `YARF_custom_functions.R`, `YARF_builders.R`, `YARFBAG.R`, `YARFCART.R`, `YARF_hypothesis_tests.R`. Test: `test-hooks-plumbing.R`.
+
+**Interfaces:**
+- Produces, in `YARF.h`: `template <class> inline constexpr bool no_valid_signature = false;` for `static_assert` in adapters.
+- Produces, in R: `custom_function_specs[[hook]]$call` may hold several statements separated by newlines, and `%s` may occur more than once (use `gsub`, not `sprintf`).
+- Produces: adapters choose between signatures with
+  `auto f = [&](auto&&... a) -> decltype(%s::fun(a...)) { return %s::fun(a...); }; if constexpr (std::is_invocable_v<decltype(f), ...>)`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```r
+test_that("every argument reaches the wrappers and yarf_duplicate", {
+	args = setdiff(names(formals(YARF)), c("Xy", "mtry"))
+	expect_setequal(setdiff(args, names(formals(YARFBAG))), character())
+	expect_true("aggregation_script" %in% args)
+	skip_if_no_compiler()
+	mean_script = "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return y_hats.maxCoeff(); }"
+	mod = YARF_set_aggregation_method(fit(X_reg, y_reg, num_trees = 5, tolerance = 0.5), mean_script)
+	mod$no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE"
+	dup = quiet(yarf_duplicate(mod))
+	expect_identical(dup$aggregation_script, mod$aggregation_script)
+	expect_identical(dup$tolerance, 0.5)
+	expect_identical(dup$no_missing_data_split_rule, "CONDITIONAL_ON_QUANTILE")
+	expect_equal(predict(dup, X_reg), apply(YARF_predict_all_trees(dup, X_reg), 1, max))
+})
+test_that("compiled code depends on the header", {
+	src = YARF:::custom_functions_source(list(node_assign = "double assignYhatToNode(Node& node) { return 0; }"), NULL)
+	expect_match(src, unname(tools::md5sum(system.file("include", "YARF.h", package = "YARF"))), fixed = TRUE)
+})
+```
+
+Add a test that one file with a helper `double h()` given to `node_assign_script` and `make_node_to_leaf_script` compiles.
+
+- [ ] **Step 2:** `TEST hooks-plumbing`. Expected: failures on `YARFBAG` arguments (if any), `aggregation_script`, and the md5.
+- [ ] **Step 3:** Put a comment line `// YARF.h <md5>` at the top of the generated source. Add the argument `aggregation_script` (default `NULL`) to
+  `YARF()` and the wrappers: until now it could only be set after the build, too late for the out-of-bag costs of boosting with a convergence rule.
+  Give the wrappers `no_missing_data_split_rule`. In `yarf_duplicate()`, pass `aggregation_script`, `tolerance`, `no_missing_data_split_rule`
+  and `fit_until_convergence` to `YARF()`. That mode forces `wait = FALSE`, so `yarf_duplicate()` then waits until `cpp_forest_status()$building` is `FALSE` before returning.
+- [ ] **Step 4:** `TEST "hooks-plumbing|custom-functions|forest"`. Expected: all pass.
+- [ ] **Step 5:** Commit: `fix: yarf_duplicate keeps all settings; tie compiled hooks to the header`.
+
+### Task 2: The candidate path and `choose_split_script`
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `rcpp_yarf.cpp`, R plumbing. Test: `test-hooks-choose.R`.
+
+**Interfaces:**
+- Produces in `YARF.h`:
+
+```cpp
+struct CustomSplit { std::vector<int> features; std::vector<double> values; };
+struct Candidate {
+  int feature = -1;  double value = MISSING;  bool on_missing = false, missing_right = false;
+  const CustomSplit* custom = nullptr;
+  double cost, left_cost, right_cost;
+  int num_left, num_right;               // all observations, those with a missing value too
+};
+class Candidates {                       // a view; valid during the call only
+ public:
+  int size() const;  const Candidate& operator[](int k) const;
+  std::vector<int> left_indices(int k) const;   std::vector<int> right_indices(int k) const;
+};
+// Hooks
+void (*choose_split)(Node&, const Candidates&, int& result, std::string& error);
+```
+
+- `Candidates` holds pointers and a function pointer into the engine that lists the rows of side `k`.
+- Produces in `TreeBuilder`: `void list_candidates(Node&, int j, bool first_direction)`, `bool uses_candidates() const` (true if any of
+  `choose_split`, `missing_direction`, custom splits or weights is in use), `bool find_split(Node&, FoundSplit&)` and `void carry_out(Node&, FoundSplit&)`, split out of `split()`.
+
+Order of candidates: features in the order tried; in each, values ascending, each with `first_direction` then the other; then missing or
+not; last, custom splits. Default costs come from running sums over `node_centered_ys_` or class counts. Custom costs come from daughters
+made for the trial. After the choice the daughters are made again and `compute_cost` runs on both, so `node_cost` is exact and
+what a cost function writes to its node is kept. The parent's cost is not a filter when `choose_split` is given; without it, the first
+candidate with the lowest cost below the parent's wins.
+
+- [ ] **Step 1: Write the failing tests**
+
+```r
+first_lowest = "int chooseSplit(Node& node, const Candidates& c) {
+	int best = -1; double cost = node.cost();
+	for (int k = 0; k < c.size(); k++) if (c[k].cost < cost) { cost = c[k].cost; best = k; }
+	return best;
+}"
+test_that("choosing what YARF chooses gives the same forest", {
+	skip_if_no_compiler()
+	for (X in list(X_reg, X_miss)) for (cores in c(1, 4)) {
+		usual = with_cores(cores, fit(X, y_reg, num_trees = 5, bootstrap_indices = same, cost_single_node_calc_script = sse_cost))
+		chosen = with_cores(cores, fit(X, y_reg, num_trees = 5, bootstrap_indices = same, cost_single_node_calc_script = sse_cost, choose_split_script = first_lowest))
+		expect_identical(all_trees(chosen), all_trees(usual))
+	}
+})
+```
+
+  Define `same = rep(list(1 : n), 5)`; move `sse_cost`, `skip_if_no_compiler`, `has_compiler` to `helper-yarf.R`, along with
+  `lowest_cost` and its `costs` from `test-forest.R`. Further tests:
+  - default costs + `first_lowest`: every split's cost equals `lowest_cost()` for `y_reg` and `y_cls` on `X_miss`;
+  - a script returning -1 gives one-node trees; a script returning `c.size()` gives an error matching `"choose_split_script.*candidate"`;
+  - minimum size through `left_indices`: reject candidates where either side has fewer than 10 rows; all leaves have size >= 10;
+  - an all-constant feature (no candidates): the script is not called and the node is a leaf.
+- [ ] **Step 2:** `TEST hooks-choose`. Expected: FAIL, unused argument `choose_split_script`.
+- [ ] **Step 3:** Implement. `by_scores` becomes `default_costs_ && split_vals == nullptr && !uses_candidates()`. The all-equal shortcut
+  for regression stays only when `choose_split` is absent.
+- [ ] **Step 4:** `TEST "hooks|forest|custom-functions|nodes"`. Expected: all pass, fixtures included.
+- [ ] **Step 5:** Commit: `feat: choose_split_script`.
+
+### Task 3: Missing values
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.h` (`Settings`), `rcpp_yarf.cpp`, R plumbing. Test: `test-hooks-missing.R`.
+
+**Interfaces:**
+- Produces: `Hooks::missing_direction = void (*)(Node&, int j, double split_value, int& result, std::string& error)`;
+  `Settings::missing_by_quantile` (bool); a new argument of `cpp_forest_new` after `tolerance`.
+
+If the node has missing values in `j`, the hook runs for each value and limits the directions tried; 0 tries both. Otherwise it runs once, for the
+split that was chosen, and sets `send_missing_data_right`. The hook goes before `no_missing_data_split_rule`. With `CONDITIONAL_ON_QUANTILE`
+and no missing values in the node, missing goes left with probability `num_left / (num_left + num_right)`, drawn from `tree.rng` once the
+split is chosen. `RANDOM` draws nothing new. The quantile rule alone must not leave the SIMD path.
+
+- [ ] **Step 1: Write the failing tests**
+  - a hook returning 1: `send_missing_data_right` is `TRUE` at every split node, on `X_reg` and `X_miss`; returning -1: `FALSE` at every split not on missingness;
+  - a hook returning 0: identical forest to one with `choose_split_script = first_lowest` alone, both with `sse_cost`;
+  - a hook returning 7: error matching `"missing_direction_script"`;
+  - quantile rule: one feature `x = 1 : 100`, `y = as.numeric(x > 75)`, 2,000 trees, `nodesize = 99`, all rows in every tree:
+    `mean(!right)` at the root is within 0.03 of 0.75; with `"RANDOM"` within 0.04 of 0.5.
+- [ ] **Step 2:** `TEST hooks-missing`. Expected: FAIL; the quantile test gives about 0.5.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: missing_direction_script; fix: no_missing_data_split_rule is no longer ignored`.
+
+### Task 4: Growth order and convergence
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, R plumbing. Test: `test-hooks-growth.R`.
+
+**Interfaces:**
+- Consumes: `find_split`, `carry_out`, `Candidate` (Task 2).
+- Produces: `Hooks::split_priority = void (*)(Node&, const Candidate&, double& result, std::string& error)`;
+  `Hooks::converged = void (*)(const double* costs, int num, Forest&, bool& result, std::string& error)`; `Settings::max_leaves` (0: no limit);
+  `Tree::num_leaves` (int, kept up to date while growing; open nodes count).
+
+Best-first growth runs if `split_priority` is set or `max_leaves > 0`. It holds found splits as rows and a rule in a priority queue ordered by
+(priority descending, node id ascending). `max_leaves` is an R argument (positive count). `convergence_script` without
+`fit_until_convergence = TRUE` stops in R with a message naming both.
+
+- [ ] **Step 1: Write the failing tests**
+  - `max_leaves = 4`: no tree has more than 4 leaves; `max_leaves = 1`: one node;
+  - `max_leaves = n` with one feature and no missing values: the set of (location, size, y_pred) of the leaves equals that of a default fit;
+  - best-first against a calculation in R: with one feature and `max_leaves = 3`, the second split is in the root's daughter whose
+    best split lowers the cost more;
+  - priority `-node.depth` with `max_leaves = 4` on data that can be split everywhere: all leaves have depth 3; priority `-INFINITY`: one node;
+  - `hasConverged` returning `oob_costs.size() >= 7`, one core, `num_trees = 1000`: `converged` and exactly 7 trees completed;
+  - `convergence_script` alone: error matching `"fit_until_convergence"`.
+- [ ] **Step 2:** `TEST hooks-growth`. Expected: FAIL, unused arguments.
+- [ ] **Step 3:** Implement. The present depth-first loop stays as it is for the default.
+- [ ] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: split_priority_script, max_leaves and convergence_script`.
+
+### Task 5: Weights
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, R plumbing, `YARF_oob_and_validation.R`. Test: `test-hooks-weights.R`.
+
+**Interfaces:**
+- Produces: `TrainingData::weights` and `Tree::weights` (`std::vector<double>` of length n; empty: none; the tree's go first);
+  `VectorXd Node::weights() const` (ones if none; order of `node_ys()`); helper `const std::vector<double>* Tree::row_weights() const`.
+
+Weighted SSE is around the weighted mean. Gini uses sums of weights in place of counts, and the two daughters are combined by their
+total weight. A leaf's class is the one with the largest total weight. `null_model_cost`, the default out-of-bag cost, and in R `L1/L2_err_oob`,
+`pseudo_rsq_oob`, `rmse_oob`, `mae_oob` and `misclassification_error` are weighted; the confusion matrix stays in counts.
+
+- [ ] **Step 1: Write the failing tests**
+  - integer weights equal repeated rows: `w = rep(1 : 3, length.out = n)`, `mtry = "all"`, `nodesize = 1`, one feature. The tree on
+    rows `1 : n` with `weights = w` has the same split values and predictions (`expect_equal`) as the tree on `rep(1 : n, w)`; for `y_reg` and `y_cls`;
+  - `weights = rep(1, n)`: same splits and predictions as none (one feature, `expect_equal`);
+  - rows with weight 0 do not change predictions: compare with leaving them out of `bootstrap_indices`; no leaf has total weight 0;
+  - `node.weights()` in `assignYhatToNode` gives `weighted.mean(y_reg[idx], w[idx])`;
+  - `weights` with an `NA`, a negative number, the wrong length, or all zero: an error naming `weights`.
+- [ ] **Step 2:** `TEST hooks-weights`. Expected: FAIL, unused argument `weights`.
+- [ ] **Step 3:** Implement on the candidate path. The kernels do not change.
+- [ ] **Step 4:** `TEST "hooks|forest"`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: observation weights`.
+
+### Task 6: Honest estimation
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.cpp` (saving, pruning), `rcpp_yarf.cpp`. Test: `test-hooks-honest.R`.
+
+**Interfaces:**
+- Produces on `Node`: `std::vector<int> other_node_indices() const`, `VectorXd other_ys() const`, `MatrixXd other_Xs() const`,
+  `MatrixXd other_X_others() const`, `int otherSize() const`; internal `own_other_indices`, released and collected like `own_indices`.
+- Produces on `Candidates`: `left_other_indices(int k)`, `right_other_indices(int k)`.
+- Produces: `cpp_node_other_indices(forest, t, id)`; the saved format `YARF0002` with the other indices of each leaf.
+
+- [ ] **Step 1: Write the failing tests**
+  - with `other_indices` a random half: at every node the rows of `cpp_node_other_indices` are those that the rules send there from the root,
+    computed in R; for `X_reg` and `X_miss`;
+  - `other_indices` alone leaves `all_trees()` identical to a fit without it (same bootstrap indices);
+  - `assignYhatToNode` returning `node.other_ys().mean()`, or `node.y_mean()` when `otherSize() == 0`: leaves equal the means in R;
+  - `chooseSplit` that refuses sides with fewer than 5 other rows: all leaves have `otherSize() >= 5`;
+  - after `saveRDS`/`readRDS` and after pruning, the node's other rows are still right.
+- [ ] **Step 2:** `TEST hooks-honest`. Expected: FAIL, no `cpp_node_other_indices`.
+- [ ] **Step 3:** Implement. Rows are sent on when a split is carried out, and for daughters on trial.
+- [ ] **Step 4:** `TEST "hooks|forest|nodes"`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: other_indices are sent down the trees`.
+
+### Task 7: Leaves with vectors and functions, aggregation with `x`
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, `YARF_custom_functions.R`, `YARF_predicts.R`,
+`YARF_oob_and_validation.R`, `YARF_prints.R`, `YARF_ROC.R`, R plumbing. Test: `test-hooks-leaves.R`.
+
+**Interfaces:**
+- Produces in `YARF.h`: overload `copy_result(double, std::vector<double>&)`; `std::vector<double> Node::y_preds` (filled when
+  `node_assign_script` is given); and
+
+```cpp
+struct Query {
+  VectorXd x;  int row = -1;  std::vector<int> trees;  std::vector<const Node*> leaves;  int n;
+  VectorXd weights() const;  VectorXd other_weights() const;   // length n
+};
+// Hooks (the changed ones)
+void (*node_assign)(Node&, std::vector<double>& result, std::string& error);
+void (*leaf_predict)(const Node&, const double* x, int p, std::vector<double>& result, std::string& error);
+void (*aggregation)(const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees,
+                    const Node* const* leaves, Forest&, std::vector<double>& result, std::string& error);
+void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const TrainingData&, double& result, std::string& error);
+```
+
+- The aggregation adapter accepts `(VectorXd&, Forest&)` and `(MatrixXd&, const Query&, Forest&)`; `oobCost` accepts `(double, double)`,
+  `(const VectorXd&, double)` and `(const VectorXd&, int, const TrainingData&)`. A one-number signature with K > 1 sets an error saying so.
+- `other_weights()` divides by the leaves that have other rows; it is all zero if none has.
+- Produces in the engine: `int ForestModel::num_outputs()`: K of the first completed tree, found by evaluating row 0 if `leaf_predict` is set.
+  An aggregation may return another number of values than K. All rows must agree.
+- `cpp_forest_predict`, `_predict_oob`: n x K matrix; `_predict_all_trees`: array n x trees x K. R drops the K dimension when K = 1.
+  `cpp_forest_oob_costs(forest, y, y_hats, rows)`.
+- R argument `output_names`: character, unique, length K; a wrong length is an error after the build.
+
+- [ ] **Step 1: Write the failing tests**
+  - class probabilities from `assignYhatToNode`: `predict()` is a matrix with `output_names` as column names, rows sum to 1, and equals the mean over
+    trees of leaf proportions computed in R; `dim(YARF_predict_all_trees())` is `c(n, 20, 3)`;
+  - linear leaves: slope and intercept in `other_info["beta"]`, `predictAtLeaf` returns `b[0] + b[1] * x[0]`; with `num_trees = 1`, `nodesize = 40`
+    it equals `lm()` in each leaf; the same after saving and loading;
+  - `x` with `NA` in new data: `predictAtLeaf` can test `is_missing(x[0])`;
+  - forest weights: an aggregation returning `query.weights().dot(yarf.data.y)` equals the default prediction (`expect_equal`) for a regression forest;
+    `query.row` is the training row out of bag and -1 in `predict()`;
+  - `oobCost(const VectorXd&, int, const TrainingData&)` reading `Xother`: `y_oob_costs` equals the value computed in R; without it `y_oob_costs` is `NA` with
+    a message, and `print(mod)` works;
+  - leaves returning 2 numbers in some nodes and 3 in others: error matching `"same number"`; `YARFROC()` with K > 1: error matching `"one prediction"`;
+  - results are equal with 1 and 4 cores.
+- [ ] **Step 2:** `TEST hooks-leaves`. Expected: FAIL to compile `std::vector<double> assignYhatToNode`.
+- [ ] **Step 3:** Implement. `FlatTree::y_preds` gets K values per node, and an array of `Node*` replaces `ids` where leaves are needed. `locate` and the
+  default aggregation loop stay as they are for K = 1. Save K and the vectors.
+- [ ] **Step 4:** `TEST .`. Expected: all pass, old scalar scripts included.
+- [ ] **Step 5:** Commit: `feat: vector leaves, leaf_predict_script and aggregation with x`.
+
+### Task 8: Split shapes
+
+**Files:** Modify `YARF.h`, `yarf_builder.cpp`, `yarf_forest.{h,cpp}`, `rcpp_yarf.cpp`, `rcpp_proximity.cpp`, `YARF_data_preprocessing.R`, `YARF_node_info.R`, `YARF_imaging.R`, R plumbing. Test: `test-hooks-shapes.R`.
+
+**Interfaces:**
+- Consumes: `CustomSplit`, `Candidate::custom` (Task 2).
+- Produces: `Node::custom_split` (`std::unique_ptr<CustomSplit>`; then `split_attribute` is -1);
+  `TrainingData::feature_groups` (`std::vector<std::vector<int>>`, one for each column of the original `X`, in its order) and `feature_group_names`;
+  `Hooks::split_candidates = void (*)(Node&, std::vector<CustomSplit>&, std::string&)`;
+  `Hooks::split_direction = void (*)(const double* rows, int p, int num_rows, const CustomSplit&, char* right, std::string&)`, rows one after the other;
+  `Node* next_node(const Node&, const double* x, int p, const Hooks&)`, which replaces `goes_right` wherever a tree is walked.
+- The adapter gives the user's `goesRight` an `Eigen::Map`, so `const VectorXd&` works and `const Eigen::Ref<const VectorXd>&` avoids a copy.
+- `cpp_tree_nodes` gains `custom_features` and `custom_values` (lists); `split_attribute` is `NA` for custom splits.
+
+- [ ] **Step 1: Write the failing tests**
+  - an ordinary threshold as a custom split with `mtry = 0`: `trySplits` returns the midpoints of feature 0. Same leaves and predictions as `X_reg["a"]`
+    alone with `mtry = "all"`;
+  - oblique split on `y = as.numeric(X$a + X$b > 0.5)` with candidates `a + b <= t`: the root's daughters have cost 0;
+  - groups of categories: a factor with levels `u, v, w, z` whose mean response is high for `u, w`. Subsets built from `feature_groups` give one split
+    with cost 0; `feature_groups` agrees with the column names;
+  - new rows with `NA` go where `goesRight` sends NaN;
+  - `query_variable_counts()` counts all `features` of a custom split; `first_order_interaction_investigator()`, `proximity_info()`, `prediction_nodes()`,
+    `illustrate_trees()` and pruning run; saving and loading gives equal predictions;
+  - only one of the two arguments, or `mtry = 0` without them: an error naming them; a feature number outside 0, ..., p - 1: error matching `"split_candidates_script"`;
+  - results are equal with 1 and 4 cores.
+- [ ] **Step 2:** `TEST hooks-shapes`. Expected: FAIL, unused argument.
+- [ ] **Step 3:** Implement. Default costs of custom candidates are computed directly from the rows of each side. Without them, forests keep `locate`.
+- [ ] **Step 4:** `TEST .`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: custom split shapes`.
+
+### Task 9: Rounds of trees
+
+**Files:** Modify `YARF.h`, `yarf_forest.{h,cpp}`, `yarf_builder.cpp`, `rcpp_yarf.cpp`, `YARF_node_info.R`, R plumbing. Test: `test-hooks-rounds.R`.
+
+**Interfaces:**
+- Produces: `Hooks::prepare_tree = void (*)(Tree&, Forest&, std::string&)`; `Tree::y` (`std::vector<double>`, empty: the training responses),
+  `Tree::is_a_regression` (starts as that of the data), `VectorXd Forest::fitted(int t, int k = 0) const`; `Settings::trees_per_round`; `cpp_forest_is_oob(forest, t)`.
+- `node_ys()`, `other_ys()`, default costs and predictions read the tree's `y`. The out-of-bag cost reads the training `y`.
+
+One thread calls `prepareTree` for all trees of a round, in order, after the round before is complete and its `fitted` values are computed.
+The others wait on a condition variable that `stop_` and errors also wake. Afterwards indices are checked as in the constructor, and
+`is_oob` is computed again. `yarf_mod$bootstrap_indices` stays what the user gave; R code that needs out-of-bag rows asks `cpp_forest_is_oob`.
+
+- [ ] **Step 1: Write the failing tests**
+  - boosting: `tree.y` is `y` minus 0.1 times the sum of `fitted(s)` over the trees before, and the aggregation is 0.1 times the sum. With all rows in every tree,
+    one feature and 30 trees, predictions equal a loop in R over `fit(X, residuals, num_trees = 1)` (`expect_equal`), and the training error falls each round;
+  - 1 and 4 cores: identical trees with `trees_per_round` 1 and 5;
+  - with `trees_per_round = 5`, `prepareTree` throws if a tree of its own round is `completed`: no error;
+  - `prepareTree` setting `bootstrap_indices` to the first 50 rows: `prediction_nodes()` and `y_oob` treat rows 51, ..., n as out of bag; setting row -1: an error;
+  - `prepareTree` setting `weights`, `trees_per_round = num_trees`: equals `weights =` the same numbers;
+  - saving and loading keeps `node_ys()` of the changed responses (through `print_at_leaf_script`);
+  - `YARF_stop()` in the middle of a round, 4 cores, 100,000 trees: `building` becomes `FALSE` within 5 seconds and `predict()` works;
+    an error thrown in `prepareTree` reaches R;
+  - `trees_per_round` without `prepare_tree_script`: an error naming both.
+- [ ] **Step 2:** `TEST hooks-rounds`. Expected: FAIL, unused argument.
+- [ ] **Step 3:** Implement.
+- [ ] **Step 4:** `TEST .`. Expected: all pass.
+- [ ] **Step 5:** Commit: `feat: prepare_tree_script for trees that depend on earlier ones`.
+
+### Task 10: Together, speed and documentation
+
+**Files:** Modify `YARF_custom_functions.R` (roxygen), `YARF/vignettes/getting-started.Rmd`, `YARF/NEWS.md`, `ROADMAP.md`, `YARF/README.md`; regenerate `man/`. Test: `test-hooks-together.R`.
+
+- [ ] **Step 1: Write the tests**
+  - a small generalized random forest: honest `other_indices`, `weights`, `chooseSplit` with a minimum of other rows, and an aggregation solving a
+    weighted regression with `query.other_weights()`. It equals the same calculation in R from `cpp_node_other_indices`;
+  - boosting with custom splits, `max_leaves` and `convergence_script` runs and is saved and loaded with equal predictions;
+  - for each new hook, a script that throws `"boom"` gives an R error with the argument's name and `boom`, with 4 cores.
+- [ ] **Step 2:** `TEST .`. Fix what fails. Expected: all pass.
+- [ ] **Step 3:** Time 500 default trees on `MASS::Boston` and 20 trees with n = 5,000, p = 10, one core, 10 runs each, on the commit before Task 1 and now.
+  Expected: medians within 3%. Report both numbers.
+- [ ] **Step 4:** Document: all signatures, members and `Query` in `?YARF_custom_functions`; examples of honest leaves, linear leaves, oblique splits and
+  boosting in the vignette; the bug fixes and features in `NEWS.md` under 3.0.0. In `ROADMAP.md`, replace the "Now" column by the argument that does it.
+  Run `Rscript -e 'roxygen2::roxygenise("YARF")'`.
+- [ ] **Step 5:** `R CMD build YARF && R CMD check --no-manual YARF_3.0.0.tar.gz` in `$TMPDIR`. Expected: no errors or warnings that were not there before Task 1.
+- [ ] **Step 6:** Commit: `docs: the new custom functions`.

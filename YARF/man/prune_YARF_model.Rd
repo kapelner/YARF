@@ -10,11 +10,11 @@ prune_YARF_model(yarf_mod, prune_if_script, trees_to_prune = NULL)
 \arguments{
 \item{yarf_mod}{The YARF model whose trees are to be pruned.}
 
-\item{prune_if_script}{A custom javascript function (see below) which determines the pruning of 
+\item{prune_if_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) (see below) which determines the pruning of 
                             a node (i.e. deletes the node's children and sets the node to a leaf and 
                             then sets a y_hat using the assign function).
 
-                            function pruneIf(node)\{ //node is of type YARF.YARFNode
+                            bool pruneIf(Node& node)\{
 
                                 ...
                                 

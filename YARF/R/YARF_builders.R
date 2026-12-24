@@ -38,37 +38,37 @@
 #' 											the out-of-box RF default which is floor(p / 3) for regression and floor(sqrt(p)) for
 #' 											classification. If you want to use all possible features, set this parameter to "all".
 #' 											If you want a custom function, leave this NULL and see next parameter. 
-#' @param mtry_script						A custom javascript function which selects the variables to be greedily searched (see below)
+#' @param mtry_script						A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the variables to be greedily searched (see below)
 #' 											The default is \code{NULL} which employs the \code{mtry} argument. If you specify your function
 #' 											please randomize the order of the returned attributes to arbitrate ties.
 #' 
-#' 											  function tryVars(node)\{ //node is of type YARF.YARFNode
+#' 											  std::vector<int> tryVars(Node& node)\{
 #' 
 #' 											    ...
 #' 
-#' 											    return int_array //a subset of 0,...,p-1, indices indicating the variables to perform the exhaustive search on
+#' 											    return a vector of ints //a subset of 0,...,p-1, indices indicating the variables to perform the exhaustive search on
 #' 
 #' 											  \}
 #' 
-#' @param split_vals_script					A custom javascript function which selects the split values to be greedily searched in feature j.
+#' @param split_vals_script					A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the split values to be greedily searched in feature j.
 #' 											The default is \code{NULL} which employs the midpoints of all sorted values.
 #' 
-#' 											  function tryVals(node, j)\{ //node is of type YARF.YARFNode and j is the feature number in 0,...,p-1
+#' 											  std::vector<double> tryVals(Node& node, int j)\{ //j is the feature number in 0,...,p-1
 #' 
 #' 											    ...
 #' 
-#' 											    return double_array //a vector of split vals to greedily assess
+#' 											    return a vector of doubles //a vector of split vals to greedily assess
 #' 
 #' 											  \}
 #' 
 #' @param nodesize							The minimum number of observations in a node. YARF will stop splitting at this point.
 #' 											If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification 
 #' 											will be used.
-#' @param make_node_to_leaf_script			A custom javascript function to be used to calculate nodesize (see below).
+#' @param make_node_to_leaf_script			A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) to be used to calculate nodesize (see below).
 #' 											The default is \code{NULL} where nodesize will be calculated as a static constant (see the 
 #' 											\code{nodesize} argument).
 #' 
-#' 											  function makeNodeIntoLeaf(node)\{ //node is of type YARF.YARFNode
+#' 											  bool makeNodeIntoLeaf(Node& node)\{
 #' 
 #' 											    ...
 #' 
@@ -76,13 +76,13 @@
 #' 
 #' 											  \}
 #' 			
-#' @param cost_single_node_calc_script		A custom cost calculation for a potential node (when considering a split) in Javascript (see below). 
+#' @param cost_single_node_calc_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the cost of a potential node (when considering a split, see below). 
 #' 											The default is \code{NULL} which means the out-of-the-box default of sum of squared error relative
-#' 											to the sample average (if regression) and sum of entropy (if classification). You may find it 
-#' 											convenient to also made a node assignment here. If so, make sure you specify the node assignment
-#' 											function as a blank function (not \code{NULL}).
+#' 											to the sample average (if regression) and the Gini impurity (if classification). You may find it 
+#' 											convenient to also make the node assignment here, by setting \code{node.y_pred}. If so, let the node assignment
+#' 											function return that value: \code{double assignYhatToNode(Node& node) \{ return node.y_pred; \}}.
 #' 
-#' 											  function nodeCost(node)\{ //node is of type YARF.YARFNode
+#' 											  double nodeCost(Node& node)\{
 #' 
 #' 											    ...
 #' 
@@ -90,12 +90,13 @@
 #' 
 #' 											  \}
 #' 
-#' @param cost_both_children_calc_script	A custom cost calculation in Javascript for an entire split considering both the putative left and right children
+#' @param cost_both_children_calc_script	A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the cost of an entire split considering both the putative left and right children
 #' 											nodes (see below). The default is \code{NULL} which means the out-of-the-box default for Random Forests which is
-#' 											sum of left and right nodes' costs for regression and average of left and right nodes' cost (relative
-#' 											to the number of observations in each node).
+#' 											sum of left and right nodes' costs for regression and average of left and right nodes' cost (weighted by
+#' 											the number of observations in each node) for classification. So a custom \code{cost_single_node_calc_script}
+#' 											for regression should return a total over the observations of the node, not a mean.
 #' 
-#' 											  function totalChildrenCost(leftNode, rightNode)\{ //both nodes are of type YARF.YARFNode
+#' 											  double totalChildrenCost(Node& leftNode, Node& rightNode)\{
 #' 
 #' 											    ...
 #' 
@@ -104,11 +105,11 @@
 #' 											  \}
 #' 
 #' 
-#' @param node_assign_script				A custom node assignment function in Javascript (see below). This function is run after RF greedily finds the 
+#' @param node_assign_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of a node (see below). This function is run after RF greedily finds the 
 #' 											"lowest cost" split. The default is \code{NULL} corresponding to the sample average of the node responses 
 #' 											in regression or the modal class during classification. 
 #' 
-#' 											  function assignYhatToNode(node)\{ //node is of type YARF.YARFNode
+#' 											  double assignYhatToNode(Node& node)\{
 #' 
 #' 											    ...
 #' 
@@ -116,18 +117,18 @@
 #' 
 #' 											  \}
 #' 
-#' @param after_node_birth_function_script	A custom function in Javascript which is executed after a node is given birth to. The default is 
+#' @param after_node_birth_function_script	A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which is executed after a node is given birth to. The default is 
 #' 											\code{NULL} which implies nothing special is done, the Random Forest default. This is particularly
-#' 											useful to record extra information in the node (e.g. by writing a hash to the \code{other_info} 
-#' 											field in the node).
+#' 											useful to record extra information in the node (e.g.
+#' 											\code{node.other_info["name"] = \{1.5, 2\};}).
 #' 
-#' 											  function nodeAfterNodeBirth(node)\{ //node is of type YARF.YARFNode
+#' 											  void nodeAfterNodeBirth(Node& node)\{
 #' 
 #' 											    ...
 #' 
 #' 											  \}
 #' 
-#' @param shared_scripts					Custom Javascript code that are always in scope when running all your custom methods. 
+#' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
 #' 											default is \code{TRUE}.	
@@ -145,7 +146,8 @@
 #' @param serialize 						Should the YARF model be saved? The default is \code{FALSE} as this is costly in processing
 #' 											time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 #' 											we will automatically serialize after other operations that add data (such as the OOB evaluation).
-#' @param seed								Set a random seed for reproducibility. 
+#' @param seed								Set a random seed for reproducibility. Every tree gets random numbers of its own from it. The default bootstrap samples
+#' 											are drawn by R, so call \code{set.seed()} too, or give \code{bootstrap_indices}.
 #' @param wait								Should we hang R to wait for the YARF model to complete? The default is \code{TRUE}.
 #' @param calculate_oob_error				Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
 #' 											\code{wait} becomes \code{FALSE}.
@@ -172,12 +174,12 @@
 #' 											it is \code{NULL}, then the cost will be 1-R^2 for regression models and misclassification error for classification 
 #' 											models.
 #' 
-#' 											If non-null, an optional custom Javascript function which calculates the cost of a prediction given the true
+#' 											If non-null, an optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
 #' 											value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
 #' 											is recommended to share code between them by writing a function included in the \code{shared_scripts} argument  
 #' 											which can be referenced when calculating OOB results.
 #' 
-#' 											  function oobCost(y_hat, y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
+#' 											  double oobCost(double y_hat, double y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
 #' 
 #' 											    ...
 #' 
@@ -193,10 +195,10 @@
 #' 											specified, this should also be specified as 0.1 may not be appropriate for a custom oob cost function.
 #' 
 #' @param verbose 							Should we print out messages verbosely during construction? Default is \code{FALSE}.
-#' @param debug_log							Should we print out messages from Java? Default is \code{FALSE}.
+#' @param debug_log							Should we print out debug messages? Ignored since version 2.0: there is no log any more.
 #' 
 #' @return									A list that (a) reiterates all ob the above arguments passed in and (b) \code{pred_type} is the 
-#' 											guess as to modeling type: regression or classification (c) \code{java_YARF} is the Java object
+#' 											guess as to modeling type: regression or classification (c) \code{forest} holds the C++ forest
 #' 											(d) \code{y_levels} is the unique values of the response variable (e) \code{model_matrix_training_data}
 #' 											is the data matrix with factor variables converted to dummies that is fed into YARF as the X variables
 #' 											(f) \code{training_data_features} is the names of the features (g) \code{predictors_which_are_factors}
@@ -231,7 +233,7 @@ YARF = function(
 		use_missing_data = TRUE,
 		replace_missing_data_with_x_j_bar = FALSE,
 		no_missing_data_split_rule = "RANDOM",
-		#other arguments for Java
+		#other arguments
 		serialize = FALSE,
 		seed = NULL,
 		wait = TRUE,
@@ -254,19 +256,12 @@ YARF = function(
 	#mtry assert handled later
 	assertCount(nodesize, positive = TRUE, null.ok = TRUE)
 	assertCharacter(mtry_script, null.ok = TRUE)
-	assertStringContains(mtry_script, "function tryVars(node){")
 	assertCharacter(split_vals_script, null.ok = TRUE)
-	assertStringContains(split_vals_script, "function tryVars(node, j){")
 	assertCharacter(make_node_to_leaf_script, null.ok = TRUE)
-	assertStringContains(make_node_to_leaf_script, "function makeNodeIntoLeaf(node){")
 	assertCharacter(cost_single_node_calc_script, null.ok = TRUE)
-	assertStringContains(cost_single_node_calc_script, "function nodeCost(node){")
 	assertCharacter(cost_both_children_calc_script, null.ok = TRUE)
-	assertStringContains(cost_both_children_calc_script, "function totalChildrenCost(leftNode, rightNode){")
 	assertCharacter(node_assign_script, null.ok = TRUE)
-	assertStringContains(node_assign_script, "function assignYhatToNode(node){")
 	assertCharacter(after_node_birth_function_script, null.ok = TRUE)
-	assertStringContains(after_node_birth_function_script, "function nodeAfterNodeBirth(node){")
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
@@ -277,7 +272,6 @@ YARF = function(
 	assertLogical(calculate_oob_error)
 	assertLogical(fit_until_convergence)
 	assertCharacter(oob_cost_calculation_script, null.ok = TRUE)
-	assertStringContains(oob_cost_calculation_script, "function oobCost(y_hat, y){")
 	assertNumeric(tolerance, lower = .Machine$double.xmin)
 	assertLogical(verbose)
 	assertLogical(debug_log)
@@ -302,52 +296,20 @@ YARF = function(
 		stop("The 'num_trees' argument is not a positive integer.")
 	}
 	
-	if (!is.null(mtry_script)){
-		if (class(mtry_script) != "character"){
-			stop("'mtry_script' must be a character string of Javascript code")
-		}
-	}
-	
-	if (!is.null(make_node_to_leaf_script)){
-		if (class(make_node_to_leaf_script) != "character"){
-			stop("'make_node_to_leaf_script' must be a character string of Javascript code")
-		}
-	}
-	
-	if (!is.null(cost_single_node_calc_script)){
-		if (class(cost_single_node_calc_script) != "character"){
-			stop("'cost_single_node_calc_script' must be a character string of Javascript code")
-		}
-	}
-		
-	if (!is.null(cost_both_children_calc_script)){
-		if (class(cost_both_children_calc_script) != "character"){
-			stop("'cost_both_children_calc_script' must be a character string of Javascript code")
-		}
-	}
-	
-	if (!is.null(node_assign_script)){
-		if (class(node_assign_script) != "character"){
-			stop("'node_assign_script' must be a character string of Javascript code")
-		}
-	}
-	
-	if (!is.null(after_node_birth_function_script)){
-		if (class(after_node_birth_function_script) != "character"){
-			stop("'after_node_birth_function_script' must be a character string of Javascript code")
-		}
-	}
-	
-	if (!is.null(shared_scripts)){
-		if (class(shared_scripts) != "character"){
-			stop("'shared_scripts' must be a character string of Javascript code")
-		}
-	}	
-	
-	if (!is.null(oob_cost_calculation_script)){
-		if (class(oob_cost_calculation_script) != "character"){
-			stop("'oob_cost_calculation_script' must be a character string of Javascript code")
-		}
+	#all custom functions: code or files with code become code
+	shared_scripts = read_custom_function(shared_scripts, "shared_scripts")
+	custom_functions = read_custom_functions(list(
+		mtry = mtry_script,
+		split_vals = split_vals_script,
+		make_node_to_leaf = make_node_to_leaf_script,
+		cost_single_node = cost_single_node_calc_script,
+		cost_both_children = cost_both_children_calc_script,
+		node_assign = node_assign_script,
+		after_node_birth = after_node_birth_function_script,
+		oob_cost = oob_cost_calculation_script
+	))
+	if (debug_log){
+		warning("'debug_log' is ignored since YARF 2.0.")
 	}
 	
 	if (verbose){
@@ -408,9 +370,6 @@ YARF = function(
 	
 	#convenient to keep around
 	n = nrow(X)
-	if (!is.null(other_indices)){
-		assertSubset(other_indices, 1 : n)
-	}
 	if (!is.null(nodesize)){
 		assertTRUE(nodesize < n)
 	}
@@ -486,20 +445,6 @@ YARF = function(
 		}
 	}
 
-	#we are about to construct a YARF Java object. First, let R garbage collect
-	#to clean up previous YARF objects that are no longer in use. This is important
-	#because R's garbage collection system does not "see" the size of Java objects. Thus,
-	#you are at risk of running out of memory without this invocation. 
-	gc() #Delete at your own risk!	
-	
-	#init the java object
-	java_YARF = .jnew("YARF.YARF")
-	
-	if (!is.null(seed)){
-		#set the seed in Java
-		.jcall(java_YARF, "V", "setSeed", as.integer(seed))
-	}
-
 	#now take care of classification or regression
 	y_levels = levels(y)
 	num_y_levels = length(y_levels)
@@ -517,7 +462,7 @@ YARF = function(
 		stop("Your response must be either numeric or a factor.\n")
 	}
 	
-	#java expects doubles - this casts factors to numbers
+	#the engine expects doubles - this casts factors to numbers
 	y = as.numeric(y)
 	
 	#if no column names, make up names
@@ -572,131 +517,21 @@ YARF = function(
 		cat("YARF after data preprocessed...", ncol(model_matrix_training_data), "total features...\n")
 	}
 
-	#now set whether we want the program to log to a file
-	if (debug_log){
-		cat("warning: printing out the log file will slow down the runtime significantly.\n")
-		.jcall(java_YARF, "V", "writeStdOutToLogFile")
-	}
-
-
-	
-	#build YARF to spec with what the user wants
-	.jcall(java_YARF, "V", "setNumTrees", as.integer(num_trees))
-	.jcall(java_YARF, "V", "setVerbose", verbose)
-	.jcall(java_YARF, "V", "setPredType", pred_type)
-	.jcall(java_YARF, "V", "setNoMissingSplitRule", no_missing_data_split_rule)
-	
-	#now load data and/or scripts
-	if (!is.null(mtry)){
+	#the settings of the trees
+	if (is.null(mtry)){ #use Breiman's default
+		mtry_used = max(1, floor(ifelse(pred_type == "regression", p / 3, sqrt(p))))
+	} else {
 		if (mtry == "all"){
 			mtry = p
 		}
 		assertCount(mtry, positive = TRUE)
 		assertTRUE(mtry <= p)
-		.jcall(java_YARF, "V", "setMTry", as.integer(mtry))
-	} else { #use Breiman's default
-		.jcall(java_YARF, "V", "setMTry", as.integer(
-			max(1, floor(
-				ifelse(pred_type == "regression", p / 3, sqrt(p))
-			))
-		))
+		mtry_used = mtry
 	}
-	if (!is.null(mtry_script)) {
-		.jcall(java_YARF, "V", "setMtry_function_str", mtry_script)
-	}
-	
-	
-	if (!is.null(nodesize)){
-		.jcall(java_YARF, "V", "setNodesize", as.integer(nodesize))
-	} else { #Breiman defaults...
-		.jcall(java_YARF, "V", "setNodesize", as.integer(ifelse(pred_type == "regression", 5, 1)))
-	}
-	if (!is.null(make_node_to_leaf_script)) {
-		.jcall(java_YARF, "V", "setMake_node_into_leaf_function_str", make_node_to_leaf_script)
-	}
-	
-	if (!is.null(split_vals_script)){
-		.jcall(java_YARF, "V", "setSplit_values_function_str", split_vals_script)
-	}
-	
-	if (!is.null(cost_single_node_calc_script)){
-		.jcall(java_YARF, "V", "setCost_single_node_calc_function_str", cost_single_node_calc_script)
-	}
-	
-	if (!is.null(node_assign_script)){
-		.jcall(java_YARF, "V", "setNode_assignment_function_str", node_assign_script)
-	}
-	
-	if (!is.null(cost_both_children_calc_script)){
-		.jcall(java_YARF, "V", "setCost_both_children_calc_function_str", cost_both_children_calc_script)
-	}
-	
-	if (!is.null(after_node_birth_function_script)){
-		.jcall(java_YARF, "V", "setAfter_node_birth_function_str", after_node_birth_function_script)
-	}
-	
-	if (!is.null(shared_scripts)){
-		.jcall(java_YARF, "V", "setShared_scripts_str", shared_scripts)
-	}
-	
-	if (!is.null(oob_cost_calculation_script)){
-		.jcall(java_YARF, "V", "setOob_cost_calculation_str", oob_cost_calculation_script)
-	}
-	
-	#now load the training data into YARF
-	for (i in 1 : n){
-		row_as_char = as.character(model_matrix_training_data[i, ]) #unfortunately I couldn't get the data setting in Java to work without casting. At least it's only a one time O(np) cost!
-		row_as_char = replace(row_as_char, is.na(row_as_char), "NA") #this seems to be necessary for some R-rJava-linux distro-Java combinations
-		.jcall(java_YARF, "V", "addTrainingDataRow", row_as_char)
-	}
-	.jcall(java_YARF, "V", "addTrainingDataResponse", y)
-
-	# for (col in predictor_columns_with_missingness) {
-	# 	.jcall(java_YARF, "V", "addMissingnessDummy", as.integer(col), M[[as.character(col)]])
-	# }
-
-	.jcall(java_YARF, "V", "finalizeTrainingData")
-	.jcall(java_YARF, "V", "setTrainingDataNames", colnames(model_matrix_training_data))
-	
-	if (!is.null(Xother)){
-		.jcall(java_YARF, "V", "setOtherDataNames", .jarray(as.character(colnames(Xother))))
-		#now load the "other" data into YARF
-		for (i in 1 : n){
-			row_as_char = as.character(Xother[i, ])
-			row_as_char = replace(row_as_char, is.na(row_as_char), "NA") #this seems to be necessary for some R-rJava-linux distro-Java combinations
-			.jcall(java_YARF, "V", "addOtherDataRow", .jarray(row_as_char))
-		}
-	}
-	
-	#now load the bootstrap indices into YARF
-	for (t in 1 : num_trees){
-		.jcall(java_YARF, "V", "addBootstrapIndices", as.integer(bootstrap_indices[[t]] - 1), as.integer(t - 1)) ##Java is minus 1 from R's indexing on all fronts
-	}
-	#and the "other" indices if specified
-	if (!is.null(other_indices)){
-		for (t in 1 : num_trees){
-			.jcall(java_YARF, "V", "addOtherIndices", as.integer(other_indices[[t]] - 1), as.integer(t - 1)) ##Java is minus 1 from R's indexing on all fronts
-		}
-	}
-
-	
-	
-	#do we want to do the YARF model building asynchronously?
-	.jcall(java_YARF, "V", "setWait", wait)
-	if (fit_until_convergence){
-		.jcall(java_YARF, "V", "stopAtConvergence")
-		.jcall(java_YARF, "V", "setTolerance", as.numeric(tolerance))
-	}
-	
-	#build the YARF model and let the user know what type of model this is
-	if (verbose){
-		cat("Beginning YARF", pred_type, "model construction...")
-	}
-	#load the number of cores the user set (default is declared in zzz.R)
-	num_cores = get("YARF_NUM_CORES", YARF_globals)
-	.jcall(java_YARF, "V", "Build", as.integer(num_cores)) #Finally get it built
-	if (verbose){
-		cat("done.\n")
+	if (is.null(nodesize)){ #Breiman defaults...
+		nodesize_used = ifelse(pred_type == "regression", 5, 1)
+	} else {
+		nodesize_used = nodesize
 	}
 	
 	yarf_mod = list(
@@ -709,11 +544,13 @@ YARF = function(
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
-		mtry_script = mtry_script,
-		make_node_to_leaf_script = make_node_to_leaf_script,
-		cost_single_node_calc_script = cost_single_node_calc_script,
-		node_assign_script = node_assign_script,
-		after_node_birth_function_script = after_node_birth_function_script,
+		mtry_script = custom_functions$mtry,
+		split_vals_script = custom_functions$split_vals,
+		make_node_to_leaf_script = custom_functions$make_node_to_leaf,
+		cost_single_node_calc_script = custom_functions$cost_single_node,
+		cost_both_children_calc_script = custom_functions$cost_both_children,
+		node_assign_script = custom_functions$node_assign,
+		after_node_birth_function_script = custom_functions$after_node_birth,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
@@ -725,7 +562,6 @@ YARF = function(
 		debug_log = debug_log,
 		pred_type = pred_type,
 		t0 = t0,
-		java_YARF = java_YARF,
 		y_levels = y_levels,	
 		num_y_levels = num_y_levels,
 		n = n,
@@ -735,23 +571,47 @@ YARF = function(
 		predictors_which_are_factors = predictors_which_are_factors,
 		validation_test_indices = sample(1 : n),
 		fit_until_convergence = fit_until_convergence,
-		oob_cost_calculation_script = oob_cost_calculation_script,
+		oob_cost_calculation_script = custom_functions$oob_cost,
 		tolerance = tolerance
 	)
+	
+	#the C++ forest is in an environment, so that all copies of the model in R share it
+	forest = new.env(parent = emptyenv())
+	forest$scripts = custom_functions
+	#without a seed, R's random numbers decide, so that set.seed() makes models reproducible
+	model_seed = if (is.null(seed)) floor(runif(1, 0, 2^31)) else as.integer(seed)
+	forest$settings = list(
+		mtry = as.integer(mtry_used),
+		nodesize = as.integer(nodesize_used),
+		tree_seeds = cpp_tree_seeds(model_seed, num_trees), #every tree has random numbers of its own
+		seed = model_seed
+	)
+	yarf_mod$forest = forest
+	#use R's S3 object orientation for convenience
+	class(yarf_mod) = "YARF"
+	forest$pointer = new_forest_pointer(yarf_mod)
+	
+	#build the YARF model and let the user know what type of model this is
+	if (verbose){
+		cat("Beginning YARF", pred_type, "model construction...")
+	}
+	#do we want to do the YARF model building asynchronously?
+	#load the number of cores the user set (default is declared in zzz.R)
+	cpp_forest_build(forest$pointer, as.integer(get("YARF_NUM_CORES", YARF_globals)), wait) #Finally get it built
+	if (verbose){
+		cat("done.\n")
+	}
 	
 	#Let's serialize the object if the user wishes
 	if (serialize){
 		YARF_serialize(yarf_mod)
 	}
 	
-	#use R's S3 object orientation for convenience
-	class(yarf_mod) = "YARF"
-	
 	if (calculate_oob_error && wait){
 		if (verbose){
 			cat("Calculating OOB error...")
 		}		
-		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = oob_cost_calculation_script)
+		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
 		if (verbose){
 			cat("done.\n")
 		}
@@ -790,7 +650,7 @@ YARF_serialize = function(yarf_mod){
 	assertClass(yarf_mod, "YARF")
 	
 	cat("serializing so that the YARF model could potentially be saved and transported to future R sessions...")
-	.jcache(yarf_mod$java_YARF)
+	yarf_mod$forest$bytes = cpp_forest_serialize(forest_pointer(yarf_mod))
 	cat("done\n")	
 }
 
