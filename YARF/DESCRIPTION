@@ -11,11 +11,11 @@ Authors@R: c(
     )
 Description: A customizable, asynchronous, and parallelized random forest
     implementation in C++. Supports user-defined splitting and aggregation
-    behavior, written in C++ and compiled on the fly, missingness incorporated in attributes, and random-forest-based imputation.
+    behavior, written in C++ and compiled on the fly, and missingness incorporated in attributes.
 X-schema.org-keywords: random-forest, decision-trees, ensemble-learning,
     machine-learning, statistical-learning, supervised-learning,
     classification, regression, variable-importance, interaction-detection,
-    proximity-analysis, out-of-bag, missing-data, missing-data-imputation,
+    proximity-analysis, out-of-bag, missing-data,
     custom-split-rules, asynchronous-computing, parallel-computing, Rcpp,
     r-package
 License: GPL-3

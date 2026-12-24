@@ -27,6 +27,7 @@ constant nodes below. Only then were the random numbers and the regression split
   `node$cost` instead of `node$cost()`. See `?prediction_nodes`.
 * `illustrate_trees()` draws with R's graphics, places leaves evenly, and writes "png" and "jpg" but no "gif" files.
 * `debug_log` is ignored, with a warning.
+* `YARFMissForest()` is gone. The trees handle missing values themselves, so it is not needed to fit or predict. To fill in a data set, use the package missForest.
 
 ## New features
 

@@ -9,7 +9,7 @@ home:
   description: >
     A customizable, asynchronous, and parallelized random forest implementation
     for R with user-defined C++ splitting and aggregation rules,
-    missingness incorporated in attributes, imputation, variable importance,
+    missingness incorporated in attributes, variable importance,
     interaction analysis, and tree inspection.
 
 navbar:
@@ -33,7 +33,6 @@ reference:
   - YARF
   - YARFBAG
   - YARFCART
-  - YARFMissForest
   - YARFROC
   - YARF_custom_functions
 

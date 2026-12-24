@@ -107,14 +107,6 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 	y_hats
 }
 
-#see http://stackoverflow.com/questions/2547402/is-there-a-built-in-function-for-finding-the-mode
-sample_mode = function(arr) {
-	ux = unique(arr)
-	ux[which.max(tabulate(match(arr, ux)))]
-}
-
-
-
 #' Sets the Tree Aggregation Method
 #' 
 #' This function sets custom code to be run when the Forest is making a decision from its many trees. This function should be run

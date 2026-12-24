@@ -20,7 +20,6 @@ keywords:
   - random forest
   - machine learning
   - missing data
-  - imputation
   - variable importance
   - parallel computing
   - R package
@@ -29,5 +28,5 @@ abstract: >
   YARF is a customizable, asynchronous, and parallelized random forest
   implementation for R. It supports user-defined C++ splitting and
   aggregation behavior, missingness incorporated in attributes,
-  random-forest-based imputation, variable importance, interaction analysis,
+  variable importance, interaction analysis,
   and tree inspection. Its forest engine is implemented in C++.

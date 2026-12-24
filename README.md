@@ -18,7 +18,6 @@ The repository contains the R package in [`YARF/`](YARF).
 - Custom split rules, costs and aggregation functions in C++, compiled on the fly
 - A fast C++ engine: no Java needed
 - Missingness incorporated in attributes (MIA)
-- Random-forest-based missing-value imputation
 - Asynchronous and parallel tree construction
 - Variable-importance, interaction, proximity, and tree-inspection tools
 

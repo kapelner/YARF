@@ -2,7 +2,7 @@
 #'
 #' A customizable, asynchronous, and parallelized random forest implementation
 #' with user-defined splitting and aggregation behavior in C++, missingness incorporated
-#' in attributes, imputation, variable importance, interaction detection, and
+#' in attributes, variable importance, interaction detection, and
 #' tree inspection.
 #'
 #' @keywords internal

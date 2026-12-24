@@ -1,6 +1,6 @@
 {
   "title": "YARF: Yet Another Random Forests Package",
-  "description": "YARF is a customizable, asynchronous, and parallelized random forest implementation for R with user-defined C++ splitting and aggregation behavior, missingness incorporated in attributes, imputation, variable importance, interaction analysis, and tree inspection. Its forest engine is implemented in C++.",
+  "description": "YARF is a customizable, asynchronous, and parallelized random forest implementation for R with user-defined C++ splitting and aggregation behavior, missingness incorporated in attributes, variable importance, interaction analysis, and tree inspection. Its forest engine is implemented in C++.",
   "license": "GPL-3.0",
   "upload_type": "software",
   "creators": [
@@ -16,7 +16,6 @@
     "random forest",
     "machine learning",
     "missing data",
-    "imputation",
     "variable importance",
     "parallel computing",
     "R package",

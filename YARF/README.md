@@ -7,8 +7,7 @@
 
 YARF—Yet Another Random Forests package—is a customizable, asynchronous, and
 parallelized random-forest implementation for R. It supports custom C++
-splitting and aggregation behavior, missingness incorporated in attributes,
-and random-forest-based imputation.
+splitting and aggregation behavior and missingness incorporated in attributes.
 
 ## Highlights
 
@@ -16,7 +15,6 @@ and random-forest-based imputation.
 - Custom split rules, costs and aggregation functions in C++, compiled on the fly
 - A fast C++ engine: no Java needed
 - Missingness incorporated in attributes (MIA)
-- Random-forest-based missing-value imputation
 - Asynchronous and parallel tree construction
 - Variable-importance, interaction, proximity, and tree-inspection tools
 

@@ -42,7 +42,7 @@ query_variable_proportions_across_trees(fit)
 ## Missing values
 
 The default `use_missing_data = TRUE` enables missingness incorporated in
-attributes. For iterative random-forest imputation, use `YARFMissForest()`.
+attributes.
 
 ```{r missing}
 X_missing = iris[, 1:4]

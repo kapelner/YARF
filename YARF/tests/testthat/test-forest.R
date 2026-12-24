@@ -162,12 +162,10 @@ test_that("predictions are the means of the trees, out of bag where asked", {
 	expect_equal(mod$y_oob, ifelse(rowSums(!in_bag) == 0, NA, rowMeans(oob, na.rm = TRUE)))
 })
 
-test_that("the bagging and tree wrappers, missForest and the tests of covariates work", {
+test_that("the bagging and tree wrappers and the tests of covariates work", {
 	expect_s3_class(quiet(YARFBAG(X_reg, y_reg, num_trees = 5, verbose = FALSE)), "YARF")
 	cart = quiet(YARFCART(X_reg, y_reg, verbose = FALSE, calculate_oob_error = FALSE))
 	expect_length(predict(cart, X_reg), n)
-	imputed = quiet(YARFMissForest(X_miss, y_reg, maxiter = 2, num_trees = 5, verbose_missForest = FALSE))
-	expect_false(anyNA(imputed$Xtrain_imp))
 	expect_type(quiet(cov_importance_test(fit(X_reg, y_reg), "a", num_permutation_samples = 2, plot = FALSE))$pval, "double")
 	expect_type(quiet(cov_importance_test(fit(X_reg, y_cls), num_permutation_samples = 2, plot = FALSE))$pval, "double")
 	mod = fit(X_reg, y_reg)
