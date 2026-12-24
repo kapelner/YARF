@@ -24,8 +24,11 @@ const std::vector<CustomFunctionSpec>& custom_function_specs() {
        "yarf::Node& left, yarf::Node& right, double& result",
        "result = %s::totalChildrenCost(left, right);"},
       {"node_assign", "node_assign_script", "assignYhatToNode",
-       "yarf::Node& node, double& result",
-       "result = %s::assignYhatToNode(node);"},
+       "yarf::Node& node, std::vector<double>& result",
+       "yarf::copy_result(%s::assignYhatToNode(node), result);"},
+      {"leaf_predict", "leaf_predict_script", "predictAtLeaf",
+       "const yarf::Node& leaf, const double* x, int p, std::vector<double>& result",
+       "const Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(x, p); yarf::copy_result(%s::predictAtLeaf(leaf, values), result);"},
       {"after_node_birth", "after_node_birth_function_script", "nodeAfterNodeBirth",
        "yarf::Node& node",
        "%s::nodeAfterNodeBirth(node);"},
@@ -42,11 +45,14 @@ const std::vector<CustomFunctionSpec>& custom_function_specs() {
        "const double* costs, int num, yarf::Forest& forest, bool& result",
        "Eigen::VectorXd oob_costs = Eigen::Map<const Eigen::VectorXd>(costs, num); result = %s::hasConverged(oob_costs, forest);"},
       {"aggregation", "aggregation_script", "aggregateYhatsIntoOneYhat",
-       "const double* y_hats, int n, yarf::Forest& forest, double& result",
-       "Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(y_hats, n); result = %s::aggregateYhatsIntoOneYhat(values, forest);"},
+       "const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees, "
+       "const yarf::Node* const* leaves, yarf::Forest& forest, std::vector<double>& result",
+       "auto f = [](auto&&... a) -> decltype(%s::aggregateYhatsIntoOneYhat(a...)) { return %s::aggregateYhatsIntoOneYhat(a...); };\n"
+       "    yarf::call_aggregation(f, y_hats, num_used, num_outputs, x, p, row, trees, leaves, forest, result);"},
       {"oob_cost", "oob_cost_calculation_script", "oobCost",
-       "double y_hat, double y, double& result",
-       "result = %s::oobCost(y_hat, y);"},
+       "const double* y_hat, int num_outputs, double y, int row, const yarf::TrainingData& data, double& result",
+       "auto f = [](auto&&... a) -> decltype(%s::oobCost(a...)) { return %s::oobCost(a...); };\n"
+       "    result = yarf::call_oob_cost(f, y_hat, num_outputs, y, row, data);"},
       {"prune_if", "prune_if_script", "pruneIf",
        "yarf::Node& node, bool& result",
        "result = %s::pruneIf(node);"},
@@ -189,7 +195,8 @@ std::string custom_functions_source(const std::vector<CustomScript>& scripts, co
   }
   return source +
          "using Eigen::MatrixXd; using Eigen::VectorXd;\n"
-         "using yarf::Candidate; using yarf::Candidates; using yarf::CustomSplit;\n"
+         "using yarf::Candidate; using yarf::Candidates; using yarf::CustomSplit; "
+         "using yarf::Query; using yarf::TrainingData;\n"
          "using yarf::Forest; using yarf::Node; using yarf::is_missing; using yarf::median; using yarf::percentile;\n" +
          shared + code + "#line 1 \"YARF\"\n" + hooks;
 }

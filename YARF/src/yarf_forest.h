@@ -87,6 +87,17 @@ void call_hook(const char* name, void (*hook)(Params...), Args&&... args) {
   }
 }
 
+// the prediction of a leaf by the custom function
+inline void assign_custom_prediction(const Hooks& hooks, Node& leaf) {
+  std::vector<double> y_preds;
+  call_hook("node_assign_script", hooks.node_assign, leaf, y_preds);
+  if (y_preds.empty()) {
+    throw std::runtime_error("the custom function of node_assign_script returned no number");
+  }
+  leaf.y_pred = y_preds[0];
+  leaf.y_preds = std::move(y_preds);
+}
+
 // the child of a split node for a value of its split attribute
 inline bool goes_right(const Node& node, double x) {
   if (is_missing(x)) {
@@ -139,14 +150,19 @@ class ForestModel {
   Tree& tree(int t);  // throws unless t is a completed tree
   bool completed(int t) const { return forest_.trees[t]->completed.load(std::memory_order_acquire); }
 
-  // X: column-major, n_star x p
-  std::vector<double> predict(const double* X, int n_star, int num_threads, const Poll& poll);
-  std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll);
-  // n_star x num_trees, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
-  void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll);
+  // How many numbers a tree predicts for an observation: those of the first completed tree, 1 if there is none
+  int num_outputs();
+
+  // X: column-major, n_star x p. The result has a column for each number of a prediction (num_outputs of them, which an aggregation
+  // function decides); NaN where no tree predicts the row.
+  std::vector<double> predict(const double* X, int n_star, int num_threads, const Poll& poll, int* num_outputs = nullptr);
+  std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll, int* num_outputs = nullptr);
+  // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
+  void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_node_ids(const double* X, int n_star, bool only_oob, int* out, int num_threads, const Poll& poll);
-  std::vector<double> oob_costs(const std::vector<double>& y, const std::vector<double>& y_hats);
+  // The custom costs of the out-of-bag predictions y_hats (a column for each number) of these rows, or of all (nullptr). 0 where there is none.
+  std::vector<double> oob_costs(const std::vector<double>& y_hats, int num_outputs, const std::vector<int>* rows);
 
   // for every row and tree the way to the leaf and the cost of each node on it
   void proximity(const double* X, int n_star, std::vector<std::string>& paths, std::vector<std::vector<double>>& costs,
@@ -166,8 +182,14 @@ class ForestModel {
  private:
   struct FlatTree {
     std::vector<FlatNode> nodes;  // the root is first
-    std::vector<double> y_preds;  // for each node; only used at leaves
-    std::vector<int> ids;         // Node::id of each
+    std::vector<double> y_preds;  // Node::y_pred of each; only used at leaves
+    std::vector<const Node*> nodes_of;
+  };
+  // the trees that predict an observation
+  struct TreesOfRow {
+    std::vector<double> y_hats;  // num_outputs for each tree, one tree after the other
+    std::vector<int> trees;
+    std::vector<const Node*> leaves;
   };
 
   Forest forest_;
@@ -187,16 +209,18 @@ class ForestModel {
   std::atomic<bool> converged_{false};
   std::atomic<double> completion_time_ms_{0};
   std::string error_;
+  std::atomic<int> num_leaf_values_{0};  // how many numbers assignYhatToNode() gives; 0: not known yet
 
   // the out-of-bag cost after each tree
   std::atomic<bool> track_oob_costs_{false};
   mutable std::mutex oob_mutex_;
   std::vector<char> oob_seen_;                     // for each tree
-  // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sum or
+  // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sums or
   // how many there are of each class
-  std::vector<std::vector<double>> oob_y_hats_;
+  std::vector<TreesOfRow> oob_trees_;
   std::vector<int> oob_counts_;
-  std::vector<double> oob_sums_;
+  std::vector<double> oob_sums_;  // oob_num_outputs_ for each row
+  int oob_num_outputs_ = 1;
   std::vector<std::vector<int>> oob_votes_;
   std::vector<double> oob_costs_by_iteration_;
 
@@ -204,14 +228,20 @@ class ForestModel {
   void run_worker();
   void tree_completed();
   double current_oob_cost(const Hooks& hooks);
-  double oob_aggregate(int i, const Hooks& hooks, Random& rng);
+  void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);
   bool has_converged(const Hooks& hooks);
   void join();
   void flatten(int t);
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each
   void locate(int t, const double* rows, int num_rows, std::uint32_t* leaves) const;
-  double aggregate(const std::vector<double>& y_hats, const Hooks& hooks);  // unless the trees vote
-  std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll);
+  void leaves_of(int t, const double* rows, int num_rows, std::vector<const Node*>& leaves) const;
+  // what a leaf predicts for x: num_outputs numbers
+  void outputs_of(const Node& leaf, const double* x, const Hooks& hooks, int num_outputs, double* out) const;
+  // the numbers of the custom aggregation, or the mean of each number (unless the trees vote). row: of the training data, or -1
+  void aggregate(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& result);
+  std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll, int* num_outputs);
+  std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
+                                               const Poll& poll, int* num_outputs);
 };
 
 }  // namespace yarf

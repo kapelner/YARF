@@ -483,9 +483,7 @@ class TreeBuilder {
 
   void assign_prediction(Node& node) {
     if (hooks_.node_assign != nullptr) {
-      double y_pred = MISSING;
-      call_hook("node_assign_script", hooks_.node_assign, node, y_pred);
-      node.y_pred = y_pred;
+      assign_custom_prediction(hooks_, node);
       return;
     }
     const std::vector<double> ys = ys_of(node.own_indices);

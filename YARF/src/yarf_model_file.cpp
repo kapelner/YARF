@@ -110,6 +110,10 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
     out.put_text(script.code);
   }
   out.put_text(model.shared_scripts);
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(model.output_names.size()));
+  for (const std::string& name : model.output_names) {
+    out.put_text(name);
+  }
   out.put<std::uint32_t>(static_cast<std::uint32_t>(model.r_options.size()));
   for (const auto& option : model.r_options) {
     out.put_text(option.first);
@@ -185,6 +189,7 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     model.scripts.push_back(std::move(script));
   }
   model.shared_scripts = in.get_text();
+  model.output_names = get_texts(in);
   for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
     const std::string name = in.get_text();
     model.r_options[name] = in.get_text();

@@ -23,6 +23,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | other indices of each tree; none if not used | list of list of `i32` |
 | custom functions: the hook and its C++ code | list of (text, text) |
 | shared code of the custom functions | text |
+| names of the numbers of a prediction, if there are several and they have names | list of text |
 | options that only the R package needs: name and value | list of (text, text) |
 | trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |

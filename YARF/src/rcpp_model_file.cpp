@@ -29,6 +29,7 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
     file.scripts.push_back(yarf::CustomScript{hooks[i], codes.at(i)});
   }
   file.shared_scripts = Rcpp::as<std::string>(model["shared_scripts"]);
+  file.output_names = Rcpp::as<std::vector<std::string>>(model["output_names"]);
   const Rcpp::CharacterVector options = model["r_options"];
   const std::vector<std::string> names = Rcpp::as<std::vector<std::string>>(options.names());
   for (std::size_t i = 0; i < names.size(); i++) {
@@ -73,6 +74,7 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["hooks"] = yarf_r::utf8(hooks);
   result["codes"] = yarf_r::utf8(codes);
   result["shared_scripts"] = yarf_r::utf8({file.shared_scripts});
+  result["output_names"] = yarf_r::utf8(file.output_names);
   result["r_options"] = r_options;
   result["trees"] = Rcpp::RawVector(file.trees.begin(), file.trees.end());
   return result;

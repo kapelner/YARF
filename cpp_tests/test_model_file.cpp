@@ -39,6 +39,7 @@ yarf::ModelFile example_file() {
   m.bootstrap_indices = {{0, 29}, {5}};
   m.scripts = {{"oob_cost", "double oobCost(double, double);"}};
   m.shared_scripts = "int a;\n";
+  m.output_names = {"p", "q"};
   m.r_options = {{"seed", "7"}};
   m.trees = {1, 2, 3};
   return m;
@@ -78,6 +79,7 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.bootstrap_indices == m.bootstrap_indices);
   CHECK(back.scripts[0].code == m.scripts[0].code);
   CHECK(back.r_options == m.r_options);
+  CHECK(back.output_names == m.output_names);
   CHECK(back.trees == m.trees);
 }
 

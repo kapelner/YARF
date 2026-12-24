@@ -56,7 +56,10 @@ predict.YARF = function(object, new_data, ...){
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
-	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
+	y_hats = name_outputs(object, cpp_forest_predict(forest_pointer(object), new_data, num_cores))
+	if (is.matrix(y_hats)){
+		return(y_hats)
+	}
 	if (object$pred_type == "classification"){ #convert back to the native factor representation
 		y_hats = factor(y_hats, labels = object$y_levels, levels = 1 : length(object$y_levels))
 	}
@@ -101,10 +104,39 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	y_hats = cpp_forest_predict_all_trees(forest_pointer(yarf_mod), new_data, FALSE, num_cores)
 	y_hats[is.nan(y_hats)] = NA #trees that are not completed
+	if (length(dim(y_hats)) == 3){
+		return(name_outputs(yarf_mod, y_hats))
+	}
 	if (yarf_mod$pred_type == "classification"){ #convert back to the native factor representation
 		y_hats = factor(y_hats, labels = yarf_mod$y_levels, levels = 1 : length(yarf_mod$y_levels))
 	}
 	y_hats
+}
+
+##private: predictions with the names of their numbers in the last dimension. A matrix with one column becomes a vector.
+name_outputs = function(yarf_mod, y_hats){
+	check_output_names(yarf_mod)
+	dims = dim(y_hats)
+	if (length(dims) == 2 && dims[2] == 1){
+		return(as.vector(y_hats))
+	}
+	#an aggregation may give other numbers than the trees
+	if (!is.null(yarf_mod$output_names) && dims[length(dims)] == length(yarf_mod$output_names)){
+		dimnames(y_hats) = c(vector("list", length(dims) - 1), list(yarf_mod$output_names))
+	}
+	y_hats
+}
+
+##private: the number of names must be that of the numbers that a tree predicts, which is known once there is a tree
+check_output_names = function(yarf_mod){
+	if (is.null(yarf_mod$output_names)){
+		return(invisible(NULL))
+	}
+	num_outputs = cpp_forest_num_outputs(forest_pointer(yarf_mod))
+	if (!is.na(num_outputs) && (num_outputs == 1 || num_outputs != length(yarf_mod$output_names))){
+		stop("'output_names' has ", length(yarf_mod$output_names), " name(s), but the trees predict ", num_outputs, 
+			if (num_outputs == 1) " number, which needs no name." else " numbers.", call. = FALSE)
+	}
 }
 
 #' Sets the Tree Aggregation Method

@@ -16,6 +16,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -173,6 +174,7 @@ struct Node {
   bool send_missing_data_right = false;
 
   double y_pred = MISSING;     // the prediction; may be set by a custom cost function
+  std::vector<double> y_preds;  // all numbers that assignYhatToNode() returned for this leaf; y_pred is the first
   double node_cost = MISSING;  // set by YARF
   std::map<std::string, std::vector<double>> other_info;  // free for custom functions
 
@@ -382,11 +384,40 @@ class Candidates {
   }
 };
 
-// What aggregateYhatsIntoOneYhat() gets as its second argument. Skip trees that are not completed.
+// What aggregateYhatsIntoOneYhat() gets as its last argument. Skip trees that are not completed.
 struct Forest {
   TrainingData data;
   int num_trees = 0;
   std::vector<std::unique_ptr<Tree>> trees;
+};
+
+// The observation that is predicted, for aggregateYhatsIntoOneYhat()
+struct Query {
+  VectorXd x;                       // its features
+  int row = -1;                     // its row in the training data (from 0) for an out-of-bag prediction; -1: new data
+  std::vector<int> trees;           // the trees that predict it (from 0)
+  std::vector<const Node*> leaves;  // its leaf in each of them
+  int n = 0;                        // the number of rows of the training data
+
+  // The weight of each row of the training data: the mean over the trees of its share of the observations in the leaf. The average
+  // of y with these weights is the prediction of a regression forest.
+  VectorXd weights() const { return shares(false); }
+  // The same with the other observations in the leaves. The mean is over the leaves that have some; all are 0 if none has.
+  VectorXd other_weights() const { return shares(true); }
+
+ private:
+  VectorXd shares(bool other) const {
+    VectorXd sums = VectorXd::Zero(n);
+    int num_leaves = 0;
+    for (const Node* leaf : leaves) {
+      const std::vector<int> rows = other ? leaf->other_node_indices() : leaf->indices();
+      for (int row : rows) {
+        sums[row] += 1.0 / static_cast<double>(rows.size());
+      }
+      num_leaves += rows.empty() ? 0 : 1;
+    }
+    return num_leaves == 0 ? sums : VectorXd(sums / num_leaves);
+  }
 };
 
 // --- The interface between the engine and compiled custom functions (written by YARF, not by users) ---
@@ -400,14 +431,17 @@ struct Hooks {
   void (*make_node_to_leaf)(Node&, bool& result, std::string& error) = nullptr;
   void (*cost_single_node)(Node&, double& result, std::string& error) = nullptr;
   void (*cost_both_children)(Node&, Node&, double& result, std::string& error) = nullptr;
-  void (*node_assign)(Node&, double& result, std::string& error) = nullptr;
+  void (*node_assign)(Node&, std::vector<double>& result, std::string& error) = nullptr;
+  void (*leaf_predict)(const Node&, const double* x, int p, std::vector<double>& result, std::string& error) = nullptr;
   void (*after_node_birth)(Node&, std::string& error) = nullptr;
   void (*missing_direction)(Node&, int j, double split_value, int& result, std::string& error) = nullptr;
   void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
   void (*split_priority)(Node&, const Candidate&, double& result, std::string& error) = nullptr;
   void (*converged)(const double* costs, int num, Forest&, bool& result, std::string& error) = nullptr;
-  void (*aggregation)(const double* y_hats, int n, Forest&, double& result, std::string& error) = nullptr;
-  void (*oob_cost)(double y_hat, double y, double& result, std::string& error) = nullptr;
+  // y_hats: num_used x num_outputs, column-major; trees and leaves: num_used
+  void (*aggregation)(const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees,
+                      const Node* const* leaves, Forest&, std::vector<double>& result, std::string& error) = nullptr;
+  void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const TrainingData&, double& result, std::string& error) = nullptr;
   void (*prune_if)(Node&, bool& result, std::string& error) = nullptr;
   void (*prox_single_node)(Node&, double& result, std::string& error) = nullptr;
   void (*print_at_split_node)(Node&, std::string& result, std::string& error) = nullptr;
@@ -432,12 +466,65 @@ void guard(std::string& error, Function f) noexcept {
   }
 }
 
-// accepts what custom functions may return: std::vector, Eigen::VectorXd, Eigen::VectorXi, ...
-template <class T, class Container>
-void copy_result(const Container& from, std::vector<T>& to) {
-  to.resize(static_cast<std::size_t>(from.size()));
-  for (std::size_t i = 0; i < to.size(); i++) {
-    to[i] = static_cast<T>(from[i]);
+// accepts what custom functions may return: std::vector, Eigen::VectorXd, Eigen::VectorXi, ..., or a single number
+template <class T, class Result>
+void copy_result(const Result& from, std::vector<T>& to) {
+  if constexpr (std::is_arithmetic_v<Result>) {
+    to.assign(1, static_cast<T>(from));
+  } else {
+    to.resize(static_cast<std::size_t>(from.size()));
+    for (std::size_t i = 0; i < to.size(); i++) {
+      to[i] = static_cast<T>(from[i]);
+    }
+  }
+}
+
+inline void need_one_number(int num_outputs, const char* signature) {
+  if (num_outputs != 1) {
+    throw std::invalid_argument("each prediction has " + std::to_string(num_outputs) + " numbers, so the function must be " + signature);
+  }
+}
+
+// Adapters for functions with several signatures. f: the function of the user, with any arguments
+template <class F>
+void call_aggregation(F f, const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees,
+                      const Node* const* leaves, Forest& forest, std::vector<double>& result) {
+  if constexpr (std::is_invocable_v<F, MatrixXd&, Query&, Forest&>) {
+    MatrixXd values = Eigen::Map<const MatrixXd>(y_hats, num_used, num_outputs);
+    Query query;
+    query.x = Eigen::Map<const VectorXd>(x, p);
+    query.row = row;
+    query.trees.assign(trees, trees + num_used);
+    query.leaves.assign(leaves, leaves + num_used);
+    query.n = forest.data.n;
+    copy_result(f(values, query, forest), result);
+  } else if constexpr (std::is_invocable_v<F, VectorXd&, Forest&>) {
+    need_one_number(num_outputs, "aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf)");
+    VectorXd values = Eigen::Map<const VectorXd>(y_hats, num_used);
+    copy_result(f(values, forest), result);
+  } else {
+    static_assert(no_valid_signature<F>,
+                  "aggregateYhatsIntoOneYhat() must have the arguments (VectorXd& y_hats, Forest& yarf) or "
+                  "(MatrixXd& y_hats, const Query& query, Forest& yarf)");
+  }
+}
+
+template <class F>
+double call_oob_cost(F f, const double* y_hat, int num_outputs, double y, int row, const TrainingData& data) {
+  if constexpr (std::is_invocable_v<F, VectorXd&, int&, const TrainingData&>) {
+    VectorXd values = Eigen::Map<const VectorXd>(y_hat, num_outputs);
+    return f(values, row, data);
+  } else if constexpr (std::is_invocable_v<F, double&, double&>) {
+    need_one_number(num_outputs, "oobCost(const VectorXd& y_hat, double y) or oobCost(const VectorXd& y_hat, int row, const TrainingData& data)");
+    double value = y_hat[0];
+    return f(value, y);
+  } else if constexpr (std::is_invocable_v<F, VectorXd&, double&>) {
+    VectorXd values = Eigen::Map<const VectorXd>(y_hat, num_outputs);
+    return f(values, y);
+  } else {
+    static_assert(no_valid_signature<F>,
+                  "oobCost() must have the arguments (double y_hat, double y), (const VectorXd& y_hat, double y) or "
+                  "(const VectorXd& y_hat, int row, const TrainingData& data)");
   }
 }
 

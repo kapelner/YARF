@@ -51,6 +51,8 @@ summary.YARF = function(object, ...){
 				cat("  average cost:", round(object$y_oob_average_cost, 5), "\n")
 				cat("  median cost:", round(object$y_oob_median_cost, 5), "\n")
 				cat("  total cost:", round(object$y_oob_total_cost, 5), "\n")
+			} else if (is.matrix(object$y_oob)){
+				cat(": the cost of predictions with", ncol(object$y_oob), "numbers is unknown\n")
 			} else if (object$pred_type == "regression"){
 				cat(":\n")
 				cat("  R^2:", round(object$pseudo_rsq_oob, 5), "\n")

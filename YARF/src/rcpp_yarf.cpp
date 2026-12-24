@@ -116,6 +116,7 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
       YARF_SET_HOOK(cost_single_node)
       YARF_SET_HOOK(cost_both_children)
       YARF_SET_HOOK(node_assign)
+      YARF_SET_HOOK(leaf_predict)
       YARF_SET_HOOK(after_node_birth)
       YARF_SET_HOOK(missing_direction)
       YARF_SET_HOOK(choose_split)
@@ -166,11 +167,21 @@ void cpp_forest_track_oob_costs(SEXP forest, bool on) { get(forest).track_oob_co
 // [[Rcpp::export(rng = false)]]
 std::vector<double> cpp_forest_oob_costs_by_iteration(SEXP forest) { return get(forest).oob_costs_by_iteration(); }
 
+// a matrix with a column for each number of a prediction
 // [[Rcpp::export(rng = false)]]
-std::vector<double> cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+Rcpp::NumericMatrix cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
   ForestModel& model = get(forest);
   check_features(model, X);
-  return model.predict(X.begin(), X.nrow(), num_cores, poll);
+  int num_outputs = 1;
+  const std::vector<double> y_hats = model.predict(X.begin(), X.nrow(), num_cores, poll, &num_outputs);
+  return Rcpp::NumericMatrix(X.nrow(), num_outputs, y_hats.begin());
+}
+
+// how many numbers a tree predicts for an observation; NA if there is no tree yet
+// [[Rcpp::export(rng = false)]]
+int cpp_forest_num_outputs(SEXP forest) {
+  ForestModel& model = get(forest);
+  return model.progress() == 0 ? NA_INTEGER : model.num_outputs();
 }
 
 // `rows` (from 1): only these rows, or NULL. `custom_cost`: summarize the custom out-of-bag cost.
@@ -186,7 +197,7 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
   const yarf::OobSummary s =
       yarf::oob_summary(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, custom_cost, num_cores, poll);
   return Rcpp::List::create(
-      Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["y_hat"] = s.y_hat, Rcpp::_["residuals"] = s.residuals, Rcpp::_["l1"] = s.l1,
+      Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["num_outputs"] = s.num_outputs, Rcpp::_["y_hat"] = s.y_hat, Rcpp::_["residuals"] = s.residuals, Rcpp::_["l1"] = s.l1,
       Rcpp::_["l2"] = s.l2, Rcpp::_["pseudo_rsq"] = s.pseudo_rsq, Rcpp::_["rmse"] = s.rmse, Rcpp::_["mae"] = s.mae,
       Rcpp::_["costs"] = s.costs, Rcpp::_["total_cost"] = s.total_cost, Rcpp::_["average_cost"] = s.average_cost,
       Rcpp::_["median_cost"] = s.median_cost, Rcpp::_["confusion"] = s.confusion, Rcpp::_["model_errors"] = s.model_errors,
@@ -194,14 +205,18 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
 }
 
 // [[Rcpp::export(rng = false)]]
-Rcpp::NumericMatrix cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
+Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
   ForestModel& model = get(forest);
   check_features(model, X);
   if (only_oob && X.nrow() != model.n()) {
     Rcpp::stop("out-of-bag predictions are for the training data");
   }
-  Rcpp::NumericMatrix y_hats(X.nrow(), model.num_trees());
-  model.predict_all_trees(X.begin(), X.nrow(), only_oob, y_hats.begin(), num_cores, poll);
+  // observations x trees x the numbers of a prediction, if there are several
+  const int num_outputs = model.num_outputs();
+  Rcpp::NumericVector y_hats(static_cast<R_xlen_t>(X.nrow()) * model.num_trees() * num_outputs);
+  y_hats.attr("dim") = num_outputs == 1 ? Rcpp::IntegerVector::create(X.nrow(), model.num_trees())
+                                        : Rcpp::IntegerVector::create(X.nrow(), model.num_trees(), num_outputs);
+  model.predict_all_trees(X.begin(), X.nrow(), only_oob, y_hats.begin(), num_cores, poll, num_outputs);
   return y_hats;
 }
 

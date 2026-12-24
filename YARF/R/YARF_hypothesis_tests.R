@@ -150,6 +150,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		convergence_script = yarf_mod$convergence_script,
 		max_leaves = yarf_mod$max_leaves,
 		weights = yarf_mod$weights,
+		leaf_predict_script = yarf_mod$leaf_predict_script,
+		output_names = yarf_mod$output_names,
 		shared_scripts = yarf_mod$shared_scripts, 
 		use_missing_data = yarf_mod$use_missing_data,
 		replace_missing_data_with_x_j_bar = yarf_mod$replace_missing_data_with_x_j_bar,

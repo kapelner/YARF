@@ -325,7 +325,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_predict
-std::vector<double> cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores);
+Rcpp::NumericMatrix cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores);
 RcppExport SEXP _YARF_cpp_forest_predict(SEXP forestSEXP, SEXP XSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -333,6 +333,16 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     rcpp_result_gen = Rcpp::wrap(cpp_forest_predict(forest, X, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_forest_num_outputs
+int cpp_forest_num_outputs(SEXP forest);
+RcppExport SEXP _YARF_cpp_forest_num_outputs(SEXP forestSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_num_outputs(forest));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -351,7 +361,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_predict_all_trees
-Rcpp::NumericMatrix cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores);
+Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores);
 RcppExport SEXP _YARF_cpp_forest_predict_all_trees(SEXP forestSEXP, SEXP XSEXP, SEXP only_oobSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
@@ -544,6 +554,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_track_oob_costs", (DL_FUNC) &_YARF_cpp_forest_track_oob_costs, 2},
     {"_YARF_cpp_forest_oob_costs_by_iteration", (DL_FUNC) &_YARF_cpp_forest_oob_costs_by_iteration, 1},
     {"_YARF_cpp_forest_predict", (DL_FUNC) &_YARF_cpp_forest_predict, 3},
+    {"_YARF_cpp_forest_num_outputs", (DL_FUNC) &_YARF_cpp_forest_num_outputs, 1},
     {"_YARF_cpp_forest_oob_summary", (DL_FUNC) &_YARF_cpp_forest_oob_summary, 5},
     {"_YARF_cpp_forest_predict_all_trees", (DL_FUNC) &_YARF_cpp_forest_predict_all_trees, 4},
     {"_YARF_cpp_forest_node_ids", (DL_FUNC) &_YARF_cpp_forest_node_ids, 4},

@@ -113,7 +113,7 @@
 #' 
 #' 											    ...
 #' 
-#' 											    return double //assigned as this node's predicted value ("y_hat")
+#' 											    return double //assigned as this node's predicted value ("y_hat"); or several numbers: std::vector<double> or VectorXd
 #' 
 #' 											  \}
 #' 
@@ -139,6 +139,8 @@
 #' 											    return double //the prediction of the forest
 #' 
 #' 											  \}
+#' 
+#' 											It can also get the observation itself and its leaves: see \code{\link{YARF_custom_functions}}.
 #' 
 #' @param choose_split_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that chooses one of all possible splits of a node,
 #' 											also of those that do not lower the cost. The default is \code{NULL} for the split with the lowest cost, if it is lower than that of the node.
@@ -193,6 +195,19 @@
 #' 											total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
 #' 											bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.
 #' 
+#' @param leaf_predict_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of an observation in its leaf, for example from a linear model that
+#' 											\code{node_assign_script} has fitted there and kept in \code{node.other_info}. The default is \code{NULL} for the prediction of the leaf, whatever \code{x}.
+#' 
+#' 											  double predictAtLeaf(const Node& leaf, const VectorXd& x)\{ //x has the columns of model_matrix_training_data, NaN where a value is missing
+#' 
+#' 											    ...
+#' 
+#' 											    return double, or std::vector<double> or VectorXd for several numbers //the prediction of this tree for x
+#' 
+#' 											  \}
+#' 
+#' @param output_names						If the trees predict several numbers (see \code{\link{YARF_custom_functions}}): their names, for the columns of the predictions. The default is \code{NULL} for no names.
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -240,7 +255,7 @@
 #' 											models.
 #' 
 #' 											If non-null, an optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
-#' 											value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
+#' 											value of the prediction (see below; predictions with several numbers need another signature, see \code{\link{YARF_custom_functions}}). If is likely similar to \code{cost_single_node_calc_script}. It
 #' 											is recommended to share code between them by writing a function included in the \code{shared_scripts} argument  
 #' 											which can be referenced when calculating OOB results.
 #' 
@@ -293,6 +308,8 @@ YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		leaf_predict_script = NULL,
+		output_names = NULL,
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
@@ -335,6 +352,8 @@ YARF = function(
 		cost_both_children_calc_script = cost_both_children_calc_script,
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
+		leaf_predict_script = leaf_predict_script,
+		output_names = output_names,
 		choose_split_script = choose_split_script,
 		split_priority_script = split_priority_script,
 		max_leaves = max_leaves,
@@ -366,6 +385,10 @@ YARF = function(
 	cpp_forest_build(yarf_mod$forest$pointer, as.integer(get("YARF_NUM_CORES", YARF_globals)), yarf_mod$wait) #Finally get it built
 	if (verbose){
 		cat("done.\n")
+	}
+	
+	if (yarf_mod$wait){
+		check_output_names(yarf_mod)
 	}
 	
 	#Let's serialize the object if the user wishes
@@ -406,6 +429,8 @@ prepare_YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		leaf_predict_script = NULL,
+		output_names = NULL,
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
@@ -452,8 +477,10 @@ prepare_YARF = function(
 	assertCharacter(missing_direction_script, null.ok = TRUE)
 	assertCharacter(split_priority_script, null.ok = TRUE)
 	assertCharacter(convergence_script, null.ok = TRUE)
+	assertCharacter(leaf_predict_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
+	assertCharacter(output_names, any.missing = FALSE, unique = TRUE, min.len = 1, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
 	assertLogical(replace_missing_data_with_x_j_bar)
@@ -504,6 +531,7 @@ prepare_YARF = function(
 		missing_direction = missing_direction_script,
 		split_priority = split_priority_script,
 		converged = convergence_script,
+		leaf_predict = leaf_predict_script,
 		oob_cost = oob_cost_calculation_script,
 		aggregation = aggregation_script
 	))
@@ -725,6 +753,8 @@ prepare_YARF = function(
 		convergence_script = custom_functions$converged,
 		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
 		weights = weights,
+		leaf_predict_script = custom_functions$leaf_predict,
+		output_names = output_names,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

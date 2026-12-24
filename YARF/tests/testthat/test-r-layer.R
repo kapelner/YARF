@@ -16,6 +16,8 @@ test_that("results around the trees are those of commit 2ae9c1f, when they were 
 			lines = without_adapter(lines, hook)
 			lines = lines[!grepl(paste0("pointers[\"", hook, "\"]"), lines, fixed = TRUE)]
 		}
+		#functions that may have several signatures now, and so have other adapters
+		for (hook in c("node_assign", "aggregation", "oob_cost")) lines = without_adapter(lines, hook)
 		lines
 	}
 	without_adapter = function(lines, hook){

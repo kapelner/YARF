@@ -149,7 +149,9 @@ class RocSearch {
     change.bootstrap_indices =
         stratified_bootstrap(positives_, negatives_, num_positive, size - num_positive, change.tree_seeds);
     const std::unique_ptr<ForestModel> refit = model_.refit(change, num_threads_, poll_);
-    const std::vector<int> confusion = oob_summary(*refit, 2, nullptr, false, num_threads_, poll_).confusion;
+    const OobSummary summary = oob_summary(*refit, 2, nullptr, false, num_threads_, poll_);
+    oob_error(summary);  // throws if there is not one prediction for each observation
+    const std::vector<int>& confusion = summary.confusion;
     RocPoint point;
     point.x = metric(confusion, options_.x);
     point.y = metric(confusion, options_.y);

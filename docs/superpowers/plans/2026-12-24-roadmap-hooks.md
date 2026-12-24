@@ -55,6 +55,11 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
   next to the confusion matrix belong to its counts; the overall one in the corner is the weighted `misclassification_error`.
 - (Task 6) If only the other observations of a node have a missing value in a feature, their side is decided for each candidate before the choice, not once
   after it. Otherwise a script that demands other observations on both sides could get a split without them.
+- (Task 7) There is no `cpp_forest_oob_costs()`: `cpp_forest_oob_summary()` gives the costs since the R-to-C++ move, and `ForestModel::oob_costs()` takes the rows.
+- (Task 7) `output_names` name the numbers of a tree. An aggregation that returns another number of values gives a matrix without names.
+- (Task 7) `cov_importance_test()` and `YARFROC()` stop if the *forest* predicts several numbers for a row. An aggregation that makes one of several is fine.
+- (Task 7) The adapters of `node_assign`, `aggregation` and `oob_cost` changed, so `test-r-layer.R` leaves out their text too. C++ tests with such hooks have the new
+  signatures.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -332,7 +337,7 @@ void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const 
   `cpp_forest_oob_costs(forest, y, y_hats, rows)`.
 - R argument `output_names`: character, unique, length K; a wrong length is an error after the build.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
   - class probabilities from `assignYhatToNode`: `predict()` is a matrix with `output_names` as column names, rows sum to 1, and equals the mean over
     trees of leaf proportions computed in R; `dim(YARF_predict_all_trees())` is `c(n, 20, 3)`;
   - linear leaves: slope and intercept in `other_info["beta"]`, `predictAtLeaf` returns `b[0] + b[1] * x[0]`; with `num_trees = 1`, `nodesize = 40`
@@ -344,11 +349,11 @@ void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const 
     a message, and `print(mod)` works;
   - leaves returning 2 numbers in some nodes and 3 in others: error matching `"same number"`; `YARFROC()` with K > 1: error matching `"one prediction"`;
   - results are equal with 1 and 4 cores.
-- [ ] **Step 2:** `TEST hooks-leaves`. Expected: FAIL to compile `std::vector<double> assignYhatToNode`.
-- [ ] **Step 3:** Implement. `FlatTree::y_preds` gets K values per node, and an array of `Node*` replaces `ids` where leaves are needed. `locate` and the
+- [x] **Step 2:** `TEST hooks-leaves`. Expected: FAIL to compile `std::vector<double> assignYhatToNode`.
+- [x] **Step 3:** Implement. `FlatTree::y_preds` gets K values per node, and an array of `Node*` replaces `ids` where leaves are needed. `locate` and the
   default aggregation loop stay as they are for K = 1. Save K and the vectors.
-- [ ] **Step 4:** `TEST .`. Expected: all pass, old scalar scripts included.
-- [ ] **Step 5:** Commit: `feat: vector leaves, leaf_predict_script and aggregation with x`.
+- [x] **Step 4:** `TEST .`. Expected: all pass, old scalar scripts included.
+- [x] **Step 5:** Commit: `feat: vector leaves, leaf_predict_script and aggregation with x`.
 
 ### Task 8: Split shapes
 

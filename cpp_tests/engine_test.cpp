@@ -28,7 +28,10 @@ void absolute_errors(Node& node, double& result, std::string& error) {
 void always_fails(Node&, double&, std::string& error) {
   guard(error, [] { throw std::runtime_error("as expected"); });
 }
-void first_tree(const double* y_hats, int, Forest&, double& result, std::string&) { result = y_hats[0]; }
+void first_tree(const double* y_hats, int, int, const double*, int, int, const int*, const Node* const*, Forest&, std::vector<double>& result,
+                std::string&) {
+  result = {y_hats[0]};
+}
 void below_depth_2(Node& node, bool& result, std::string&) { result = node.depth >= 3; }
 
 std::unique_ptr<ForestModel> make_model(bool regression, bool until_convergence = false) {

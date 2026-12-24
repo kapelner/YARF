@@ -52,6 +52,20 @@ void sse(Node& node, double& result, std::string&) {
   result = (ys.array() - ys.mean()).square().sum();
 }
 
+void mean_and_size(Node& node, std::vector<double>& result, std::string&) { result = {node.y_mean(), static_cast<double>(node.nodeSize())}; }
+void one_or_two(Node& node, std::vector<double>& result, std::string&) { result.assign(node.nodeSize() % 2 + 1, 0); }
+void first_x(const Node& leaf, const double* x, int, std::vector<double>& result, std::string&) { result = {x[0], leaf.y_pred, 7}; }
+void by_weights(const double*, int num_used, int num_outputs, const double* x, int p, int row, const int*, const Node* const* leaves, Forest& forest,
+                std::vector<double>& result, std::string& error) {
+  guard(error, [&] {
+    Query query;
+    query.x = Eigen::Map<const VectorXd>(x, p);
+    query.leaves.assign(leaves, leaves + num_used);
+    query.n = forest.data.n;
+    result = {query.weights().dot(forest.data.y), static_cast<double>(row), static_cast<double>(num_outputs)};
+  });
+}
+
 void always_right(Node&, int, double, int& result, std::string&) { result = 1; }
 void undecided(Node&, int, double, int& result, std::string&) { result = 0; }
 
@@ -213,5 +227,46 @@ TEST_CASE("other observations go where the rules send them, and change nothing")
         }
       }
     }
+  }
+}
+
+TEST_CASE("leaves with several numbers, predictions from x and aggregations with weights") {
+  const TrainingData data = example_data(300, 3);  // more than one block of rows
+  const double* X = data.X.data();
+  const auto usual = hooked_forest(data, 10, 1, [](Hooks&) {});
+  const std::vector<double> means = usual->predict(X, 300, 1, no_poll);
+  int K = 0;
+  const auto two = hooked_forest(data, 10, 3, [](Hooks& h) { h.node_assign = &mean_and_size; });
+  const std::vector<double> y_hats = two->predict(X, 300, 2, no_poll, &K);
+  REQUIRE(K == 2);
+  CHECK(two->num_outputs() == 2);
+  std::vector<double> by_tree(300 * 10 * 2);
+  two->predict_all_trees(X, 300, false, by_tree.data(), 1, no_poll, 2);
+  const std::vector<unsigned char> bytes = two->serialize();
+  const auto back = example_forest(data, 10, 1, false);
+  back->deserialize(bytes.data(), bytes.size());
+  CHECK(back->predict(X, 300, 1, no_poll) == y_hats);
+  for (int i = 0; i < 300; i++) {
+    double sizes = 0;
+    for (int t = 0; t < 10; t++) {
+      sizes += by_tree[(10 + t) * 300 + i] / 10;
+    }
+    CHECK(y_hats[i] == Catch::Approx(means[i]));
+    CHECK(y_hats[300 + i] == Catch::Approx(sizes));
+  }
+  CHECK_THROWS_WITH(hooked_forest(data, 10, 2, [](Hooks& h) { h.node_assign = &one_or_two; }), ContainsSubstring("same number"));
+
+  const auto from_x = hooked_forest(data, 10, 1, [](Hooks& h) { h.leaf_predict = &first_x; });
+  const std::vector<double> x_hats = from_x->predict(X, 300, 2, no_poll, &K);
+  REQUIRE(K == 3);
+  const auto weighted = hooked_forest(data, 10, 1, [](Hooks& h) { h.aggregation = &by_weights; });
+  const std::vector<double> averages = weighted->predict(X, 300, 2, no_poll, &K), oob = weighted->predict_out_of_bag(1, no_poll);
+  REQUIRE(K == 3);
+  for (int i = 0; i < 300; i++) {
+    CHECK(x_hats[i] == Catch::Approx(data.X(i, 0)));
+    CHECK(x_hats[300 + i] == Catch::Approx(means[i]));
+    CHECK(averages[i] == Catch::Approx(means[i]));
+    CHECK(averages[300 + i] == -1);
+    CHECK((oob[300 + i] == i || is_missing(oob[300 + i])));
   }
 }

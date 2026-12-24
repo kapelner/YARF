@@ -22,6 +22,7 @@ struct ModelFile {
   std::vector<std::vector<int>> bootstrap_indices, other_indices;  // for each tree; other_indices may be empty
   std::vector<CustomScript> scripts;
   std::string shared_scripts;
+  std::vector<std::string> output_names;         // of the numbers of a prediction; may be empty
   std::map<std::string, std::string> r_options;  // what only the R package needs
   std::vector<unsigned char> trees;              // of ForestModel::serialize()
 };

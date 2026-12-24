@@ -109,6 +109,10 @@ cpp_forest_predict <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_predict`, forest, X, num_cores)
 }
 
+cpp_forest_num_outputs <- function(forest) {
+    .Call(`_YARF_cpp_forest_num_outputs`, forest)
+}
+
 cpp_forest_oob_summary <- function(forest, num_classes, rows, custom_cost, num_cores) {
     .Call(`_YARF_cpp_forest_oob_summary`, forest, num_classes, rows, custom_cost, num_cores)
 }

@@ -41,6 +41,9 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 	yarf_mod$num_trees_completed = cpp_forest_status(forest_pointer(yarf_mod))$num_trees_completed
 	yarf_mod$num_oob_obs_missing = oob$num_missing
 	oob = lapply(oob, function(x) replace(x, is.nan(x), NA))
+	if (oob$num_outputs > 1){
+		oob$y_hat = name_outputs(yarf_mod, matrix(oob$y_hat, ncol = oob$num_outputs))
+	}
 	
 	if (custom_cost){
 		yarf_mod$y_oob = oob$y_hat
@@ -48,6 +51,11 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 		yarf_mod$y_oob_total_cost = oob$total_cost
 		yarf_mod$y_oob_average_cost = oob$average_cost
 		yarf_mod$y_oob_median_cost = oob$median_cost
+	} else if (oob$num_outputs > 1){
+		yarf_mod$y_oob = oob$y_hat
+		yarf_mod$y_oob_costs = rep(NA_real_, nrow(oob$y_hat))
+		yarf_mod$y_oob_total_cost = yarf_mod$y_oob_average_cost = yarf_mod$y_oob_median_cost = NA_real_
+		message("The out-of-bag cost of predictions with several numbers is unknown. An 'oob_cost_calculation_script' can define it.")
 	} else if (yarf_mod$pred_type == "regression"){
 		yarf_mod$y_oob = oob$y_hat
 		yarf_mod$residuals = oob$residuals
@@ -148,6 +156,6 @@ YARF_all_oob_results_matrix = function(yarf_mod){
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	oob_matrix = cpp_forest_predict_all_trees(forest_pointer(yarf_mod), yarf_mod$model_matrix_training_data, TRUE, num_cores)
 	oob_matrix[is.nan(oob_matrix)] = NA
-	oob_matrix
+	if (length(dim(oob_matrix)) == 3) name_outputs(yarf_mod, oob_matrix) else oob_matrix
 }
 

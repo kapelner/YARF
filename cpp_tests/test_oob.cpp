@@ -9,7 +9,7 @@
 using Catch::Approx;
 
 namespace {
-void absolute_error(double y_hat, double y, double& result, std::string&) { result = std::abs(y_hat - y); }
+void absolute_error(const double* y_hat, int, double y, int, const yarf::TrainingData&, double& result, std::string&) { result = std::abs(y_hat[0] - y); }
 }  // namespace
 
 TEST_CASE("the summary of a regression leaves out rows that are never out of bag") {
