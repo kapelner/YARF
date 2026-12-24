@@ -11,7 +11,7 @@ y = X[, 1]
 yarf_mod = YARF(X, y, num_trees = 500)
 yarf_mod
 YARF_update_with_oob_results(yarf_mod)
-illustrate_trees(yarf_mod, open_file = TRUE)
+illustrate_trees(yarf_mod, max_depth = 5, open_file = TRUE) #the entire tree is too wide for an image
 
 
 #test 1a - linear model
@@ -27,12 +27,12 @@ yarf_mod
 illustrate_trees(yarf_mod, open_file = TRUE)
 
 library(randomForest)
-rf_mod = randomForest(X, y, ntree = 1, replace = FALSE)
+rf_mod = randomForest(y ~ ., data = data.frame(X, y), ntree = 1, replace = FALSE) #reprtree needs a formula
 rf_mod
 getTree(rf_mod)
 
 library(reprtree)
-reprtree:::plot.getTree(rf_mod, depth=1)
+reprtree:::plot.getTree(rf_mod, depth=2) #depth=1 stops with an error in reprtree
 ?reprtree:::plot.getTree
 
 ## split choice ##
@@ -69,7 +69,7 @@ illustrate_trees(yarf_mod, trees = c(1), max_depth = 2,
 # yarf_mod = YARF_update_with_oob_results(yarf_mod)
 
 library(randomForest)
-rf_mod = randomForest(X, y, ntree = 50)
+rf_mod = randomForest(y ~ ., data = data.frame(X, y), ntree = 50) #reprtree needs a formula
 rf_mod
 
 library(reprtree)

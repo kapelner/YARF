@@ -15,7 +15,7 @@ that lists all candidate splits serves the new hooks and weights. Forests with c
 ## Global Constraints
 
 - With no new argument set, forests are bit-identical: `test-forest.R` and both fixtures pass **unchanged**.
-- Scripts with the current 3.0.0 signatures keep working unchanged.
+- Scripts with the current 2.0.0 signatures keep working unchanged.
 - For a fixed seed, results do not depend on the number of cores (except when stopping at convergence).
 - No R API in `YARF/src` outside `rcpp_*.cpp`. No exception and no Eigen object crosses a hook: pass pointers and sizes.
 - An argument that would have no effect is an error, never silently ignored.
@@ -27,8 +27,9 @@ that lists all candidate splits serves the new hooks and weights. Forests with c
 **Running tests** (called `TEST <filter>` below). Custom functions compile against the *installed* `YARF.h`, so `load_all()` is not enough:
 
 ```bash
-mkdir -p "$TMPDIR/lib" && R CMD INSTALL --library="$TMPDIR/lib" YARF && \
-R_LIBS="$TMPDIR/lib" Rscript -e 'testthat::test_local("YARF", load_package = "installed", filter = "<filter>")'
+# LIB: a folder of this session only; $TMPDIR is shared between sessions
+mkdir -p "$LIB" && R CMD INSTALL --library="$LIB" YARF && \
+R_LIBS="$LIB" Rscript -e 'testthat::test_local("YARF", load_package = "installed", filter = "<filter>")'
 ```
 
 After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::compileAttributes("YARF")'`.
@@ -38,7 +39,9 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - `aggregation_script` also becomes an argument of `YARF()`.
 - `missingDirection` runs for each candidate only where the node has missing values in that feature; elsewhere once, for the chosen split.
 - `node.y_preds` is filled only when `node_assign_script` is given, so that default forests use no extra memory.
-- The engine line references were read before the other session finished: read its changes again before Task 1.
+- **Order (Adam, 2026-12-24):** the R-to-C++ move (branch `thin-r-layer`, plan `2026-12-24-thin-r-layer.md` there) goes first. Start Task 1 only once
+  it is merged into master. Then update this plan: the hook specs, source generation and parts of Task 1 will have moved to C++.
+- New source and header files must be added to the object dependencies that `YARF/configure` writes: a stale object crashes R.
 
 ## Review Focus
 
@@ -391,7 +394,7 @@ The others wait on a condition variable that `stop_` and errors also wake. After
 - [ ] **Step 3:** Time 500 default trees on `MASS::Boston` and 20 trees with n = 5,000, p = 10, one core, 10 runs each, on the commit before Task 1 and now.
   Expected: medians within 3%. Report both numbers.
 - [ ] **Step 4:** Document: all signatures, members and `Query` in `?YARF_custom_functions`; examples of honest leaves, linear leaves, oblique splits and
-  boosting in the vignette; the bug fixes and features in `NEWS.md` under 3.0.0. In `ROADMAP.md`, replace the "Now" column by the argument that does it.
+  boosting in the vignette; the bug fixes and features in `NEWS.md` under 2.0.0. In `ROADMAP.md`, replace the "Now" column by the argument that does it.
   Run `Rscript -e 'roxygen2::roxygenise("YARF")'`.
-- [ ] **Step 5:** `R CMD build YARF && R CMD check --no-manual YARF_3.0.0.tar.gz` in `$TMPDIR`. Expected: no errors or warnings that were not there before Task 1.
+- [ ] **Step 5:** `R CMD build YARF && R CMD check --no-manual YARF_2.0.0.tar.gz` in `$TMPDIR`. Expected: no errors or warnings that were not there before Task 1.
 - [ ] **Step 6:** Commit: `docs: the new custom functions`.

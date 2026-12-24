@@ -1,0 +1,139 @@
+# Benchmark of YARF against ranger, randomForestSRC, scikit-learn, YDF, LightGBM (random forest mode) and H2O.
+# Scripts and settings: benchmarking/ci (see its README.md). speed-benchmark.yaml is another check: YARF against its previous commit.
+#
+#   - Pull requests that change the engine or the benchmark: the small "smoke" grid.
+#   - Weekly and by hand: the "full" grid, one job per data set. All packages are timed on the same runner, so compare times
+#     within a data set, not between data sets.
+#   - The run fails only if YARF's accuracy is not that of the reference packages, or YARF stops with an error. Speed and memory
+#     are on the summary page of the run and in the artifact package-benchmark-report.
+on:
+  pull_request:
+    paths:
+      - 'YARF/R/**'
+      - 'YARF/src/**'
+      - 'YARF/inst/include/**'
+      - 'YARF/DESCRIPTION'
+      - 'benchmarking/ci/**'
+      - '.github/workflows/package-benchmark.yaml'
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      grid:
+        description: 'Grid of benchmarking/ci/config.json'
+        type: choice
+        options: [full, smoke]
+        default: full
+
+name: package-benchmark
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GRID: ${{ inputs.grid || (github.event_name == 'pull_request' && 'smoke' || 'full') }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.shards.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: shards
+        run: |
+          pip install --quiet numpy
+          shards=$(python3 benchmarking/ci/run.py --grid "$GRID" --shards)
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+
+  fit:
+    needs: plan
+    name: fit (${{ matrix.shard.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.shards) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+          dependencies: '"hard"'
+          extra-packages: |
+            any::jsonlite
+            any::ranger
+            any::randomForestSRC
+            local::.
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: benchmarking/ci/requirements.txt
+
+      - run: pip install -r benchmarking/ci/requirements.txt
+
+      - name: Fit
+        env:
+          CELL: ${{ matrix.shard.cell }}
+          SHARD: ${{ matrix.shard.name }}
+        run: |
+          mkdir -p results
+          python benchmarking/ci/run.py --grid "$GRID" ${CELL:+--cell "$CELL"} --deadline-min 300 --out "results/$SHARD.jsonl"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: package-benchmark-fits-${{ matrix.shard.name }}
+          path: results/
+          if-no-files-found: warn
+
+  report:
+    needs: fit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - run: pip install matplotlib numpy pandas
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-benchmark-fits-*
+          path: results
+          merge-multiple: true
+
+      - name: Report and check the accuracy
+        run: python benchmarking/ci/report.py --grid "$GRID" --out report results/*.jsonl
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report/summary.md ]; then cat report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: package-benchmark-report
+          path: report/

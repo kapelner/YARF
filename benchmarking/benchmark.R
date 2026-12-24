@@ -202,13 +202,21 @@ save(rmse, results, file='bench_regression.RData')
 
 dsets = list.files(path = 'Data/', pattern = '*.RData', full.names = TRUE)
 dsets = dsets[c(-3, -7)]
+
+# the Pima Indians diabetes data come from the package mlbench, in the form of the files in Data/ (see the README there)
+data(PimaIndiansDiabetes)
+pima = list(
+    y = ifelse(PimaIndiansDiabetes$diabetes == 'pos', 1, -1),
+    X = setNames(data.frame(PimaIndiansDiabetes[, 1:8], row.names = NULL), paste0('x', 1:8))
+)
+dsets = append(dsets, 'pima', after = grep('parkinsons', dsets)) # in alphabetical order, like the files
 misclass = list()
 t1 = Sys.time()
 
 for(i in 1:n_reps){
 
     for(dset in dsets){
-        dset_name = load(dset)
+        dset_name = if (dset == 'pima') 'pima' else load(dset)
         dfs = train_test_split_list(get(dset_name))
         train = dfs$train
         test = dfs$test

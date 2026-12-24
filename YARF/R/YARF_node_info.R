@@ -41,7 +41,7 @@ prediction_nodes = function(yarf_mod, X = NULL, oob_only = TRUE){
 		}
 	} else { #otherwise give them all nodes for all trees
 		
-		if (class(X) != "data.frame"){		
+		if (!is.data.frame(X)){		
 			X = data.frame(X)
 			setNames(X, names(yarf_mod$X))
 		}

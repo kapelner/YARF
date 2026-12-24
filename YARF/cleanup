@@ -1,2 +1,2 @@
 #!/bin/sh
-rm -f src/*.o src/*.so src/*.dll src/Makevars src/Makevars.win src/yarf_build_flags.h
+rm -f src/*.o src/*.so src/*.dll src/Makevars src/Makevars.win src/yarf_build_flags.h src/unity_*.cpp

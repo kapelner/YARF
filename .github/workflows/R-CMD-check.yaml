@@ -1,27 +1,112 @@
-name: R-CMD-check
+# CRAN-style check matrix for YARF, taken from bartMachine's R-CMD-check workflow.
+#
+# Jobs (each one covers something CRAN checks that a single --as-cran run on one machine would miss):
+#   - R-CMD-check:             --as-cran on CRAN's platforms: macOS release, Windows release and devel,
+#                              Ubuntu devel, release and oldrel-1. A weekly/dispatch-only devdeps leg adds
+#                              the development versions of the main Imports; it never turns the run red.
+#   - R-CMD-check-no-suggests: only hard dependencies installed, to catch an unguarded use of a Suggests package.
+#   - R-CMD-check-incoming:    CRAN's incoming feasibility checks left on (URLs, spelling, DESCRIPTION policy).
+#   - R-CMD-check-nold:        R-hub's R built without long doubles, like CRAN's noLD check flavor.
+#                              Weekly and on dispatch.
+#
+# The sanitizers, valgrind and the tests of the engine without R are in cpp-checks.yaml.
+#
+# All jobs run the full testthat suite (NOT_CRAN=true), which also compiles custom functions.
 
 on:
   push:
     branches: [master, main]
   pull_request:
+  # Weekly full run (adds the devdeps leg and the nold job): Saturday 05:07 UTC.
+  schedule:
+    - cron: '7 5 * * 6'
   workflow_dispatch:
+
+name: R-CMD-check
 
 permissions:
   contents: read
 
+# A newer push or PR commit cancels the older run on the same ref; scheduled and manual runs never cancel.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+  R_KEEP_PKG_SOURCE: yes
+  # Run the full testthat suite (skip_on_cran() honours this)
+  NOT_CRAN: true
+  # Log the time of every check step in 00check.log
+  _R_CHECK_TIMINGS_: '0'
+
 jobs:
   R-CMD-check:
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }}${{ matrix.config.variant && format(', {0}', matrix.config.variant) || '' }})
+    timeout-minutes: 90
+    # A red devdeps leg can be an upstream bug, so it never fails the run; it still shows on the leg.
+    continue-on-error: ${{ matrix.config.variant == 'devdeps' }}
+
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    env:
-      NOT_CRAN: true
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      R_KEEP_PKG_SOURCE: yes
+        config:
+          - {os: macos-latest,   r: 'release'}
+          - {os: windows-latest, r: 'release'}
+          - {os: windows-latest, r: 'devel'}
+          - {os: ubuntu-latest,  r: 'devel', http-user-agent: 'release'}
+          - {os: ubuntu-latest,  r: 'release'}
+          - {os: ubuntu-latest,  r: 'oldrel-1'}
+          # R-devel plus development versions of the main Imports, so upstream breakage shows up here
+          # before CRAN reports it. Weekly and dispatch only.
+          - {os: ubuntu-latest,  r: 'devel', variant: 'devdeps', http-user-agent: 'release'}
+        exclude: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '[]' || '[{"config":{"os":"ubuntu-latest","r":"devel","variant":"devdeps","http-user-agent":"release"}}]') }}
+
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+          extra-packages: |
+            any::rcmdcheck
+            ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/Rcpp' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/RcppEigen' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::mllg/checkmate' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::tidyverse/ggplot2' || '' }}
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: YARF
+          upload-snapshots: true
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual")'
+          error-on: '"warning"'
+
+  # CRAN also checks that the package works with only Depends/Imports installed. The matrix above always has every
+  # Suggests package, so it cannot see an unguarded use of one. testthat is installed anyway so the tests still run;
+  # knitr and rmarkdown are absent, so the vignette is not built.
+  R-CMD-check-no-suggests:
+    runs-on: ubuntu-latest
+    name: ubuntu-latest (release, no Suggests)
+    timeout-minutes: 90
+    env:
+      # Without this a missing Suggests package is a hard "Packages suggested but not available" ERROR.
+      _R_CHECK_FORCE_SUGGESTS_: false
+      _R_CHECK_DEPENDS_ONLY_: true
+
+    steps:
+      - uses: actions/checkout@v7
 
       - uses: r-lib/actions/setup-r@v2
         with:
@@ -32,23 +117,96 @@ jobs:
           working-directory: YARF
           extra-packages: |
             any::rcmdcheck
-          needs: check
+            any::testthat
+          dependencies: 'NA'
 
-      - name: Check YARF
-        uses: r-lib/actions/check-r-package@v2
+      - uses: r-lib/actions/check-r-package@v2
         with:
           working-directory: YARF
-          args: 'c("--no-manual")'
+          args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
+          build_args: 'c("--no-manual", "--no-build-vignettes")'
           error-on: '"warning"'
-          artifact-name: YARF-check-${{ matrix.os }}
 
-  engine:
-    name: The engine without R
+  # Every other job runs with check-r-package's default _R_CHECK_CRAN_INCOMING_=false. This one leaves
+  # CRAN's incoming feasibility checks on: DESCRIPTION policy, spelling, URL validity, license text.
+  # Metadata-only, so one Linux job is enough.
+  R-CMD-check-incoming:
     runs-on: ubuntu-latest
+    name: ubuntu-latest (release, CRAN incoming checks)
+    timeout-minutes: 90
+    env:
+      _R_CHECK_CRAN_INCOMING_: true
+
     steps:
-      - uses: actions/checkout@v6
-      - run: sudo apt-get update && sudo apt-get install -y libeigen3-dev
-      - run: python3 scripts/check_core_no_r.py
-      - run: cmake -S cpp_tests -B build -DYARF_EIGEN=/usr/include/eigen3
-      - run: cmake --build build -j 4
-      - run: ctest --test-dir build --output-on-failure -j 4
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: YARF
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual")'
+          error-on: '"warning"'
+
+  # CRAN's noLD flavor: R built without long doubles, where R's own numerics (means, sums) can round differently.
+  # R-hub's nold container. Weekly and dispatch.
+  R-CMD-check-nold:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    name: CRAN extra check (nold)
+    timeout-minutes: 180
+    container:
+      image: ghcr.io/r-hub/containers/nold:latest
+    env:
+      JOB_CONFIG: '{"name":"nold","label":"nold"}'
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+
+      # R-hub's actions expect the package at the workspace root.
+      - name: Put the package at the workspace root
+        shell: bash
+        run: |
+          cp -a repo/YARF/. .
+          rm -rf repo
+          test -f DESCRIPTION
+
+      - name: Configure this leg
+        shell: bash
+        run: |
+          {
+            echo '_R_CHECK_FORCE_SUGGESTS_=false'
+            echo '_R_CHECK_CRAN_INCOMING_=false'
+            echo 'BUILD_ARGS=--no-build-vignettes'
+            echo 'CHECK_ARGS=--no-manual --no-build-vignettes --ignore-vignettes'
+            echo "R_LIBS_USER=${HOME}/R/rhub-nold-library"
+          } >> "$GITHUB_ENV"
+
+      - uses: r-hub/actions/platform-info@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          job-config: ${{ env.JOB_CONFIG }}
+
+      - uses: r-hub/actions/setup-deps@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          job-config: ${{ env.JOB_CONFIG }}
+          extra-packages: any::rcmdcheck, any::testthat
+
+      - uses: r-hub/actions/run-check@v1
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          job-config: ${{ env.JOB_CONFIG }}

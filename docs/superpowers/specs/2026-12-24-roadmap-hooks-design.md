@@ -12,7 +12,7 @@ called the way `?YARF_custom_functions` describes. YARF provides the mechanism a
 
 - Every row of the roadmap can be replaced by user code.
 - Hooks combine: for example honest estimation + vector leaves + weights from `x` is a generalized random forest.
-- Scripts written for the current 3.0.0 signatures keep working unchanged.
+- Scripts written for the current 2.0.0 signatures keep working unchanged.
 - With no new argument set, forests are bit-identical to today's and use the same SIMD kernels.
 - For a fixed seed, results do not depend on the number of cores (except when stopping at convergence, as today).
 
@@ -21,7 +21,7 @@ called the way `?YARF_custom_functions` describes. YARF provides the mechanism a
 - Built-in versions of the methods (honest forests, linear leaves, gradient boosting, survival). They appear as tests and examples.
 - Hooks written in R. Hooks run on worker threads and cannot call R.
 - `Xother` for new rows at prediction time.
-- Reading serialized forests made by earlier uncommitted builds of 3.0.0.
+- Reading serialized forests made by earlier uncommitted builds of 2.0.0.
 
 ### Anti-goals
 

@@ -1,0 +1,7 @@
+h2o<3.47  # 3.48 does not start without a commercial license
+lightgbm>=4
+matplotlib
+numpy
+pandas
+scikit-learn>=1.4
+ydf>=0.9

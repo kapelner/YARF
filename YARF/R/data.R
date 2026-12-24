@@ -4,19 +4,30 @@
 #' examples and demonstrations.
 #'
 #' @format A data frame with 201 rows and 25 variables.
-#' @source Distributed with the YARF project.
+#' @source Schlimmer, J. (1985). Automobile. UCI Machine Learning Repository, \doi{10.24432/C5B01C}, licensed under
+#'   \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}. Changed: the 201 rows with a price,
+#'   whose logarithm is \code{log_price}, without the variable \code{make}, and with other names.
 #' @name automobile
 NULL
 
 #' Benchmark regression datasets
 #'
-#' Nine benchmark data frames distributed with YARF: `ankara`, `baseball`,
-#' `boston`, `compactiv`, `ozone`, `pole`, `triazine`, `wine.red`, and
-#' `wine.white`. They are retained for reproducibility of package benchmarks.
+#' Three data frames for benchmarks of regression: \code{triazine}, \code{wine.red} and \code{wine.white}.
 #'
-#' @format Data frames whose final column is the benchmark response. Dataset
-#'   dimensions range from 186 to 8,192 rows and from 9 to 59 variables.
-#' @source Distributed with the YARF project.
+#' @format Data frames whose last column is the response, with 186, 1,599 and 4,898 rows and 59, 12 and 12 variables.
+#' @source \code{triazine}: King, R. Qualitative Structure Activity Relationships. UCI Machine Learning Repository,
+#'   \doi{10.24432/C5TP54}, licensed under \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}. Changed: two constant variables
+#'   are left out, the variables have names, and the activity is last. The authors ask for references to the two papers below.
+#'
+#'   \code{wine.red} and \code{wine.white}: Cortez, P., Cerdeira, A., Almeida, F., Matos, T. and Reis, J. (2009). Wine Quality.
+#'   UCI Machine Learning Repository, \doi{10.24432/C56S3T}, licensed under
+#'   \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}.
+#' @references King, R. D., Hirst, J. D. and Sternberg, M. J. E. (1995). Comparison of artificial intelligence methods for modeling
+#'   pharmaceutical QSARs. Applied Artificial Intelligence 9(2), 213-233, \doi{10.1080/08839519508945474}.
+#'
+#'   Hirst, J. D., King, R. D. and Sternberg, M. J. E. (1994). Quantitative structure-activity relationships by neural networks and
+#'   inductive logic programming. II. The inhibition of dihydrofolate reductase by triazines. Journal of Computer-Aided Molecular Design
+#'   8(4), 421-432, \doi{10.1007/BF00125376}.
 #' @name benchmark_datasets
-#' @aliases ankara baseball boston compactiv ozone pole triazine wine.red wine.white
+#' @aliases triazine wine.red wine.white
 NULL

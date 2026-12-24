@@ -1,0 +1,170 @@
+# Per-commit speed check: times the base and the head commit on the same runner and flags slowdowns.
+# Scripts: scripts/speed/run_bench.R (one timing pass), scripts/speed/run_ab.sh (alternates base and head), scripts/speed/compare.R (verdict).
+#
+# Job speed-benchmark:
+#   - Base: the pull request's base commit for a pull request (the head is the merge commit GitHub checks out, so the
+#     difference is exactly the pull request's effect); the previous tip of master (github.event.before, or HEAD~1
+#     if that commit is unknown, e.g. after a force push) for a push; the `base` input for a manual run.
+#   - Both commits are installed side by side into separate libraries, and timed alternately in fresh R processes (base-head, head-base, ...): 5 rounds x 2 timings of
+#     each operation per commit. Stored numbers from other runs are never used, since runners differ by more than
+#     the regressions worth catching.
+#   - Workloads (scripts/speed/run_bench.R): fits and predictions of regressions (large, many ties, missing values, many features)
+#     and a classification, on simulated data, with one core and fixed seeds. Only calls of the package are timed.
+#   - Verdict (scripts/speed/compare.R): change of the median, flagged only when significant (one-sided Wilcoxon rank-sum,
+#     p < 0.05). A slowdown above YARF_SPEED_WARN_PCT (15%) is a warning annotation and the run stays green; above
+#     YARF_SPEED_FAIL_PCT (30%) the run fails. Runner noise on medians is a few percent even with alternation, so
+#     failing at 15% would make the check flaky; a 30% slowdown is large enough to stop and look at. The table is on
+#     the run's summary page; the raw timings are the speed-benchmark artifact.
+#
+# A base commit with the Java engine is not timed: the job then ends with a notice.
+#
+# Runs only when code that affects speed changes (paths below); a documentation-only change does not spend runner time.
+on:
+  push:
+    branches: [master, main]
+    paths:
+      - 'YARF/R/**'
+      - 'YARF/src/**'
+      - 'YARF/configure'
+      - 'YARF/inst/include/**'
+      - 'YARF/DESCRIPTION'
+      - 'YARF/NAMESPACE'
+      - 'scripts/speed/**'
+      - '.github/workflows/speed-benchmark.yaml'
+  pull_request:
+    paths:
+      - 'YARF/R/**'
+      - 'YARF/src/**'
+      - 'YARF/configure'
+      - 'YARF/inst/include/**'
+      - 'YARF/DESCRIPTION'
+      - 'YARF/NAMESPACE'
+      - 'scripts/speed/**'
+      - '.github/workflows/speed-benchmark.yaml'
+  workflow_dispatch:
+    inputs:
+      base:
+        description: 'Commit, branch or tag to compare the checked-out ref against'
+        default: 'HEAD~1'
+        type: string
+      rounds:
+        description: 'Alternating rounds (each runs base and head once)'
+        default: '5'
+        type: string
+
+name: speed-benchmark
+
+permissions:
+  contents: read
+
+# A newer push or PR commit cancels the older run on the same ref; manual runs never cancel.
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+  # Thresholds on the change of the median, in percent (see scripts/speed/compare.R)
+  YARF_SPEED_WARN_PCT: 15
+  YARF_SPEED_FAIL_PCT: 30
+  YARF_SPEED_ALPHA: 0.05
+  # Timings of each operation per process; rounds are set in the run step
+  YARF_SPEED_REPS: 2
+
+jobs:
+  speed-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Choose the base commit
+        id: commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          INPUT_BASE: ${{ inputs.base }}
+        run: |
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+            *) base="${INPUT_BASE:-HEAD~1}" ;;
+          esac
+          if ! base_sha=$(git rev-parse --verify --quiet "${base}^{commit}"); then
+            echo "::notice::Base '$base' is not a known commit; comparing against HEAD~1."
+            base_sha=$(git rev-parse HEAD~1)
+          fi
+          head_sha=$(git rev-parse HEAD)
+          {
+            echo "base=$base_sha"
+            echo "head=$head_sha"
+            echo "base_desc=$(git log -1 --format='%h %s' "$base_sha" | tr -d '`|')"
+            echo "head_desc=$(git log -1 --format='%h %s' "$head_sha" | tr -d '`|')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Export both commits
+        env:
+          BASE: ${{ steps.commits.outputs.base }}
+          HEAD_SHA: ${{ steps.commits.outputs.head }}
+        run: |
+          for c in base head; do
+            mkdir -p "$RUNNER_TEMP/src-$c"
+          done
+          git archive "$BASE" YARF | tar -x -C "$RUNNER_TEMP/src-base"
+          git archive "$HEAD_SHA" YARF | tar -x -C "$RUNNER_TEMP/src-head"
+          if [ ! -d "$RUNNER_TEMP/src-base/YARF/src" ]; then
+            echo "::notice::The base commit has the Java engine, so there is nothing comparable to time."
+            echo "SKIP=true" >> "$GITHUB_ENV"
+          fi
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+          dependencies: '"hard"'
+
+      - name: Install the base and head versions side by side
+        if: env.SKIP != 'true'
+        run: |
+          for c in base head; do
+            lib="$RUNNER_TEMP/lib-$c"
+            mkdir -p "$lib"
+            R_LIBS="$lib" R CMD INSTALL --no-docs --no-multiarch --library="$lib" \
+              "$RUNNER_TEMP/src-$c/YARF"
+          done
+
+      - name: Time base and head alternately
+        if: env.SKIP != 'true'
+        env:
+          ROUNDS: ${{ inputs.rounds || '5' }}
+        run: scripts/speed/run_ab.sh "$RUNNER_TEMP/lib-base" "$RUNNER_TEMP/lib-head" speed-timings.csv "$ROUNDS"
+
+      - name: Compare
+        if: env.SKIP != 'true'
+        env:
+          BASE_DESC: ${{ steps.commits.outputs.base_desc }}
+          HEAD_DESC: ${{ steps.commits.outputs.head_desc }}
+        run: |
+          set +e
+          Rscript scripts/speed/compare.R --in speed-timings.csv --report speed-report.md \
+            --base-desc "$BASE_DESC" --head-desc "$HEAD_DESC"
+          status=$?
+          [ -f speed-report.md ] && cat speed-report.md >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: speed-benchmark
+          path: |
+            speed-timings.csv
+            speed-report.md
+            speed-report-table.csv
+          if-no-files-found: ignore

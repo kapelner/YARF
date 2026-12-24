@@ -18,7 +18,7 @@ processor has them. If you install it from source for one computer only, it can 
 Sys.setenv(YARF_PORTABLE = "0")
 install.packages("YARF", type = "source") # or R CMD INSTALL
 }
-This adds \code{-O3 -march=native} and link-time optimization. Such an installation may crash on other computers. The file
+This adds \code{-O3 -march=native}. Such an installation may crash on other computers. The file
 \code{configure} in the source of the package lists all settings. None of them changes the forests.
 }
 \author{

@@ -85,7 +85,8 @@ Compared with the engine after the first round and the change of the regression 
 | Finding leaves with the gather instructions of AVX2 | Rejected: slower than the portable version on the i7-9750H |
 | Tuned build, `YARF_PORTABLE=0`: `-O3 -march=native` and link-time optimization | Available, not the default: such a package can crash on other computers. Single runs gave 12% fewer cycles for classification, 6% for regression with n = 5,000 and up to 5% more for two other workloads |
 | Profile-guided optimization, `YARF_PGO` | Available, not measured |
-| Merged sources (`EDI_UNITY`) | Not taken over: there are five short files, and link-time optimization does the same |
+| Merged sources (`YARF_UNITY`, as `EDI_UNITY`) | **Adopted** later, for the compile time: about 48 instead of 74 seconds of compiler time. The forests and the speed are the same |
+| Link-time optimization in the tuned build | Off by default, as in EDI: over five workloads its cycles were within 3% of the build without it, in both directions |
 
 Detectors on the innermost loops (`sort_on_ranks`, the two score functions, `locate`): no allocations, calls to R or the C library,
 or virtual calls. On Windows there is no AVX2 version, because GCC does not align the stack for it there (GCC bug 54412).
