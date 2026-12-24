@@ -29,6 +29,9 @@ const std::vector<CustomFunctionSpec>& custom_function_specs() {
       {"after_node_birth", "after_node_birth_function_script", "nodeAfterNodeBirth",
        "yarf::Node& node",
        "%s::nodeAfterNodeBirth(node);"},
+      {"choose_split", "choose_split_script", "chooseSplit",
+       "yarf::Node& node, const yarf::Candidates& candidates, int& result",
+       "result = %s::chooseSplit(node, candidates);"},
       {"aggregation", "aggregation_script", "aggregateYhatsIntoOneYhat",
        "const double* y_hats, int n, yarf::Forest& forest, double& result",
        "Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(y_hats, n); result = %s::aggregateYhatsIntoOneYhat(values, forest);"},
@@ -177,6 +180,7 @@ std::string custom_functions_source(const std::vector<CustomScript>& scripts, co
   }
   return source +
          "using Eigen::MatrixXd; using Eigen::VectorXd;\n"
+         "using yarf::Candidate; using yarf::Candidates; using yarf::CustomSplit;\n"
          "using yarf::Forest; using yarf::Node; using yarf::is_missing; using yarf::median; using yarf::percentile;\n" +
          shared + code + "#line 1 \"YARF\"\n" + hooks;
 }

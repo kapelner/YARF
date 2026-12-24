@@ -8,8 +8,22 @@ test_that("results around the trees are those of commit 2ae9c1f, when they were 
 	#the source now names the version of YARF.h, and includes Rcpp.h only after the hooks
 	comparable = function(source){
 		lines = strsplit(source, "\n", fixed = TRUE)[[1]]
-		lines[!grepl("^// YARF.h ", lines) & lines != "#include <Rcpp.h>"]
+		lines = lines[!grepl("^// YARF.h ", lines) & lines != "#include <Rcpp.h>" & !grepl("^using yarf::Candidate;", lines)]
+		#custom functions that were added since then: their code, their adapter and their pointer. All else must be the same text.
+		for (hook in setdiff(names(YARF:::custom_function_specs()), hooks_then)){
+			begin = which(lines == paste0("namespace yarf_", hook, " {"))
+			if (length(begin) == 1) lines = lines[-(begin : (begin - 1 + grep("^namespace yarf_|^#line 1 \"YARF\"", lines[-(1 : begin)])[1]))]
+			lines = without_adapter(lines, hook)
+			lines = lines[!grepl(paste0("pointers[\"", hook, "\"]"), lines, fixed = TRUE)]
+		}
+		lines
 	}
+	without_adapter = function(lines, hook){
+		begin = grep(paste0("^static void yarf_hook_", hook, "\\("), lines)
+		if (length(begin) == 0) lines else lines[-(begin : (begin - 1 + match("}", lines[begin : length(lines)])))]
+	}
+	hooks_then = c("mtry", "split_vals", "make_node_to_leaf", "cost_single_node", "cost_both_children", "node_assign", "after_node_birth", "aggregation",
+		"oob_cost", "prune_if", "prox_single_node", "print_at_split_node", "print_at_leaf")
 	for (name in c("source_all", "source_one")) expected[[name]] = comparable(expected[[name]])
 	now = r_layer_results(with_compiler = has_compiler() && identical(Sys.getenv("NOT_CRAN"), "true"))
 	for (name in c("source_all", "source_one")) now[[name]] = comparable(now[[name]])

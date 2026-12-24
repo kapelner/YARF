@@ -278,6 +278,58 @@ struct Node {
   }
 };
 
+// A split of a form of your own. features: the features it uses (from 0); values: anything that it needs besides, such as
+// coefficients, levels or a threshold.
+struct CustomSplit {
+  std::vector<int> features;
+  std::vector<double> values;
+};
+
+// A split that could be made. X[, feature] <= value goes left; if on_missing, the rule is whether the value is missing.
+struct Candidate {
+  int feature = -1;  // -1 for a custom split
+  double value = MISSING;
+  bool on_missing = false;
+  bool missing_right = false;           // do missing values go right?
+  const CustomSplit* custom = nullptr;  // nullptr for the usual splits
+  double cost = MISSING, left_cost = MISSING, right_cost = MISSING;
+  int num_left = 0, num_right = 0;  // all observations, those with a missing value too
+};
+
+// What chooseSplit() gets: all splits of a node that have observations on both sides. Valid during the call only.
+class Candidates {
+ public:
+  int size() const { return size_; }
+  const Candidate& operator[](int k) const { return first_[k]; }
+
+  // the rows of the training data on each side, from 0; made when asked for
+  std::vector<int> left_indices(int k) const { return rows(k, false); }
+  std::vector<int> right_indices(int k) const { return rows(k, true); }
+
+  // --- internal ---
+  // of the engine; false: it failed. No exception may cross from one shared library into another.
+  typedef bool (*ListRows)(const void* engine, int k, bool right, std::vector<int>& rows);
+  Candidates(const Candidate* first, int size, const void* engine, ListRows list_rows)
+      : first_(first), size_(size), engine_(engine), list_rows_(list_rows) {}
+
+ private:
+  const Candidate* first_;
+  int size_;
+  const void* engine_;
+  ListRows list_rows_;
+
+  std::vector<int> rows(int k, bool right) const {
+    if (k < 0 || k >= size_) {
+      throw std::out_of_range("there is no candidate " + std::to_string(k));
+    }
+    std::vector<int> result;
+    if (!list_rows_(engine_, k, right, result)) {
+      throw std::runtime_error("the rows of a candidate could not be listed");
+    }
+    return result;
+  }
+};
+
 // What aggregateYhatsIntoOneYhat() gets as its second argument. Skip trees that are not completed.
 struct Forest {
   TrainingData data;
@@ -298,6 +350,7 @@ struct Hooks {
   void (*cost_both_children)(Node&, Node&, double& result, std::string& error) = nullptr;
   void (*node_assign)(Node&, double& result, std::string& error) = nullptr;
   void (*after_node_birth)(Node&, std::string& error) = nullptr;
+  void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
   void (*aggregation)(const double* y_hats, int n, Forest&, double& result, std::string& error) = nullptr;
   void (*oob_cost)(double y_hat, double y, double& result, std::string& error) = nullptr;
   void (*prune_if)(Node&, bool& result, std::string& error) = nullptr;

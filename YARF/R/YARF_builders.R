@@ -140,6 +140,17 @@
 #' 
 #' 											  \}
 #' 
+#' @param choose_split_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that chooses one of all possible splits of a node,
+#' 											also of those that do not lower the cost. The default is \code{NULL} for the split with the lowest cost, if it is lower than that of the node.
+#' 
+#' 											  int chooseSplit(Node& node, const Candidates& candidates)\{
+#' 
+#' 											    ...
+#' 
+#' 											    return int //the position k = 0, ..., candidates.size() - 1 of the split candidates[k], or -1 to make the node a leaf
+#' 
+#' 											  \}
+#' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
 #' @param use_missing_data					Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
@@ -240,6 +251,7 @@ YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		choose_split_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
@@ -276,6 +288,7 @@ YARF = function(
 		cost_both_children_calc_script = cost_both_children_calc_script,
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
+		choose_split_script = choose_split_script,
 		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts,
 		use_missing_data = use_missing_data,
@@ -341,6 +354,7 @@ prepare_YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		choose_split_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
@@ -377,6 +391,7 @@ prepare_YARF = function(
 	assertCharacter(node_assign_script, null.ok = TRUE)
 	assertCharacter(after_node_birth_function_script, null.ok = TRUE)
 	assertCharacter(aggregation_script, null.ok = TRUE)
+	assertCharacter(choose_split_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
@@ -421,6 +436,7 @@ prepare_YARF = function(
 		cost_both_children = cost_both_children_calc_script,
 		node_assign = node_assign_script,
 		after_node_birth = after_node_birth_function_script,
+		choose_split = choose_split_script,
 		oob_cost = oob_cost_calculation_script,
 		aggregation = aggregation_script
 	))
@@ -628,6 +644,7 @@ prepare_YARF = function(
 		node_assign_script = custom_functions$node_assign,
 		after_node_birth_function_script = custom_functions$after_node_birth,
 		aggregation_script = custom_functions$aggregation,
+		choose_split_script = custom_functions$choose_split,
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

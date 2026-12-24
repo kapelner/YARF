@@ -176,6 +176,7 @@ YARFCART = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		choose_split_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
@@ -213,6 +214,7 @@ YARFCART = function(
 			cost_both_children_calc_script = cost_both_children_calc_script,
 			node_assign_script = node_assign_script,
 			after_node_birth_function_script = after_node_birth_function_script,
+			choose_split_script = choose_split_script,
 			aggregation_script = aggregation_script,
 			shared_scripts = shared_scripts, 
 			#everything that has to do with possible missing values (MIA stuff)

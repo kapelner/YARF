@@ -41,6 +41,9 @@ After changing `// [[Rcpp::export]]` functions, first run `Rscript -e 'Rcpp::com
 - `node.y_preds` is filled only when `node_assign_script` is given, so that default forests use no extra memory.
 - **Order (Adam, 2026-12-24):** the R-to-C++ move (`thin-r-layer`) goes first. Start Task 1 from master once it is merged there.
 - `YARF/configure` now finds new source and header files itself.
+- (Task 2) `test-forest.R` must not change, so the brute force `lowest_cost` stays there and `helper-yarf.R` has a copy, `lowest_split_cost`.
+- (Task 2) `test-r-layer.R` compares the whole generated source of all hooks with a fixture made before there were new ones. It now leaves out the parts of
+  the hooks that were added since; the fixture and all other comparisons are as they were.
 
 ## Where a hook or setting must be known (after the R-to-C++ move)
 
@@ -160,7 +163,7 @@ made for the trial. After the choice the daughters are made again and `compute_c
 what a cost function writes to its node is kept. The parent's cost is not a filter when `choose_split` is given; without it, the first
 candidate with the lowest cost below the parent's wins.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```r
 first_lowest = "int chooseSplit(Node& node, const Candidates& c) {
@@ -184,11 +187,11 @@ test_that("choosing what YARF chooses gives the same forest", {
   - a script returning -1 gives one-node trees; a script returning `c.size()` gives an error matching `"choose_split_script.*candidate"`;
   - minimum size through `left_indices`: reject candidates where either side has fewer than 10 rows; all leaves have size >= 10;
   - an all-constant feature (no candidates): the script is not called and the node is a leaf.
-- [ ] **Step 2:** `TEST hooks-choose`. Expected: FAIL, unused argument `choose_split_script`.
-- [ ] **Step 3:** Implement. `by_scores` becomes `default_costs_ && split_vals == nullptr && !uses_candidates()`. The all-equal shortcut
+- [x] **Step 2:** `TEST hooks-choose`. Expected: FAIL, unused argument `choose_split_script`.
+- [x] **Step 3:** Implement. `by_scores` becomes `default_costs_ && split_vals == nullptr && !uses_candidates()`. The all-equal shortcut
   for regression stays only when `choose_split` is absent.
-- [ ] **Step 4:** `TEST "hooks|forest|custom-functions|nodes"`. Expected: all pass, fixtures included.
-- [ ] **Step 5:** Commit: `feat: choose_split_script`.
+- [x] **Step 4:** `TEST "hooks|forest|custom-functions|nodes"`. Expected: all pass, fixtures included.
+- [x] **Step 5:** Commit: `feat: choose_split_script`.
 
 ### Task 3: Missing values
 

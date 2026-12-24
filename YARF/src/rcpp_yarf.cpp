@@ -113,6 +113,7 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
       YARF_SET_HOOK(cost_both_children)
       YARF_SET_HOOK(node_assign)
       YARF_SET_HOOK(after_node_birth)
+      YARF_SET_HOOK(choose_split)
       YARF_SET_HOOK(aggregation)
       YARF_SET_HOOK(oob_cost)
       YARF_SET_HOOK(prune_if)
