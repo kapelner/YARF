@@ -5,7 +5,7 @@
   "description": "A customizable, asynchronous, and parallelized random forest implementation for R with user-defined C++ splitting and aggregation rules, missingness incorporated in attributes, variable importance, interaction analysis, and tree inspection.",
   "version": "2.0.0",
   "dateReleased": "2026-12-24",
-  "license": "https://spdx.org/licenses/GPL-3.0-only",
+  "license": "https://spdx.org/licenses/MIT",
   "codeRepository": "https://github.com/kapelner/YARF",
   "issueTracker": "https://github.com/kapelner/YARF/issues",
   "url": "https://kapelner.github.io/YARF/",

@@ -3,7 +3,7 @@
 [![R-CMD-check](https://github.com/kapelner/YARF/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/YARF/actions/workflows/R-CMD-check.yaml)
 [![pkgdown](https://github.com/kapelner/YARF/actions/workflows/pkgdown.yaml/badge.svg)](https://github.com/kapelner/YARF/actions/workflows/pkgdown.yaml)
 [![R-universe](https://kapelner.r-universe.dev/badges/YARF)](https://kapelner.r-universe.dev/YARF)
-[![License: GPL-3](https://img.shields.io/badge/license-GPL--3-blue.svg)](../LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 
 YARF—Yet Another Random Forests package—is a customizable, asynchronous, and
 parallelized random-forest implementation for R. It supports custom C++
@@ -82,4 +82,4 @@ JavaScript.
 
 Run `citation("YARF")` for citation details. YARF is maintained by Adam Kapelner
 with contributions from Matt Olson and Abhinav Patil and is released under
-GPL-3.
+the MIT License. Versions before 2.0.0 are under the GPL-3.

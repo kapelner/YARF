@@ -1,6 +1,6 @@
 # Classification data sets for `benchmark.R`
 
-These files are in the repository but not in the R package. They are not covered by YARF's own license (GPL-3): each has the terms below.
+These files are in the repository but not in the R package. They are not covered by YARF's own license (MIT): each has the terms below.
 The sources and terms were checked on 2026-12-24, and the values compared with the originals.
 
 Each file holds a list with the predictors `X`, a data frame with the columns `x1`, `x2`, ..., and the class `y`, 1 or -1.

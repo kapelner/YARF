@@ -1,4 +1,4 @@
-YARF is under the GPL-3. It includes this work of others:
+YARF is under the MIT License (see the file LICENSE). It includes this work of others:
 
 src/quickjs-amalgam.h, src/quickjs.h
   QuickJS-ng 0.19.0, https://github.com/quickjs-ng/quickjs: the files quickjs-amalgam.c and quickjs.h of its release, changed only in the name of

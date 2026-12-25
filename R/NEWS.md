@@ -5,6 +5,11 @@ longer needed**, and `options(java.parameters = ...)` has no effect. With the sa
 engine gave the same trees, costs and predictions as the Java engine, bit for bit, on 22 models, apart from the change to
 constant nodes below. Only then were the random numbers and the regression split rule changed.
 
+## License
+
+* YARF is now under the **MIT License**, no longer the GPL-3, with the agreement of all its authors (Adam Kapelner, Matt Olson and Abhinav Patil).
+  It may be used in other software, closed or open, as long as the copyright notice is kept. Versions before 2.0.0 stay under the GPL-3.
+
 ## Breaking changes
 
 * Regression trees split where the sum of the squared errors of the two daughters is lowest, the usual CART criterion. Before, each sum of

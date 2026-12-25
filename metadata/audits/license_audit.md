@@ -2,12 +2,12 @@
 
 Date: 2026-12-24. This is a technical review of the files and their stated terms, not legal advice.
 
-**YARF is licensed under GPL-3** (version 3 only): `LICENSE` has the full text, and `DESCRIPTION`, `CITATION.cff`, `codemeta.json`,
-`.zenodo.json` and the READMEs agree.
+**YARF is under the MIT License since 2.0.0** (changed on 2026-12-25, after this audit; see "Contributors"). `LICENSE` and `R/LICENSE` hold it, and `DESCRIPTION`,
+`CITATION.cff`, `codemeta.json`, `.zenodo.json` and the READMEs agree. Before, it was GPL-3 (version 3 only), under which 1.x and earlier commits stay.
 
 ## Data
 
-Six of the nine data sets in `R/data/benchmark_datasets.RData` had no license that allows a GPL-3 package to distribute them. They are
+Six of the nine data sets in `R/data/benchmark_datasets.RData` had no license that allows a free package, GPL-3 or MIT, to distribute them. They are
 removed, as in bartMachine (its `datasets/download_data.R` has the sources and terms, from which this table is taken). Earlier commits and
 releases still hold them.
 
@@ -29,11 +29,12 @@ stated license and is removed: `benchmark.R` takes the identical data from the C
 * Attribution of the wine, triazine and automobile data in their help pages, and of the benchmark data in a README, with the license and the changes made.
 * `pander` (AGPL-3 or OSL-3.0) was imported but never used: removed. The terms were compatible, but the strictest of all dependencies.
 * `sample_mode()`, copied from Stack Overflow (CC BY-SA) without attribution and never used: removed.
-* `CITATION.cff` uses the current identifier, `GPL-3.0-only`.
+* `CITATION.cff` used an outdated identifier of the GPL-3.
 
 ## Dependencies
 
-All allow use by a GPL-3 package.
+All allow use by a package whose source is under the MIT License. A compiled package contains code of Rcpp and RcppEigen, so the terms of the GPL can apply to
+that binary as a whole; this is the same for the many other MIT packages that use them.
 
 | Package | License |
 |---|---|
@@ -52,6 +53,6 @@ The Java libraries of YARF 1.x (Trove, LGPL; Commons Math, Apache 2.0) are no lo
 
 ## Contributors
 
-Git records commits by Adam Kapelner, Matt Olson (38) and Abhinav Patil (15). All are authors in `DESCRIPTION`, but only Adam Kapelner is a
-copyright holder (`cph`). Unless they assigned their rights, contributors keep the copyright of what they wrote. That matters for a change
-of license, say to MIT as bartMachine has: it would need their consent for whatever remains of their code.
+Git records commits by Adam Kapelner, Matt Olson (38) and Abhinav Patil (15). All three are authors in `DESCRIPTION`; the copyright holder (`cph`) is
+Adam Kapelner. As he stated on 2026-12-25, Matt Olson and Abhinav Patil agreed to the change to the MIT License and do not want the copyright;
+he keeps their replies.
