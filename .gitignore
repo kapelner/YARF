@@ -114,3 +114,17 @@ vignettes/*.pdf
 # written by .github/workflows/test-coverage.yaml
 /r-coverage.xml
 /cpp-coverage.xml
+
+# empty placeholders made by the Claude Code sandbox, and local tool settings
+/.bash_profile
+/.bashrc
+/.claude/
+/.gitconfig
+/.gitmodules
+/.idea
+/.mcp.json
+/.profile
+/.ripgreprc
+/.vscode
+/.zprofile
+/.zshrc
