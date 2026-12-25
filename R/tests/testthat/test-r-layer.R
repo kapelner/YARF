@@ -30,9 +30,11 @@ test_that("results around the trees are those of commit 2ae9c1f, when they were 
 	for (name in c("source_all", "source_one")) expected[[name]] = comparable(expected[[name]])
 	now = r_layer_results(with_compiler = has_compiler() && identical(Sys.getenv("NOT_CRAN"), "true"))
 	for (name in c("source_all", "source_one")) now[[name]] = comparable(now[[name]])
+	#means and sums, which R computed then: their last digits depend on whether the processor has long doubles, as Apple's do not
+	up_to_rounding = c("auc", "impute", "impute_X", "oob", "oob_custom")
 	for (name in names(now)){
-		if (name == "auc"){
-			expect_equal(now$auc, expected$auc, tolerance = 1e-12)
+		if (name %in% up_to_rounding){
+			expect_equal(now[[name]], expected[[name]], tolerance = 1e-12, info = name)
 		} else {
 			expect_identical(now[[name]], expected[[name]], info = name)
 		}
