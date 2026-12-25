@@ -115,25 +115,32 @@ YARFROC = function(X, y,
 
 #' Calculates the area under the curve
 #'
-#' @param roc_results 		The results from the function \code{YARFROC}.
-#' @param plot 				Make a plot of the ROC with the AUC shaded in? Default is \code{TRUE}.
+#' The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{YARFROC}. The area is only
+#' over the values of x that the curve reaches: it is not extended to 0 and 1. Points where one of the rates is undefined are left out.
+#'
+#' @param roc_results 		The results from the function \code{YARFROC}: the first column is the x-axis and the second the y-axis.
+#' @param plot 				Make a plot of the curve with the area under it shaded in? Default is \code{TRUE}.
 #'
 #' @return					The area under the curve approximated via numerical integration.
 #' @export
 calcAUC = function(roc_results, plot = TRUE){
-	assertDataFrame(roc_results)
+	assertDataFrame(roc_results, min.cols = 2)
 	assertLogical(plot)
 	
-  roc_results = roc_results[, 1 : 2]
-  if (plot){
-    print(ggplot(roc_results, aes_string(colnames(roc_results)[1], colnames(roc_results)[2])) + 
-      geom_point() + 
-      xlim(0, 1) +
-      ylim(0, 1) +
-      geom_smooth(method = 'loess', fill = NA) + 
-      # stat_function(fun = function(x){x}, xlim = c(0, 1)) +
-      geom_ribbon(aes(ymin = 0, ymax = predict(loess(roc_results[, 2] ~ roc_results[, 1]))), alpha = 0.3, fill = 'green'))
-  }
-  #do an approximate numerical integration
-  cpp_simpson_auc(roc_results$fpr, roc_results$tpr)
+	#a rate is undefined if it is of no observations, e.g. "ppv" if none are predicted positive
+	roc_results = roc_results[stats::complete.cases(roc_results[, 1 : 2]), 1 : 2]
+	x_axis = colnames(roc_results)[1]
+	y_axis = colnames(roc_results)[2]
+	x = roc_results[[1]]
+	y = roc_results[[2]]
+	if (plot){
+		print(ggplot(roc_results, aes(x = .data[[x_axis]], y = .data[[y_axis]])) + 
+			geom_point() + 
+			xlim(0, 1) +
+			ylim(0, 1) +
+			geom_smooth(method = 'loess', fill = NA) + 
+			geom_ribbon(aes(ymin = 0, ymax = predict(loess(y ~ x))), alpha = 0.3, fill = 'green'))
+	}
+	#do an approximate numerical integration
+	cpp_simpson_auc(x, y)
 }

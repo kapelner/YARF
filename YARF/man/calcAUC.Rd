@@ -7,13 +7,14 @@
 calcAUC(roc_results, plot = TRUE)
 }
 \arguments{
-\item{roc_results}{The results from the function \code{YARFROC}.}
+\item{roc_results}{The results from the function \code{YARFROC}: the first column is the x-axis and the second the y-axis.}
 
-\item{plot}{Make a plot of the ROC with the AUC shaded in? Default is \code{TRUE}.}
+\item{plot}{Make a plot of the curve with the area under it shaded in? Default is \code{TRUE}.}
 }
 \value{
 The area under the curve approximated via numerical integration.
 }
 \description{
-Calculates the area under the curve
+The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{YARFROC}. The area is only
+over the values of x that the curve reaches: it is not extended to 0 and 1. Points where one of the rates is undefined are left out.
 }

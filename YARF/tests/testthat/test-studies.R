@@ -68,6 +68,26 @@ test_that("ROC curves are reproducible, ordered and use the arguments of YARF", 
 	expect_error(roc(use_prop_data = 0), "use_prop_data")
 })
 
+test_that("the area is that under the curve of any two rates", {
+	curve = data.frame(x = c(0.1, 0.3, 0.6, 0.9), y = c(0.2, 0.5, 0.7, 0.8), p_pos = c(0.1, 0.3, 0.6, 0.9))
+	trapezoids = sum(diff(curve$x) * (head(curve$y, -1) + tail(curve$y, -1)) / 2)
+	for (axes in list(c("fpr", "tpr"), c("tpr", "fpr"), c("fdr", "fnr"), c("ppv", "npv"), c("fomr", "tnr"))){
+		roc = stats::setNames(curve, c(axes, "p_pos"))
+		expect_equal(calcAUC(roc, plot = FALSE), trapezoids, tolerance = 1e-4)
+		undefined = rbind(roc, stats::setNames(data.frame(NaN, 0.5, 0.95), names(roc))) #a rate of no predictions
+		expect_equal(calcAUC(undefined, plot = FALSE), trapezoids, tolerance = 1e-4)
+	}
+})
+
+test_that("the area is plotted for any two rates, also with undefined ones", {
+	x = seq(0.05, 0.95, length.out = 12)
+	roc = data.frame(fdr = c(x, NaN), fnr = c(1 - x^2, 0.5), p_pos = seq(0.02, 0.98, length.out = 13))
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	expect_no_warning(area <- suppressMessages(calcAUC(roc)))
+	expect_equal(area, calcAUC(roc, plot = FALSE))
+})
+
 test_that("a covariate that cannot matter is not significant", {
 	X = cbind(X_study, const = 1)
 	for (y in list(y_study, y_cls)){
