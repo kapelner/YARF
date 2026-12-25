@@ -66,6 +66,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * Building a model and predicting can be interrupted.
 * The bootstrap sample of a tree is drawn when the tree is built, so models that stop at convergence do not draw, hold and save samples of up to 10,000
   trees. `mod$bootstrap_indices` still gives all of them. The samples and the forests are the same as before.
+* `prediction_nodes()` makes all nodes of a tree at once, which is several times faster.
 * `compute_raw_proximity_info()` and `tree_average_proximity_info()` are written in C++, about 50 times faster.
 * The innermost loops use AVX2 instructions where the processor has them. A package installed from source can be tuned to one computer
   with the environment variable `YARF_PORTABLE=0`. `YARF_build_info()` tells how the package was compiled.
