@@ -1,5 +1,16 @@
 # YARF Roadmap
 
+## OPEN
+
+Built-in versions of methods that now need C++ code of your own. They should run without a compiler. The names of the arguments are only suggestions.
+
+| Method | Possible today with | What a built-in version would add |
+|---|---|---|
+| **Honest estimation** | `other_indices` and `node.other_ys()` in `node_assign_script` | `honest = TRUE`: draws the two samples for each tree, and has a rule for leaves without estimation observations |
+| **Linear leaves** | `node_assign_script` and `leaf_predict_script` | `leaf_model = "linear"`: a ridge regression in each leaf, with a choice of features and penalty, and a rule for small leaves and missing values |
+| **Generalized random forests** | Honest estimation, custom costs, and `query.other_weights()` in `aggregation_script` | Splits on gradients and estimates from forest weights, for example for quantiles and treatment effects, with standard errors. Builds on honest estimation |
+| **Boosting** | `prepare_tree_script`, `aggregation_script`, `max_leaves` | A function such as `YARFBOOST()` with a learning rate, losses for regression and classification, and early stopping |
+
 ## FINISHED
 
 Each of these can be replaced by C++ code of your own, or be set by an argument. `?YARF_custom_functions` describes the functions, and the vignette
@@ -22,4 +33,4 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
-in the last column.
+in the last column. Four of those are planned: see OPEN.
