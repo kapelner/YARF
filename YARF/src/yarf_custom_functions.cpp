@@ -8,6 +8,9 @@ namespace yarf {
 
 const std::vector<CustomFunctionSpec>& custom_function_specs() {
   static const std::vector<CustomFunctionSpec> specs = {
+      {"prepare_tree", "prepare_tree_script", "prepareTree",
+       "yarf::Tree& tree, yarf::Forest& forest",
+       "%s::prepareTree(tree, forest);"},
       {"mtry", "mtry_script", "tryVars",
        "yarf::Node& node, std::vector<int>& result",
        "yarf::copy_result(%s::tryVars(node), result);"},
@@ -24,17 +27,43 @@ const std::vector<CustomFunctionSpec>& custom_function_specs() {
        "yarf::Node& left, yarf::Node& right, double& result",
        "result = %s::totalChildrenCost(left, right);"},
       {"node_assign", "node_assign_script", "assignYhatToNode",
-       "yarf::Node& node, double& result",
-       "result = %s::assignYhatToNode(node);"},
+       "yarf::Node& node, std::vector<double>& result",
+       "yarf::copy_result(%s::assignYhatToNode(node), result);"},
+      {"leaf_predict", "leaf_predict_script", "predictAtLeaf",
+       "const yarf::Node& leaf, const double* x, int p, std::vector<double>& result",
+       "const Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(x, p); yarf::copy_result(%s::predictAtLeaf(leaf, values), result);"},
       {"after_node_birth", "after_node_birth_function_script", "nodeAfterNodeBirth",
        "yarf::Node& node",
        "%s::nodeAfterNodeBirth(node);"},
+      {"missing_direction", "missing_direction_script", "missingDirection",
+       "yarf::Node& node, int j, double split_value, int& result",
+       "result = %s::missingDirection(node, j, split_value);"},
+      {"split_candidates", "split_candidates_script", "trySplits",
+       "yarf::Node& node, std::vector<yarf::CustomSplit>& result",
+       "result = %s::trySplits(node);"},
+      {"split_direction", "split_direction_script", "goesRight",
+       "const double* rows, int p, int num_rows, const yarf::CustomSplit& split, char* right",
+       "for (int i = 0; i < num_rows; i++) {\n"
+       "      const Eigen::Map<const Eigen::VectorXd> x(rows + static_cast<std::size_t>(i) * p, p);\n"
+       "      right[i] = %s::goesRight(x, split) ? 1 : 0;\n    }"},
+      {"choose_split", "choose_split_script", "chooseSplit",
+       "yarf::Node& node, const yarf::Candidates& candidates, int& result",
+       "result = %s::chooseSplit(node, candidates);"},
+      {"split_priority", "split_priority_script", "splitPriority",
+       "yarf::Node& node, const yarf::Candidate& split, double& result",
+       "result = %s::splitPriority(node, split);"},
+      {"converged", "convergence_script", "hasConverged",
+       "const double* costs, int num, yarf::Forest& forest, bool& result",
+       "Eigen::VectorXd oob_costs = Eigen::Map<const Eigen::VectorXd>(costs, num); result = %s::hasConverged(oob_costs, forest);"},
       {"aggregation", "aggregation_script", "aggregateYhatsIntoOneYhat",
-       "const double* y_hats, int n, yarf::Forest& forest, double& result",
-       "Eigen::VectorXd values = Eigen::Map<const Eigen::VectorXd>(y_hats, n); result = %s::aggregateYhatsIntoOneYhat(values, forest);"},
+       "const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees, "
+       "const yarf::Node* const* leaves, yarf::Forest& forest, std::vector<double>& result",
+       "auto f = [](auto&&... a) -> decltype(%s::aggregateYhatsIntoOneYhat(a...)) { return %s::aggregateYhatsIntoOneYhat(a...); };\n"
+       "    yarf::call_aggregation(f, y_hats, num_used, num_outputs, x, p, row, trees, leaves, forest, result);"},
       {"oob_cost", "oob_cost_calculation_script", "oobCost",
-       "double y_hat, double y, double& result",
-       "result = %s::oobCost(y_hat, y);"},
+       "const double* y_hat, int num_outputs, double y, int row, const yarf::TrainingData& data, double& result",
+       "auto f = [](auto&&... a) -> decltype(%s::oobCost(a...)) { return %s::oobCost(a...); };\n"
+       "    result = yarf::call_oob_cost(f, y_hat, num_outputs, y, row, data);"},
       {"prune_if", "prune_if_script", "pruneIf",
        "yarf::Node& node, bool& result",
        "result = %s::pruneIf(node);"},
@@ -180,6 +209,8 @@ std::string custom_functions_source(const std::vector<CustomScript>& scripts, co
   }
   return source +
          "using Eigen::MatrixXd; using Eigen::VectorXd;\n"
+         "using yarf::Candidate; using yarf::Candidates; using yarf::CustomSplit; "
+         "using yarf::Query; using yarf::TrainingData; using yarf::Tree;\n"
          "using yarf::Forest; using yarf::Node; using yarf::is_missing; using yarf::median; using yarf::percentile;\n" +
          shared + code + "#line 1 \"YARF\"\n" + hooks;
 }

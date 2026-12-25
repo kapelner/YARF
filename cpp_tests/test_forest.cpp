@@ -80,11 +80,14 @@ std::unique_ptr<yarf::ForestModel> until_convergence(const yarf::TrainingData& d
   return model;
 }
 
-void squared_error(double y_hat, double y, double& result, std::string&) { result = (y_hat - y) * (y_hat - y); }
-void average(const double* y_hats, int n, yarf::Forest&, double& result, std::string&) {
-  result = 0;
+void squared_error(const double* y_hat, int, double y, int, const yarf::TrainingData&, double& result, std::string&) {
+  result = (y_hat[0] - y) * (y_hat[0] - y);
+}
+void average(const double* y_hats, int n, int, const double*, int, int, const int*, const yarf::Node* const*, yarf::Forest&,
+             std::vector<double>& result, std::string&) {
+  result.assign(1, 0);
   for (int i = 0; i < n; i++) {
-    result += y_hats[i] / n;
+    result[0] += y_hats[i] / n;
   }
 }
 }  // namespace
@@ -157,4 +160,18 @@ TEST_CASE("the gap of a classification is the size of the error that comes from 
   CAPTURE(actual, estimated);
   CHECK(estimated > actual / 2);
   CHECK(estimated < actual * 2);
+}
+
+TEST_CASE("rows with weight 0 do not count for the gap, and equal weights change nothing") {
+  for (int num_classes : {0, 2}) {
+    yarf::TrainingData data = example_data(120, 3, num_classes);
+    const double plain = until_convergence(data, 60, 1e-9)->convergence().gap;
+    data.weights.assign(data.n, 2);
+    CHECK(until_convergence(data, 60, 1e-9)->convergence().gap == Catch::Approx(plain));
+    data.weights.assign(data.n, 1);
+    data.weights[5] = 0;
+    const double without = until_convergence(data, 60, 1e-9)->convergence().gap;
+    data.y[5] = num_classes == 0 ? 1e6 : 3 - data.y[5];
+    CHECK(until_convergence(data, 60, 1e-9)->convergence().gap == Catch::Approx(without));
+  }
 }

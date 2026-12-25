@@ -23,6 +23,7 @@ predict_if(yarf_mod, new_data, predict_if_script)
 }
 \value{
 The predictions for the \code{new_data} record(s). They are \code{NA}, with a warning, for rows without any tree that passes.
+								If the forest predicts several numbers for each record, a matrix as from \code{\link{predict.YARF}}.
 }
 \description{
 Like \code{\link{predict.YARF}}, but the prediction for each row is aggregated only from the trees that pass a test of your own,

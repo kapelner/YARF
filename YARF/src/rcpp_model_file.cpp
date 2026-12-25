@@ -15,6 +15,10 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   file.settings.nodesize = Rcpp::as<int>(model["nodesize"]);
   file.settings.stop_at_convergence = Rcpp::as<bool>(model["stop_at_convergence"]);
   file.settings.tolerance = Rcpp::as<double>(model["tolerance"]);
+  file.settings.missing_by_quantile = Rcpp::as<bool>(model["missing_by_quantile"]);
+  file.settings.max_leaves = Rcpp::as<int>(model["max_leaves"]);
+  file.settings.trees_per_round = Rcpp::as<int>(model["trees_per_round"]);
+  file.weights = Rcpp::as<std::vector<double>>(model["weights"]);
   file.seed = static_cast<std::int64_t>(Rcpp::as<double>(model["seed"]));
   const std::vector<double> seeds = Rcpp::as<std::vector<double>>(model["tree_seeds"]);
   file.tree_seeds.assign(seeds.begin(), seeds.end());
@@ -26,6 +30,7 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
     file.scripts.push_back(yarf::CustomScript{hooks[i], codes.at(i)});
   }
   file.shared_scripts = Rcpp::as<std::string>(model["shared_scripts"]);
+  file.output_names = Rcpp::as<std::vector<std::string>>(model["output_names"]);
   const Rcpp::CharacterVector options = model["r_options"];
   const std::vector<std::string> names = Rcpp::as<std::vector<std::string>>(options.names());
   for (std::size_t i = 0; i < names.size(); i++) {
@@ -60,6 +65,10 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["nodesize"] = file.settings.nodesize;
   result["stop_at_convergence"] = file.settings.stop_at_convergence;
   result["tolerance"] = file.settings.tolerance;
+  result["missing_by_quantile"] = file.settings.missing_by_quantile;
+  result["max_leaves"] = file.settings.max_leaves;
+  result["trees_per_round"] = file.settings.trees_per_round;
+  result["weights"] = file.weights;
   result["seed"] = static_cast<double>(file.seed);
   result["tree_seeds"] = Rcpp::NumericVector(file.tree_seeds.begin(), file.tree_seeds.end());
   result["bootstrap_indices"] = yarf_r::list_of(file.bootstrap_indices);
@@ -67,6 +76,7 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["hooks"] = yarf_r::utf8(hooks);
   result["codes"] = yarf_r::utf8(codes);
   result["shared_scripts"] = yarf_r::utf8({file.shared_scripts});
+  result["output_names"] = yarf_r::utf8(file.output_names);
   result["r_options"] = r_options;
   result["trees"] = Rcpp::RawVector(file.trees.begin(), file.trees.end());
   return result;

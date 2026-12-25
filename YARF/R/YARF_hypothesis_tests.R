@@ -127,7 +127,6 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
 		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
 	}
-	aggregation_script = yarf_mod$forest$scripts$aggregation
 	copy = YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
@@ -144,6 +143,19 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		node_assign_script = yarf_mod$node_assign_script,
 		after_node_birth_function_script = yarf_mod$after_node_birth_function_script,
 		oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script,
+		aggregation_script = yarf_mod$forest$scripts$aggregation,
+		choose_split_script = yarf_mod$choose_split_script,
+		missing_direction_script = yarf_mod$missing_direction_script,
+		split_priority_script = yarf_mod$split_priority_script,
+		convergence_script = yarf_mod$convergence_script,
+		max_leaves = yarf_mod$max_leaves,
+		weights = yarf_mod$weights,
+		leaf_predict_script = yarf_mod$leaf_predict_script,
+		output_names = yarf_mod$output_names,
+		split_direction_script = yarf_mod$split_direction_script,
+		split_candidates_script = yarf_mod$split_candidates_script,
+		prepare_tree_script = yarf_mod$prepare_tree_script,
+		trees_per_round = yarf_mod$trees_per_round,
 		shared_scripts = yarf_mod$shared_scripts, 
 		use_missing_data = yarf_mod$use_missing_data,
 		replace_missing_data_with_x_j_bar = yarf_mod$replace_missing_data_with_x_j_bar,
@@ -158,8 +170,5 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		debug_log = FALSE #no way
 	)
 	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
-	if (!is.null(aggregation_script)){
-		copy = YARF_set_aggregation_method(copy, aggregation_script)
-	}
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }

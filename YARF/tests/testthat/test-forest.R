@@ -243,6 +243,14 @@ test_that("a classification is built until its error is stable, and a smaller to
 	expect_lt(trees[2], 5000)
 })
 
+test_that("trees that may depend on each other need a rule of their own for convergence", {
+	skip_if_no_compiler()
+	script = "void prepareTree(Tree& tree, Forest& yarf) { }"
+	expect_warning(mod <- until_convergence(X_reg, y_reg, num_trees = 40, prepare_tree_script = script), "convergence_script")
+	expect_warning(until_convergence(X_reg, y_reg, num_trees = 40, prepare_tree_script = script,
+		convergence_script = "bool hasConverged(const VectorXd& oob_costs, Forest& yarf) { return oob_costs.size() >= 5; }"), NA)
+})
+
 test_that("the default tolerance depends on the type of the response", {
 	expect_identical(fit(X_reg, y_reg)$tolerance, 0.001)
 	expect_identical(fit(X_reg, y_cls)$tolerance, 0.01)

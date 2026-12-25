@@ -118,10 +118,16 @@ layout_tree = function(nodes, max_depth){
 label_nodes = function(tree, feature_names){
 	two_digits = function(x) ifelse(is.na(x), "", formatC(x, format = "f", digits = 2))
 	feature = if (is.null(feature_names)) paste0("X_", tree$split_attribute) else feature_names[tree$split_attribute]
+	#a custom split: the names of its features and its values
+	custom = vapply(seq_len(nrow(tree)), function(i){
+		features = tree$custom_features[[i]]
+		names = if (is.null(feature_names)) paste0("X_", features) else feature_names[features]
+		paste0(paste(names, collapse = ", "), ": custom (", paste(two_digits(tree$custom_values[[i]]), collapse = ", "), ") (", tree$size[i], ")")
+	}, character(1))
 	ifelse(tree$is_leaf, paste0("Leaf: ", two_digits(tree$y_pred), " (", tree$size, ")"),
-		ifelse(tree$split_on_missing, paste0(feature, " missing -> (", tree$size, ")"),
+		ifelse(is.na(tree$split_attribute), custom, ifelse(tree$split_on_missing, paste0(feature, " missing -> (", tree$size, ")"),
 			paste0(feature, " <= ", two_digits(tree$split_value), ifelse(tree$send_missing_data_right, " M->", " <-M"), " (", tree$size, ") ", 
-				two_digits(tree$y_pred))))
+				two_digits(tree$y_pred)))))
 }
 
 ##private: draws a tree with the places of layout_tree() to a file

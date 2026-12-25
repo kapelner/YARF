@@ -61,8 +61,8 @@ cpp_rank_interactions <- function(counts, p, without_self) {
     .Call(`_YARF_cpp_rank_interactions`, counts, p, without_self)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
@@ -109,6 +109,10 @@ cpp_forest_predict <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_predict`, forest, X, num_cores)
 }
 
+cpp_forest_num_outputs <- function(forest) {
+    .Call(`_YARF_cpp_forest_num_outputs`, forest)
+}
+
 cpp_forest_predict_if <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_predict_if`, forest, X, num_cores)
 }
@@ -129,8 +133,16 @@ cpp_tree_nodes <- function(forest, t) {
     .Call(`_YARF_cpp_tree_nodes`, forest, t)
 }
 
+cpp_forest_is_oob <- function(forest, t) {
+    .Call(`_YARF_cpp_forest_is_oob`, forest, t)
+}
+
 cpp_node_indices <- function(forest, t, id) {
     .Call(`_YARF_cpp_node_indices`, forest, t, id)
+}
+
+cpp_node_other_indices <- function(forest, t, id) {
+    .Call(`_YARF_cpp_node_other_indices`, forest, t, id)
 }
 
 cpp_tree_node_texts <- function(forest, t, ids) {

@@ -4,6 +4,7 @@
 #' trying random subsets of variables at each split. Here, all splits are considered. You can also think about
 #' this as model averaging many CART trees built from bootstrap samples (or specific samples you choose).
 #' 
+#' @inheritParams YARF
 #' @param X 								The data frame of training data
 #' @param y 								The vector of training responses
 #' @param Xy 								The data frame of training data where the last column is responses
@@ -185,10 +186,24 @@ YARFBAG = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		leaf_predict_script = NULL,
+		output_names = NULL,
+		split_candidates_script = NULL,
+		split_direction_script = NULL,
+		choose_split_script = NULL,
+		split_priority_script = NULL,
+		max_leaves = NULL,
+		weights = NULL,
+		prepare_tree_script = NULL,
+		trees_per_round = NULL,
+		convergence_script = NULL,
+		missing_direction_script = NULL,
+		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = TRUE,
 		replace_missing_data_with_x_j_bar = FALSE,
+		no_missing_data_split_rule = "RANDOM",
 		#other arguments
 		serialize = FALSE,
 		seed = NULL,
@@ -220,10 +235,24 @@ YARFBAG = function(
 		cost_both_children_calc_script = cost_both_children_calc_script,
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
+		leaf_predict_script = leaf_predict_script,
+		output_names = output_names,
+		split_candidates_script = split_candidates_script,
+		split_direction_script = split_direction_script,
+		choose_split_script = choose_split_script,
+		split_priority_script = split_priority_script,
+		max_leaves = max_leaves,
+		weights = weights,
+		prepare_tree_script = prepare_tree_script,
+		trees_per_round = trees_per_round,
+		convergence_script = convergence_script,
+		missing_direction_script = missing_direction_script,
+		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
+		no_missing_data_split_rule = no_missing_data_split_rule,
 		#other arguments
 		serialize = serialize,
 		seed = seed,

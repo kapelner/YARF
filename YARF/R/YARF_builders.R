@@ -37,7 +37,8 @@
 #' @param mtry 								The number of variables tried at every split. The default is \code{NULL} which indicates
 #' 											the out-of-box RF default which is floor(p / 3) for regression and floor(sqrt(p)) for
 #' 											classification. If you want to use all possible features, set this parameter to "all".
-#' 											If you want a custom function, leave this NULL and see next parameter. 
+#' 											If you want a custom function, leave this NULL and see next parameter. 0 tries no feature, only the splits of
+#' 											\code{split_candidates_script}.
 #' @param mtry_script						A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the variables to be greedily searched (see below)
 #' 											The default is \code{NULL} which employs the \code{mtry} argument. If you specify your function
 #' 											please randomize the order of the returned attributes to arbitrate ties.
@@ -113,7 +114,7 @@
 #' 
 #' 											    ...
 #' 
-#' 											    return double //assigned as this node's predicted value ("y_hat")
+#' 											    return double //assigned as this node's predicted value ("y_hat"); or several numbers: std::vector<double> or VectorXd
 #' 
 #' 											  \}
 #' 
@@ -127,6 +128,122 @@
 #' 											    ...
 #' 
 #' 											  \}
+#' 
+#' @param aggregation_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions of the trees
+#' 											for one observation (see below), also for the out-of-bag results and costs. It can be changed later by 
+#' 											\code{\link{YARF_set_aggregation_method}}. The default is \code{NULL} for the average in regression and the modal class in classification.
+#' 
+#' 											  double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
+#' 
+#' 											    ...
+#' 
+#' 											    return double //the prediction of the forest
+#' 
+#' 											  \}
+#' 
+#' 											It can also get the observation itself and its leaves: see \code{\link{YARF_custom_functions}}.
+#' 
+#' @param choose_split_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that chooses one of all possible splits of a node,
+#' 											also of those that do not lower the cost. The default is \code{NULL} for the split with the lowest cost, if it is lower than that of the node.
+#' 
+#' 											  int chooseSplit(Node& node, const Candidates& candidates)\{
+#' 
+#' 											    ...
+#' 
+#' 											    return int //the position k = 0, ..., candidates.size() - 1 of the split candidates[k], or -1 to make the node a leaf
+#' 
+#' 											  \}
+#' 
+#' @param missing_direction_script			A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
+#' 											(from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node has missing values in the feature, and otherwise 
+#' 											once, for the split that is made. Whether the value is missing is still tried as a split of its own.
+#' 
+#' 											  int missingDirection(Node& node, int j, double split_value)\{
+#' 
+#' 											    ...
+#' 
+#' 											    return int //-1: left, 1: right, 0: as without this function
+#' 
+#' 											  \}
+#' 
+#' @param split_priority_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the order in which nodes are split. With it, the best split of each node is found
+#' 											when the node is born, and the node whose split has the highest priority is split next (the oldest of several). Nodes with priority \code{-INFINITY} or
+#' 											\code{NAN} become leaves. The default is \code{NULL}: the order does not matter, unless \code{max_leaves} is given.
+#' 
+#' 											  double splitPriority(Node& node, const Candidate& split)\{ //split.cost is the cost after the split, node.cost() that before it
+#' 
+#' 											    ...
+#' 
+#' 											    return double //the split with the highest number is made first
+#' 
+#' 											  \}
+#' 
+#' @param max_leaves						The largest number of leaves of a tree. The splits that lower the cost of the tree most are made first, or those with the highest priority if there is
+#' 											a \code{split_priority_script}. The default is \code{NULL} for no limit.
+#' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides after each tree whether there are enough. It needs 
+#' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read completed trees only
+#' 											(\code{yarf.trees[t]->completed}). 
+#' 
+#' 											  bool hasConverged(const VectorXd& oob_costs, Forest& yarf)\{ //the out-of-bag costs after each of the trees so far
+#' 
+#' 											    ...
+#' 
+#' 											    return boolean //where true stops building trees
+#' 
+#' 											  \}
+#' 
+#' @param weights							A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
+#' 											total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
+#' 											bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.
+#' 
+#' @param leaf_predict_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of an observation in its leaf, for example from a linear model that
+#' 											\code{node_assign_script} has fitted there and kept in \code{node.other_info}. The default is \code{NULL} for the prediction of the leaf, whatever \code{x}.
+#' 
+#' 											  double predictAtLeaf(const Node& leaf, const VectorXd& x)\{ //x has the columns of model_matrix_training_data, NaN where a value is missing
+#' 
+#' 											    ...
+#' 
+#' 											    return double, or std::vector<double> or VectorXd for several numbers //the prediction of this tree for x
+#' 
+#' 											  \}
+#' 
+#' @param output_names						If the trees predict several numbers (see \code{\link{YARF_custom_functions}}): their names, for the columns of the predictions. The default is \code{NULL} for no names.
+#' 
+#' @param split_candidates_script			A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that returns splits of a form of your own, such as on a sum of features or on
+#' 											a group of categories. They compete with the usual splits; \code{mtry = 0} leaves only them. A \code{CustomSplit} has \code{features}, the numbers of the
+#' 											columns that it uses (from 0), and \code{values}, any numbers that \code{split_direction_script} needs. The default is \code{NULL} for no such splits.
+#' 
+#' 											  std::vector<CustomSplit> trySplits(Node& node)\{
+#' 
+#' 											    ...
+#' 
+#' 											    return \{\{\{0, 1\}, \{0.5\}\}\} //one split on the columns 0 and 1 with the value 0.5
+#' 
+#' 											  \}
+#' 
+#' @param split_direction_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side an observation goes, in training and prediction. It is needed
+#' 											together with \code{split_candidates_script}.
+#' 
+#' 											  bool goesRight(const VectorXd& x, const CustomSplit& split)\{ //x has the columns of model_matrix_training_data, NaN where a value is missing
+#' 
+#' 											    ...
+#' 
+#' 											    return boolean //where true means right
+#' 
+#' 											  \}
+#' 
+#' @param prepare_tree_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that is called for each tree before it is built and may set its responses (\code{tree.y}), weights 
+#' 											(\code{tree.weights}), observations (\code{tree.bootstrap_indices}) and other observations (\code{tree.other_indices}). It can use the trees of the rounds before,
+#' 											which makes boosting and adaptive sampling possible. The default is \code{NULL}: the trees do not depend on each other.
+#' 
+#' 											  void prepareTree(Tree& tree, Forest& yarf)\{ //yarf.fitted(t) has the predictions of tree t for the training data
+#' 
+#' 											    ...
+#' 
+#' 											  \}
+#' 
+#' @param trees_per_round					Only with a \code{prepare_tree_script}: how many trees are prepared together, when all trees before them are completed. They are built at the same time, on
+#' 											several cores, and cannot use each other. The default is \code{NULL} for 1. If the trees do not use earlier ones, \code{num_trees} is fastest.
 #' 
 #' @param shared_scripts					C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 #' 											The default is \code{NULL} for no shared scripts. 
@@ -173,6 +290,8 @@
 #' 											This is only about the number of trees. The uncertainty that comes from having n observations remains, however many trees there are.
 #' 											Upon convergence, no more trees are built. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
 #' 
+#' 											A \code{convergence_script} replaces this rule by your own.
+#' 
 #' 											It is strongly recommended to set the \code{num_trees} parameter large, otherwise the model can halt before
 #' 											it has converged since \code{num_trees} represents an upper limit. If left unspecified, \code{num_trees}
 #' 											is set to 10,000 when \code{fit_until_convergence} set to \code{TRUE}.
@@ -185,7 +304,7 @@
 #' 											models.
 #' 
 #' 											If non-null, an optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
-#' 											value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
+#' 											value of the prediction (see below; predictions with several numbers need another signature, see \code{\link{YARF_custom_functions}}). If is likely similar to \code{cost_single_node_calc_script}. It
 #' 											is recommended to share code between them by writing a function included in the \code{shared_scripts} argument  
 #' 											which can be referenced when calculating OOB results.
 #' 
@@ -238,6 +357,19 @@ YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		leaf_predict_script = NULL,
+		output_names = NULL,
+		split_candidates_script = NULL,
+		split_direction_script = NULL,
+		choose_split_script = NULL,
+		split_priority_script = NULL,
+		max_leaves = NULL,
+		weights = NULL,
+		prepare_tree_script = NULL,
+		trees_per_round = NULL,
+		convergence_script = NULL,
+		missing_direction_script = NULL,
+		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = TRUE,
@@ -273,6 +405,19 @@ YARF = function(
 		cost_both_children_calc_script = cost_both_children_calc_script,
 		node_assign_script = node_assign_script,
 		after_node_birth_function_script = after_node_birth_function_script,
+		leaf_predict_script = leaf_predict_script,
+		output_names = output_names,
+		split_candidates_script = split_candidates_script,
+		split_direction_script = split_direction_script,
+		choose_split_script = choose_split_script,
+		split_priority_script = split_priority_script,
+		max_leaves = max_leaves,
+		weights = weights,
+		prepare_tree_script = prepare_tree_script,
+		trees_per_round = trees_per_round,
+		convergence_script = convergence_script,
+		missing_direction_script = missing_direction_script,
+		aggregation_script = aggregation_script,
 		shared_scripts = shared_scripts,
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,
@@ -297,6 +442,10 @@ YARF = function(
 	cpp_forest_build(yarf_mod$forest$pointer, as.integer(get("YARF_NUM_CORES", YARF_globals)), yarf_mod$wait) #Finally get it built
 	if (verbose){
 		cat("done.\n")
+	}
+	
+	if (yarf_mod$wait){
+		check_output_names(yarf_mod)
 	}
 	
 	#Let's serialize the object if the user wishes
@@ -337,6 +486,19 @@ prepare_YARF = function(
 		cost_both_children_calc_script = NULL,
 		node_assign_script = NULL,
 		after_node_birth_function_script = NULL,
+		leaf_predict_script = NULL,
+		output_names = NULL,
+		split_candidates_script = NULL,
+		split_direction_script = NULL,
+		choose_split_script = NULL,
+		split_priority_script = NULL,
+		max_leaves = NULL,
+		weights = NULL,
+		prepare_tree_script = NULL,
+		trees_per_round = NULL,
+		convergence_script = NULL,
+		missing_direction_script = NULL,
+		aggregation_script = NULL,
 		shared_scripts = NULL, 
 		#everything that has to do with possible missing values (MIA stuff)
 		use_missing_data = TRUE,
@@ -371,7 +533,19 @@ prepare_YARF = function(
 	assertCharacter(cost_both_children_calc_script, null.ok = TRUE)
 	assertCharacter(node_assign_script, null.ok = TRUE)
 	assertCharacter(after_node_birth_function_script, null.ok = TRUE)
+	assertCharacter(aggregation_script, null.ok = TRUE)
+	assertCharacter(choose_split_script, null.ok = TRUE)
+	assertCharacter(missing_direction_script, null.ok = TRUE)
+	assertCharacter(split_priority_script, null.ok = TRUE)
+	assertCharacter(convergence_script, null.ok = TRUE)
+	assertCharacter(leaf_predict_script, null.ok = TRUE)
+	assertCharacter(split_direction_script, null.ok = TRUE)
+	assertCharacter(split_candidates_script, null.ok = TRUE)
+	assertCharacter(prepare_tree_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
+	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
+	assertCount(trees_per_round, positive = TRUE, null.ok = TRUE)
+	assertCharacter(output_names, any.missing = FALSE, unique = TRUE, min.len = 1, null.ok = TRUE)
 	assertLogical(use_missing_data)
 	assertChoice(no_missing_data_split_rule, c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
 	assertLogical(replace_missing_data_with_x_j_bar)
@@ -382,12 +556,27 @@ prepare_YARF = function(
 	assertLogical(fit_until_convergence)
 	assertCharacter(oob_cost_calculation_script, null.ok = TRUE)
 	assertNumeric(tolerance, lower = .Machine$double.xmin, len = 1, any.missing = FALSE, null.ok = TRUE)
-	if (fit_until_convergence && is.null(tolerance) && !is.null(oob_cost_calculation_script)){
+	if (fit_until_convergence && is.null(convergence_script) && is.null(tolerance) && !is.null(oob_cost_calculation_script)){
 		stop("Please give a 'tolerance' in the units of your 'oob_cost_calculation_script': there is no default for a custom cost.")
 	}
 	assertLogical(verbose)
 	assertLogical(debug_log)
 	
+	if (is.null(split_candidates_script) != is.null(split_direction_script)){
+		stop("'split_candidates_script' and 'split_direction_script' are needed together.")
+	}
+	if (fit_until_convergence && is.null(convergence_script) && !is.null(prepare_tree_script)){
+		warning("Convergence is judged as if the trees did not depend on each other. If your 'prepare_tree_script' uses the trees before, give a 'convergence_script'.")
+	}
+	if (is.null(prepare_tree_script) && !is.null(trees_per_round)){
+		stop("'trees_per_round' has no effect without 'prepare_tree_script'.")
+	}
+	if (!is.null(prepare_tree_script) && is.null(trees_per_round)){
+		trees_per_round = 1
+	}
+	if (!is.null(convergence_script) && !fit_until_convergence){
+		stop("'convergence_script' has no effect without 'fit_until_convergence = TRUE'.")
+	}
 	if (fit_until_convergence){
 		wait = FALSE
 	}
@@ -418,7 +607,16 @@ prepare_YARF = function(
 		cost_both_children = cost_both_children_calc_script,
 		node_assign = node_assign_script,
 		after_node_birth = after_node_birth_function_script,
-		oob_cost = oob_cost_calculation_script
+		choose_split = choose_split_script,
+		missing_direction = missing_direction_script,
+		split_priority = split_priority_script,
+		converged = convergence_script,
+		leaf_predict = leaf_predict_script,
+		split_direction = split_direction_script,
+		split_candidates = split_candidates_script,
+		prepare_tree = prepare_tree_script,
+		oob_cost = oob_cost_calculation_script,
+		aggregation = aggregation_script
 	))
 	if (debug_log){
 		warning("'debug_log' is ignored since YARF 2.0.")
@@ -486,6 +684,14 @@ prepare_YARF = function(
 		assertTRUE(nodesize < n)
 	}
 	
+	
+	if (!is.null(weights)){
+		assertNumeric(weights, lower = 0, finite = TRUE, any.missing = FALSE, len = n)
+		weights = as.numeric(weights)
+		if (all(weights == 0)){
+			stop("The 'weights' must not all be zero.")
+		}
+	}
 	
 	#now take a look at the "other" data
 	if (!is.null(Xother)){
@@ -603,7 +809,10 @@ prepare_YARF = function(
 		if (mtry == "all"){
 			mtry = p
 		}
-		assertCount(mtry, positive = TRUE)
+		assertCount(mtry)
+		if (mtry == 0 && is.null(split_candidates_script)){
+			stop("'mtry = 0' switches off the usual splits, so 'split_candidates_script' and 'split_direction_script' are needed.")
+		}
 		assertTRUE(mtry <= p)
 		mtry_used = mtry
 	}
@@ -626,6 +835,19 @@ prepare_YARF = function(
 		cost_both_children_calc_script = custom_functions$cost_both_children,
 		node_assign_script = custom_functions$node_assign,
 		after_node_birth_function_script = custom_functions$after_node_birth,
+		aggregation_script = custom_functions$aggregation,
+		choose_split_script = custom_functions$choose_split,
+		missing_direction_script = custom_functions$missing_direction,
+		split_priority_script = custom_functions$split_priority,
+		convergence_script = custom_functions$converged,
+		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
+		weights = weights,
+		leaf_predict_script = custom_functions$leaf_predict,
+		output_names = output_names,
+		split_direction_script = custom_functions$split_direction,
+		split_candidates_script = custom_functions$split_candidates,
+		prepare_tree_script = custom_functions$prepare_tree,
+		trees_per_round = if (!is.null(prepare_tree_script)) as.integer(min(trees_per_round, num_trees)),
 		shared_scripts = shared_scripts, 
 		use_missing_data = use_missing_data,
 		replace_missing_data_with_x_j_bar = replace_missing_data_with_x_j_bar,

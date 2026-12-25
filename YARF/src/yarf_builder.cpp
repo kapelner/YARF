@@ -82,6 +82,81 @@ double random_mode(const std::vector<double>& values, Random& rng) {
   return modes.empty() ? MISSING : modes[rng.rand_int(static_cast<int>(modes.size()))];
 }
 
+namespace {
+
+// the total weight of each value, in ascending order
+std::map<double, double> weights_of_values(const std::vector<double>& values, const std::vector<double>& weights) {
+  std::map<double, double> totals;
+  for (std::size_t i = 0; i < values.size(); i++) {
+    totals[is_missing(values[i]) ? 0 : values[i]] += weights[i];  // as class_of() does
+  }
+  return totals;
+}
+
+double total_of(const std::vector<double>& values) {
+  double sum = 0;
+  for (double value : values) {
+    sum += value;
+  }
+  return sum;
+}
+
+}  // namespace
+
+double weighted_mean(const std::vector<double>& ys, const std::vector<double>& weights) {
+  double sum = 0;
+  for (std::size_t i = 0; i < ys.size(); i++) {
+    sum += weights[i] * ys[i];
+  }
+  return sum / total_of(weights);
+}
+
+double weighted_sum_sq_err(const std::vector<double>& ys, const std::vector<double>& weights) {
+  const double mean = weighted_mean(ys, weights);
+  double sse = 0;
+  for (std::size_t i = 0; i < ys.size(); i++) {
+    sse += weights[i] * ((ys[i] - mean) * (ys[i] - mean));
+  }
+  return sse;
+}
+
+double weighted_gini(const std::vector<double>& ys, const std::vector<double>& weights) {
+  const double total = total_of(weights);
+  double sum = 0;
+  for (const auto& of_class : weights_of_values(ys, weights)) {
+    sum += of_class.second * (total - of_class.second);
+  }
+  return sum / (total * total);
+}
+
+std::vector<double> weighted_modes_of(const std::vector<double>& values, const std::vector<double>& weights) {
+  const std::map<double, double> totals = weights_of_values(values, weights);
+  double largest = 0;
+  for (const auto& of_value : totals) {
+    largest = std::max(largest, of_value.second);
+  }
+  std::vector<double> modes;
+  for (const auto& of_value : totals) {
+    if (of_value.second == largest) {
+      modes.push_back(of_value.first);
+    }
+  }
+  return modes;
+}
+
+void check_weights(const std::vector<double>& weights, int n, const std::string& whose) {
+  bool any = false;
+  for (double weight : weights) {
+    if (!std::isfinite(weight) || weight < 0) {
+      throw std::invalid_argument(whose + " must be finite numbers and not negative");
+    }
+    any = any || weight > 0;
+  }
+  if (weights.size() != static_cast<std::size_t>(n) || !any) {
+    throw std::invalid_argument(whose + " must be a number for each row of the training data, not all 0");
+  }
+}
+
 void FeatureRanks::compute(const TrainingData& data) {
   features_.resize(data.p);
   std::vector<std::pair<double, int>> sorted;
@@ -152,18 +227,30 @@ struct Split {
   bool on_missing = false;
   bool missing_right = false;
   int num_left = 0;  // how many of the sorted, present observations go left
+  int num_missing = 0;
   double left_cost = 0;
   double right_cost = 0;
+};
+
+// A split that can be carried out: the rule, and the daughters with their observations
+struct FoundSplit {
+  Candidate rule;
+  std::unique_ptr<CustomSplit> custom;  // that of the rule
+  std::unique_ptr<Node> left, right;
 };
 
 class TreeBuilder {
  public:
   TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
               const std::atomic<bool>& stop)
-      : tree_(tree), data_(*tree.data), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
-        default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr) {
-    if (default_costs_ && !data_.is_a_regression) {
-      for (Eigen::Index i = 0; i < data_.y.size(); i++) {
+      : tree_(tree), data_(*tree.data), y_(tree.responses()), weights_(tree.row_weights()),
+        regression_(tree.is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
+        default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
+        by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
+        // what a custom cost function sees of the other observations must not change when the side of missing values is drawn
+        uses_candidates_(needs_candidates() || (!by_scores_ && settings.missing_by_quantile && !tree.other_indices.empty())) {
+    if (default_costs_ && !regression_) {
+      for (Eigen::Index i = 0; i < data_.n; i++) {
         num_classes_ = std::max(num_classes_, class_of(static_cast<int>(i)) + 1);
       }
       left_counts_.resize(num_classes_);
@@ -176,8 +263,17 @@ class TreeBuilder {
     tree_.root = adopt(std::unique_ptr<Node>(new Node()));
     tree_.root->tree = &tree_;
     tree_.root->own_indices = tree_.bootstrap_indices;
+    tree_.root->own_other_indices = tree_.other_indices;
+    if (weights_ != nullptr && !any_weight(tree_.bootstrap_indices)) {
+      throw std::runtime_error("the sample of tree " + std::to_string(tree_.tree_num + 1) +
+                               " has no observation with a positive weight. Other bootstrap_indices are needed.");
+    }
     compute_cost(*tree_.root);
     after_birth(*tree_.root);
+    tree_.num_leaves = 1;
+    if (hooks_.split_priority != nullptr || settings_.max_leaves > 0) {
+      return build_best_first();
+    }
     // depth first, left before right; no recursion because trees can be as deep as there are observations
     std::vector<Node*> todo(1, tree_.root);
     while (!todo.empty()) {
@@ -190,21 +286,86 @@ class TreeBuilder {
         todo.push_back(node->right);
         todo.push_back(node->left);
       } else if (!stop_) {
-        node->is_leaf = true;
-        assign_prediction(*node);
+        make_leaf(*node);
       }
     }
     return !stop_;
   }
 
  private:
+  // a node whose split is known but not made
+  struct OpenNode {
+    double priority;
+    Node* node;
+    FoundSplit split;
+    // for a heap with the highest priority on top, and of equal ones the oldest node
+    bool operator<(const OpenNode& other) const {
+      return priority < other.priority || (priority == other.priority && node->id > other.node->id);
+    }
+  };
+
+  bool build_best_first() {
+    std::vector<OpenNode> heap;
+    const auto may_grow = [this] { return settings_.max_leaves == 0 || tree_.num_leaves < settings_.max_leaves; };
+    const auto open = [&](Node* node) {
+      OpenNode entry;
+      entry.node = node;
+      if (!stop_ && may_grow() && find_split(*node, entry.split)) {
+        entry.priority = priority_of(*node, entry.split.rule);
+        if (entry.priority > -std::numeric_limits<double>::infinity()) {  // not if it is NaN
+          heap.push_back(std::move(entry));
+          std::push_heap(heap.begin(), heap.end());
+          return;
+        }
+      }
+      if (!stop_) {
+        make_leaf(*node);
+      }
+    };
+    open(tree_.root);
+    while (!stop_ && !heap.empty() && may_grow()) {
+      std::pop_heap(heap.begin(), heap.end());
+      OpenNode next = std::move(heap.back());
+      heap.pop_back();
+      carry_out(*next.node, next.split);
+      open(next.node->left);
+      open(next.node->right);
+    }
+    for (OpenNode& entry : heap) {
+      if (!stop_) {
+        make_leaf(*entry.node);
+      }
+    }
+    return !stop_;
+  }
+
+  // The decrease of the cost of the tree. The costs of a classification are means, so they count for each observation.
+  double priority_of(Node& node, const Candidate& split) {
+    if (hooks_.split_priority != nullptr) {
+      double priority = MISSING;
+      call_hook("split_priority_script", hooks_.split_priority, node, split, priority);
+      return priority;
+    }
+    return (node.node_cost - split.cost) * (regression_ ? 1 : weight_of(node.own_indices));
+  }
+
+  void make_leaf(Node& node) {
+    node.is_leaf = true;
+    assign_prediction(node);
+  }
+
   Tree& tree_;
   const TrainingData& data_;
+  const double* const y_;                   // the responses
+  const std::vector<double>* const weights_;  // nullptr: none
+  const bool regression_;
   const FeatureRanks& ranks_;
   const Settings& settings_;
   const Hooks& hooks_;
   const std::atomic<bool>& stop_;
   const bool default_costs_;
+  const bool by_scores_;  // the fast way for the usual splits
+  const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
 
   std::vector<int> all_features_;
@@ -222,7 +383,7 @@ class TreeBuilder {
   std::vector<double> ys_;         // sorted, the missing ones last
 
   // A split whose score is within rounding of the lowest
-  struct Candidate {
+  struct NearLowest {
     double score;
     int i;  // the split is after this observation; -1: missing or not
     int num_left;
@@ -234,7 +395,7 @@ class TreeBuilder {
     int attribute;
     double lowest;
     SortedFeature sorted;
-    std::vector<Candidate> candidates;
+    std::vector<NearLowest> candidates;
   };
   std::vector<Contender> contenders_;  // more than num_contenders_, to keep the memory
   int num_contenders_ = 0;
@@ -247,6 +408,29 @@ class TreeBuilder {
   // for custom costs: the daughters being tried, and the best ones so far
   std::unique_ptr<Node> try_left_, try_right_, best_left_, best_right_;
 
+  // If all splits of a node are listed: the splits, and where their observations are
+  struct Source {
+    int sorted;    // position in sorted_; for custom splits -1 - (position in custom_splits_)
+    int num_left;  // how many of the sorted, present observations go left
+    bool side_is_settled;  // is missing_right decided?
+  };
+  std::vector<Candidate> candidates_;
+  std::vector<Source> sources_;
+  std::vector<SortedFeature> sorted_;  // of the features that are tried; more than num_sorted_, to keep the memory
+  int num_sorted_ = 0;
+  // the default costs of the daughters if missing values go left [0] or right [1] (only [0] if there are none), for each
+  // number of present observations on the left
+  std::vector<double> left_costs_[2], right_costs_[2];
+  std::vector<double> left_sizes_[2], right_sizes_[2];  // the total weights, or the numbers of observations
+  // with weights: those of the node, in its order; how many of the present observations up to each one have a positive weight
+  std::vector<double> node_weights_;
+  std::vector<int> num_weighted_;
+  int num_weighted_missing_ = 0;
+  std::vector<double> class_weights_;
+  // the custom splits of the node, and for each of its observations, do they go right?
+  std::vector<CustomSplit> custom_splits_;
+  std::vector<std::vector<char>> custom_sides_;
+
   Node* adopt(std::unique_ptr<Node> node) {
     node->id = static_cast<int>(tree_.nodes.size());
     tree_.nodes.push_back(std::move(node));
@@ -256,7 +440,7 @@ class TreeBuilder {
   std::vector<double> ys_of(const std::vector<int>& rows) const {
     std::vector<double> ys(rows.size());
     for (std::size_t i = 0; i < rows.size(); i++) {
-      ys[i] = data_.y[rows[i]];
+      ys[i] = y_[rows[i]];
     }
     return ys;
   }
@@ -265,9 +449,34 @@ class TreeBuilder {
     if (hooks_.cost_single_node != nullptr) {
       call_hook("cost_single_node_calc_script", hooks_.cost_single_node, node, node.node_cost);
     } else {
-      const std::vector<double> ys = ys_of(node.own_indices);
-      node.node_cost = data_.is_a_regression ? sum_sq_err(ys) : gini(ys);
+      node.node_cost = default_cost(node.own_indices);
     }
+  }
+
+  double default_cost(const std::vector<int>& rows) const {
+    const std::vector<double> ys = ys_of(rows);
+    if (weights_ != nullptr) {
+      const std::vector<double> weights = weights_of(rows);
+      return regression_ ? weighted_sum_sq_err(ys, weights) : weighted_gini(ys, weights);
+    }
+    return regression_ ? sum_sq_err(ys) : gini(ys);
+  }
+
+  std::vector<double> weights_of(const std::vector<int>& rows) const {
+    std::vector<double> weights(rows.size());
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      weights[i] = (*weights_)[rows[i]];
+    }
+    return weights;
+  }
+
+  // the total weight, or the number if there are no weights
+  double weight_of(const std::vector<int>& rows) const {
+    return weights_ == nullptr ? static_cast<double>(rows.size()) : total_of(weights_of(rows));
+  }
+
+  bool any_weight(const std::vector<int>& rows) const {
+    return std::any_of(rows.begin(), rows.end(), [this](int row) { return (*weights_)[row] > 0; });
   }
 
   void after_birth(Node& node) {
@@ -278,13 +487,19 @@ class TreeBuilder {
 
   void assign_prediction(Node& node) {
     if (hooks_.node_assign != nullptr) {
-      double y_pred = MISSING;
-      call_hook("node_assign_script", hooks_.node_assign, node, y_pred);
-      node.y_pred = y_pred;
+      assign_custom_prediction(hooks_, node);
       return;
     }
     const std::vector<double> ys = ys_of(node.own_indices);
-    if (data_.is_a_regression) {
+    if (weights_ != nullptr) {
+      const std::vector<double> weights = weights_of(node.own_indices);
+      if (regression_) {
+        node.y_pred = weighted_mean(ys, weights);
+      } else {
+        const std::vector<double> modes = weighted_modes_of(ys, weights);
+        node.y_pred = modes[tree_.rng.rand_int(static_cast<int>(modes.size()))];
+      }
+    } else if (regression_) {
       double sum = 0;
       for (double y : ys) {
         sum += y;
@@ -331,18 +546,34 @@ class TreeBuilder {
     return std::vector<int>(all_features_.begin(), all_features_.begin() + settings_.mtry);
   }
 
-  // Looks for the best split and makes the daughters. False: the node stays a leaf.
+  // must all splits be listed, instead of only keeping the best one?
+  bool uses_candidates() const { return uses_candidates_; }
+  bool needs_candidates() const { return hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
+
+  // False: the node stays a leaf.
   bool split(Node& node) {
+    FoundSplit found;
+    if (!find_split(node, found)) {
+      return false;
+    }
+    carry_out(node, found);
+    return true;
+  }
+
+  // Looks for the best split and makes the daughters, which do not belong to the tree yet
+  bool find_split(Node& node, FoundSplit& found) {
     if (must_be_leaf(node)) {
       return false;
     }
     const std::vector<int> features = features_to_try(node);
     const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
-    if (default_costs_ && data_.is_a_regression && all_equal(node)) {
+    if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
       return false;
     }
-    const bool by_scores = default_costs_ && hooks_.split_vals == nullptr;
-    if (by_scores) {
+    if (uses_candidates()) {
+      return find_candidate(node, features, first_direction, found);
+    }
+    if (by_scores_) {
       prepare(node);
     }
     Split best;
@@ -352,48 +583,576 @@ class TreeBuilder {
         return false;
       }
       sort_on(node, j);
-      if (by_scores) {
+      if (by_scores_) {
         score(j, first_direction);
       } else {
         try_with_nodes(node, j, first_direction, best);
       }
     }
-    const Contender* winner = by_scores ? choose(node, best) : nullptr;
+    const Contender* winner = by_scores_ ? choose(node, best) : nullptr;
     if (best.attribute < 0) {
       return false;
     }
-    std::unique_ptr<Node> left, right;
-    if (by_scores) {
+    if (by_scores_) {
+      best.num_missing = static_cast<int>(winner->sorted.missing.size());
+    }
+    if (best.num_missing == 0) {
+      best.missing_right = side_without_missing(best.num_left, node.nodeSize(), best.missing_right);
+    }
+    std::unique_ptr<Node> &left = found.left, &right = found.right;
+    if (by_scores_) {
       left = make_daughter(node);
       right = make_daughter(node);
       const std::size_t num_missing = winner->sorted.missing.size();
       left->own_indices.reserve(best.num_left + (best.missing_right ? 0 : num_missing));
       right->own_indices.reserve(winner->sorted.present.size() - best.num_left + (best.missing_right ? num_missing : 0));
       distribute(node, winner->sorted, best, *left, *right);
+      send_others(node, rule_of(best), *left, *right);
       left->node_cost = best.left_cost;
       right->node_cost = best.right_cost;
     } else {
       left = std::move(best_left_);
       right = std::move(best_right_);
     }
-    node.split_attribute = best.attribute;
-    node.split_value = best.value;
-    node.split_on_missing = best.on_missing;
-    node.send_missing_data_right = best.missing_right;
-    node.left = adopt(std::move(left));
-    node.right = adopt(std::move(right));
-    // the daughters know the observations now
-    node.size = static_cast<int>(node.own_indices.size());
-    std::vector<int>().swap(node.own_indices);
-    after_birth(*node.left);
-    after_birth(*node.right);
+    Candidate& rule = found.rule = rule_of(best);
+    rule.cost = best.cost;
+    rule.left_cost = left->node_cost;
+    rule.right_cost = right->node_cost;
+    rule.num_left = left->nodeSize();
+    rule.num_right = right->nodeSize();
     return true;
   }
 
+  static Candidate rule_of(const Split& split) {
+    Candidate rule;
+    rule.feature = split.attribute;
+    rule.value = split.value;
+    rule.on_missing = split.on_missing;
+    rule.missing_right = split.missing_right;
+    return rule;
+  }
+
+  // the daughters' shares of the other observations
+  void send_others(const Node& node, const Candidate& rule, Node& left, Node& right) const {
+    left.own_other_indices.clear();
+    right.own_other_indices.clear();
+    const std::vector<char> sides = sides_of(rule, node.own_other_indices);
+    for (std::size_t i = 0; i < sides.size(); i++) {
+      (sides[i] != 0 ? right : left).own_other_indices.push_back(node.own_other_indices[i]);
+    }
+  }
+
+  // for each of these rows of the training data, does it go right?
+  std::vector<char> sides_of(const Candidate& rule, const std::vector<int>& rows) const {
+    std::vector<char> sides(rows.size());
+    if (rule.custom == nullptr) {
+      std::transform(rows.begin(), rows.end(), sides.begin(), [&](int row) { return goes_right(rule, row) ? 1 : 0; });
+    } else if (!rows.empty()) {
+      const std::vector<double> xs = xs_of(rows);
+      call_hook("split_direction_script", hooks_.split_direction, xs.data(), data_.p, static_cast<int>(rows.size()), *rule.custom, sides.data());
+    }
+    return sides;
+  }
+
+  // the features of these rows, one row after the other
+  std::vector<double> xs_of(const std::vector<int>& rows) const {
+    const std::size_t p = static_cast<std::size_t>(data_.p);
+    std::vector<double> xs(rows.size() * p);
+    for (std::size_t j = 0; j < p; j++) {
+      const double* column = data_.X.data() + j * static_cast<std::size_t>(data_.n);
+      for (std::size_t i = 0; i < rows.size(); i++) {
+        xs[i * p + j] = column[rows[i]];
+      }
+    }
+    return xs;
+  }
+
+  bool goes_right(const Candidate& rule, int row) const {
+    const double x = data_.X(row, rule.feature);
+    return is_missing(x) ? rule.missing_right : !(rule.on_missing || x <= rule.value);
+  }
+
+  void carry_out(Node& node, FoundSplit& found) {
+    node.split_attribute = found.rule.feature;
+    node.custom_split = std::move(found.custom);
+    node.split_value = found.rule.value;
+    node.split_on_missing = found.rule.on_missing;
+    node.send_missing_data_right = found.rule.missing_right;
+    node.left = adopt(std::move(found.left));
+    node.right = adopt(std::move(found.right));
+    tree_.num_leaves++;
+    // the daughters know the observations now
+    node.size = static_cast<int>(node.own_indices.size());
+    std::vector<int>().swap(node.own_indices);
+    std::vector<int>().swap(node.own_other_indices);
+    after_birth(*node.left);
+    after_birth(*node.right);
+  }
+
+  // --- With all splits listed ---
+
+  // Lists all splits of the node, lets one be chosen and makes its daughters
+  bool find_candidate(Node& node, const std::vector<int>& features, bool first_direction, FoundSplit& found) {
+    splitting_ = &node;
+    candidates_.clear();
+    sources_.clear();
+    num_sorted_ = 0;
+    if (default_costs_) {
+      if (hooks_.choose_split == nullptr && !(node.node_cost > 0)) {
+        return false;  // no split can be better
+      }
+      prepare(node);
+    }
+    if (sorted_.size() < features.size()) {
+      sorted_.resize(features.size());
+    }
+    for (int j : features) {
+      if (stop_) {
+        return false;
+      }
+      list_candidates(node, j, first_direction);
+    }
+    if (hooks_.split_candidates != nullptr && !stop_) {
+      list_custom_splits(node);
+    }
+    const int k = stop_ || candidates_.empty() ? -1 : choose_candidate(node);
+    if (k < 0) {
+      return false;
+    }
+    found.rule = candidates_[k];
+    Candidate& rule = found.rule;
+    if (!sources_[k].side_is_settled) {
+      settle_side(node, rule);
+      candidates_[k] = rule;
+    }
+    if (rule.custom != nullptr) {
+      found.custom.reset(new CustomSplit(*rule.custom));
+      rule.custom = found.custom.get();
+    }
+    // The daughters are made (again), so that their costs are exact and what a custom cost function writes to them is kept
+    found.left = make_daughter(node);
+    found.right = make_daughter(node);
+    list_rows(k, false, found.left->own_indices);
+    list_rows(k, true, found.right->own_indices);
+    send_others(node, rule, *found.left, *found.right);
+    found.rule.cost = daughters_cost(*found.left, *found.right);
+    found.rule.left_cost = found.left->node_cost;
+    found.rule.right_cost = found.right->node_cost;
+    return true;
+  }
+
+  // The splits on feature j: the values in ascending order, each with missing values in the first direction and then in the other
+  // one; then the split on missingness
+  void list_candidates(Node& node, int j, bool first_direction) {
+    sort_on(node, j);
+    const int m = current_.size();
+    const int num_missing = static_cast<int>(current_.missing.size());
+    const std::vector<double> values = split_values(node, j);
+    if (weights_ != nullptr) {
+      count_weighted(node);
+    }
+    if (default_costs_) {
+      for (int right = 0; right < 2; right++) {
+        if (num_missing == 0 && right == 1) {
+          continue;  // the side of missing values makes no difference
+        }
+        if (regression_) {
+          sum_regression(right == 1);
+        } else {
+          sum_classification(right == 1);
+        }
+      }
+    }
+    // If only other observations have a missing value, scripts must see where they go. So the side is decided before the choice.
+    const bool settle_now = num_missing == 0 && (hooks_.missing_direction != nullptr || settings_.missing_by_quantile) &&
+                            std::any_of(node.own_other_indices.begin(), node.own_other_indices.end(),
+                                        [&](int row) { return is_missing(data_.X(row, j)); });
+    Candidate c;
+    c.feature = j;
+    for (double value : values) {
+      if (stop_) {
+        return;
+      }
+      c.value = value;
+      const int num_left = num_at_or_below(j, value);
+      const int side = num_missing > 0 && hooks_.missing_direction != nullptr ? missing_direction(node, j, value) : 0;
+      for (int direction = 0; direction < (num_missing > 0 ? 2 : 1); direction++) {
+        c.missing_right = direction == 0 ? first_direction : !first_direction;
+        if (side != 0 && c.missing_right != (side > 0)) {
+          continue;
+        }
+        if (settle_now) {
+          c.num_left = num_left;
+          settle_side(node, c);
+        }
+        add_candidate(node, c, num_left, num_missing > 0 || settle_now);
+      }
+    }
+    if (num_missing > 0) {
+      c.value = MISSING;
+      c.on_missing = c.missing_right = true;
+      add_candidate(node, c, m, true);
+    }
+    std::swap(sorted_[num_sorted_++], current_);
+  }
+
+  void count_weighted(const Node& node) {
+    const std::vector<int>& rows = node.own_indices;
+    const auto has_weight = [&](int position) { return (*weights_)[rows[position]] > 0 ? 1 : 0; };
+    num_weighted_.assign(1, 0);
+    for (int i = 0; i < current_.size(); i++) {
+      num_weighted_.push_back(num_weighted_.back() + has_weight(current_.position(i)));
+    }
+    num_weighted_missing_ = 0;
+    for (int position : current_.missing) {
+      num_weighted_missing_ += has_weight(position);
+    }
+  }
+
+  // -1: left, 1: right, 0: undecided
+  int missing_direction(Node& node, int j, double value) {
+    int side = 0;
+    call_hook("missing_direction_script", hooks_.missing_direction, node, j, value, side);
+    if (side < -1 || side > 1) {
+      throw std::runtime_error("the custom function of missing_direction_script returned " + std::to_string(side) +
+                               ", which is none of -1 (left), 1 (right) and 0 (undecided)");
+    }
+    return side;
+  }
+
+  // decides where missing values go if the node has none; num_left is set
+  void settle_side(Node& node, Candidate& c) {
+    const int side = hooks_.missing_direction != nullptr ? missing_direction(node, c.feature, c.value) : 0;
+    c.missing_right = side != 0 ? side > 0 : side_without_missing(c.num_left, node.nodeSize(), c.missing_right);
+  }
+
+  // Do missing values go right in a split of a feature that has none in the node? `drawn`: a side drawn at random before
+  bool side_without_missing(int num_left, int num, bool drawn) {
+    return settings_.missing_by_quantile ? tree_.rng.rand() * num >= num_left : drawn;
+  }
+
+  void list_custom_splits(Node& node) {
+    custom_splits_.clear();
+    call_hook("split_candidates_script", hooks_.split_candidates, node, custom_splits_);
+    if (custom_splits_.empty()) {
+      return;
+    }
+    const std::vector<int>& rows = node.own_indices;
+    const std::vector<double> xs = xs_of(rows);
+    custom_sides_.resize(custom_splits_.size());
+    std::vector<int> left, right;
+    for (std::size_t k = 0; k < custom_splits_.size() && !stop_; k++) {
+      const CustomSplit& split = custom_splits_[k];
+      for (int j : split.features) {
+        if (j < 0 || j >= data_.p) {
+          throw std::runtime_error("the custom function of split_candidates_script returned a split on feature " + std::to_string(j) +
+                                   ", but features are 0, ..., " + std::to_string(data_.p - 1));
+        }
+      }
+      std::vector<char>& sides = custom_sides_[k];
+      sides.resize(rows.size());
+      call_hook("split_direction_script", hooks_.split_direction, xs.data(), data_.p, static_cast<int>(rows.size()), split, sides.data());
+      left.clear();
+      right.clear();
+      for (std::size_t i = 0; i < rows.size(); i++) {
+        (sides[i] != 0 ? right : left).push_back(rows[i]);
+      }
+      if (left.empty() || right.empty() || (weights_ != nullptr && !(any_weight(left) && any_weight(right)))) {
+        continue;
+      }
+      Candidate c;
+      c.custom = &split;
+      c.num_left = static_cast<int>(left.size());
+      c.num_right = static_cast<int>(right.size());
+      if (default_costs_) {
+        c.left_cost = default_cost(left);
+        c.right_cost = default_cost(right);
+        c.cost = combine(c.left_cost, c.right_cost, weight_of(left), weight_of(right));
+      } else {
+        make_trial_daughters(node);
+        try_left_->own_indices = left;
+        try_right_->own_indices = right;
+        send_others(node, c, *try_left_, *try_right_);
+        c.cost = daughters_cost(*try_left_, *try_right_);
+        c.left_cost = try_left_->node_cost;
+        c.right_cost = try_right_->node_cost;
+      }
+      candidates_.push_back(c);
+      sources_.push_back(Source{-1 - static_cast<int>(k), 0, true});
+    }
+  }
+
+  // unless a daughter would be empty
+  void add_candidate(Node& node, Candidate c, int num_left, bool side_is_settled) {
+    const int num_missing = static_cast<int>(current_.missing.size());
+    c.num_left = num_left + (c.missing_right ? 0 : num_missing);
+    c.num_right = node.nodeSize() - c.num_left;
+    if (c.num_left == 0 || c.num_right == 0) {
+      return;
+    }
+    if (weights_ != nullptr) {
+      const int left = num_weighted_[num_left] + (c.missing_right ? 0 : num_weighted_missing_);
+      if (left == 0 || left == num_weighted_.back() + num_weighted_missing_) {
+        return;  // all weights are 0 on one side
+      }
+    }
+    if (default_costs_) {
+      const bool right = num_missing > 0 && c.missing_right;
+      c.left_cost = left_costs_[right][num_left];
+      c.right_cost = right_costs_[right][num_left];
+      c.cost = combine(c.left_cost, c.right_cost, left_sizes_[right][num_left], right_sizes_[right][num_left]);
+    } else {
+      Split split;
+      split.missing_right = c.missing_right;
+      split.num_left = num_left;
+      make_trial_daughters(node);
+      distribute(node, current_, split, *try_left_, *try_right_);
+      send_others(node, c, *try_left_, *try_right_);
+      c.cost = daughters_cost(*try_left_, *try_right_);
+      c.left_cost = try_left_->node_cost;
+      c.right_cost = try_right_->node_cost;
+    }
+    candidates_.push_back(c);
+    sources_.push_back(Source{num_sorted_, num_left, side_is_settled});
+  }
+
+  // -1: none
+  int choose_candidate(Node& node) {
+    const int num = static_cast<int>(candidates_.size());
+    if (hooks_.choose_split != nullptr) {
+      int k = -1;
+      call_hook("choose_split_script", hooks_.choose_split, node, Candidates(candidates_.data(), num, this, &list_rows_of), k);
+      if (k < -1 || k >= num) {
+        throw std::runtime_error("the custom function of choose_split_script returned " + std::to_string(k) + ", but the candidates are 0, ..., " +
+                                 std::to_string(num - 1) + ", and -1 is none");
+      }
+      return k;
+    }
+    // The first one with the lowest cost. The default costs are rounded, except those of classifications without weights, so those
+    // within rounding of the lowest are computed again as the costs of nodes are.
+    const bool rounded = default_costs_ && (regression_ || weights_ != nullptr);
+    double limit = std::numeric_limits<double>::infinity();
+    for (const Candidate& c : candidates_) {
+      limit = std::min(limit, c.cost);
+    }
+    limit += !rounded ? 0 : regression_ ? 2 * tolerance_ : 1e-12;
+    int best = -1;
+    double lowest = node.node_cost;
+    std::vector<int> left, right;
+    for (int k = 0; k < num; k++) {
+      double cost = candidates_[k].cost;
+      if (!(cost <= limit)) {
+        continue;
+      }
+      if (rounded) {
+        list_rows(k, false, left);
+        list_rows(k, true, right);
+        cost = combine(default_cost(left), default_cost(right), weight_of(left), weight_of(right));
+      }
+      if (cost < lowest) {
+        lowest = cost;
+        best = k;
+      }
+    }
+    return best;
+  }
+
+  const Node* splitting_ = nullptr;  // whose splits are in candidates_
+
+  // for Candidates, which are used in the library of the custom function
+  static bool list_rows_of(const void* engine, int k, bool right, bool other, std::vector<int>& rows) {
+    try {
+      const TreeBuilder& builder = *static_cast<const TreeBuilder*>(engine);
+      if (other) {
+        const std::vector<int>& others = builder.splitting_->own_other_indices;
+        const std::vector<char> sides = builder.sides_of(builder.candidates_[k], others);
+        for (std::size_t i = 0; i < others.size(); i++) {
+          if ((sides[i] != 0) == right) {
+            rows.push_back(others[i]);
+          }
+        }
+      } else {
+        builder.list_rows(k, right, rows);
+      }
+      return true;
+    } catch (...) {
+      return false;
+    }
+  }
+
+  // the observations on one side of a candidate, in the order that the daughter has them in
+  void list_rows(int k, bool right, std::vector<int>& rows) const {
+    const std::vector<int>& in_node = splitting_->own_indices;
+    const Source& source = sources_[k];
+    rows.clear();
+    if (source.sorted < 0) {
+      const std::vector<char>& sides = custom_sides_[-1 - source.sorted];
+      for (std::size_t i = 0; i < in_node.size(); i++) {
+        if ((sides[i] != 0) == right) {
+          rows.push_back(in_node[i]);
+        }
+      }
+      return;
+    }
+    const SortedFeature& sorted = sorted_[source.sorted];
+    for (int i = right ? source.num_left : 0; i < (right ? sorted.size() : source.num_left); i++) {
+      rows.push_back(in_node[sorted.position(i)]);
+    }
+    if (candidates_[k].missing_right == right) {
+      for (int position : sorted.missing) {
+        rows.push_back(in_node[position]);
+      }
+    }
+  }
+
+  // The sums of squared errors of both daughters for each number of present observations on the left, from the sums of the
+  // centered responses and their squares
+  void sum_regression(bool missing_right) {
+    const int m = current_.size();
+    std::vector<double> &lefts = left_costs_[missing_right], &rights = right_costs_[missing_right];
+    std::vector<double> &left_sizes = left_sizes_[missing_right], &right_sizes = right_sizes_[missing_right];
+    for (std::vector<double>* values : {&lefts, &rights, &left_sizes, &right_sizes}) {
+      values->resize(m + 1);
+    }
+    const auto sse = [](double n, double sum, double sum_sq) { return n > 0 ? std::max(0.0, sum_sq - sum * sum / n) : 0; };
+    const auto run = [&](bool left) {  // the right one backwards, so that small daughters have small rounding errors
+      double n = 0, sum = 0, sum_sq = 0;
+      const auto add = [&](int position) {
+        const double y = node_centered_ys_[position];
+        const double weight = weights_ == nullptr ? 1 : node_weights_[position];
+        n += weight;
+        sum += weight * y;
+        sum_sq += weight * (y * y);
+      };
+      if (missing_right != left) {
+        for (int position : current_.missing) {
+          add(position);
+        }
+      }
+      for (int i = 0; i <= m; i++) {
+        (left ? lefts[i] : rights[m - i]) = sse(n, sum, sum_sq);
+        (left ? left_sizes[i] : right_sizes[m - i]) = n;
+        if (i < m) {
+          add(current_.position(left ? i : m - 1 - i));
+        }
+      }
+    };
+    run(true);
+    run(false);
+  }
+
+  // the same for the Gini impurities
+  void sum_classification(bool missing_right) {
+    const int m = current_.size();
+    std::vector<double> &lefts = left_costs_[missing_right], &rights = right_costs_[missing_right];
+    std::vector<double> &left_sizes = left_sizes_[missing_right], &right_sizes = right_sizes_[missing_right];
+    for (std::vector<double>* values : {&lefts, &rights, &left_sizes, &right_sizes}) {
+      values->resize(m + 1);
+    }
+    const auto run = [&](bool left) {
+      class_weights_.assign(num_classes_, 0);
+      double n = 0, sum_sq = 0;  // exact without weights: they are whole numbers
+      const auto add = [&](int position) {
+        const double weight = weights_ == nullptr ? 1 : node_weights_[position];
+        double& of_class = class_weights_[node_classes_[position]];
+        sum_sq += weight * (2 * of_class + weight);
+        of_class += weight;
+        n += weight;
+      };
+      if (missing_right != left) {
+        for (int position : current_.missing) {
+          add(position);
+        }
+      }
+      for (int i = 0; i <= m; i++) {
+        (left ? lefts[i] : rights[m - i]) = n > 0 ? std::max(0.0, (n * n - sum_sq) / (n * n)) : 0;
+        (left ? left_sizes[i] : right_sizes[m - i]) = n;
+        if (i < m) {
+          add(current_.position(left ? i : m - 1 - i));
+        }
+      }
+    };
+    run(true);
+    run(false);
+  }
+
+  // The cost of a split: the total over the observations for regression, the mean for classification
+  double combine(double left_cost, double right_cost, double n_left, double n_right) const {
+    return regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / (n_left + n_right);
+  }
+
+  // the values that are tried for the sorted feature
+  std::vector<double> split_values(Node& node, int j) {
+    std::vector<double> values;
+    if (hooks_.split_vals != nullptr) {
+      call_hook("split_vals_script", hooks_.split_vals, node, j, values);
+      return values;
+    }
+    if (weights_ != nullptr) {  // observations with weight 0 must not matter, so the values are between others
+      int last = -1;
+      for (int i = 0; i < current_.size(); i++) {
+        if ((*weights_)[node.own_indices[current_.position(i)]] > 0) {
+          if (last >= 0 && current_.rank(last) != current_.rank(i)) {
+            values.push_back((ranks_.value(j, current_.rank(last)) + ranks_.value(j, current_.rank(i))) / 2);
+          }
+          last = i;
+        }
+      }
+      return values;
+    }
+    for (int i = 0; i + 1 < current_.size(); i++) {
+      if (current_.rank(i) != current_.rank(i + 1)) {
+        values.push_back(midpoint(current_, j, i));
+      }
+    }
+    return values;
+  }
+
+  // how many of the sorted, present observations go left
+  int num_at_or_below(int j, double value) const {
+    if (is_missing(value)) {
+      return 0;
+    }
+    const std::vector<std::uint64_t>& present = current_.present;
+    const auto above = std::upper_bound(present.begin(), present.end(), value, [&](double v, std::uint64_t key) {
+      return v < ranks_.value(j, static_cast<std::uint32_t>(key >> 32));
+    });
+    return static_cast<int>(above - present.begin());
+  }
+
+  void make_trial_daughters(Node& node) {
+    if (!try_left_ || try_left_->parent != &node) {
+      try_left_ = make_daughter(node);
+      try_right_ = make_daughter(node);
+    }
+    for (Node* daughter : {try_left_.get(), try_right_.get()}) {
+      daughter->y_pred = MISSING;
+      daughter->other_info.clear();
+    }
+  }
+
+  // computes the costs of both daughters and of the split
+  double daughters_cost(Node& left, Node& right) {
+    compute_cost(left);
+    compute_cost(right);
+    if (hooks_.cost_both_children != nullptr) {
+      double cost = MISSING;
+      call_hook("cost_both_children_calc_script", hooks_.cost_both_children, left, right, cost);
+      return cost;
+    }
+    return combine(left.node_cost, right.node_cost, weight_of(left.own_indices), weight_of(right.own_indices));
+  }
+
   bool all_equal(const Node& node) const {
-    const double first = data_.y[node.own_indices[0]];
-    for (int row : node.own_indices) {
-      if (data_.y[row] != first) {
+    const std::vector<int>& rows = node.own_indices;
+    if (weights_ != nullptr) {
+      const auto has_weight = [this](int row) { return (*weights_)[row] > 0; };
+      const double y = y_[*std::find_if(rows.begin(), rows.end(), has_weight)];
+      return std::all_of(rows.begin(), rows.end(), [&](int row) { return !has_weight(row) || y_[row] == y; });
+    }
+    const double first = y_[rows[0]];
+    for (int row : rows) {
+      if (y_[row] != first) {
         return false;
       }
     }
@@ -430,7 +1189,10 @@ class TreeBuilder {
     const std::size_t n = rows.size();
     num_contenders_ = 0;
     lowest_ = std::numeric_limits<double>::infinity();
-    if (!data_.is_a_regression) {
+    if (weights_ != nullptr) {
+      node_weights_ = weights_of(rows);
+    }
+    if (!regression_) {
       node_classes_.resize(n);
       std::fill(node_counts_.begin(), node_counts_.end(), 0);
       for (std::size_t i = 0; i < n; i++) {
@@ -450,20 +1212,22 @@ class TreeBuilder {
     node_centered_ys_.resize(n);
     double sum = 0, largest = 0;
     for (std::size_t i = 0; i < n; i++) {
-      node_ys_[i] = data_.y[rows[i]];
-      sum += node_ys_[i];
+      node_ys_[i] = y_[rows[i]];
+      sum += weights_ == nullptr ? node_ys_[i] : node_weights_[i] * node_ys_[i];
       largest = std::max(largest, std::abs(node_ys_[i]));
     }
-    const double mean = sum / static_cast<double>(n);
+    const double total = weights_ == nullptr ? static_cast<double>(n) : total_of(node_weights_);
+    const double mean = sum / total;
     double sum_sq = 0;
     for (std::size_t i = 0; i < n; i++) {
       node_centered_ys_[i] = node_ys_[i] - mean;
-      sum_sq += node_centered_ys_[i] * node_centered_ys_[i];
+      const double square = node_centered_ys_[i] * node_centered_ys_[i];
+      sum_sq += weights_ == nullptr ? square : node_weights_[i] * square;
     }
     // the score is the cost less the sum of all squares
     const double size = static_cast<double>(n);
     const double mean_error = size * 4e-16 * largest;
-    tolerance_ = 1e-13 * size * sum_sq + size * mean_error * mean_error;
+    tolerance_ = 1e-13 * size * sum_sq + total * mean_error * mean_error;
     to_beat_ = node.node_cost - sum_sq;
   }
 
@@ -507,7 +1271,7 @@ class TreeBuilder {
   }
 
   int class_of(int row) const {
-    const double y = data_.y[row];
+    const double y = y_[row];
     return is_missing(y) ? 0 : static_cast<int>(y);
   }
 
@@ -531,7 +1295,7 @@ class TreeBuilder {
     for (int direction = 0; direction < num_directions; direction++) {
       const bool missing_right = direction == 0 ? first_direction : !first_direction;
       scores_[direction].resize(m);
-      const double low = data_.is_a_regression ? score_regression(direction, missing_right, m, num_missing, count)
+      const double low = regression_ ? score_regression(direction, missing_right, m, num_missing, count)
                                                : score_classification(direction, missing_right, m, num_missing, count);
       lowest = std::min(lowest, low);
     }
@@ -558,8 +1322,8 @@ class TreeBuilder {
     const double limit = lowest_ + 2 * tolerance_;
     const auto add = [&](int direction, int i, int num_left, int at) {
       const bool missing_right = i < 0 || (direction == 0 ? first_direction : !first_direction);
-      Candidate c{scores_[direction][at], i, num_left, missing_right, 0, 0};
-      if (!data_.is_a_regression) {
+      NearLowest c{scores_[direction][at], i, num_left, missing_right, 0, 0};
+      if (!regression_) {
         c.left_sq = left_sq_[direction][num_left - 1];
         c.right_sq = right_sq_[direction][num_left - 1];
       }
@@ -691,7 +1455,7 @@ class TreeBuilder {
       }
       const SortedFeature& sorted = contender.sorted;
       const int num_missing = static_cast<int>(sorted.missing.size());
-      if (data_.is_a_regression) {
+      if (regression_) {
         ys_.clear();
         for (std::uint64_t key : sorted.present) {
           ys_.push_back(node_ys_[key & 0xFFFFFFFFu]);
@@ -700,20 +1464,20 @@ class TreeBuilder {
           ys_.push_back(node_ys_[position]);
         }
       }
-      for (const Candidate& c : contender.candidates) {
+      for (const NearLowest& c : contender.candidates) {
         if (c.score > limit) {
           continue;
         }
         const double n_left = c.num_left + (c.missing_right ? 0 : num_missing), n_right = n - n_left;
         double left_cost, right_cost;
-        if (data_.is_a_regression) {
+        if (regression_) {
           exact_sses(c.num_left, sorted.size(), num_missing, c.missing_right, left_cost, right_cost);
         } else {
 left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
           right_cost = (n_right * n_right - c.right_sq) / (n_right * n_right);
         }
         // the total over the observations for regression, the mean for classification
-        const double cost = data_.is_a_regression ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
+        const double cost = regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;
@@ -766,32 +1530,18 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
     const int m = current_.size();
     const int num_missing = static_cast<int>(current_.missing.size());
 
-    std::vector<double> values;
-    if (hooks_.split_vals != nullptr) {
-      call_hook("split_vals_script", hooks_.split_vals, node, j, values);
-    } else if (m == 0) {
+    if (m == 0 && hooks_.split_vals == nullptr) {
       return;
-    } else {
-      for (int i = 0; i + 1 < m; i++) {
-        if (current_.rank(i) != current_.rank(i + 1)) {
-          values.push_back(midpoint(current_, j, i));
-        }
-      }
     }
-    for (double value : values) {
+    for (double value : split_values(node, j)) {
       if (stop_) {
         return;
       }
       Split split;
       split.attribute = j;
       split.value = value;
-      if (!is_missing(value)) {
-        const std::vector<std::uint64_t>& present = current_.present;
-        const auto above = std::upper_bound(present.begin(), present.end(), value, [&](double v, std::uint64_t key) {
-          return v < ranks_.value(j, static_cast<std::uint32_t>(key >> 32));
-        });
-        split.num_left = static_cast<int>(above - present.begin());
-      }
+      split.num_missing = num_missing;
+      split.num_left = num_at_or_below(j, value);
       for (int direction = 0; direction < (num_missing > 0 ? 2 : 1); direction++) {
         split.missing_right = direction == 0 ? first_direction : !first_direction;
         if (!try_nodes(node, split, best)) {
@@ -804,33 +1554,20 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
     on_missing.on_missing = true;
     on_missing.missing_right = true;
     on_missing.num_left = m;
+    on_missing.num_missing = num_missing;
     try_nodes(node, on_missing, best);
   }
 
   // false: a daughter would be empty
   bool try_nodes(Node& node, Split split, Split& best) {
-    if (!try_left_ || try_left_->parent != &node) {
-      try_left_ = make_daughter(node);
-      try_right_ = make_daughter(node);
-    }
+    make_trial_daughters(node);
     Node &left = *try_left_, &right = *try_right_;
     distribute(node, current_, split, left, right);
     if (left.own_indices.empty() || right.own_indices.empty()) {
       return false;
     }
-    left.y_pred = right.y_pred = MISSING;
-    left.other_info.clear();
-    right.other_info.clear();
-    compute_cost(left);
-    compute_cost(right);
-    if (hooks_.cost_both_children != nullptr) {
-      call_hook("cost_both_children_calc_script", hooks_.cost_both_children, left, right, split.cost);
-    } else if (data_.is_a_regression) {  // costs are sums over the observations
-      split.cost = left.node_cost + right.node_cost;
-    } else {  // costs are means over the observations
-      const double n_left = left.nodeSize(), n_right = right.nodeSize();
-      split.cost = (n_left * left.node_cost + n_right * right.node_cost) / (n_left + n_right);
-    }
+    send_others(node, rule_of(split), left, right);
+    split.cost = daughters_cost(left, right);
     if (split.cost < best.cost) {
       best = split;
       best_left_ = std::move(try_left_);

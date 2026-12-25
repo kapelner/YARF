@@ -77,4 +77,111 @@ fit_median = YARF(
 )
 ```
 
-See `?YARF_custom_functions` for all functions and the function reference for tree-inspection utilities.
+The next sections have some of what is possible. See `?YARF_custom_functions` for all functions and what they can use, and the function reference
+for tree-inspection utilities.
+
+```{r data}
+set.seed(1)
+n = 500
+X = data.frame(a = rnorm(n), b = runif(n), c = runif(n))
+y = 2 * X$a + 3 * (X$a + X$b > 0.5) + rnorm(n, sd = 0.3)
+```
+
+### Honest leaves
+
+The `other_indices` of a tree go down it by the same rules as its sample. Here, one half of the data chooses the splits and the other half the predictions.
+Only splits with at least 5 of the other observations on both sides are made.
+
+```{r honest}
+halves = lapply(1:200, function(t) sample(n))
+fit_honest = YARF(
+  X, y,
+  num_trees = 200,
+  bootstrap_indices = lapply(halves, function(half) half[1:250]),
+  other_indices = lapply(halves, function(half) half[251:500]),
+  choose_split_script = "
+    int chooseSplit(Node& node, const Candidates& candidates) {
+      int best = -1;
+      double cost = node.cost();
+      for (int k = 0; k < candidates.size(); k++) {
+        if (candidates[k].cost < cost && candidates.left_other_indices(k).size() >= 5 &&
+            candidates.right_other_indices(k).size() >= 5) {
+          best = k;
+          cost = candidates[k].cost;
+        }
+      }
+      return best;
+    }",
+  node_assign_script = "double assignYhatToNode(Node& node) { return node.other_ys().mean(); }",
+  calculate_oob_error = FALSE  # every observation is used by every tree
+)
+```
+
+### Linear models in the leaves
+
+`node_assign_script` fits a line on the first feature in each leaf and keeps it in `other_info`; `leaf_predict_script` uses it for each new observation.
+
+```{r linear}
+fit_linear = YARF(
+  X, y,
+  num_trees = 200,
+  nodesize = 30,
+  node_assign_script = "
+    double assignYhatToNode(Node& node) {
+      const VectorXd x = node.node_Xs_by_feature(0), y = node.node_ys();
+      const VectorXd dx = x.array() - x.mean();
+      // small leaves keep their mean: the bootstrap repeats observations, so there may be few different values
+      const double slope = node.uniqueXvals(0).size() >= 10 ? dx.dot(y) / dx.squaredNorm() : 0;
+      node.other_info[\"line\"] = {y.mean() - slope * x.mean(), slope};
+      return y.mean();
+    }",
+  leaf_predict_script = "
+    double predictAtLeaf(const Node& leaf, const VectorXd& x) {
+      const std::vector<double>& line = leaf.other_info.at(\"line\");
+      return line[0] + line[1] * x[0];
+    }"
+)
+```
+
+### Oblique splits
+
+`split_candidates_script` returns splits of any form, here on the sum of the first two features at its quartiles. `split_direction_script` says
+where an observation goes. They compete with the usual splits; with `mtry = 0`, they are the only ones.
+
+```{r oblique}
+fit_oblique = YARF(
+  X, y,
+  num_trees = 200,
+  split_candidates_script = "
+    std::vector<CustomSplit> trySplits(Node& node) {
+      const VectorXd sums = node.node_Xs_by_feature(0) + node.node_Xs_by_feature(1);
+      return {{{0, 1}, {percentile(sums, 25)}}, {{0, 1}, {median(sums)}}, {{0, 1}, {percentile(sums, 75)}}};
+    }",
+  split_direction_script = "
+    bool goesRight(const VectorXd& x, const CustomSplit& split) { return x[0] + x[1] > split.values[0]; }"
+)
+```
+
+### Boosting
+
+`prepare_tree_script` is called before each tree is built, when the trees before it are completed. Here, each tree is fitted to the residuals of
+those before it, and the forest predicts the sum of its small trees.
+
+```{r boosting}
+fit_boosting = YARF(
+  X, y,
+  num_trees = 200,
+  max_leaves = 6,
+  mtry = "all",
+  bootstrap_indices = rep(list(1:n), 200),
+  prepare_tree_script = "
+    void prepareTree(Tree& tree, Forest& yarf) {
+      VectorXd residuals = yarf.data.y;
+      for (int t = 0; t < tree.tree_num; t++) residuals -= 0.1 * yarf.fitted(t);
+      tree.y.assign(residuals.data(), residuals.data() + residuals.size());
+    }",
+  aggregation_script = "
+    double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return 0.1 * y_hats.sum(); }",
+  calculate_oob_error = FALSE  # no observation is out of bag
+)
+```

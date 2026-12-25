@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
+#include "yarf_data.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
 
@@ -35,8 +36,10 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
+                    std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
-                    bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance) {
+                    bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -46,11 +49,17 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   data.Xother = copy_matrix(Xother);
   data.feature_names = feature_names;
   data.other_data_names = other_data_names;
+  data.weights = weights;
+  for (int& column : feature_columns) {
+    column--;
+  }
+  data.feature_groups = yarf::feature_groups(feature_columns, static_cast<int>(feature_group_names.size()));
+  data.feature_group_names = feature_group_names;
   if (y.size() != X.nrow() || Xother.nrow() != X.nrow()) {
     Rcpp::stop("X, y and Xother must have the same number of observations");
   }
-  if (mtry < 1 || mtry > data.p) {
-    Rcpp::stop("mtry must be in 1, ..., p");
+  if (mtry < 0 || mtry > data.p) {  // 0: only custom splits
+    Rcpp::stop("mtry must be in 0, ..., p");
   }
   if (bootstrap_indices.size() != tree_seeds.size() ||
       (other_indices.size() > 0 && other_indices.size() != tree_seeds.size())) {
@@ -61,6 +70,9 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.nodesize = nodesize;
   settings.stop_at_convergence = stop_at_convergence;
   settings.tolerance = tolerance;
+  settings.missing_by_quantile = missing_by_quantile;
+  settings.max_leaves = max_leaves;
+  settings.trees_per_round = trees_per_round;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return ForestPtr(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed)));
@@ -106,13 +118,21 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
     hooks.name = reinterpret_cast<decltype(hooks.name)>(f); \
     continue;               \
   }
+      YARF_SET_HOOK(prepare_tree)
       YARF_SET_HOOK(mtry)
       YARF_SET_HOOK(split_vals)
       YARF_SET_HOOK(make_node_to_leaf)
       YARF_SET_HOOK(cost_single_node)
       YARF_SET_HOOK(cost_both_children)
       YARF_SET_HOOK(node_assign)
+      YARF_SET_HOOK(leaf_predict)
       YARF_SET_HOOK(after_node_birth)
+      YARF_SET_HOOK(missing_direction)
+      YARF_SET_HOOK(split_candidates)
+      YARF_SET_HOOK(split_direction)
+      YARF_SET_HOOK(choose_split)
+      YARF_SET_HOOK(split_priority)
+      YARF_SET_HOOK(converged)
       YARF_SET_HOOK(aggregation)
       YARF_SET_HOOK(oob_cost)
       YARF_SET_HOOK(prune_if)
@@ -162,19 +182,31 @@ void cpp_forest_track_oob_costs(SEXP forest, bool on) { get(forest).track_oob_co
 // [[Rcpp::export(rng = false)]]
 std::vector<double> cpp_forest_oob_costs_by_iteration(SEXP forest) { return get(forest).oob_costs_by_iteration(); }
 
+// a matrix with a column for each number of a prediction
 // [[Rcpp::export(rng = false)]]
-std::vector<double> cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+Rcpp::NumericMatrix cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
   ForestModel& model = get(forest);
   check_features(model, X);
-  return model.predict(X.begin(), X.nrow(), num_cores, poll);
+  int num_outputs = 1;
+  const std::vector<double> y_hats = model.predict(X.begin(), X.nrow(), num_cores, poll, &num_outputs);
+  return Rcpp::NumericMatrix(X.nrow(), num_outputs, y_hats.begin());
 }
 
-// NaN for the rows for which no tree passes the custom function predict_if
+// how many numbers a tree predicts for an observation; NA if there is no tree yet
 // [[Rcpp::export(rng = false)]]
-std::vector<double> cpp_forest_predict_if(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+int cpp_forest_num_outputs(SEXP forest) {
+  ForestModel& model = get(forest);
+  return model.progress() == 0 ? NA_INTEGER : model.num_outputs();
+}
+
+// as cpp_forest_predict(); NaN for the rows for which no tree passes the custom function predict_if
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericMatrix cpp_forest_predict_if(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
   ForestModel& model = get(forest);
   check_features(model, X);
-  return model.predict_if(X.begin(), X.nrow(), num_cores, poll);
+  int num_outputs = 1;
+  const std::vector<double> y_hats = model.predict_if(X.begin(), X.nrow(), num_cores, poll, &num_outputs);
+  return Rcpp::NumericMatrix(X.nrow(), num_outputs, y_hats.begin());
 }
 
 // `rows` (from 1): only these rows, or NULL. `custom_cost`: summarize the custom out-of-bag cost.
@@ -190,7 +222,7 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
   const yarf::OobSummary s =
       yarf::oob_summary(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, custom_cost, num_cores, poll);
   return Rcpp::List::create(
-      Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["y_hat"] = s.y_hat, Rcpp::_["residuals"] = s.residuals, Rcpp::_["l1"] = s.l1,
+      Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["num_outputs"] = s.num_outputs, Rcpp::_["y_hat"] = s.y_hat, Rcpp::_["residuals"] = s.residuals, Rcpp::_["l1"] = s.l1,
       Rcpp::_["l2"] = s.l2, Rcpp::_["pseudo_rsq"] = s.pseudo_rsq, Rcpp::_["rmse"] = s.rmse, Rcpp::_["mae"] = s.mae,
       Rcpp::_["costs"] = s.costs, Rcpp::_["total_cost"] = s.total_cost, Rcpp::_["average_cost"] = s.average_cost,
       Rcpp::_["median_cost"] = s.median_cost, Rcpp::_["confusion"] = s.confusion, Rcpp::_["model_errors"] = s.model_errors,
@@ -198,14 +230,18 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
 }
 
 // [[Rcpp::export(rng = false)]]
-Rcpp::NumericMatrix cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
+Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
   ForestModel& model = get(forest);
   check_features(model, X);
   if (only_oob && X.nrow() != model.n()) {
     Rcpp::stop("out-of-bag predictions are for the training data");
   }
-  Rcpp::NumericMatrix y_hats(X.nrow(), model.num_trees());
-  model.predict_all_trees(X.begin(), X.nrow(), only_oob, y_hats.begin(), num_cores, poll);
+  // observations x trees x the numbers of a prediction, if there are several
+  const int num_outputs = model.num_outputs();
+  Rcpp::NumericVector y_hats(static_cast<R_xlen_t>(X.nrow()) * model.num_trees() * num_outputs);
+  y_hats.attr("dim") = num_outputs == 1 ? Rcpp::IntegerVector::create(X.nrow(), model.num_trees())
+                                        : Rcpp::IntegerVector::create(X.nrow(), model.num_trees(), num_outputs);
+  model.predict_all_trees(X.begin(), X.nrow(), only_oob, y_hats.begin(), num_cores, poll, num_outputs);
   return y_hats;
 }
 
@@ -218,6 +254,7 @@ Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, bool
   return ids;
 }
 
+// custom_features and custom_values: of the custom splits, NULL for all other nodes. Their split_attribute is NA.
 // All nodes of tree t (from 0), parents first and left before right; ids are those of cpp_forest_node_ids()
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
@@ -226,6 +263,8 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
   std::vector<std::string> location;
   std::vector<bool> is_leaf, split_on_missing, send_missing_data_right;
   std::vector<double> split_value, y_pred, cost, parent_cost;
+  Rcpp::List custom_features(tree.nodes.size()), custom_values(tree.nodes.size());
+  R_xlen_t num = 0;
   std::vector<std::pair<const Node*, std::string>> todo(1, std::make_pair(tree.root, std::string()));
   while (!todo.empty()) {
     const Node& node = *todo.back().first;
@@ -238,8 +277,15 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
     location.push_back(at.empty() ? "P" : at);
     depth.push_back(node.depth);
     is_leaf.push_back(node.is_leaf);
-    split_attribute.push_back(node.is_leaf ? NA_INTEGER : node.split_attribute + 1);
-    split_value.push_back(node.is_leaf || node.split_on_missing ? NA_REAL : node.split_value);
+    const bool custom = !node.is_leaf && node.custom_split != nullptr;
+    split_attribute.push_back(node.is_leaf || custom ? NA_INTEGER : node.split_attribute + 1);
+    split_value.push_back(node.is_leaf || custom || node.split_on_missing ? NA_REAL : node.split_value);
+    if (custom) {
+      const std::vector<int>& features = node.custom_split->features;
+      custom_features[num] = Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1);
+      custom_values[num] = Rcpp::wrap(node.custom_split->values);
+    }
+    num++;
     split_on_missing.push_back(node.split_on_missing);
     send_missing_data_right.push_back(node.send_missing_data_right);
     y_pred.push_back(yarf::is_missing(node.y_pred) ? NA_REAL : node.y_pred);
@@ -251,12 +297,26 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
       todo.push_back(std::make_pair(node.left, at + "L"));
     }
   }
+  // pruning leaves nodes behind that are in no tree. The class makes as.data.frame() take a list as one column.
+  if (num < custom_features.size()) {
+    custom_features.erase(custom_features.begin() + num, custom_features.end());
+    custom_values.erase(custom_values.begin() + num, custom_values.end());
+  }
+  custom_features.attr("class") = custom_values.attr("class") = "AsIs";
   return Rcpp::List::create(
       Rcpp::_["id"] = id, Rcpp::_["parent"] = parent, Rcpp::_["left"] = left, Rcpp::_["right"] = right,
       Rcpp::_["location"] = location, Rcpp::_["depth"] = depth, Rcpp::_["is_leaf"] = is_leaf,
       Rcpp::_["split_attribute"] = split_attribute, Rcpp::_["split_value"] = split_value,
       Rcpp::_["split_on_missing"] = split_on_missing, Rcpp::_["send_missing_data_right"] = send_missing_data_right,
-      Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size);
+      Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size,
+      Rcpp::_["custom_features"] = custom_features, Rcpp::_["custom_values"] = custom_values);
+}
+
+// for each training observation, is it out of bag for tree t (from 0)?
+// [[Rcpp::export(rng = false)]]
+Rcpp::LogicalVector cpp_forest_is_oob(SEXP forest, int t) {
+  const std::vector<char>& is_oob = get(forest).tree(t).is_oob;
+  return Rcpp::LogicalVector(is_oob.begin(), is_oob.end());
 }
 
 // the training observations (from 1) in a node
@@ -267,6 +327,18 @@ Rcpp::IntegerVector cpp_node_indices(SEXP forest, int t, int id) {
     Rcpp::stop("there is no such node");
   }
   const std::vector<int> rows = tree.nodes[id]->indices();
+  Rcpp::IntegerVector indices(rows.begin(), rows.end());
+  return indices + 1;
+}
+
+// the other_indices (from 1) of the tree that are in a node
+// [[Rcpp::export(rng = false)]]
+Rcpp::IntegerVector cpp_node_other_indices(SEXP forest, int t, int id) {
+  yarf::Tree& tree = get(forest).tree(t);
+  if (id < 0 || id >= static_cast<int>(tree.nodes.size())) {
+    Rcpp::stop("there is no such node");
+  }
+  const std::vector<int> rows = tree.nodes[id]->other_node_indices();
   Rcpp::IntegerVector indices(rows.begin(), rows.end());
   return indices + 1;
 }

@@ -7,6 +7,39 @@ namespace yarf {
 
 namespace {
 
+// the sum of the products, without those that are missing
+double weighted_sum(const std::vector<double>& values, const std::vector<double>& weights) {
+  long double sum = 0;
+  for (std::size_t i = 0; i < values.size(); i++) {
+    if (!is_missing(values[i])) {
+      sum += static_cast<long double>(weights[i]) * values[i];
+    }
+  }
+  return static_cast<double>(sum);
+}
+
+// size: the number of predictions that are known, or their total weight
+void summarize_weighted_regression(const std::vector<double>& y, const std::vector<double>& weights, double size, OobSummary& s) {
+  std::vector<double> absolute, squares, around_mean;
+  for (std::size_t i = 0; i < y.size(); i++) {
+    const double r = y[i] - s.y_hat[i];
+    s.residuals.push_back(r);
+    absolute.push_back(std::abs(r));
+    squares.push_back(r * r);
+  }
+  s.l1 = weighted_sum(absolute, weights);
+  s.l2 = weighted_sum(squares, weights);
+  s.rmse = std::sqrt(s.l2 / size);
+  s.mae = s.l1 / size;
+  if (std::none_of(y.begin(), y.end(), is_missing)) {
+    const double mean = weighted_sum(y, weights) / sum_of(weights);
+    for (double value : y) {
+      around_mean.push_back((value - mean) * (value - mean));
+    }
+    s.pseudo_rsq = 1 - s.l2 / weighted_sum(around_mean, weights);
+  }
+}
+
 void summarize_regression(const std::vector<double>& y, int num_known, OobSummary& s) {
   for (std::size_t i = 0; i < y.size(); i++) {
     s.residuals.push_back(y[i] - s.y_hat[i]);
@@ -51,44 +84,79 @@ void summarize_classes(const std::vector<double>& y, int num_known, OobSummary& 
 OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
                        const Poll& poll) {
   const VectorXd& all_y = model.data().y;
-  std::vector<double> y(all_y.data(), all_y.data() + all_y.size());
+  std::vector<double> y(all_y.data(), all_y.data() + all_y.size()), weights = model.data().weights;
   OobSummary s;
-  s.y_hat = model.predict_out_of_bag(num_threads, poll);
+  s.y_hat = model.predict_out_of_bag(num_threads, poll, &s.num_outputs);
+  const std::size_t K = static_cast<std::size_t>(s.num_outputs);
   if (rows != nullptr) {
-    std::vector<double> some_y, some_y_hat;
+    std::vector<double> some_y, some_y_hat, some_weights;
     for (int row : *rows) {
       some_y.push_back(y.at(row));
-      some_y_hat.push_back(s.y_hat.at(row));
+      if (!weights.empty()) {
+        some_weights.push_back(weights.at(row));
+      }
+    }
+    for (std::size_t k = 0; k < K; k++) {
+      for (int row : *rows) {
+        some_y_hat.push_back(s.y_hat[k * y.size() + static_cast<std::size_t>(row)]);
+      }
     }
     y = std::move(some_y);
     s.y_hat = std::move(some_y_hat);
+    weights = std::move(some_weights);
   }
-  s.num_missing = static_cast<int>(std::count_if(s.y_hat.begin(), s.y_hat.end(), is_missing));
+  std::vector<char> known(y.size(), 0);  // does any tree predict the row?
+  for (std::size_t i = 0; i < y.size(); i++) {
+    for (std::size_t k = 0; k < K; k++) {
+      known[i] = known[i] || !is_missing(s.y_hat[k * y.size() + i]);
+    }
+  }
+  s.num_missing = static_cast<int>(std::count(known.begin(), known.end(), 0));
   const int num_known = static_cast<int>(y.size()) - s.num_missing;
+  double known_weight = 0;
+  for (std::size_t i = 0; i < weights.size(); i++) {
+    known_weight += known[i] ? weights[i] : 0;
+  }
   if (custom_cost) {
-    s.costs = model.oob_costs(y, s.y_hat);
-    std::vector<double> known;
+    s.costs = model.oob_costs(s.y_hat, s.num_outputs, rows);
+    std::vector<double> costs;
     for (std::size_t i = 0; i < y.size(); i++) {
-      if (!is_missing(s.y_hat[i])) {
-        known.push_back(s.costs[i]);
+      if (known[i]) {
+        costs.push_back(s.costs[i]);
       }
     }
     // a missing cost, as of a missing response, makes all three missing
-    if (std::none_of(known.begin(), known.end(), is_missing)) {
-      s.total_cost = sum_of(known);
+    if (std::none_of(costs.begin(), costs.end(), is_missing)) {
+      s.total_cost = sum_of(costs);
       s.average_cost = s.total_cost / num_known;
-      s.median_cost = median_of(known);
+      s.median_cost = median_of(costs);
     }
+  } else if (K > 1) {
+    return s;  // the cost is unknown
   } else if (model.data().is_a_regression) {
-    summarize_regression(y, num_known, s);
+    if (weights.empty()) {
+      summarize_regression(y, num_known, s);
+    } else {
+      summarize_weighted_regression(y, weights, known_weight, s);
+    }
   } else {
     s.num_classes = num_classes;
     summarize_classes(y, num_known, s);
+    if (!weights.empty()) {  // the confusion matrix stays one of counts
+      double wrong = 0;
+      for (std::size_t i = 0; i < y.size(); i++) {
+        wrong += is_missing(s.y_hat[i]) || s.y_hat[i] == y[i] ? 0 : weights[i];
+      }
+      s.misclassification = wrong / known_weight;
+    }
   }
   return s;
 }
 
 double oob_error(const OobSummary& s) {
+  if (s.num_outputs > 1) {
+    throw std::invalid_argument("this needs one prediction for each observation, but the model predicts " + std::to_string(s.num_outputs) + " numbers");
+  }
   if (!s.costs.empty()) {
     return s.average_cost;
   }

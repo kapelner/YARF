@@ -6,13 +6,16 @@
 #include "catch_amalgamated.hpp"
 
 namespace {
-void first_tree_only(const double* y_hats, int, yarf::Forest&, double& result, std::string&) { result = y_hats[0]; }
+void first_tree_only(const double* y_hats, int, int, const double*, int, int, const int*, const yarf::Node* const*, yarf::Forest&,
+                     std::vector<double>& result, std::string&) {
+  result = {y_hats[0]};
+}
 std::atomic<int> root_size{0};
 void root_is_leaf(yarf::Node& node, bool& result, std::string&) {
   root_size = node.nodeSize();
   result = true;
 }
-void absolute_error(double y_hat, double y, double& result, std::string&) { result = std::abs(y_hat - y); }
+void absolute_error(const double* y_hat, int, double y, int, const yarf::TrainingData&, double& result, std::string&) { result = std::abs(y_hat[0] - y); }
 }  // namespace
 
 TEST_CASE("a refit without changes is the same forest") {

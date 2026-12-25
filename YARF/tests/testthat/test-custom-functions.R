@@ -1,12 +1,3 @@
-sse_cost = "double nodeCost(Node& node) {
-	VectorXd ys = node.node_ys();
-	double sum = 0, sse = 0;
-	for (int i = 0; i < ys.size(); i++) sum += ys[i];
-	const double mean = sum / ys.size();
-	for (int i = 0; i < ys.size(); i++) sse += (ys[i] - mean) * (ys[i] - mean);
-	return sse;
-}"
-
 test_that("arguments are checked before anything is compiled", {
 	expect_error(fit(X_reg, y_reg, cost_single_node_calc_script = "function nodeCost(node){ return 1; }"), "JavaScript")
 	expect_error(fit(X_reg, y_reg, cost_single_node_calc_script = "double cost(Node& node) { return 1; }"), "nodeCost")

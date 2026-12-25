@@ -10,7 +10,8 @@ YARF_set_aggregation_method(yarf_mod, aggregation_script)
 \item{yarf_mod}{The yarf model object}
 
 \item{aggregation_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
-                                    into one scalar prediction (see below). 
+                                    into one scalar prediction (see below), or several numbers. With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it
+                                    can also use the observation and its leaves: see \code{\link{YARF_custom_functions}}. 
 
                                     double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
                                         //and yarf provides access to the entire random forest if needed

@@ -16,7 +16,7 @@ This may not always give you what you want.}
 }
 \value{
 A matrix of yhat predictions for the \code{new_data} record(s) for all trees 
-									(size n* x num_trees).
+									(size n* x num_trees), or an array (n* x num_trees x K) if each tree predicts K > 1 numbers.
 }
 \description{
 Computes a response prediction for new data observation(s) for all trees (unaggregated).

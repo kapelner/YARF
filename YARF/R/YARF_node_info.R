@@ -16,7 +16,8 @@
 #' @details A \code{YARFNode} is a list with the \code{tree} number, \code{location} (\code{"P"} for the root, otherwise the way from
 #' the root such as \code{"LRL"}), \code{depth}, \code{is_leaf}, \code{split_attribute} (the column number in
 #' \code{model_matrix_training_data}), \code{split_value}, \code{split_on_missing}, \code{send_missing_data_right}, \code{y_pred},
-#' \code{cost}, \code{parent_cost} and \code{size}. Also, \code{node$parent}, \code{node$left} and \code{node$right} are the nodes
+#' \code{cost}, \code{parent_cost} and \code{size}. A node with a split of your own (see \code{split_candidates_script} of \code{\link{YARF}}) has \code{NA} as its
+#' \code{split_attribute}, and the numbers of its columns and its values in \code{custom_features} and \code{custom_values}. Also, \code{node$parent}, \code{node$left} and \code{node$right} are the nodes
 #' around it (\code{NULL} if there is none) and \code{node$indices} the rows of the training data in it.
 #' 
 #' @author Kapelner
@@ -94,7 +95,7 @@ new_YARFNode = function(forest, t, table, id){
 		return(NULL)
 	}
 	row = match(id, table$id)
-	fields = setdiff(names(table), c("parent", "left", "right"))
+	fields = setdiff(names(table), c("parent", "left", "right", if (is.null(table$custom_features[[row]])) c("custom_features", "custom_values")))
 	structure(c(list(tree = t), lapply(table[fields], function(column) column[[row]])), class = "YARFNode", forest = forest)
 }
 

@@ -5,7 +5,8 @@
 #' @return 									A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done}, 
 #' 											\code{time_elapsed_in_min} and \code{time_remaining_estimate}. For a model with \code{fit_until_convergence}
 #' 											also \code{gap}, the estimated distance of its error from that of infinitely many trees, and 
-#' 											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet.
+#' 											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
+#' 											a \code{convergence_script}.
 #' 
 #' @author Adam Kapelner
 #' @export
@@ -38,7 +39,8 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 	} else if (console_message && converged){
 		cat("This model converged in", 
 			num_trees_completed, 
-			"trees (estimated gap to infinitely many trees:", signif(status$gap, 2), "with tolerance", paste0(yarf_mod$tolerance, ")\nwithin"), 
+			if (is.na(status$gap)) "trees (as decided by the convergence_script)\nwithin" else
+				paste0("trees (estimated gap to infinitely many trees: ", signif(status$gap, 2), " with tolerance ", yarf_mod$tolerance, ")\nwithin"), 
 			round(time_elapsed_in_min, 1), 
 			"min.\n");
 	} else {

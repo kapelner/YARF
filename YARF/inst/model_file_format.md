@@ -7,21 +7,26 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 
 | Part | Type |
 |---|---|
-| `YARFMOD1` | 8 bytes |
+| `YARFMOD2` | 8 bytes |
 | response: a number, or the number of the class | list of `f64`; its length is n |
 | names of the classes; none for a regression | list of text |
 | columns of `X` | list of column, at least one |
 | columns of `Xother` | list of column |
 | mtry, nodesize | `i32`, `i32` |
 | stop at convergence?, tolerance | `u8`, `f64` |
+| does the side for missing values, where a node has none, depend on the share of the observations on each side? | `u8` |
+| the most leaves of a tree; 0: no limit | `i32` |
+| trees of a round, if a custom function `prepare_tree` prepares them; otherwise 1 | `i32` |
+| weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
 | sample of each tree | list of list of `i32` |
 | other indices of each tree; none if not used | list of list of `i32` |
 | custom functions: the hook and its C++ code | list of (text, text) |
 | shared code of the custom functions | text |
+| names of the numbers of a prediction, if there are several and they have names | list of text |
 | options that only the R package needs: name and value | list of (text, text) |
-| trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0001` |
+| trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
 
 A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of

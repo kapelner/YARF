@@ -10,7 +10,8 @@
 #' 									p is the same length as the original training data.
 #' @param ... 						Other methods passed to predict
 #' @method predict YARF
-#' @return 							The yhat prediction for the \code{new_data} record(s).
+#' @return 							The yhat prediction for the \code{new_data} record(s). If the forest predicts several numbers for each record 
+#' 									(see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #' 
 #' @author Kapelner
 #' @export
@@ -69,8 +70,12 @@ prepare_new_data = function(object, new_data){
 	pre_process_new_data(new_data, object)
 }
 
-##private: for classification, predictions 1, 2, ... become a factor again
+##private: for classification, predictions 1, 2, ... become a factor again. Several numbers for each row stay a matrix.
 native_predictions = function(object, y_hats){
+	y_hats = name_outputs(object, y_hats)
+	if (is.matrix(y_hats)){
+		return(y_hats)
+	}
 	if (object$pred_type == "classification"){
 		y_hats = factor(y_hats, labels = object$y_levels, levels = 1 : length(object$y_levels))
 	}
@@ -105,6 +110,7 @@ native_predictions = function(object, y_hats){
 #' 								\}
 #' 
 #' @return 						The predictions for the \code{new_data} record(s). They are \code{NA}, with a warning, for rows without any tree that passes.
+#' 								If the forest predicts several numbers for each record, a matrix as from \code{\link{predict.YARF}}.
 #' 
 #' @seealso \code{\link{predict.YARF}}, \code{\link{YARF_predict_all_trees}}
 #' @examples
@@ -129,10 +135,11 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 	on.exit(set_custom_functions(yarf_mod, list(predict_if = NULL)))
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	y_hats = cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores)
+	y_hats = cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores) #a matrix
 	y_hats[is.nan(y_hats)] = NA
-	if (anyNA(y_hats)){
-		warning("No tree passed the test for ", sum(is.na(y_hats)), " of ", length(y_hats), " rows: their predictions are NA.", call. = FALSE)
+	none = rowSums(is.na(y_hats)) == ncol(y_hats)
+	if (any(none)){
+		warning("No tree passed the test for ", sum(none), " of ", length(none), " rows: their predictions are NA.", call. = FALSE)
 	}
 	native_predictions(yarf_mod, y_hats)
 }
@@ -145,7 +152,7 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 #' 									column names. If a matrix object is passed in, it is automatically cast to a data frame. 
 #' 									This may not always give you what you want. 
 #' @return 							A matrix of yhat predictions for the \code{new_data} record(s) for all trees 
-#' 									(size n* x num_trees).
+#' 									(size n* x num_trees), or an array (n* x num_trees x K) if each tree predicts K > 1 numbers.
 #' 
 #' @author Adam Kapelner
 #' @export
@@ -171,10 +178,39 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	y_hats = cpp_forest_predict_all_trees(forest_pointer(yarf_mod), new_data, FALSE, num_cores)
 	y_hats[is.nan(y_hats)] = NA #trees that are not completed
+	if (length(dim(y_hats)) == 3){
+		return(name_outputs(yarf_mod, y_hats))
+	}
 	if (yarf_mod$pred_type == "classification"){ #convert back to the native factor representation
 		y_hats = factor(y_hats, labels = yarf_mod$y_levels, levels = 1 : length(yarf_mod$y_levels))
 	}
 	y_hats
+}
+
+##private: predictions with the names of their numbers in the last dimension. A matrix with one column becomes a vector.
+name_outputs = function(yarf_mod, y_hats){
+	check_output_names(yarf_mod)
+	dims = dim(y_hats)
+	if (length(dims) == 2 && dims[2] == 1){
+		return(as.vector(y_hats))
+	}
+	#an aggregation may give other numbers than the trees
+	if (!is.null(yarf_mod$output_names) && dims[length(dims)] == length(yarf_mod$output_names)){
+		dimnames(y_hats) = c(vector("list", length(dims) - 1), list(yarf_mod$output_names))
+	}
+	y_hats
+}
+
+##private: the number of names must be that of the numbers that a tree predicts, which is known once there is a tree
+check_output_names = function(yarf_mod){
+	if (is.null(yarf_mod$output_names)){
+		return(invisible(NULL))
+	}
+	num_outputs = cpp_forest_num_outputs(forest_pointer(yarf_mod))
+	if (!is.na(num_outputs) && (num_outputs == 1 || num_outputs != length(yarf_mod$output_names))){
+		stop("'output_names' has ", length(yarf_mod$output_names), " name(s), but the trees predict ", num_outputs, 
+			if (num_outputs == 1) " number, which needs no name." else " numbers.", call. = FALSE)
+	}
 }
 
 #' Sets the Tree Aggregation Method
@@ -188,7 +224,8 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 #' 
 #' @param yarf_mod 					The yarf model object
 #' @param aggregation_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
-#' 									into one scalar prediction (see below). 
+#' 									into one scalar prediction (see below), or several numbers. With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it
+#' 									can also use the observation and its leaves: see \code{\link{YARF_custom_functions}}. 
 #' 
 #' 									double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
 #' 										//and yarf provides access to the entire random forest if needed

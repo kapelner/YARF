@@ -1,6 +1,6 @@
 # Opening up the rest of the forest: design
 
-Status: draft, waiting for approval. Nothing here is built yet.
+Status: built. What differs is in the section "Refinements of the spec" of `docs/superpowers/plans/2026-12-24-roadmap-hooks.md`.
 
 ## Intent
 

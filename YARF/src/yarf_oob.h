@@ -5,10 +5,12 @@
 
 namespace yarf {
 
-// How good the out-of-bag predictions are. What does not belong to the kind of model is empty or MISSING.
+// How good the out-of-bag predictions are. With weights of the observations, the errors are weighted, except those of single classes and
+// custom costs. What does not belong to the kind of model is empty or MISSING.
 struct OobSummary {
   int num_missing = 0;        // rows without an out-of-bag prediction; everything below leaves them out
-  std::vector<double> y_hat;  // of the rows asked for; NaN: missing
+  int num_outputs = 1;        // how many numbers a prediction has. If there are several, only a custom cost is summarized.
+  std::vector<double> y_hat;  // of the rows asked for, a column for each number; NaN: missing
 
   // a regression
   std::vector<double> residuals;
@@ -29,7 +31,8 @@ struct OobSummary {
 OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
                        const Poll& poll);
 
-// The number that stands for the whole summary: the average custom cost, the pseudo R^2 or the misclassification rate
+// The number that stands for the whole summary: the average custom cost, the pseudo R^2 or the misclassification rate. Throws if the
+// predictions have several numbers.
 double oob_error(const OobSummary& s);
 bool larger_error_is_better(const OobSummary& s);  // only for the pseudo R^2
 

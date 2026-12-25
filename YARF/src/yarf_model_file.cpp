@@ -7,7 +7,7 @@ namespace yarf {
 
 namespace {
 
-const std::string MODEL_MAGIC = "YARFMOD1";
+const std::string MODEL_MAGIC = "YARFMOD2";
 
 void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
   out.put<std::uint32_t>(static_cast<std::uint32_t>(columns.size()));
@@ -97,6 +97,10 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<std::int32_t>(model.settings.nodesize);
   out.put<std::uint8_t>(model.settings.stop_at_convergence ? 1 : 0);
   out.put<double>(model.settings.tolerance);
+  out.put<std::uint8_t>(model.settings.missing_by_quantile ? 1 : 0);
+  out.put<std::int32_t>(model.settings.max_leaves);
+  out.put<std::int32_t>(model.settings.trees_per_round);
+  out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
   put_indices(out, model.bootstrap_indices);
@@ -107,6 +111,10 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
     out.put_text(script.code);
   }
   out.put_text(model.shared_scripts);
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(model.output_names.size()));
+  for (const std::string& name : model.output_names) {
+    out.put_text(name);
+  }
   out.put<std::uint32_t>(static_cast<std::uint32_t>(model.r_options.size()));
   for (const auto& option : model.r_options) {
     out.put_text(option.first);
@@ -151,8 +159,22 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
   model.settings.nodesize = in.get<std::int32_t>();
   model.settings.stop_at_convergence = in.get<std::uint8_t>() != 0;
   model.settings.tolerance = in.get<double>();
-  if (model.settings.mtry < 1 || model.settings.nodesize < 1) {
-    in.damaged("mtry and nodesize must be positive");
+  model.settings.missing_by_quantile = in.get<std::uint8_t>() != 0;
+  model.settings.max_leaves = in.get<std::int32_t>();
+  model.settings.trees_per_round = in.get<std::int32_t>();
+  if (model.settings.mtry < 0 || model.settings.nodesize < 1) {
+    in.damaged("mtry is negative or nodesize is not positive");
+  }
+  if (model.settings.max_leaves < 0 || model.settings.trees_per_round < 1) {
+    in.damaged("the limit on the leaves is negative or a round has no trees");
+  }
+  model.weights = in.get_all<double>();
+  if (!model.weights.empty()) {
+    try {
+      check_weights(model.weights, static_cast<int>(n), "the weights");
+    } catch (const std::invalid_argument& e) {
+      in.damaged(e.what());
+    }
   }
   model.seed = in.get<std::int64_t>();
   model.tree_seeds = in.get_all<std::int64_t>();
@@ -168,7 +190,12 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     script.code = in.get_text();
     model.scripts.push_back(std::move(script));
   }
+  if (model.settings.mtry == 0 && std::none_of(model.scripts.begin(), model.scripts.end(),
+                                               [](const CustomScript& script) { return script.hook == "split_candidates"; })) {
+    in.damaged("mtry is 0, but there are no custom splits");
+  }
   model.shared_scripts = in.get_text();
+  model.output_names = get_texts(in);
   for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
     const std::string name = in.get_text();
     model.r_options[name] = in.get_text();

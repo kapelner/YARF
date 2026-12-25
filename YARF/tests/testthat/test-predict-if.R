@@ -83,3 +83,23 @@ test_that("mistakes give clear errors", {
 	skip_if_no_compiler()
 	expect_error(predict_if(mod, X_reg, "bool predictIf(Node& leaf) { throw std::runtime_error(\"oh no\"); }"), "predict_if_script: oh no")
 })
+
+test_that("predict_if() works with leaves that predict several numbers", {
+	skip_if_no_compiler()
+	two = "std::vector<double> assignYhatToNode(Node& node) { return {node.y_mean(), node.node_ys().maxCoeff()}; }"
+	mod = fit(X_reg, y_reg, node_assign_script = two, output_names = c("mean", "max"))
+	y_hats = predict_if(mod, X_reg, "bool predictIf(Node& leaf) { return leaf.tree->tree_num < 6; }")
+	expect_equal(y_hats, apply(YARF_predict_all_trees(mod, X_reg)[, 1 : 6, ], c(1, 3), mean))
+	expect_warning(none <- predict_if(mod, X_reg[1 : 3, ], "bool predictIf(Node& leaf) { return false; }"), "3 of 3")
+	expect_true(all(is.na(none)))
+	expect_identical(dim(none), c(3L, 2L))
+})
+
+test_that("predict_if() works with custom splits, whose features splits_on() knows", {
+	skip_if_no_compiler()
+	mod = fit(X_reg, y_reg, max_leaves = 4,
+		split_candidates_script = "std::vector<CustomSplit> trySplits(Node& node) { return {CustomSplit{{0, 1}, {1, 1, 0.5}}}; }",
+		split_direction_script = "bool goesRight(const VectorXd& x, const CustomSplit& split) { return x[0] + x[1] > 0.5; }",
+		mtry_script = "std::vector<int> tryVars(Node& node) { return {}; }")
+	expect_equal(predict_if(mod, X_reg, "bool predictIf(Node& leaf) { return leaf.tree->splits_on(0) && leaf.tree->splits_on(1) && !leaf.tree->splits_on(2); }"), predict(mod, X_reg))
+})

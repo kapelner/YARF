@@ -15,7 +15,8 @@ YARF_progress(yarf_mod, console_message = TRUE)
 A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done}, 
 											\code{time_elapsed_in_min} and \code{time_remaining_estimate}. For a model with \code{fit_until_convergence}
 											also \code{gap}, the estimated distance of its error from that of infinitely many trees, and 
-											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet.
+											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
+											a \code{convergence_script}.
 }
 \description{
 Prints out a message reflecting the progress of the YARF model construction

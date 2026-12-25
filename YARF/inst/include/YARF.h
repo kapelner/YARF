@@ -16,6 +16,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -132,7 +133,18 @@ struct TrainingData {
   MatrixXd Xother;  // n x 0 if no Xother was given
   std::vector<std::string> feature_names;
   std::vector<std::string> other_data_names;
-  double null_model_cost = 0;  // the default cost of a node with all observations
+  // for each column of the original X its columns in the matrix X: more than one for a factor, whose levels are dummies
+  std::vector<std::vector<int>> feature_groups;
+  std::vector<std::string> feature_group_names;
+  std::vector<double> weights;  // of the observations; empty: all count the same
+  double null_model_cost = 0;   // the default cost of a node with all observations
+};
+
+// A split of a form of your own. features: the features it uses (from 0); values: anything that it needs besides, such as
+// coefficients, levels or a threshold.
+struct CustomSplit {
+  std::vector<int> features;
+  std::vector<double> values;
 };
 
 struct Node;
@@ -143,13 +155,26 @@ struct Tree {
   std::vector<int> bootstrap_indices;  // rows of the training data, from 0
   std::vector<int> other_indices;      // the user's other_indices; empty if there are none
   std::vector<char> is_oob;            // for each row: out of bag?
+  std::vector<double> y;               // the responses of all rows of the training data in this tree; empty: those of the training data
+  bool is_a_regression = true;         // are the responses numbers, not classes 1, 2, ...? As in the training data unless changed
+  std::vector<double> weights;         // of all rows of the training data in this tree; empty: those of the training data
   Random rng;                          // the tree's own generator: use this one for random custom functions
   Node* root = nullptr;
+  int num_leaves = 0;  // so far, while the tree grows: nodes that are not split yet count
   std::atomic<bool> completed{false};
   std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
 
-  // is there a split on feature j (from 0), or on whether it is missing?
+  // is there a split that uses feature j (from 0), or whether it is missing?
   bool splits_on(int j) const;
+
+  // --- internal ---
+  double null_model_cost = 0;         // as that of the training data, for the responses and weights of the tree
+  std::vector<double> fitted_values;  // see Forest::fitted()
+  const double* responses() const { return y.empty() ? data->y.data() : y.data(); }
+  // the weights of all rows of the training data in this tree; nullptr if all count the same
+  const std::vector<double>* row_weights() const {
+    return !weights.empty() ? &weights : !data->weights.empty() ? &data->weights : nullptr;
+  }
 };
 
 struct Node {
@@ -166,8 +191,10 @@ struct Node {
   double split_value = MISSING;
   bool split_on_missing = false;
   bool send_missing_data_right = false;
+  std::unique_ptr<CustomSplit> custom_split;  // a rule of your own instead; split_attribute is -1 then
 
   double y_pred = MISSING;     // the prediction; may be set by a custom cost function
+  std::vector<double> y_preds;  // all numbers that assignYhatToNode() returned for this leaf; y_pred is the first
   double node_cost = MISSING;  // set by YARF
   std::map<std::string, std::vector<double>> other_info;  // free for custom functions
 
@@ -196,9 +223,18 @@ struct Node {
     return all;
   }
 
-  VectorXd node_ys() const {
+  VectorXd node_ys() const {  // those of the tree, if prepareTree() has changed them
     std::vector<int> gathered;
-    return take(tree->data->y.data(), rows(gathered));
+    return take(tree->responses(), rows(gathered));
+  }
+  // the weights of the observations, in the order of node_ys(); 1 if there are none
+  VectorXd weights() const {
+    const std::vector<double>* of_rows = tree->row_weights();
+    if (of_rows == nullptr) {
+      return VectorXd::Ones(nodeSize());
+    }
+    std::vector<int> gathered;
+    return take(of_rows->data(), rows(gathered));
   }
   double y_mean() const { return node_ys().mean(); }
   double y_quantile(double p) const { return percentile(node_ys(), p); }  // p in (0, 100]
@@ -225,10 +261,38 @@ struct Node {
     return x.head(n_unique);
   }
 
+  // --- the other observations in the node: the other_indices of the tree that the rules send here ---
+  // They play no role in the default costs, predictions and stopping rule. There can be none.
+
+  std::vector<int> other_node_indices() const {  // rows of the training data, from 0
+    if (left == nullptr) {
+      return own_other_indices;
+    }
+    std::vector<int> all;
+    std::vector<const Node*> todo(1, this);
+    while (!todo.empty()) {
+      const Node* node = todo.back();
+      todo.pop_back();
+      if (node->left == nullptr) {
+        all.insert(all.end(), node->own_other_indices.begin(), node->own_other_indices.end());
+      } else {
+        todo.push_back(node->right);
+        todo.push_back(node->left);
+      }
+    }
+    return all;
+  }
+  int otherSize() const {
+    return static_cast<int>(left == nullptr ? own_other_indices.size() : other_node_indices().size());
+  }
+  VectorXd other_ys() const { return take(tree->responses(), other_node_indices()); }
+  MatrixXd other_Xs() const { return take_rows(tree->data->X, other_node_indices()); }             // otherSize() x p
+  MatrixXd other_X_others() const { return take_rows(tree->data->Xother, other_node_indices()); }  // otherSize() x ncol(Xother)
+
   // --- the node in its tree ---
 
   double cost() const { return node_cost; }
-  double parentCost() const { return parent == nullptr ? tree->data->null_model_cost : parent->node_cost; }
+  double parentCost() const { return parent == nullptr ? tree->null_model_cost : parent->node_cost; }
   const TrainingData& data() const { return *tree->data; }
   Random& rng() const { return tree->rng; }
 
@@ -247,6 +311,7 @@ struct Node {
 
   // --- internal ---
   std::vector<int> own_indices;  // released once the node is split: use indices()
+  std::vector<int> own_other_indices;  // the same for the other observations
   int size = -1;                 // set when own_indices is released
   int id = -1;                   // position in tree->nodes
 
@@ -270,7 +335,10 @@ struct Node {
 
   MatrixXd take_rows(const MatrixXd& M) const {
     std::vector<int> gathered;
-    const std::vector<int>& in_node = rows(gathered);
+    return take_rows(M, rows(gathered));
+  }
+
+  static MatrixXd take_rows(const MatrixXd& M, const std::vector<int>& in_node) {
     MatrixXd values(static_cast<Eigen::Index>(in_node.size()), M.cols());
     for (Eigen::Index j = 0; j < M.cols(); j++) {
       for (std::size_t i = 0; i < in_node.size(); i++) {
@@ -295,17 +363,117 @@ inline bool Tree::splits_on(int j) const {
     if (node->split_attribute == j) {
       return true;
     }
+    if (node->custom_split != nullptr) {
+      const std::vector<int>& features = node->custom_split->features;
+      if (std::find(features.begin(), features.end(), j) != features.end()) {
+        return true;
+      }
+    }
     todo.push_back(node->right);
     todo.push_back(node->left);
   }
   return false;
 }
 
-// What aggregateYhatsIntoOneYhat() gets as its second argument. Skip trees that are not completed.
+// A split that could be made. X[, feature] <= value goes left; if on_missing, the rule is whether the value is missing.
+struct Candidate {
+  int feature = -1;  // -1 for a custom split
+  double value = MISSING;
+  bool on_missing = false;
+  bool missing_right = false;           // do missing values go right?
+  const CustomSplit* custom = nullptr;  // nullptr for the usual splits
+  double cost = MISSING, left_cost = MISSING, right_cost = MISSING;
+  int num_left = 0, num_right = 0;  // all observations, those with a missing value too
+};
+
+// What chooseSplit() gets: all splits of a node that have observations on both sides. Valid during the call only.
+class Candidates {
+ public:
+  int size() const { return size_; }
+  const Candidate& operator[](int k) const { return first_[k]; }
+
+  // the rows of the training data on each side, from 0; made when asked for
+  std::vector<int> left_indices(int k) const { return rows(k, false, false); }
+  std::vector<int> right_indices(int k) const { return rows(k, true, false); }
+  // those of the other observations of the node
+  std::vector<int> left_other_indices(int k) const { return rows(k, false, true); }
+  std::vector<int> right_other_indices(int k) const { return rows(k, true, true); }
+
+  // --- internal ---
+  // of the engine; false: it failed. No exception may cross from one shared library into another.
+  typedef bool (*ListRows)(const void* engine, int k, bool right, bool other, std::vector<int>& rows);
+  Candidates(const Candidate* first, int size, const void* engine, ListRows list_rows)
+      : first_(first), size_(size), engine_(engine), list_rows_(list_rows) {}
+
+ private:
+  const Candidate* first_;
+  int size_;
+  const void* engine_;
+  ListRows list_rows_;
+
+  std::vector<int> rows(int k, bool right, bool other) const {
+    if (k < 0 || k >= size_) {
+      throw std::out_of_range("there is no candidate " + std::to_string(k));
+    }
+    std::vector<int> result;
+    if (!list_rows_(engine_, k, right, other, result)) {
+      throw std::runtime_error("the rows of a candidate could not be listed");
+    }
+    return result;
+  }
+};
+
+// What aggregateYhatsIntoOneYhat() gets as its last argument. Skip trees that are not completed.
 struct Forest {
   TrainingData data;
   int num_trees = 0;
   std::vector<std::unique_ptr<Tree>> trees;
+
+  // What tree t (from 0) predicts for all rows of the training data: the k-th number of its predictions. Computed once for each tree,
+  // but only if there is a prepareTree(). The tree must be completed.
+  VectorXd fitted(int t, int k = 0) const {
+    if (t < 0 || t >= num_trees || !trees[t]->completed.load(std::memory_order_acquire)) {
+      throw std::out_of_range("fitted: there is no completed tree " + std::to_string(t));
+    }
+    const std::vector<double>& values = trees[t]->fitted_values;
+    const std::size_t n = static_cast<std::size_t>(data.n);
+    if (values.empty()) {
+      throw std::logic_error("fitted: this needs a prepare_tree_script");
+    }
+    if (k < 0 || static_cast<std::size_t>(k) >= values.size() / n) {
+      throw std::out_of_range("fitted: the trees do not predict a number " + std::to_string(k));
+    }
+    return Eigen::Map<const VectorXd>(values.data() + static_cast<std::size_t>(k) * n, data.n);
+  }
+};
+
+// The observation that is predicted, for aggregateYhatsIntoOneYhat()
+struct Query {
+  VectorXd x;                       // its features
+  int row = -1;                     // its row in the training data (from 0) for an out-of-bag prediction; -1: new data
+  std::vector<int> trees;           // the trees that predict it (from 0)
+  std::vector<const Node*> leaves;  // its leaf in each of them
+  int n = 0;                        // the number of rows of the training data
+
+  // The weight of each row of the training data: the mean over the trees of its share of the observations in the leaf. The average
+  // of y with these weights is the prediction of a regression forest.
+  VectorXd weights() const { return shares(false); }
+  // The same with the other observations in the leaves. The mean is over the leaves that have some; all are 0 if none has.
+  VectorXd other_weights() const { return shares(true); }
+
+ private:
+  VectorXd shares(bool other) const {
+    VectorXd sums = VectorXd::Zero(n);
+    int num_leaves = 0;
+    for (const Node* leaf : leaves) {
+      const std::vector<int> rows = other ? leaf->other_node_indices() : leaf->indices();
+      for (int row : rows) {
+        sums[row] += 1.0 / static_cast<double>(rows.size());
+      }
+      num_leaves += rows.empty() ? 0 : 1;
+    }
+    return num_leaves == 0 ? sums : VectorXd(sums / num_leaves);
+  }
 };
 
 // --- The interface between the engine and compiled custom functions (written by YARF, not by users) ---
@@ -314,21 +482,36 @@ struct Forest {
 // Eigen object crosses either, because its memory layout depends on compiler flags such as -march=native.
 
 struct Hooks {
+  void (*prepare_tree)(Tree&, Forest&, std::string& error) = nullptr;
   void (*mtry)(Node&, std::vector<int>& result, std::string& error) = nullptr;
   void (*split_vals)(Node&, int j, std::vector<double>& result, std::string& error) = nullptr;
   void (*make_node_to_leaf)(Node&, bool& result, std::string& error) = nullptr;
   void (*cost_single_node)(Node&, double& result, std::string& error) = nullptr;
   void (*cost_both_children)(Node&, Node&, double& result, std::string& error) = nullptr;
-  void (*node_assign)(Node&, double& result, std::string& error) = nullptr;
+  void (*node_assign)(Node&, std::vector<double>& result, std::string& error) = nullptr;
+  void (*leaf_predict)(const Node&, const double* x, int p, std::vector<double>& result, std::string& error) = nullptr;
   void (*after_node_birth)(Node&, std::string& error) = nullptr;
-  void (*aggregation)(const double* y_hats, int n, Forest&, double& result, std::string& error) = nullptr;
-  void (*oob_cost)(double y_hat, double y, double& result, std::string& error) = nullptr;
+  void (*missing_direction)(Node&, int j, double split_value, int& result, std::string& error) = nullptr;
+  void (*split_candidates)(Node&, std::vector<CustomSplit>& result, std::string& error) = nullptr;
+  // rows: num_rows times p numbers, one row after the other; right: for each row, does it go right?
+  void (*split_direction)(const double* rows, int p, int num_rows, const CustomSplit&, char* right, std::string& error) = nullptr;
+  void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
+  void (*split_priority)(Node&, const Candidate&, double& result, std::string& error) = nullptr;
+  void (*converged)(const double* costs, int num, Forest&, bool& result, std::string& error) = nullptr;
+  // y_hats: num_used x num_outputs, column-major; trees and leaves: num_used
+  void (*aggregation)(const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees,
+                      const Node* const* leaves, Forest&, std::vector<double>& result, std::string& error) = nullptr;
+  void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const TrainingData&, double& result, std::string& error) = nullptr;
   void (*prune_if)(Node&, bool& result, std::string& error) = nullptr;
   void (*prox_single_node)(Node&, double& result, std::string& error) = nullptr;
   void (*print_at_split_node)(Node&, std::string& result, std::string& error) = nullptr;
   void (*print_at_leaf)(Node&, std::string& result, std::string& error) = nullptr;
   void (*predict_if)(Node&, bool& result, std::string& error) = nullptr;
 };
+
+// for the static_assert of an adapter whose user function has none of the signatures that it may have
+template <class>
+inline constexpr bool no_valid_signature = false;
 
 template <class Function>
 void guard(std::string& error, Function f) noexcept {
@@ -344,12 +527,65 @@ void guard(std::string& error, Function f) noexcept {
   }
 }
 
-// accepts what custom functions may return: std::vector, Eigen::VectorXd, Eigen::VectorXi, ...
-template <class T, class Container>
-void copy_result(const Container& from, std::vector<T>& to) {
-  to.resize(static_cast<std::size_t>(from.size()));
-  for (std::size_t i = 0; i < to.size(); i++) {
-    to[i] = static_cast<T>(from[i]);
+// accepts what custom functions may return: std::vector, Eigen::VectorXd, Eigen::VectorXi, ..., or a single number
+template <class T, class Result>
+void copy_result(const Result& from, std::vector<T>& to) {
+  if constexpr (std::is_arithmetic_v<Result>) {
+    to.assign(1, static_cast<T>(from));
+  } else {
+    to.resize(static_cast<std::size_t>(from.size()));
+    for (std::size_t i = 0; i < to.size(); i++) {
+      to[i] = static_cast<T>(from[i]);
+    }
+  }
+}
+
+inline void need_one_number(int num_outputs, const char* signature) {
+  if (num_outputs != 1) {
+    throw std::invalid_argument("each prediction has " + std::to_string(num_outputs) + " numbers, so the function must be " + signature);
+  }
+}
+
+// Adapters for functions with several signatures. f: the function of the user, with any arguments
+template <class F>
+void call_aggregation(F f, const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees,
+                      const Node* const* leaves, Forest& forest, std::vector<double>& result) {
+  if constexpr (std::is_invocable_v<F, MatrixXd&, Query&, Forest&>) {
+    MatrixXd values = Eigen::Map<const MatrixXd>(y_hats, num_used, num_outputs);
+    Query query;
+    query.x = Eigen::Map<const VectorXd>(x, p);
+    query.row = row;
+    query.trees.assign(trees, trees + num_used);
+    query.leaves.assign(leaves, leaves + num_used);
+    query.n = forest.data.n;
+    copy_result(f(values, query, forest), result);
+  } else if constexpr (std::is_invocable_v<F, VectorXd&, Forest&>) {
+    need_one_number(num_outputs, "aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf)");
+    VectorXd values = Eigen::Map<const VectorXd>(y_hats, num_used);
+    copy_result(f(values, forest), result);
+  } else {
+    static_assert(no_valid_signature<F>,
+                  "aggregateYhatsIntoOneYhat() must have the arguments (VectorXd& y_hats, Forest& yarf) or "
+                  "(MatrixXd& y_hats, const Query& query, Forest& yarf)");
+  }
+}
+
+template <class F>
+double call_oob_cost(F f, const double* y_hat, int num_outputs, double y, int row, const TrainingData& data) {
+  if constexpr (std::is_invocable_v<F, VectorXd&, int&, const TrainingData&>) {
+    VectorXd values = Eigen::Map<const VectorXd>(y_hat, num_outputs);
+    return f(values, row, data);
+  } else if constexpr (std::is_invocable_v<F, double&, double&>) {
+    need_one_number(num_outputs, "oobCost(const VectorXd& y_hat, double y) or oobCost(const VectorXd& y_hat, int row, const TrainingData& data)");
+    double value = y_hat[0];
+    return f(value, y);
+  } else if constexpr (std::is_invocable_v<F, VectorXd&, double&>) {
+    VectorXd values = Eigen::Map<const VectorXd>(y_hat, num_outputs);
+    return f(values, y);
+  } else {
+    static_assert(no_valid_signature<F>,
+                  "oobCost() must have the arguments (double y_hat, double y), (const VectorXd& y_hat, double y) or "
+                  "(const VectorXd& y_hat, int row, const TrainingData& data)");
   }
 }
 

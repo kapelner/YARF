@@ -40,15 +40,21 @@ class PairInfo {
   Rcpp::List node_object(int t, const Node& node) {
     SEXP& known = nodes_[t][node.id];
     if (known == nullptr) {
+      const bool custom = !node.is_leaf && node.custom_split != nullptr;
       Rcpp::List object = Rcpp::List::create(
           Rcpp::_["tree"] = t + 1, Rcpp::_["id"] = node.id, Rcpp::_["location"] = node.stringLocation(),
           Rcpp::_["depth"] = node.depth, Rcpp::_["is_leaf"] = node.is_leaf,
-          Rcpp::_["split_attribute"] = node.is_leaf ? NA_INTEGER : node.split_attribute + 1,
-          Rcpp::_["split_value"] = node.is_leaf || node.split_on_missing ? NA_REAL : node.split_value,
+          Rcpp::_["split_attribute"] = node.is_leaf || custom ? NA_INTEGER : node.split_attribute + 1,
+          Rcpp::_["split_value"] = node.is_leaf || custom || node.split_on_missing ? NA_REAL : node.split_value,
           Rcpp::_["split_on_missing"] = node.split_on_missing,
           Rcpp::_["send_missing_data_right"] = node.send_missing_data_right,
           Rcpp::_["y_pred"] = yarf::is_missing(node.y_pred) ? NA_REAL : node.y_pred, Rcpp::_["cost"] = node.cost(),
           Rcpp::_["parent_cost"] = node.parentCost(), Rcpp::_["size"] = node.nodeSize());
+      if (custom) {
+        const std::vector<int>& features = node.custom_split->features;
+        object["custom_features"] = Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1);
+        object["custom_values"] = Rcpp::wrap(node.custom_split->values);
+      }
       object.attr("class") = "YARFNode";
       object.attr("forest") = forest_;
       known = object;
