@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""The engine must not use R or Rcpp, so that cpp_tests/ and other languages can compile it: every file of YARF/src but rcpp_*.cpp and
-RcppExports.cpp. Every .cpp file of the engine must include yarf_forest.h or yarf_kernels.h first (yarf_forest.h forbids fused multiply-adds,
+"""The engine must not use R or Rcpp, so that cpp_tests/ and other languages can compile it: every file of bindings/engine. Every .cpp file of the engine must include yarf_forest.h or yarf_kernels.h first (yarf_forest.h forbids fused multiply-adds,
 which would make the results depend on the compiler)."""
 import pathlib
 import re
 import sys
 
-root = pathlib.Path(__file__).resolve().parent.parent / "YARF"
-files = sorted((root / "src").glob("yarf_*.cpp")) + sorted((root / "src").glob("yarf_*.h")) + [root / "inst/include/YARF.h"]
+root = pathlib.Path(__file__).resolve().parent.parent / "bindings" / "engine"
+files = sorted((root / "src").glob("yarf_*.cpp")) + sorted((root / "src").glob("yarf_*.h")) + [root / "include/YARF.h"]
 uses_r = re.compile(r"#\s*include\s*[<\"](Rcpp|RcppEigen|R|Rinternals|Rmath|Rdefines|R_ext)\b|\bSEXP\b|\bRf_\w+|\bRcpp::(?!depends|plugins|export)"
                     r"|\bRE?printf\b|\bNA_(REAL|INTEGER|LOGICAL)\b|\b(unif|norm|exp)_rand\s*\(")
 problems = []

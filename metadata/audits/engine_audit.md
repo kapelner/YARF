@@ -1,7 +1,7 @@
 # Engine audit: compiled code and algorithms
 
 Date: 2026-12-24. Procedures: EDI's compiled-code audit (`.github/prompts/audit_compiled_code.md`) and algorithm choice audit
-(`algorithm_choice_audit.md`), carried out by hand on the C++ engine in `YARF/src`.
+(`algorithm_choice_audit.md`), carried out by hand on the C++ engine in `bindings/engine/src`.
 
 **Rule for a change.** Portable build (`-O2`, no `-march`), one thread. The checksum of all nodes (rules, costs, predictions,
 observations) and of all predictions must be identical, and the upper end of the 95% interval of the ratio of user cycles, new to old,

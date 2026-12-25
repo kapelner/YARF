@@ -23,22 +23,22 @@ on:
   push:
     branches: [master, main]
     paths:
-      - 'YARF/R/**'
-      - 'YARF/src/**'
-      - 'YARF/configure'
-      - 'YARF/inst/include/**'
-      - 'YARF/DESCRIPTION'
-      - 'YARF/NAMESPACE'
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'R/configure'
+      - 'bindings/engine/**'
+      - 'R/DESCRIPTION'
+      - 'R/NAMESPACE'
       - 'scripts/speed/**'
       - '.github/workflows/speed-benchmark.yaml'
   pull_request:
     paths:
-      - 'YARF/R/**'
-      - 'YARF/src/**'
-      - 'YARF/configure'
-      - 'YARF/inst/include/**'
-      - 'YARF/DESCRIPTION'
-      - 'YARF/NAMESPACE'
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'R/configure'
+      - 'bindings/engine/**'
+      - 'R/DESCRIPTION'
+      - 'R/NAMESPACE'
       - 'scripts/speed/**'
       - '.github/workflows/speed-benchmark.yaml'
   workflow_dispatch:
@@ -114,9 +114,14 @@ jobs:
           for c in base head; do
             mkdir -p "$RUNNER_TEMP/src-$c"
           done
-          git archive "$BASE" YARF | tar -x -C "$RUNNER_TEMP/src-base"
-          git archive "$HEAD_SHA" YARF | tar -x -C "$RUNNER_TEMP/src-head"
-          if [ ! -d "$RUNNER_TEMP/src-base/YARF/src" ]; then
+          # everything, as R/ links to bindings/engine
+          git archive "$BASE" | tar -x -C "$RUNNER_TEMP/src-base"
+          git archive "$HEAD_SHA" | tar -x -C "$RUNNER_TEMP/src-head"
+          # until December 2026 the package was in YARF/, with the engine in it
+          for c in base head; do
+            if [ ! -f "$RUNNER_TEMP/src-$c/R/DESCRIPTION" ]; then mv "$RUNNER_TEMP/src-$c/YARF" "$RUNNER_TEMP/src-$c/R"; fi
+          done
+          if [ ! -d "$RUNNER_TEMP/src-base/R/src" ]; then
             echo "::notice::The base commit has the Java engine, so there is nothing comparable to time."
             echo "SKIP=true" >> "$GITHUB_ENV"
           fi
@@ -127,7 +132,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: YARF
+          working-directory: R
           dependencies: '"hard"'
 
       - name: Install the base and head versions side by side
@@ -137,7 +142,7 @@ jobs:
             lib="$RUNNER_TEMP/lib-$c"
             mkdir -p "$lib"
             R_LIBS="$lib" R CMD INSTALL --no-docs --no-multiarch --library="$lib" \
-              "$RUNNER_TEMP/src-$c/YARF"
+              "$RUNNER_TEMP/src-$c/R"
           done
 
       - name: Time base and head alternately

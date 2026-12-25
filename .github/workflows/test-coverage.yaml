@@ -34,13 +34,16 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: YARF
+          working-directory: R
           extra-packages: any::covr, any::xml2
+
+      # covr leaves out files that are links, as those of the engine in R/
+      - run: cp -aL R "$RUNNER_TEMP/YARF"
 
       - name: Test coverage
         run: |
           cov <- covr::package_coverage(
-            path = "YARF",
+            path = file.path(Sys.getenv("RUNNER_TEMP"), "YARF"),
             quiet = FALSE,
             clean = FALSE,
             install_path = file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package")

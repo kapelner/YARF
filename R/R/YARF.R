@@ -11,7 +11,7 @@
 #' @importFrom  Rcpp sourceCpp
 #' @importFrom  RcppEigen RcppEigen.package.skeleton
 #' @useDynLib   YARF, .registration = TRUE
-##### Run "library(roxygen2); roxygenise("YARF", clean = TRUE)" to regenerate all Rd files and NAMESPACE and DESCRIPTION file
+##### Run "library(roxygen2); roxygenise("R", clean = TRUE)" to regenerate all Rd files and NAMESPACE and DESCRIPTION file
 ##### but make sure you are in the root directory of the project
 ##### RcppEigen is imported because custom functions are compiled with its headers when they are used: with LinkingTo alone it
 ##### would be missing where YARF was installed as a binary
