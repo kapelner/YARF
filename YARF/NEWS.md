@@ -29,7 +29,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `debug_log` is ignored, with a warning.
 * `fit_until_convergence` stops when the estimated distance of the error from that of infinitely many trees is at most `tolerance` (#3). The
   old rule averaged the changes from tree to tree, which cancel each other, so it was met sooner or later whatever the distance. `tolerance` now has units: R^2,
-  the misclassification rate, or the custom cost. Its default is 0.001 for a regression and 0.01 for a classification, no longer 0.01 for
+  the misclassification rate, or the custom cost. Its default is 0.001 for a regression and 0.005 for a classification, no longer 0.01 for
   both, and it must be given with a custom cost. `YARF_progress()` tells the distance and how many trees are needed. See `?YARF`.
 * `YARFMissForest()` is gone. The trees handle missing values themselves, so it is not needed to fit or predict. To fill in a data set, use the package missForest.
 

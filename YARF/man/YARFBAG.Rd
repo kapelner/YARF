@@ -343,7 +343,7 @@ give the seed, so \code{set.seed()} works as well.}
 
 \item{tolerance}{The gap at which a forest with \code{fit_until_convergence} has converged (ignored otherwise). It is in units of R^2 for a
 regression, of the misclassification rate for a classification, and of the average cost of an observation with an
-\code{oob_cost_calculation_script}. The default is 0.001 for a regression and 0.01 for a classification. There is none for a custom cost.}
+\code{oob_cost_calculation_script}. The default is 0.001 for a regression and 0.005 for a classification. There is none for a custom cost.}
 
 \item{verbose}{Should we print out messages verbosely during construction? Default is \code{FALSE}.}
 

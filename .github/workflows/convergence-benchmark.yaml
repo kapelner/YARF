@@ -1,0 +1,108 @@
+# Is a forest with fit_until_convergence = TRUE as accurate as the default forest, and what does it cost? On simulated and real data.
+# Scripts, data and the rule of the check: benchmarking/convergence (see its README.md).
+#
+#   - Pull requests that change the engine, the R code or this benchmark: 12 repetitions.
+#   - Monthly and by hand: 40 repetitions, which is what to look at to know what to expect.
+#   - The run fails only if forests that have converged are less accurate than the default by more than the margin. The report is on the summary page of
+#     the run, and with the plot and the single fits in the artifact convergence-benchmark-report.
+on:
+  pull_request:
+    paths:
+      - 'YARF/R/**'
+      - 'YARF/src/**'
+      - 'YARF/inst/include/**'
+      - 'YARF/DESCRIPTION'
+      - 'benchmarking/convergence/**'
+      - '.github/workflows/convergence-benchmark.yaml'
+  schedule:
+    - cron: '43 4 2 * *'
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: 'Repetitions'
+        default: '40'
+        type: string
+      require:
+        description: 'What converged forests must be to pass'
+        type: choice
+        options: [not-worse, better]
+        default: not-worse
+
+name: convergence-benchmark
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fit:
+    name: fit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      REPS: ${{ inputs.reps || (github.event_name == 'pull_request' && '12' || '40') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: YARF
+          dependencies: '"hard"'
+          extra-packages: local::.
+
+      - name: Fit
+        run: Rscript benchmarking/convergence/compare.R --reps "$REPS" --shard "${{ matrix.shard }}/4" --cores "$(nproc)" --out "fits-${{ matrix.shard }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: convergence-benchmark-fits-${{ matrix.shard }}
+          path: fits-${{ matrix.shard }}.csv
+
+  report:
+    needs: fit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::ggplot2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: convergence-benchmark-fits-*
+          path: fits
+          merge-multiple: true
+
+      - name: Report and check
+        env:
+          REQUIRE: ${{ inputs.require || 'not-worse' }}
+        run: Rscript benchmarking/convergence/summarize.R --out report --require "$REQUIRE" fits/*.csv
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report/summary.md ]; then cat report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: convergence-benchmark-report
+          path: |
+            report/
+            fits/

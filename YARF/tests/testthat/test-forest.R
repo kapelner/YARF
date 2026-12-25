@@ -253,7 +253,7 @@ test_that("trees that may depend on each other need a rule of their own for conv
 
 test_that("the default tolerance depends on the type of the response", {
 	expect_identical(fit(X_reg, y_reg)$tolerance, 0.001)
-	expect_identical(fit(X_reg, y_cls)$tolerance, 0.01)
+	expect_identical(fit(X_reg, y_cls)$tolerance, 0.005)
 	expect_identical(fit(X_reg, y_cls, tolerance = 0.2)$tolerance, 0.2)
 	cost = "double oobCost(double y_hat, double y) { return std::abs(y_hat - y); }"
 	expect_error(fit(X_reg, y_reg, oob_cost_calculation_script = cost, fit_until_convergence = TRUE), "tolerance")
