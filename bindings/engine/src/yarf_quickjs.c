@@ -1,5 +1,6 @@
-/* Compiles QuickJS-ng, whose release is in quickjs-amalgam.h without changes, for use in a program that must go on: it may neither end it
-   nor write to its standard output (R CMD check looks for both). */
+/* Compiles QuickJS-ng for use in a program that must go on: it may neither end it nor write to its standard output (R CMD check looks for
+   both). The release is in quickjs-amalgam.h, without its lines with #pragma GCC diagnostic, which R CMD check does not accept either:
+   empty those again in a new release. */
 #include <stdio.h>
 #include <stdlib.h>
 

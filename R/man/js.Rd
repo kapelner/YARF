@@ -19,6 +19,7 @@ that does the work of every candidate split, as \code{cost_single_node_calc_scri
 }
 \examples{
 \dontrun{
-YARF(X, y, node_assign_script = js("function assignYhatToNode(node) { return median(node.node_ys()); }"))
+medians = js("function assignYhatToNode(node) { return median(node.node_ys()); }")
+YARF(X, y, node_assign_script = medians)
 }
 }

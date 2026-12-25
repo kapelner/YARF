@@ -189,7 +189,8 @@ NULL
 #' @return 			The code with a first line that says that it is JavaScript, for any argument that ends in \code{_script}, or \code{shared_scripts}
 #' @examples
 #' \dontrun{
-#' YARF(X, y, node_assign_script = js("function assignYhatToNode(node) { return median(node.node_ys()); }"))
+#' medians = js("function assignYhatToNode(node) { return median(node.node_ys()); }")
+#' YARF(X, y, node_assign_script = medians)
 #' }
 #' @export
 js = function(code){
