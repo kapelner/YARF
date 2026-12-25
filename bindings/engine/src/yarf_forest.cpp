@@ -1,6 +1,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_bytes.h"
+#include "yarf_javascript.h"
 
 #include <chrono>
 #include <numeric>
@@ -216,7 +217,10 @@ void ForestModel::build(int num_threads) {
   num_running_ = num_threads;
   for (int i = 0; i < num_threads; i++) {
     try {
-      threads_.emplace_back([this] { run_worker(); });
+      threads_.emplace_back([this] {
+        const CloseJavascript at_the_end;
+        run_worker();
+      });
     } catch (const std::system_error&) {  // no more threads: go on with those there are
       num_running_ -= num_threads - i;
       if (i == 0) {
@@ -919,7 +923,10 @@ void ForestModel::parallel_for(int n, int num_threads, const Poll& poll, const s
       num_running++;
     }
     try {
-      threads.emplace_back(work);
+      threads.emplace_back([&work] {
+        const CloseJavascript at_the_end;
+        work();
+      });
     } catch (const std::system_error&) {  // no more threads: this one does the work of the missing ones
       work();
       break;

@@ -1,6 +1,7 @@
 #include "yarf_forest.h"
 #include "yarf_javascript.h"
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -68,6 +69,8 @@ struct Handle {
 
 const std::vector<MemberSpec>& members(int of);
 
+std::atomic<int> num_open{0};
+
 // The interpreter of a thread, with a context of its own for each script
 struct Instance {
   JSRuntime* runtime;
@@ -92,24 +95,25 @@ struct Instance {
         JS_FreeContext(script.second.ctx);
       }
       JS_FreeRuntime(runtime);
-    } catch (const Broken&) {  // the thread ends: the rest of its memory is lost
+    } catch (const Broken&) {  // the rest of its memory is lost
+      is_broken = false;
     }
+    num_open--;
   }
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;
   const Loaded& load(const Script& script);
 };
 
-std::unique_ptr<Instance>& instance_pointer() {
-  thread_local std::unique_ptr<Instance> of_thread;
-  return of_thread;
-}
+// A plain pointer: GCC on Windows may free the thread_local memory of a thread before it runs the destructors of what is in there (GCC bugs
+// 80816 and 83562). So close_javascript() does what a destructor would.
+thread_local Instance* instance_of_thread = nullptr;
+
 Instance& instance() {
-  std::unique_ptr<Instance>& of_thread = instance_pointer();
-  if (of_thread == nullptr) {
-    of_thread.reset(new Instance());
+  if (instance_of_thread == nullptr) {
+    instance_of_thread = new Instance();
   }
-  return *of_thread;
+  return *instance_of_thread;
 }
 
 // Leaves the interpreter of the thread if it is broken. Its memory is lost: freeing it would need the interpreter.
@@ -120,7 +124,9 @@ bool leave_if_broken() {
   static std::mutex mutex;
   static std::vector<Instance*>& left = *new std::vector<Instance*>();  // so that tools that look for leaks know them
   std::lock_guard<std::mutex> lock(mutex);
-  left.push_back(instance_pointer().release());
+  left.push_back(instance_of_thread);
+  instance_of_thread = nullptr;
+  num_open--;
   is_broken = false;
   return true;
 }
@@ -563,6 +569,7 @@ Instance::Instance() : runtime(JS_NewRuntime()) {
     definition.finalizer = &free_handle;
     JS_NewClass(runtime, ids[of], &definition);
   }
+  num_open++;
 }
 
 JSValue random_number(JSContext* ctx, JSValueConst, int, JSValueConst*) {
@@ -851,6 +858,13 @@ void js_print_at_leaf(void* script, Node& node, std::string& result, std::string
 void js_predict_if(void* script, Node& leaf, bool& result, std::string& error) { of_node(script, leaf, nullptr, result, error, to_bool); }
 
 }  // namespace
+
+void close_javascript() {
+  delete instance_of_thread;
+  instance_of_thread = nullptr;
+}
+
+int num_open_javascript() { return num_open; }
 
 void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::string& shared_scripts) {
   const CustomFunctionSpec& spec = custom_function_spec(script.hook);

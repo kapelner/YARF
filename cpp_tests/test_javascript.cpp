@@ -1,6 +1,8 @@
 // Custom functions in JavaScript do what the same functions in C++ do
 #include "catch_amalgamated.hpp"
 
+#include <thread>
+
 #include "example.h"
 #include "yarf_javascript.h"
 #include "yarf_oob.h"
@@ -289,6 +291,36 @@ TEST_CASE("JavaScript: an error of QuickJS itself is an error of the hook, and t
     CHECK(result == std::vector<double>(1, 2));
   }
   javascript_can_fail_inside = false;
+}
+
+TEST_CASE("JavaScript: threads close their interpreters when they end") {
+  const std::string code = "function assignYhatToNode(node) { return node.y_mean() + 1; }";
+  const Change assign = add("node_assign", code);
+  const Change leaf = add("leaf_predict", "function predictAtLeaf(leaf, x) { return leaf.y_pred + x[0]; }");
+  const int before = num_open_javascript();  // that of this thread
+  CHECK(before == 1);
+  for (int i = 0; i < 20; i++) {
+    const auto model = build({assign, leaf}, 4, 0, 8);
+    predictions(*model);
+  }
+  CHECK(num_open_javascript() == before);
+  // a thread of the program, which runs scripts, closes and runs again
+  std::thread([&] {
+    for (int i = 0; i < 2; i++) {
+      js("node_assign", code);
+      CHECK(num_open_javascript() == before + 1);
+      close_javascript();
+      close_javascript();
+      CHECK(num_open_javascript() == before);
+    }
+  }).join();
+  // a broken one is not counted
+  javascript_can_fail_inside = true;
+  CHECK_THROWS(js("node_assign", "fail_inside();"));
+  javascript_can_fail_inside = false;
+  CHECK(num_open_javascript() == before - 1);
+  js("node_assign", code + " ");
+  CHECK_NOTHROW(build({assign}));
 }
 
 TEST_CASE("JavaScript and C++ together, and shared code") {

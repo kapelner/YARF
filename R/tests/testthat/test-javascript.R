@@ -45,3 +45,12 @@ test_that("JavaScript and C++ can be in one model", {
 	only = fit(X_miss, y_reg, node_assign_script = mean_plus, cost_single_node_calc_script = cost_js, num_trees = 5)
 	expect_equal(predict(both, X_miss), predict(only, X_miss))
 })
+
+test_that("many threads can run JavaScript and end", {
+	#on Windows, R once crashed when they ended
+	for (i in 1 : 10){
+		mod = with_cores(4, fit(X_reg, y_reg, num_trees = 8, node_assign_script = mean_plus))
+		y_hat = with_cores(4, predict(mod, X_reg))
+	}
+	expect_equal(y_hat, predict(mod, X_reg))
+})
