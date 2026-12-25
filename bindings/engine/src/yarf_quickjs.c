@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* QuickJS calls abort() if it finds an error in itself. This one throws a C++ exception: see yarf_javascript.cpp. */
+/* QuickJS calls abort() if it finds an error in itself. This one jumps out of it: see survives() in yarf_javascript.cpp. */
 #if defined(__GNUC__)
 __attribute__((noreturn))
 #endif

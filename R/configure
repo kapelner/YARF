@@ -121,7 +121,7 @@ write_makevars() {
     echo "CXX_STD = CXX17"
     echo "PKG_CPPFLAGS = $cppflags"
     echo "PKG_CXXFLAGS = $cxxflags"
-    echo "PKG_CFLAGS = -pthread -fexceptions" # exceptions pass through yarf_quickjs.c
+    echo "PKG_CFLAGS = -pthread"
     echo "PKG_LIBS = $libs"
     if [ -n "$override" ]; then
       echo "override CXXFLAGS +=$override"

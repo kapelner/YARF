@@ -33,8 +33,9 @@ test_that("a model file can be read in another session", {
 	skip_on_cran()
 	mod = fit(X_types, y_reg)
 	file = tempfile(); result = tempfile(); script = tempfile(fileext = ".R")
+	in_code = function(path) gsub("\\", "/", path, fixed = TRUE) #\ of Windows is an escape in a string
 	YARF_export(mod, file)
-	writeLines(sprintf("suppressMessages(library(YARF)); mod = YARF_import(\"%s\"); saveRDS(predict(mod, mod$X), \"%s\")", file, result), script)
+	writeLines(sprintf("suppressMessages(library(YARF)); mod = YARF_import(\"%s\"); saveRDS(predict(mod, mod$X), \"%s\")", in_code(file), in_code(result)), script)
 	expect_identical(system2(file.path(R.home("bin"), "Rscript"), script), 0L)
 	expect_identical(readRDS(result), predict(mod, X_types))
 })

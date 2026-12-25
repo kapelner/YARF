@@ -2,6 +2,9 @@
 #include "yarf_javascript.h"
 
 #include <atomic>
+#include <csetjmp>
+#include <exception>
+#include <initializer_list>
 #include <map>
 #include <mutex>
 #include <unordered_map>
@@ -21,11 +24,32 @@ bool javascript_can_fail_inside = false;
 
 namespace {
 
-// QuickJS has found an error in itself and cannot go on. Not a std::exception, so that nothing on the way takes it for an error of the script
-// and gives it back to QuickJS. After it, the interpreter of the thread must not be touched any more: it is left as it is, and the thread gets
-// a new one.
-struct Broken {};
-thread_local bool is_broken = false;
+// QuickJS has found an error in itself and cannot go on: it calls yarf_quickjs_abort(), which jumps back to survives(). A C++ exception would
+// have to pass through the functions of QuickJS, which are C; with GCC on Windows that damages the heap if they are nested. The jump runs no
+// destructors, so what the functions in between hold is lost, with the interpreter: nothing may touch it any more, and the thread gets a new one.
+thread_local std::jmp_buf* way_back = nullptr;
+
+#if defined(_WIN32) && defined(__x86_64__)
+#define YARF_SETJMP(buffer) _setjmp(buffer, nullptr) /* without the frame, longjmp() does not unwind the stack */
+#else
+#define YARF_SETJMP(buffer) setjmp(buffer)
+#endif
+
+// f(), which may not throw. false: QuickJS gave up. Everything that calls QuickJS runs in one of these.
+template <class F>
+bool survives(F f) noexcept {
+  std::jmp_buf here;
+  std::jmp_buf* const before = way_back;
+  if (YARF_SETJMP(here) != 0) {
+    way_back = before;
+    return false;
+  }
+  way_back = &here;
+  f();
+  way_back = before;
+  return true;
+}
+
 const char* const BROKEN_MESSAGE = "the JavaScript engine has found an error in itself; please report this with your script";
 
 // What a hook gets as its context
@@ -89,15 +113,11 @@ struct Instance {
 
   Instance();
   ~Instance() {
-    try {
-      for (auto& script : loaded) {
-        JS_FreeValue(script.second.ctx, script.second.function);
-        JS_FreeContext(script.second.ctx);
-      }
-      JS_FreeRuntime(runtime);
-    } catch (const Broken&) {  // the rest of its memory is lost
-      is_broken = false;
+    for (auto& script : loaded) {
+      JS_FreeValue(script.second.ctx, script.second.function);
+      JS_FreeContext(script.second.ctx);
     }
+    JS_FreeRuntime(runtime);
     num_open--;
   }
   Instance(const Instance&) = delete;
@@ -116,10 +136,10 @@ Instance& instance() {
   return *instance_of_thread;
 }
 
-// Leaves the interpreter of the thread if it is broken. Its memory is lost: freeing it would need the interpreter.
-bool leave_if_broken() {
-  if (!is_broken) {
-    return false;
+// Leaves the broken interpreter of the thread as it is
+void leave_instance() {
+  if (instance_of_thread == nullptr) {
+    return;
   }
   static std::mutex mutex;
   static std::vector<Instance*>& left = *new std::vector<Instance*>();  // so that tools that look for leaks know them
@@ -127,18 +147,6 @@ bool leave_if_broken() {
   left.push_back(instance_of_thread);
   instance_of_thread = nullptr;
   num_open--;
-  is_broken = false;
-  return true;
-}
-
-// also on the way out of a broken interpreter, and in destructors
-void release(JSContext* ctx, JSValue value) noexcept {
-  if (!is_broken) {
-    try {
-      JS_FreeValue(ctx, value);
-    } catch (const Broken&) {  // is_broken says it
-    }
-  }
 }
 
 Instance& instance_of(JSContext* ctx) { return *static_cast<Instance*>(JS_GetRuntimeOpaque(JS_GetRuntime(ctx))); }
@@ -151,7 +159,7 @@ class Value {
       throw Thrown();
     }
   }
-  ~Value() { release(ctx_, value_); }
+  ~Value() { JS_FreeValue(ctx_, value_); }
   Value(const Value&) = delete;
   Value& operator=(const Value&) = delete;
   JSValueConst get() const { return value_; }
@@ -663,8 +671,6 @@ const Instance::Loaded& Instance::load(const Script& script) {
     JS_FreeValue(ctx, function);
     JS_FreeContext(ctx);
     throw std::invalid_argument(message);
-  } catch (const Broken&) {
-    throw;
   } catch (...) {
     JS_FreeValue(ctx, function);
     JS_FreeContext(ctx);
@@ -672,7 +678,7 @@ const Instance::Loaded& Instance::load(const Script& script) {
   }
 }
 
-typedef std::vector<JSValue> Values;
+typedef std::initializer_list<JSValue> Values;  // no memory that a jump out of QuickJS would lose
 
 // What a hook uses to call its function
 struct Caller {
@@ -684,7 +690,7 @@ struct Caller {
   template <class Use>
   void call(const Values& arguments, Use use) const {
     const JSValue result =
-        JS_Call(ctx, script.function, JS_UNDEFINED, static_cast<int>(arguments.size()), const_cast<JSValue*>(arguments.data()));
+        JS_Call(ctx, script.function, JS_UNDEFINED, static_cast<int>(arguments.size()), const_cast<JSValue*>(arguments.begin()));
     for (const JSValue argument : arguments) {
       JS_FreeValue(ctx, argument);
     }
@@ -696,31 +702,33 @@ struct Caller {
 // Runs body(caller) for the script of a hook. rng: of the tree if the thread builds it, otherwise nullptr
 template <class Body>
 void run_script(void* context, Random* rng, std::string& error, Body body) noexcept {
-  try {
-    Instance& of_thread = instance();
-    const Caller caller{nullptr, of_thread.load(*static_cast<const Script*>(context))};
-    struct Frame {
-      Instance& of_thread;
-      ~Frame() {
-        of_thread.call++;
-        of_thread.rng = nullptr;
-        of_thread.writable = false;
-      }
-    } frame{of_thread};
-    of_thread.rng = rng;
-    of_thread.writable = rng != nullptr;
+  const bool survived = survives([&]() noexcept {
     try {
-      body(Caller{caller.script.ctx, caller.script});
-    } catch (const Thrown&) {
-      error = message_of(caller.script.ctx);
+      Instance& of_thread = instance();
+      const Caller caller{nullptr, of_thread.load(*static_cast<const Script*>(context))};
+      struct Frame {
+        Instance& of_thread;
+        ~Frame() {
+          of_thread.call++;
+          of_thread.rng = nullptr;
+          of_thread.writable = false;
+        }
+      } frame{of_thread};
+      of_thread.rng = rng;
+      of_thread.writable = rng != nullptr;
+      try {
+        body(Caller{caller.script.ctx, caller.script});
+      } catch (const Thrown&) {
+        error = message_of(caller.script.ctx);
+      }
+    } catch (const std::exception& e) {
+      error = e.what();
+    } catch (...) {
+      error = "unknown exception";
     }
-  } catch (const Broken&) {  // see below
-  } catch (const std::exception& e) {
-    error = e.what();
-  } catch (...) {
-    error = "unknown exception";
-  }
-  if (leave_if_broken()) {
+  });
+  if (!survived) {
+    leave_instance();
     error = BROKEN_MESSAGE;
   }
 }
@@ -860,8 +868,11 @@ void js_predict_if(void* script, Node& leaf, bool& result, std::string& error) {
 }  // namespace
 
 void close_javascript() {
-  delete instance_of_thread;
-  instance_of_thread = nullptr;
+  if (survives([]() noexcept { delete instance_of_thread; })) {
+    instance_of_thread = nullptr;
+  } else {
+    leave_instance();
+  }
 }
 
 int num_open_javascript() { return num_open; }
@@ -880,13 +891,15 @@ void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::st
     context = known.get();
   }
   std::string error;
-  try {
-    instance().load(*context);
-  } catch (const Broken&) {  // see below
-  } catch (const std::exception& e) {
-    error = e.what();
-  }
-  if (leave_if_broken()) {
+  const bool survived = survives([&]() noexcept {
+    try {
+      instance().load(*context);
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+  });
+  if (!survived) {
+    leave_instance();
     error = BROKEN_MESSAGE;
   }
   if (!error.empty()) {
@@ -921,6 +934,8 @@ void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::st
 }  // namespace yarf
 
 extern "C" void yarf_quickjs_abort() {
-  yarf::is_broken = true;
-  throw yarf::Broken();
+  if (yarf::way_back == nullptr) {
+    std::terminate();  // called outside of survives(), which would be an error here
+  }
+  std::longjmp(*yarf::way_back, 1);
 }
