@@ -18,6 +18,13 @@
 
 set -eu
 
+# In the repository the engine (src/yarf_*, inst/include) is linked from bindings/engine. Where links are not supported, say on some
+# Windows computers, these files are missing or hold only a path.
+if ! grep -q '#pragma once\|#ifndef' src/yarf_forest.h 2>/dev/null || ! grep -q '#pragma once\|#ifndef' inst/include/YARF.h 2>/dev/null; then
+  echo "YARF: the engine's source files are missing, as symbolic links do not work here. Install YARF from https://kapelner.r-universe.dev instead." >&2
+  exit 1
+fi
+
 env_or_default() {
   eval "value=\${$1:-}"
   if [ -z "$value" ]; then

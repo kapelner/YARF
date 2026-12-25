@@ -7,7 +7,7 @@ Date: 2026-12-24. This is a technical review of the files and their stated terms
 
 ## Data
 
-Six of the nine data sets in `YARF/data/benchmark_datasets.RData` had no license that allows a GPL-3 package to distribute them. They are
+Six of the nine data sets in `R/data/benchmark_datasets.RData` had no license that allows a GPL-3 package to distribute them. They are
 removed, as in bartMachine (its `datasets/download_data.R` has the sources and terms, from which this table is taken). Earlier commits and
 releases still hold them.
 

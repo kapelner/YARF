@@ -9,8 +9,10 @@ work="$(mktemp -d "${TMPDIR:-/tmp}/yarf-test.XXXXXX")"
 since="$(date +%s)"
 trap 'rm -rf "$work"' EXIT INT TERM
 mkdir "$work/lib"
-tar -C "$root" --exclude='*.o' --exclude='*.so' --exclude='Makevars' --exclude='Makevars.win' --exclude='yarf_build_flags.h' --exclude='unity_*.cpp' \
-  --exclude='YARF/docs' -cf - YARF | tar -C "$work" -xf -
+# -h: the engine's files in R/ are links to bindings/engine
+tar -C "$root" -h --exclude='*.o' --exclude='*.so' --exclude='Makevars' --exclude='Makevars.win' --exclude='yarf_build_flags.h' --exclude='unity_*.cpp' \
+  --exclude='R/docs' -cf - R | tar -C "$work" -xf -
+mv "$work/R" "$work/YARF"
 if command -v ccache > /dev/null; then
   export CCACHE_DIR="${YARF_CCACHE_DIR:-${TMPDIR:-/tmp}/yarf-ccache}" CCACHE_NOHASHDIR=1 CCACHE_BASEDIR="$work"
   { cat "$HOME/.R/Makevars" 2> /dev/null || true; echo; echo 'CXX17 = ccache g++'; echo 'CC = ccache gcc'; } > "$work/Makevars"

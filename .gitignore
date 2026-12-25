@@ -97,13 +97,13 @@ vignettes/*.pdf
 /graft/
 
 # pkgdown output is deployed as a GitHub Pages artifact, not committed.
-/YARF/docs/
+/R/docs/
 
-# written by YARF/configure
-/YARF/src/Makevars
-/YARF/src/Makevars.win
-/YARF/src/yarf_build_flags.h
-/YARF/src/unity_*.cpp
+# written by R/configure
+/R/src/Makevars
+/R/src/Makevars.win
+/R/src/yarf_build_flags.h
+/R/src/unity_*.cpp
 
 # written by scripts/speed (see .github/workflows/speed-benchmark.yaml)
 /timings.csv

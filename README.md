@@ -1,4 +1,4 @@
-# YARF: Yet Another Random Forests Package <img src="YARF/man/figures/logo.png" align="right" height="139" alt="YARF hex logo" />
+# YARF: Yet Another Random Forests Package <img src="R/man/figures/logo.png" align="right" height="139" alt="YARF hex logo" />
 
 [![R-CMD-check](https://github.com/kapelner/YARF/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/YARF/actions/workflows/R-CMD-check.yaml)
 [![pkgdown](https://github.com/kapelner/YARF/actions/workflows/pkgdown.yaml/badge.svg)](https://github.com/kapelner/YARF/actions/workflows/pkgdown.yaml)
@@ -10,7 +10,8 @@ parallelized random-forest implementation for R. Its extension points allow
 researchers to define splitting and aggregation behavior in C++ while
 retaining an R interface.
 
-The repository contains the R package in [`YARF/`](YARF).
+The R package is in [`R/`](R). The C++ engine, which does not use R, is in [`bindings/`](bindings), so that packages
+for other languages can share it.
 
 ## Highlights
 
@@ -39,7 +40,7 @@ To install the development checkout directly (this needs a C++ compiler):
 
 ```r
 install.packages("remotes")
-remotes::install_github("kapelner/YARF", subdir = "YARF")
+remotes::install_github("kapelner/YARF", subdir = "R")
 ```
 
 ## Quick start

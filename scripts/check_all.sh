@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 build="${YARF_CPP_BUILD:-${TMPDIR:-/tmp}/yarf-cpp-build}"
 mkdir -p "$build"
 python3 scripts/check_core_no_r.py
+scripts/link_engine.sh --check
 scripts/check_unity.sh
 launcher=""
 if command -v ccache > /dev/null; then launcher="-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"; export CCACHE_DIR="${YARF_CCACHE_DIR:-${TMPDIR:-/tmp}/yarf-ccache}"; fi

@@ -55,7 +55,7 @@ read_data = function(...){
 	env
 }
 from_package = function(file, name){ #the response is the last column
-	data = read_data("..", "YARF", "data", file)[[name]]
+	data = read_data("..", "R", "data", file)[[name]]
 	list(X = data[, -ncol(data), drop = FALSE], y = as.numeric(data[[ncol(data)]]))
 }
 from_uci = function(name){

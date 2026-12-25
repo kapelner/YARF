@@ -30,9 +30,9 @@ def includes():
 
 def build(work):
     """The benchmark, and GCC's remarks on loops: {(file, line): reason}"""
-    src = ROOT / "YARF" / "src"
+    src = ROOT / "bindings" / "engine" / "src"
     objects, missed = [], {}
-    flags = ["-std=c++17", "-O2", "-g", "-DNDEBUG", "-DEIGEN_NO_DEBUG", "-pthread", f"-I{src}", f"-I{ROOT / 'YARF' / 'inst' / 'include'}"] + includes()
+    flags = ["-std=c++17", "-O2", "-g", "-DNDEBUG", "-DEIGEN_NO_DEBUG", "-pthread", f"-I{src}", f"-I{ROOT / 'bindings' / 'engine' / 'include'}"] + includes()
     for f in sorted(src.glob("yarf_*.cpp")) + [ROOT / "cpp_tests" / "bench.cpp"]:
         o = work / (f.stem + ".o")
         r = subprocess.run(["g++", *flags, "-fopt-info-vec-missed", "-c", str(f), "-o", str(o)], capture_output=True, text=True)

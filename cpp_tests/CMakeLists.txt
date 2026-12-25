@@ -1,4 +1,4 @@
-# Tests of the C++ engine without R: YARF/src (all but the files that use R) with Catch2, run by CTest.
+# Tests of the C++ engine without R: bindings/engine with Catch2, run by CTest.
 #   cmake -S cpp_tests -B build && cmake --build build -j 4 && ctest --test-dir build --output-on-failure -j 4
 # Eigen comes from the R package RcppEigen, unless YARF_EIGEN names another directory that has Eigen/Dense.
 cmake_minimum_required(VERSION 3.18)
@@ -23,15 +23,15 @@ if(YARF_SANITIZE)
 endif()
 
 find_package(Threads REQUIRED)
-set(YARF_PACKAGE ${CMAKE_CURRENT_SOURCE_DIR}/../YARF)
-file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${YARF_PACKAGE}/src/yarf_*.cpp)
-add_library(quickjs STATIC ${YARF_PACKAGE}/src/quickjs.c)
+set(YARF_ENGINE ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/engine)
+file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${YARF_ENGINE}/src/yarf_*.cpp)
+add_library(quickjs STATIC ${YARF_ENGINE}/src/quickjs.c)
 set_target_properties(quickjs PROPERTIES C_STANDARD 11)
 if(NOT MSVC)
   target_link_libraries(quickjs PUBLIC m)
 endif()
 add_library(core STATIC ${CORE_SOURCES})
-target_include_directories(core PUBLIC ${YARF_PACKAGE}/src ${YARF_PACKAGE}/inst/include)
+target_include_directories(core PUBLIC ${YARF_ENGINE}/src ${YARF_ENGINE}/include)
 target_include_directories(core SYSTEM PUBLIC ${YARF_EIGEN})
 target_compile_options(core PRIVATE -Wall -Wextra -Wno-ignored-attributes)
 target_link_libraries(core PUBLIC quickjs Threads::Threads ${CMAKE_DL_LIBS})
@@ -45,6 +45,6 @@ foreach(source ${TESTS})
   get_filename_component(name ${source} NAME_WE)
   add_executable(${name} ${source})
   target_link_libraries(${name} PRIVATE core catch2)
-  target_compile_definitions(${name} PRIVATE YARF_INCLUDE="${YARF_PACKAGE}/inst/include" YARF_EIGEN="${YARF_EIGEN}")
+  target_compile_definitions(${name} PRIVATE YARF_INCLUDE="${YARF_ENGINE}/include" YARF_EIGEN="${YARF_EIGEN}")
   add_test(NAME ${name} COMMAND ${name})
 endforeach()

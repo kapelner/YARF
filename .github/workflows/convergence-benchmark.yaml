@@ -8,10 +8,10 @@
 on:
   pull_request:
     paths:
-      - 'YARF/R/**'
-      - 'YARF/src/**'
-      - 'YARF/inst/include/**'
-      - 'YARF/DESCRIPTION'
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'bindings/engine/**'
+      - 'R/DESCRIPTION'
       - 'benchmarking/convergence/**'
       - '.github/workflows/convergence-benchmark.yaml'
   schedule:
@@ -58,7 +58,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: YARF
+          working-directory: R
           dependencies: '"hard"'
           extra-packages: local::.
 

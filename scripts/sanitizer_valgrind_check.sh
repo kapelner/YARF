@@ -12,7 +12,7 @@ modes=("$@")
 [ ${#modes[@]} -eq 0 ] && modes=(asan valgrind)
 work="$(mktemp -d)"
 echo "working in $work"
-tests="$PWD/YARF/tests/testthat"
+tests="$PWD/R/tests/testthat"
 
 # R itself is not instrumented, so the sanitizers' runtime must be loaded before it, also while the package is installed
 # (R loads the library then)
@@ -21,11 +21,11 @@ export ASAN_OPTIONS=detect_leaks=0
 
 build() { # directory, compiler flags, libraries to preload
   mkdir -p "$1/lib"
-  git archive HEAD YARF | tar -x -C "$1"
+  git archive HEAD R bindings | tar -x -C "$1"
   # R makes CXXFLAGS from CXX17FLAGS for this package, so neither may refer to the other
   local flags="-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes $2"
   printf 'CXXFLAGS=%s\nCXX17FLAGS=%s\nLDFLAGS=%s\nMAKEFLAGS=-j4\n' "$flags" "$flags" "$2" > "$1/Makevars"
-  LD_PRELOAD="$3" R_MAKEVARS_USER="$1/Makevars" R CMD INSTALL --no-docs --no-test-load -l "$1/lib" "$1/YARF" > "$1/install.log" 2>&1 ||
+  LD_PRELOAD="$3" R_MAKEVARS_USER="$1/Makevars" R CMD INSTALL --no-docs --no-test-load -l "$1/lib" "$1/R" > "$1/install.log" 2>&1 ||
     { tail -40 "$1/install.log"; exit 1; }
 }
 cat > "$work/run.R" <<'R'
