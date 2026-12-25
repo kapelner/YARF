@@ -2,7 +2,10 @@
 #' 
 #' @param yarf_mod 							The yarf model object
 #' @param console_message					Should we print a message to console? Default is \code{TRUE}.
-#' @return 									The yarf object with new progress data
+#' @return 									A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done}, 
+#' 											\code{time_elapsed_in_min} and \code{time_remaining_estimate}. For a model with \code{fit_until_convergence}
+#' 											also \code{gap}, the estimated distance of its error from that of infinitely many trees, and 
+#' 											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet.
 #' 
 #' @author Adam Kapelner
 #' @export
@@ -35,13 +38,17 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 	} else if (console_message && converged){
 		cat("This model converged in", 
 			num_trees_completed, 
-			"trees (as defined by the user-specified\noob cost function and tolerance level) within", 
+			"trees (estimated gap to infinitely many trees:", signif(status$gap, 2), "with tolerance", paste0(yarf_mod$tolerance, ")\nwithin"), 
 			round(time_elapsed_in_min, 1), 
 			"min.\n");
 	} else {
 		#now estimate how long it will take to complete
 		if (num_trees_completed >= 1 & progress < 1){
-			total_time_estimate = time_elapsed_in_min / progress
+			num_trees_expected = yarf_mod$num_trees
+			if (yarf_mod$fit_until_convergence && !is.na(status$num_trees_needed)){
+				num_trees_expected = min(num_trees_expected, max(status$num_trees_needed, num_trees_completed))
+			}
+			total_time_estimate = time_elapsed_in_min * num_trees_expected / num_trees_completed
 			time_remaining_estimate = total_time_estimate - time_elapsed_in_min
 		}
 		
@@ -49,20 +56,29 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 			cat(num_trees_completed, " / ", yarf_mod$num_trees, " trees completed (", round(progress * 100, 1), "% done in ", round(time_elapsed_in_min, 1), "min).\n", sep = "")	
 			
 			if (num_trees_completed >= 1 && progress < 1){
-				cat("Estimated time until completion: ", round(time_remaining_estimate, 1), "min (barring convergence).\n", sep = "")
+				cat("Estimated time until completion: ", round(time_remaining_estimate, 1), "min.\n", sep = "")
 			} else if (progress < 1) {
 				cat("No time estimate for completion until the first tree is constructed.\n")
+			}
+			if (yarf_mod$fit_until_convergence && !is.na(status$num_trees_needed)){
+				cat("Not converged: the estimated gap to infinitely many trees is ", signif(status$gap, 2), ". A tolerance of ", yarf_mod$tolerance, 
+					" needs about ", status$num_trees_needed, " trees.\n", sep = "")
 			}
 		}
 	}
 
-	invisible(list(
+	result = list(
 		num_trees_completed = num_trees_completed, 
 		progress = progress,
 		done = (progress == 1),
 		time_elapsed_in_min = time_elapsed_in_min,
 		time_remaining_estimate = time_remaining_estimate
-	))
+	)
+	if (yarf_mod$fit_until_convergence){
+		result$gap = status$gap
+		result$num_trees_needed = status$num_trees_needed
+	}
+	invisible(result)
 }
 
 #' Plot YARF convergence

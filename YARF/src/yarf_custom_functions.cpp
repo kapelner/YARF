@@ -46,7 +46,10 @@ const std::vector<CustomFunctionSpec>& custom_function_specs() {
        "result = %s::printAtSplitNode(node);"},
       {"print_at_leaf", "print_at_leaf_script", "printAtLeaf",
        "yarf::Node& node, std::string& result",
-       "result = %s::printAtLeaf(node);"}};
+       "result = %s::printAtLeaf(node);"},
+      {"predict_if", "predict_if_script", "predictIf",
+       "yarf::Node& leaf, bool& result",
+       "result = %s::predictIf(leaf);"}};
   return specs;
 }
 

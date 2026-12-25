@@ -33,11 +33,12 @@ file any more. One file can hold several of the functions; give its path to each
   \code{prune_if_script} \tab \code{bool pruneIf(Node& node)} \cr
   \code{prox_single_node_calc_script} \tab \code{double proxNodeCost(Node& node)} \cr
   \code{print_at_split_node_script} \tab \code{std::string printAtSplitNode(Node& node)} \cr
-  \code{print_at_leaf_script} \tab \code{std::string printAtLeaf(Node& node)}
+  \code{print_at_leaf_script} \tab \code{std::string printAtLeaf(Node& node)} \cr
+  \code{predict_if_script} \tab \code{bool predictIf(Node& leaf)}
 }
 Most are arguments of \code{\link{YARF}}, \code{\link{YARFBAG}} and \code{\link{YARFCART}}. The others belong to the functions that
 use them: \code{aggregation_script} to \code{\link{YARF_set_aggregation_method}}, \code{prune_if_script} to
-\code{\link{prune_YARF_model}}, \code{prox_single_node_calc_script} to \code{\link{proximity_info}} and the two
+\code{\link{prune_YARF_model}}, \code{predict_if_script} to \code{\link{predict_if}}, \code{prox_single_node_calc_script} to \code{\link{proximity_info}} and the two
 \code{print_at_} scripts to \code{\link{illustrate_trees}}. \code{\link{YARF_update_with_oob_results}} takes an
 \code{oob_cost_calculation_script} too.
 
@@ -62,6 +63,7 @@ Functions that return a vector may also return an Eigen vector. The code in \cod
   \code{node.other_info["name"]} \tab a \code{std::vector<double>} of your own, kept with the node \cr
   \code{node.data()} \tab all training data: \code{n}, \code{p}, \code{X}, \code{y}, \code{Xother}, \code{feature_names}, \code{other_data_names} \cr
   \code{node.tree->other_indices} \tab the \code{other_indices} of this tree (from 0) \cr
+  \code{node.tree->splits_on(j)} \tab does the tree of this node split on feature \code{j} (from 0) anywhere \cr
   \code{node.rng()} \tab the random numbers of the tree: \code{rand()}, \code{rand_int(bound)} and \code{shuffle(vector)}
 }
 The functions \code{percentile(vector, p)}, \code{median(vector)} and \code{is_missing(x)} are available too, and all of the C++

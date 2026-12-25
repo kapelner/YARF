@@ -127,7 +127,7 @@
 #' 											give the seed, so \code{set.seed()} works as well.
 #' @param calculate_oob_error				Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
 #' 											\code{wait} becomes \code{FALSE}.
-#' @param fit_until_convergence Fit trees until the out-of-bag convergence criterion is met.
+#' @param fit_until_convergence Build trees until more of them would hardly change the out-of-bag error: see \code{\link{YARF}}.
 #' @param oob_cost_calculation_script		This parameter will determine the out-of-bag cost of the RF forest model. Default is \code{NULL}. If
 #' 											it is \code{NULL}, then the cost will be 1-R^2 for regression models and misclassification error for classification 
 #' 											models.
@@ -147,9 +147,9 @@
 #' 
 #' 											If this script is specified (i.e. the argument is non-\code{NULL}), this will also affect the output of the 
 #' 											\code{\link{YARF_update_with_oob_results}} function. This script can be reset after the model is built if necessary.
-#' @param tolerance							This parameter is ignored unless \code{fit_until_convergence} is set to \code{TRUE}. If so, this controls the tolerance
-#' 											used when assessing the convergence of the RF model. Default is \code{0.1}. If \code{oob_cost_calculation_script} is 
-#' 											specified, this should also be specified as 0.1 may not be appropriate for a custom oob cost function.
+#' @param tolerance							The gap at which a forest with \code{fit_until_convergence} has converged (ignored otherwise). It is in units of R^2 for a
+#' 											regression, of the misclassification rate for a classification, and of the average cost of an observation with an
+#' 											\code{oob_cost_calculation_script}. The default is 0.001 for a regression and 0.01 for a classification. There is none for a custom cost.
 #' 
 #' @param wait								Should we hang R to wait for the YARF model to complete? The default is \code{TRUE}.
 #' @param verbose 							Should we print out messages verbosely during construction? Default is \code{FALSE}.
@@ -196,7 +196,7 @@ YARFBAG = function(
 		calculate_oob_error = TRUE,
 		fit_until_convergence = FALSE,
 		oob_cost_calculation_script = NULL,
-		tolerance = 0.01,
+		tolerance = NULL,
 		verbose = TRUE,
 		debug_log = FALSE
 ){

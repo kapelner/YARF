@@ -28,7 +28,7 @@ struct Settings {
   int mtry = 1;
   int nodesize = 1;
   bool stop_at_convergence = false;
-  double tolerance = 0.01;
+  double tolerance = 0.001;  // converged: the gap is at most this, see Convergence
 };
 
 // The place of each value among the distinct values of its feature. Sorting the observations of a node is then sorting small
@@ -96,6 +96,13 @@ struct Refit {
   std::vector<std::int64_t> tree_seeds;             // for each tree
 };
 
+// How far the error of a forest that stops at convergence is from that of infinitely many trees on the same data: for an average
+// the expected error for new data, otherwise the out-of-bag error
+struct Convergence {
+  double gap = MISSING;      // NaN if it is not known (yet)
+  int num_trees_needed = 0;  // an estimate for the tolerance; 0: not known
+};
+
 class ForestModel {
  public:
   ForestModel(TrainingData data, const Settings& settings, std::vector<std::vector<int>> bootstrap_indices,
@@ -117,6 +124,7 @@ class ForestModel {
   int progress() const;
   bool stopped() const { return stop_; }
   bool converged() const { return converged_; }
+  Convergence convergence() const;
   double completion_time_ms() const { return completion_time_ms_; }
 
   void track_oob_costs(bool on) { track_oob_costs_ = on; }
@@ -131,6 +139,8 @@ class ForestModel {
 
   // X: column-major, n_star x p
   std::vector<double> predict(const double* X, int n_star, int num_threads, const Poll& poll);
+  // only with the trees where the leaf of the row passes hooks.predict_if; NaN if there are none
+  std::vector<double> predict_if(const double* X, int n_star, int num_threads, const Poll& poll);
   std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll);
   // n_star x num_trees, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll);
@@ -189,19 +199,36 @@ class ForestModel {
   std::vector<double> oob_sums_;
   std::vector<std::vector<int>> oob_votes_;
   std::vector<double> oob_costs_by_iteration_;
+  // for the gap. A forest that is not a plain average gets resamples of its trees. Replicate 0 is the forest itself.
+  double y_variance_ = 0;
+  std::vector<double> oob_sum_sq_;               // for each row: the squared deviations of its predictions from their mean
+  std::vector<std::vector<int>> oob_trees_;      // for each row: the trees of oob_y_hats_
+  std::vector<double> replicate_sums_;           // rows x replicates
+  std::vector<int> replicate_counts_;            // rows x replicates or, for classes, rows x classes x replicates
+  int num_classes_ = 0;                          // with 0 for predictions that are no class
+  Convergence convergence_;
+  int next_resampling_ = 0;
 
   Hooks hooks() const;
   void run_worker();
   void tree_completed();
   double current_oob_cost(const Hooks& hooks);
   double oob_aggregate(int i, const Hooks& hooks, Random& rng);
-  bool has_converged() const;
+  bool needs_resamples(const Hooks& hooks) const;
+  std::vector<int> replicate_weights(int t) const;  // how often tree t is in each replicate
+  void add_to_replicates(int i, double y_hat, const std::vector<int>& weights);
+  void update_convergence(const Hooks& hooks, int num_seen);
+  double gap_of_average(int num_seen) const;
+  double gap_of_resamples(const Hooks& hooks);
+  double cost_of(double y_hat, double y, const Hooks& hooks) const;
   void join();
   void flatten(int t);
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each
   void locate(int t, const double* rows, int num_rows, std::uint32_t* leaves) const;
   double aggregate(const std::vector<double>& y_hats, const Hooks& hooks);  // unless the trees vote
-  std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll);
+  // passes: for each tree whether each position in flat_[t] may predict (empty: the tree is not used). nullptr: all may.
+  std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll,
+                                   const std::vector<std::vector<char>>* passes = nullptr);
 };
 
 }  // namespace yarf

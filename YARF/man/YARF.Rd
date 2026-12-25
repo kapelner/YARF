@@ -33,7 +33,7 @@ YARF(
   calculate_oob_error = TRUE,
   fit_until_convergence = FALSE,
   oob_cost_calculation_script = NULL,
-  tolerance = 0.01,
+  tolerance = NULL,
   verbose = TRUE,
   debug_log = FALSE
 )
@@ -211,13 +211,23 @@ bootstrap sample too. By default, R's random numbers give the seed, so \code{set
                                             regardless of the user-specified value. Then, the Random Forest model is fit until "convergence"
                                             as defined below:  
 
-                                            After each tree is completed, the OOB cost is computed. If the cost
-                                            decreases the algorithm does not engage. However, upon the first 
-                                            increase in cost, the model checks for convergence by calculating the average change in cost
-                                            and the standard deviation of change in cost. If a 95\% confidence interval of the average cost is
-                                            within the window created by plus or minus \code{tolerance} (i.e. from zero), then the algorithm has "converged".
-                                            Upon convergence, the model is stopped and a message is printed to the console. Note that specification 
-                                            of the \code{oob_cost_calculation_script} and a proper \code{tolerance} level is essential.
+                                            The error of a forest falls towards that of a forest of infinitely many trees on the same data. The forest has converged
+                                            once its distance from that limit, the gap, is estimated to be at most \code{tolerance}. At least 30 trees are built.
+
+                                            For a regression, trees are independent draws given the data, so the expected squared error of the average of B
+                                            trees is that of infinitely many plus V / B. Here V is the variance between the predictions of the trees for the same
+                                            observation, averaged over the observations and estimated out of bag. The gap is V / B in units of the variance of
+                                            the response: infinitely many trees would raise R^2 for new data by about this much. The out-of-bag error is farther from
+its limit, about 2.7 times, as only 37\% of the trees predict each observation out of bag.
+
+                                            For a classification, and with an \code{oob_cost_calculation_script} or a custom aggregation, there is no such formula. There
+                                            the trees are resampled 50 times (a bootstrap of the trees, not of the observations), and the gap is the typical (root mean square)
+                                            difference between the out-of-bag error of the resampled forests and that of the forest. It is computed again whenever there are
+                                            10\% more trees. See Lopes (2019), Estimating the algorithmic variance of randomized ensembles via the bootstrap, Annals of
+                                            Statistics 47(2), 1088-1112.
+
+                                            This is only about the number of trees. The uncertainty that comes from having n observations remains, however many trees there are.
+                                            Upon convergence, no more trees are built. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
 
                                             It is strongly recommended to set the \code{num_trees} parameter large, otherwise the model can halt before
                                             it has converged since \code{num_trees} represents an upper limit. If left unspecified, \code{num_trees}
@@ -246,9 +256,9 @@ bootstrap sample too. By default, R's random numbers give the seed, so \code{set
                                             If this script is specified (i.e. the argument is non-\code{NULL}), this will also affect the output of the 
                                             \code{\link{YARF_update_with_oob_results}} function. This script can be reset after the model is built if necessary.}
 
-\item{tolerance}{This parameter is ignored unless \code{fit_until_convergence} is set to \code{TRUE}. If so, this controls the tolerance
-used when assessing the convergence of the RF model. Default is \code{0.1}. If \code{oob_cost_calculation_script} is 
-specified, this should also be specified as 0.1 may not be appropriate for a custom oob cost function.}
+\item{tolerance}{The gap at which a forest with \code{fit_until_convergence} has converged (ignored otherwise). It is in units of R^2 for a
+regression, of the misclassification rate for a classification, and of the average cost of an observation with an
+\code{oob_cost_calculation_script}. The default is 0.001 for a regression and 0.01 for a classification. There is none for a custom cost.}
 
 \item{verbose}{Should we print out messages verbosely during construction? Default is \code{FALSE}.}
 

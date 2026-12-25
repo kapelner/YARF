@@ -208,16 +208,57 @@ test_that("an asynchronous model can be followed and stopped", {
 	rm(mod); expect_no_error(gc())
 })
 
-test_that("a forest is built until convergence", {
-	mod = fit(X_reg, y_reg, num_trees = 3000, fit_until_convergence = TRUE, tolerance = 0.005)
-	while (YARF:::cpp_forest_status(mod$forest$pointer)$building) Sys.sleep(0.01)
-	status = YARF:::cpp_forest_status(mod$forest$pointer)
+until_convergence = function(...){
+	mod = fit(..., fit_until_convergence = TRUE)
+	YARF:::cpp_forest_wait(mod$forest$pointer)
+	mod
+}
+status_of = function(mod) YARF:::cpp_forest_status(mod$forest$pointer)
+
+test_that("a forest is built until more trees would hardly improve R^2", {
+	mod = until_convergence(X_reg, y_reg, num_trees = 3000, tolerance = 0.005)
+	status = status_of(mod)
+	B = status$num_trees_completed
 	expect_true(status$converged)
-	expect_lt(status$num_trees_completed, 3000)
+	expect_lt(B, 3000)
+	y_hats = YARF:::cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data, TRUE, 1L)[, 1 : B]
+	gap = function(trees) mean(apply(y_hats[, trees], 1, var, na.rm = TRUE)) / length(trees) / mean((y_reg - mean(y_reg))^2)
+	expect_equal(status$gap, gap(1 : B))
+	expect_lte(status$gap, 0.005)
+	expect_gt(gap(1 : (B - 1)), 0.005) #not later than needed
 	costs = YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
-	expect_length(costs, status$num_trees_completed)
+	expect_length(costs, B)
 	oob = quiet(YARF_update_with_oob_results(mod))
 	expect_equal(tail(costs, 1), sum(oob$residuals^2, na.rm = TRUE) / sum((y_reg - mean(y_reg))^2))
+})
+
+test_that("a classification is built until its error is stable, and a smaller tolerance needs more trees", {
+	trees = sapply(c(0.02, 0.01), function(tolerance){
+		status = status_of(until_convergence(X_reg, y_cls, num_trees = 5000, tolerance = tolerance))
+		expect_true(status$converged)
+		expect_lte(status$gap, tolerance)
+		status$num_trees_completed
+	})
+	expect_lt(trees[1], trees[2])
+	expect_lt(trees[2], 5000)
+})
+
+test_that("the default tolerance depends on the type of the response", {
+	expect_identical(fit(X_reg, y_reg)$tolerance, 0.001)
+	expect_identical(fit(X_reg, y_cls)$tolerance, 0.01)
+	expect_identical(fit(X_reg, y_cls, tolerance = 0.2)$tolerance, 0.2)
+	cost = "double oobCost(double y_hat, double y) { return std::abs(y_hat - y); }"
+	expect_error(fit(X_reg, y_reg, oob_cost_calculation_script = cost, fit_until_convergence = TRUE), "tolerance")
+})
+
+test_that("the progress of a forest that has not converged tells how many trees it needs", {
+	mod = until_convergence(X_reg, y_reg, num_trees = 50, tolerance = 1e-4)
+	status = status_of(mod)
+	expect_false(status$converged)
+	expect_identical(status$num_trees_completed, 50L)
+	expect_equal(status$num_trees_needed, ceiling(50 * status$gap / 1e-4))
+	expect_output(progress <- YARF_progress(mod), paste("about", status$num_trees_needed, "trees"))
+	expect_identical(progress$gap, status$gap)
 })
 
 test_that("saved models work in another session", {

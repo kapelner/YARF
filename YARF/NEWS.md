@@ -27,6 +27,10 @@ constant nodes below. Only then were the random numbers and the regression split
   `node$cost` instead of `node$cost()`. See `?prediction_nodes`.
 * `illustrate_trees()` draws with R's graphics, places leaves evenly, and writes "png" and "jpg" but no "gif" files.
 * `debug_log` is ignored, with a warning.
+* `fit_until_convergence` stops when the estimated distance of the error from that of infinitely many trees is at most `tolerance` (#3). The
+  old rule averaged the changes from tree to tree, which cancel each other, so it was met sooner or later whatever the distance. `tolerance` now has units: R^2,
+  the misclassification rate, or the custom cost. Its default is 0.001 for a regression and 0.01 for a classification, no longer 0.01 for
+  both, and it must be given with a custom cost. `YARF_progress()` tells the distance and how many trees are needed. See `?YARF`.
 * `YARFMissForest()` is gone. The trees handle missing values themselves, so it is not needed to fit or predict. To fill in a data set, use the package missForest.
 
 * `benchmark_datasets` no longer has `ankara`, `baseball`, `boston`, `compactiv`, `ozone` and `pole`, whose terms conflict with the
@@ -34,6 +38,8 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* `predict_if()` predicts with only the trees that pass a test of your own in C++, for example those where the row lands in a leaf with at least 10
+  observations, or those that never split on a certain feature (#2).
 * Custom functions can be in a text file: give its path, e.g. `cost_single_node_calc_script = "my_custom_split.cpp"`.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
   format is in `inst/model_file_format.md`.

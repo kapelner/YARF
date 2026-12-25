@@ -119,6 +119,7 @@ void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
       YARF_SET_HOOK(prox_single_node)
       YARF_SET_HOOK(print_at_split_node)
       YARF_SET_HOOK(print_at_leaf)
+      YARF_SET_HOOK(predict_if)
 #undef YARF_SET_HOOK
       Rcpp::stop("there is no custom function called %s", names[i]);
     }
@@ -143,10 +144,13 @@ Rcpp::List cpp_forest_status(SEXP forest) {
   ForestModel& model = get(forest);
   // building first: once it is false, the rest does not change any more
   const bool building = model.is_building();
+  const yarf::Convergence convergence = model.convergence();
   return Rcpp::List::create(Rcpp::_["building"] = building, Rcpp::_["num_trees_completed"] = model.progress(),
                             Rcpp::_["stopped"] = model.stopped(), Rcpp::_["converged"] = model.converged(),
                             Rcpp::_["completion_time"] = model.completion_time_ms() / 1000,
-                            Rcpp::_["error"] = model.error());
+                            Rcpp::_["error"] = model.error(),
+                            Rcpp::_["gap"] = yarf::is_missing(convergence.gap) ? NA_REAL : convergence.gap,
+                            Rcpp::_["num_trees_needed"] = convergence.num_trees_needed == 0 ? NA_INTEGER : convergence.num_trees_needed);
 }
 
 // [[Rcpp::export(rng = false)]]
@@ -163,6 +167,14 @@ std::vector<double> cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int n
   ForestModel& model = get(forest);
   check_features(model, X);
   return model.predict(X.begin(), X.nrow(), num_cores, poll);
+}
+
+// NaN for the rows for which no tree passes the custom function predict_if
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_forest_predict_if(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  return model.predict_if(X.begin(), X.nrow(), num_cores, poll);
 }
 
 // `rows` (from 1): only these rows, or NULL. `custom_cost`: summarize the custom out-of-bag cost.

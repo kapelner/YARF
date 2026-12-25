@@ -11,6 +11,9 @@ namespace {
 
 const int BLOCK = 256;  // rows predicted at a time
 
+const int MIN_TREES_TO_CONVERGE = 30;   // with fewer, the variance between trees is not known well
+const int NUM_REPLICATES = 1 + 50;      // the forest and its resamples
+
 double now_ms() {
   return static_cast<double>(
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
@@ -298,12 +301,29 @@ void ForestModel::tree_completed() {
   // take in this tree and, if the tracking has just begun, those before it
   oob_seen_.resize(forest_.num_trees, 0);
   const bool keep_all = hooks.aggregation != nullptr;
-  if (oob_counts_.empty() || (keep_all && oob_y_hats_.empty())) {  // begin (again, if there is a custom aggregation now)
+  const bool replicate = settings_.stop_at_convergence && !keep_all && needs_resamples(hooks);
+  if (oob_counts_.empty() || (keep_all && oob_y_hats_.empty()) || (replicate && replicate_counts_.empty())) {
+    // begin (again, if there are other custom functions now)
     std::fill(oob_seen_.begin(), oob_seen_.end(), 0);
     oob_counts_.assign(n(), 0);
     oob_sums_.assign(n(), 0);
     oob_votes_.assign(forest_.data.is_a_regression ? 0 : n(), std::vector<int>());
     oob_y_hats_.assign(keep_all ? n() : 0, std::vector<double>());
+    oob_trees_.assign(keep_all ? n() : 0, std::vector<int>());
+    oob_sum_sq_.assign(n(), 0);
+    std::vector<double> known;
+    for (double y : forest_.data.y) {
+      if (!is_missing(y)) {
+        known.push_back(y);
+      }
+    }
+    y_variance_ = known.empty() ? 0 : sum_sq_err(known) / static_cast<double>(known.size());
+    if (replicate) {
+      const std::size_t cells = static_cast<std::size_t>(n()) * NUM_REPLICATES;
+      num_classes_ = forest_.data.is_a_regression || known.empty() ? 0 : 1 + static_cast<int>(*std::max_element(known.begin(), known.end()));
+      replicate_sums_.assign(forest_.data.is_a_regression ? cells : 0, 0);
+      replicate_counts_.assign(cells * std::max(1, num_classes_), 0);
+    }
   }
   std::vector<double> rows;
   std::vector<int> oob_rows;
@@ -329,13 +349,22 @@ void ForestModel::tree_completed() {
     }
     leaves.resize(oob_rows.size());
     locate(t, rows.data(), static_cast<int>(oob_rows.size()), leaves.data());
+    const std::vector<int> weights = replicate ? replicate_weights(t) : std::vector<int>();
     for (std::size_t k = 0; k < oob_rows.size(); k++) {
       const int i = oob_rows[k];
       const double y_hat = flat_[t].y_preds[leaves[k]];
+      if (oob_counts_[i] > 0) {
+        const double deviation = y_hat - oob_sums_[i] / oob_counts_[i];
+        oob_sum_sq_[i] += deviation * deviation * oob_counts_[i] / (oob_counts_[i] + 1);
+      }
       oob_counts_[i]++;
       oob_sums_[i] += y_hat;
       if (!oob_y_hats_.empty()) {
         oob_y_hats_[i].push_back(y_hat);
+        oob_trees_[i].push_back(t);
+      }
+      if (replicate) {
+        add_to_replicates(i, y_hat, weights);
       }
       if (!forest_.data.is_a_regression && y_hat >= 0 && y_hat < 1e6) {
         std::vector<int>& votes = oob_votes_[i];
@@ -349,9 +378,12 @@ void ForestModel::tree_completed() {
     return;  // another thread has counted this tree
   }
   oob_costs_by_iteration_.push_back(current_oob_cost(hooks));
-  if (settings_.stop_at_convergence && has_converged()) {
-    converged_ = true;
-    stop_ = true;
+  if (settings_.stop_at_convergence) {
+    update_convergence(hooks, static_cast<int>(std::count(oob_seen_.begin(), oob_seen_.end(), 1)));
+    if (convergence_.gap <= settings_.tolerance) {  // not if it is NaN
+      converged_ = true;
+      stop_ = true;
+    }
   }
 }
 
@@ -402,29 +434,166 @@ double ForestModel::current_oob_cost(const Hooks& hooks) {
   return cost / (forest_.data.is_a_regression ? forest_.data.null_model_cost : n());
 }
 
-// From the first increase of the cost on: is the interval of the mean change +- its standard error within the tolerance?
-bool ForestModel::has_converged() const {
-  std::vector<double> changes;
-  for (std::size_t t = 1; t < oob_costs_by_iteration_.size(); t++) {
-    const double change = oob_costs_by_iteration_[t] - oob_costs_by_iteration_[t - 1];
-    if (!changes.empty() || change > 0) {
-      changes.push_back(change);
+Convergence ForestModel::convergence() const {
+  std::lock_guard<std::mutex> lock(oob_mutex_);
+  return convergence_;
+}
+
+// The trees are independent draws given the data. So the expected squared error of an average of B trees is that of infinitely many
+// plus V / B, where V is the variance between the trees at a row, averaged over the rows. For other forests there is no such formula: how
+// much the error changes if the trees are drawn again from those there are (a bootstrap of trees, Lopes 2019) tells how far it is
+// from its limit.
+bool ForestModel::needs_resamples(const Hooks& hooks) const {
+  return !forest_.data.is_a_regression || hooks.aggregation != nullptr || hooks.oob_cost != nullptr;
+}
+
+void ForestModel::update_convergence(const Hooks& hooks, int num_seen) {
+  if (num_seen < MIN_TREES_TO_CONVERGE) {
+    return;
+  }
+  const bool resample = needs_resamples(hooks);
+  if (resample && num_seen < next_resampling_) {
+    return;
+  }
+  convergence_.gap = resample ? gap_of_resamples(hooks) : gap_of_average(num_seen);
+  // not after every tree: that takes time, and each look at a random number is another chance to stop too early
+  next_resampling_ = num_seen + std::max(1, num_seen / 10);
+  // the gap falls as 1 / B, that of the resamples (a standard deviation) as 1 / sqrt(B)
+  const double ratio = convergence_.gap / settings_.tolerance;
+  const double needed = std::ceil(num_seen * (resample ? ratio * ratio : ratio));
+  convergence_.num_trees_needed = is_missing(needed) ? 0 : static_cast<int>(std::min(needed, 2e9));
+}
+
+// in units of R^2
+double ForestModel::gap_of_average(int num_seen) const {
+  double sum = 0;
+  int num_rows = 0;
+  for (int i = 0; i < n(); i++) {
+    if (oob_counts_[i] >= 2) {
+      sum += oob_sum_sq_[i] / (oob_counts_[i] - 1);
+      num_rows++;
     }
   }
-  const int num = static_cast<int>(changes.size());
-  if (num < 2) {
-    return false;
+  if (num_rows == 0) {
+    return MISSING;
   }
-  const double mean = commons_mean(changes.data(), num);
+  return sum == 0 ? 0 : sum / num_rows / num_seen / y_variance_;
+}
+
+// The numbers of times that a tree is in a bootstrap sample of the trees are nearly independent Poisson(1) numbers. So no sample
+// needs to be drawn again when a tree is added.
+std::vector<int> ForestModel::replicate_weights(int t) const {
+  const double exp_minus_1 = 0.36787944117144233;
+  Random rng(tree_seeds_[t] ^ 0x5DEECE66DLL);  // not the numbers that made the tree
+  std::vector<int> weights(NUM_REPLICATES, 1);
+  for (int r = 1; r < NUM_REPLICATES; r++) {
+    int k = 0;
+    for (double product = rng.rand(); product > exp_minus_1; product *= rng.rand()) {
+      k++;
+    }
+    weights[r] = k;
+  }
+  return weights;
+}
+
+void ForestModel::add_to_replicates(int i, double y_hat, const std::vector<int>& weights) {
+  if (is_missing(y_hat)) {
+    return;
+  }
+  const std::size_t row = static_cast<std::size_t>(i) * NUM_REPLICATES;
+  if (forest_.data.is_a_regression) {
+    for (int r = 0; r < NUM_REPLICATES; r++) {
+      replicate_sums_[row + r] += weights[r] * y_hat;
+      replicate_counts_[row + r] += weights[r];
+    }
+  } else if (num_classes_ > 0) {
+    const int k = y_hat >= 1 && y_hat < num_classes_ ? static_cast<int>(y_hat) : 0;
+    int* votes = replicate_counts_.data() + row * num_classes_ + static_cast<std::size_t>(k) * NUM_REPLICATES;
+    for (int r = 0; r < NUM_REPLICATES; r++) {
+      votes[r] += weights[r];
+    }
+  }
+}
+
+// in units of 1 - R^2, of the misclassification rate, or of the custom cost of one observation
+double ForestModel::cost_of(double y_hat, double y, const Hooks& hooks) const {
+  if (hooks.oob_cost != nullptr) {
+    double cost = 0;
+    call_hook("oob_cost_calculation_script", hooks.oob_cost, y_hat, y, cost);
+    return cost;
+  }
+  if (forest_.data.is_a_regression) {
+    return y_hat == y ? 0 : (y_hat - y) * (y_hat - y) / y_variance_;
+  }
+  return y_hat != y ? 1 : 0;
+}
+
+// the typical distance (root mean square) of the error of the resampled forests from that of the forest
+double ForestModel::gap_of_resamples(const Hooks& hooks) {
+  std::vector<double> costs(NUM_REPLICATES, 0);
+  std::vector<int> num_rows(NUM_REPLICATES, 0);
+  std::vector<std::vector<int>> weights;
+  if (hooks.aggregation != nullptr) {
+    for (int t = 0; t < forest_.num_trees; t++) {
+      weights.push_back(oob_seen_[t] ? replicate_weights(t) : std::vector<int>());
+    }
+  }
+  std::vector<double> y_hats;
+  for (int i = 0; i < n(); i++) {
+    const double y = forest_.data.y[i];
+    if (is_missing(y)) {
+      continue;
+    }
+    const std::size_t row = static_cast<std::size_t>(i) * NUM_REPLICATES;
+    for (int r = 0; r < NUM_REPLICATES; r++) {
+      double cost = 0;
+      if (hooks.aggregation != nullptr) {
+        y_hats.clear();
+        for (std::size_t k = 0; k < oob_y_hats_[i].size(); k++) {
+          y_hats.insert(y_hats.end(), weights[oob_trees_[i][k]][r], oob_y_hats_[i][k]);
+        }
+        if (y_hats.empty()) {
+          continue;
+        }
+        cost = cost_of(aggregate(y_hats, hooks), y, hooks);
+      } else if (forest_.data.is_a_regression) {
+        if (replicate_counts_[row + r] == 0) {
+          continue;
+        }
+        cost = cost_of(replicate_sums_[row + r] / replicate_counts_[row + r], y, hooks);
+      } else {
+        // the average cost of the classes with the most votes: a tie is broken at random, which is not what is measured here
+        const int* votes = replicate_counts_.data() + row * num_classes_ + r;
+        int most = 0;
+        for (int k = 0; k < num_classes_; k++) {
+          most = std::max(most, votes[k * NUM_REPLICATES]);
+        }
+        if (most == 0) {
+          continue;
+        }
+        int num_modes = 0;
+        for (int k = 0; k < num_classes_; k++) {
+          if (votes[k * NUM_REPLICATES] == most) {
+            cost += cost_of(k, y, hooks);
+            num_modes++;
+          }
+        }
+        cost /= num_modes;
+      }
+      costs[r] += cost;
+      num_rows[r]++;
+    }
+  }
   double sum_sq = 0;
-  for (double change : changes) {
-    sum_sq += (change - mean) * (change - mean);
+  int num_known = 0;
+  for (int r = 1; r < NUM_REPLICATES; r++) {
+    if (num_rows[0] > 0 && num_rows[r] > 0) {
+      const double change = costs[r] / num_rows[r] - costs[0] / num_rows[0];
+      sum_sq += change * change;
+      num_known++;
+    }
   }
-  if (sum_sq == 0) {
-    return false;
-  }
-  const double error = std::sqrt(sum_sq / (num - 1)) / std::sqrt(static_cast<double>(num));
-  return mean - error > -settings_.tolerance && mean + error < settings_.tolerance;
+  return num_known == 0 ? MISSING : std::sqrt(sum_sq / num_known);
 }
 
 // --- Prediction ---
@@ -529,10 +698,10 @@ void copy_rows(const double* X, int n, int p, int begin, int end, std::vector<do
 
 // Aggregates block by block, so that the predictions of all trees are only kept for the rows of the current blocks
 std::vector<double> ForestModel::predict_rows(const double* X, int num_rows, bool only_oob, int num_threads,
-                                              const Poll& poll) {
+                                              const Poll& poll, const std::vector<std::vector<char>>* passes) {
   std::vector<int> trees;  // fixed now: an asynchronous build may go on
   for (int t = 0; t < forest_.num_trees; t++) {
-    if (completed(t)) {
+    if (passes == nullptr ? completed(t) : !(*passes)[t].empty()) {
       trees.push_back(t);
     }
   }
@@ -553,7 +722,7 @@ std::vector<double> ForestModel::predict_rows(const double* X, int num_rows, boo
       locate(t, rows.data(), size, leaves.data());
       const double* y_preds = flat_[t].y_preds.data();
       for (int i = 0; i < size; i++) {
-        if (!only_oob || forest_.trees[t]->is_oob[begin + i]) {
+        if ((!only_oob || forest_.trees[t]->is_oob[begin + i]) && (passes == nullptr || (*passes)[t][leaves[i]])) {
           y_hats[i].push_back(y_preds[leaves[i]]);
         }
       }
@@ -578,6 +747,40 @@ std::vector<double> ForestModel::predict_rows(const double* X, int num_rows, boo
 
 std::vector<double> ForestModel::predict(const double* X, int n_star, int num_threads, const Poll& poll) {
   return predict_rows(X, n_star, false, num_threads, poll);
+}
+
+// The test depends on the leaf only, so it is done once for each leaf that a row reaches, and by one thread for each tree
+std::vector<double> ForestModel::predict_if(const double* X, int n_star, int num_threads, const Poll& poll) {
+  const Hooks hooks = this->hooks();
+  if (hooks.predict_if == nullptr) {
+    throw std::logic_error("there is no custom function that chooses trees");
+  }
+  std::vector<std::vector<char>> passes(forest_.num_trees);
+  parallel_for(forest_.num_trees, num_threads, poll, [&](int t) {
+    if (!completed(t)) {
+      return;
+    }
+    std::vector<char> reached(flat_[t].ids.size(), 0);
+    std::vector<double> rows;
+    std::vector<std::uint32_t> leaves(BLOCK);
+    for (int begin = 0; begin < n_star; begin += BLOCK) {
+      const int end = std::min(n_star, begin + BLOCK);
+      copy_rows(X, n_star, p(), begin, end, rows);
+      locate(t, rows.data(), end - begin, leaves.data());
+      for (int i = 0; i < end - begin; i++) {
+        reached[leaves[i]] = 1;
+      }
+    }
+    for (std::size_t k = 0; k < reached.size(); k++) {
+      if (reached[k]) {
+        bool pass = false;
+        call_hook("predict_if_script", hooks.predict_if, *forest_.trees[t]->nodes[flat_[t].ids[k]], pass);
+        reached[k] = pass;
+      }
+    }
+    passes[t] = std::move(reached);
+  });
+  return predict_rows(X, n_star, false, num_threads, poll, &passes);
 }
 
 std::vector<double> ForestModel::predict_out_of_bag(int num_threads, const Poll& poll) {

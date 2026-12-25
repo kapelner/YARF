@@ -147,6 +147,9 @@ struct Tree {
   Node* root = nullptr;
   std::atomic<bool> completed{false};
   std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
+
+  // is there a split on feature j (from 0), or on whether it is missing?
+  bool splits_on(int j) const;
 };
 
 struct Node {
@@ -278,6 +281,26 @@ struct Node {
   }
 };
 
+inline bool Tree::splits_on(int j) const {
+  if (j < 0 || j >= data->p) {
+    throw std::out_of_range("splits_on: there is no feature " + std::to_string(j));
+  }
+  std::vector<const Node*> todo(1, root);  // not `nodes`: it still has those that were pruned
+  while (!todo.empty()) {
+    const Node* node = todo.back();
+    todo.pop_back();
+    if (node->is_leaf) {
+      continue;
+    }
+    if (node->split_attribute == j) {
+      return true;
+    }
+    todo.push_back(node->right);
+    todo.push_back(node->left);
+  }
+  return false;
+}
+
 // What aggregateYhatsIntoOneYhat() gets as its second argument. Skip trees that are not completed.
 struct Forest {
   TrainingData data;
@@ -304,6 +327,7 @@ struct Hooks {
   void (*prox_single_node)(Node&, double& result, std::string& error) = nullptr;
   void (*print_at_split_node)(Node&, std::string& result, std::string& error) = nullptr;
   void (*print_at_leaf)(Node&, std::string& result, std::string& error) = nullptr;
+  void (*predict_if)(Node&, bool& result, std::string& error) = nullptr;
 };
 
 template <class Function>

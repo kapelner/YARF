@@ -18,6 +18,20 @@ predict.YARF = function(object, new_data, ...){
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
 	
+	new_data = prepare_new_data(object, new_data)
+	
+	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
+	
+	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
+	native_predictions(object, y_hats)
+	
+	###needs type = raw and type = prob
+	
+	###needs impurity measures of var importance
+}
+
+##private: new data as the matrix of the features that the trees know
+prepare_new_data = function(object, new_data){
 	#cast it just to make sure (doesn't work with tbl_df's e.g.) but ensure it keeps the same column names. Casting using data.frame 
 	#changes "(Intercept)" to "X.Intercept." for some terrrrrrible reason.
 	original_col_names = colnames(new_data)
@@ -52,19 +66,75 @@ predict.YARF = function(object, new_data, ...){
 	}
 	
 	#now process and make dummies if necessary
-	new_data = pre_process_new_data(new_data, object)
-	
-	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	
-	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
-	if (object$pred_type == "classification"){ #convert back to the native factor representation
+	pre_process_new_data(new_data, object)
+}
+
+##private: for classification, predictions 1, 2, ... become a factor again
+native_predictions = function(object, y_hats){
+	if (object$pred_type == "classification"){
 		y_hats = factor(y_hats, labels = object$y_levels, levels = 1 : length(object$y_levels))
 	}
 	y_hats
+}
+
+#' Predicts with only the trees that pass a test
+#' 
+#' Like \code{\link{predict.YARF}}, but the prediction for each row is aggregated only from the trees that pass a test of your own,
+#' for example those where the row lands in a leaf with many observations, or those that never split on a certain feature.
+#' 
+#' The test is asked about the leaf where the row lands, and through \code{leaf.tree} about the whole tree. As its answer can only depend on
+#' these, it is run once for each leaf, however many rows land there. See \code{\link{YARF_custom_functions}} for what a node offers. Note that
+#' \itemize{
+#'   \item \code{leaf.nodeSize()} counts the observations of the bootstrap sample, so one that was drawn twice counts twice;
+#'   \item \code{leaf.tree->splits_on(j)} is about feature \code{j} counted from 0 in \code{yarf_mod$training_data_features}, where a factor has one
+#'     feature for each level.
+#' }
+#' The trees that pass are aggregated as in \code{predict}: by the average, the modal class, or the method given to 
+#' \code{\link{YARF_set_aggregation_method}}. The model itself does not change.
+#' 
+#' @param yarf_mod 				A YARF model object.
+#' @param new_data 				A data frame where each row is an observation you wish to predict for, as in \code{\link{predict.YARF}}.
+#' @param predict_if_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which decides whether a tree
+#' 								takes part in the prediction of the rows that land in this leaf:
+#' 
+#' 								bool predictIf(Node& leaf)\{
+#' 
+#' 									...
+#' 
+#' 									return boolean //true if this tree is to be used
+#' 								\}
+#' 
+#' @return 						The predictions for the \code{new_data} record(s). They are \code{NA}, with a warning, for rows without any tree that passes.
+#' 
+#' @seealso \code{\link{predict.YARF}}, \code{\link{YARF_predict_all_trees}}
+#' @examples
+#' \dontrun{
+#' # only trees where the row lands in a leaf with at least 10 observations
+#' predict_if(yarf_mod, X_new, "bool predictIf(Node& leaf) { return leaf.nodeSize() >= 10; }")
+#' 
+#' # only trees that never split on the first feature
+#' predict_if(yarf_mod, X_new, "bool predictIf(Node& leaf) { return !leaf.tree->splits_on(0); }")
+#' }
+#' 
+#' @author Adam Kapelner
+#' @export
+predict_if = function(yarf_mod, new_data, predict_if_script){
+	assertClass(yarf_mod, "YARF")
+	assertDataFrame(new_data)
+	assertCharacter(predict_if_script)
 	
-	###needs type = raw and type = prob
+	new_data = prepare_new_data(yarf_mod, new_data)
 	
-	###needs impurity measures of var importance
+	set_custom_functions(yarf_mod, list(predict_if = predict_if_script))
+	on.exit(set_custom_functions(yarf_mod, list(predict_if = NULL)))
+	
+	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
+	y_hats = cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores)
+	y_hats[is.nan(y_hats)] = NA
+	if (anyNA(y_hats)){
+		warning("No tree passed the test for ", sum(is.na(y_hats)), " of ", length(y_hats), " rows: their predictions are NA.", call. = FALSE)
+	}
+	native_predictions(yarf_mod, y_hats)
 }
 
 #' Computes a response prediction for new data observation(s) for all trees (unaggregated). 

@@ -12,7 +12,10 @@ YARF_progress(yarf_mod, console_message = TRUE)
 \item{console_message}{Should we print a message to console? Default is \code{TRUE}.}
 }
 \value{
-The yarf object with new progress data
+A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done}, 
+											\code{time_elapsed_in_min} and \code{time_remaining_estimate}. For a model with \code{fit_until_convergence}
+											also \code{gap}, the estimated distance of its error from that of infinitely many trees, and 
+											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet.
 }
 \description{
 Prints out a message reflecting the progress of the YARF model construction

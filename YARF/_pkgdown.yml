@@ -39,6 +39,7 @@ reference:
 - title: Predict and evaluate
   contents:
   - predict.YARF
+  - predict_if
   - YARF_predict_all_trees
   - YARF_set_aggregation_method
   - YARF_update_with_oob_results

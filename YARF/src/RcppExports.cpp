@@ -333,6 +333,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_forest_predict_if
+std::vector<double> cpp_forest_predict_if(SEXP forest, Rcpp::NumericMatrix X, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_predict_if(SEXP forestSEXP, SEXP XSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_predict_if(forest, X, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_oob_summary
 Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, bool custom_cost, int num_cores);
 RcppExport SEXP _YARF_cpp_forest_oob_summary(SEXP forestSEXP, SEXP num_classesSEXP, SEXP rowsSEXP, SEXP custom_costSEXP, SEXP num_coresSEXP) {
@@ -529,6 +541,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_track_oob_costs", (DL_FUNC) &_YARF_cpp_forest_track_oob_costs, 2},
     {"_YARF_cpp_forest_oob_costs_by_iteration", (DL_FUNC) &_YARF_cpp_forest_oob_costs_by_iteration, 1},
     {"_YARF_cpp_forest_predict", (DL_FUNC) &_YARF_cpp_forest_predict, 3},
+    {"_YARF_cpp_forest_predict_if", (DL_FUNC) &_YARF_cpp_forest_predict_if, 3},
     {"_YARF_cpp_forest_oob_summary", (DL_FUNC) &_YARF_cpp_forest_oob_summary, 5},
     {"_YARF_cpp_forest_predict_all_trees", (DL_FUNC) &_YARF_cpp_forest_predict_all_trees, 4},
     {"_YARF_cpp_forest_node_ids", (DL_FUNC) &_YARF_cpp_forest_node_ids, 4},

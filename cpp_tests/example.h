@@ -30,18 +30,21 @@ inline yarf::TrainingData example_data(int n, int p, int num_classes = 0, int se
   return data;
 }
 
+// tolerance > 0: stops at convergence
 inline std::unique_ptr<yarf::ForestModel> example_forest(const yarf::TrainingData& data, int num_trees, int num_threads,
-                                                         bool build = true) {
+                                                         bool build = true, double tolerance = 0, int seed = 100) {
   yarf::Settings settings;
   settings.nodesize = data.is_a_regression ? 5 : 1;
+  settings.stop_at_convergence = tolerance > 0;
+  settings.tolerance = tolerance;
   std::vector<std::vector<int>> samples(num_trees);
   std::vector<std::int64_t> seeds;
-  yarf::Random rng(5);
+  yarf::Random rng(seed - 95);
   for (std::vector<int>& sample : samples) {
     for (int i = 0; i < data.n; i++) {
       sample.push_back(rng.rand_int(data.n));
     }
-    seeds.push_back(static_cast<std::int64_t>(seeds.size()) + 100);
+    seeds.push_back(static_cast<std::int64_t>(seeds.size()) + seed);
   }
   std::unique_ptr<yarf::ForestModel> model(new yarf::ForestModel(data, settings, samples, {}, seeds, 1));
   if (build) {
