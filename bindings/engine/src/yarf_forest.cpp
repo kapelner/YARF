@@ -1,5 +1,7 @@
 #include "yarf_forest.h"
 
+#include "yarf_options.h"
+
 #include "yarf_bytes.h"
 #include "yarf_javascript.h"
 
@@ -72,7 +74,8 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
                          std::int64_t seed)
     : settings_(settings), seed_(seed), tree_seeds_(tree_seeds) {
   forest_.data = std::move(data);
-  forest_.num_trees = static_cast<int>(bootstrap_indices.size());
+  const bool given = settings_.sample_size <= 0;
+  forest_.num_trees = static_cast<int>(given ? bootstrap_indices.size() : tree_seeds_.size());
   const TrainingData& d = forest_.data;
   std::vector<double> ys(d.y.data(), d.y.data() + d.y.size());
   if (d.weights.empty()) {
@@ -88,11 +91,13 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
     tree->rng.set_seed(tree_seeds[t]);
     tree->is_a_regression = d.is_a_regression;
     tree->null_model_cost = d.null_model_cost;
-    tree->bootstrap_indices = std::move(bootstrap_indices[t]);
     if (!other_indices.empty()) {
       tree->other_indices = std::move(other_indices[t]);
     }
-    check_samples(*tree);
+    if (given) {
+      tree->bootstrap_indices = std::move(bootstrap_indices[t]);
+      check_samples(*tree);
+    }
     forest_.trees.push_back(std::move(tree));
   }
   flat_.resize(forest_.num_trees);
@@ -108,7 +113,14 @@ double ForestModel::null_model_cost(const Tree& tree) const {
   return tree.is_a_regression ? weighted_sum_sq_err(ys, *weights) : weighted_gini(ys, *weights);
 }
 
-void ForestModel::check_samples(Tree& tree) {
+void ForestModel::draw_sample(Tree& tree) const {
+  if (settings_.sample_size > 0 && tree.bootstrap_indices.empty()) {
+    tree.bootstrap_indices = bootstrap_sample(n(), settings_.sample_size, tree_seeds_[tree.tree_num]);
+    check_samples(tree);
+  }
+}
+
+void ForestModel::check_samples(Tree& tree) const {
   const std::string name = "tree " + std::to_string(tree.tree_num + 1);
   tree.is_oob.assign(n(), 1);
   for (const std::vector<int>* used : {&tree.bootstrap_indices, &tree.other_indices}) {
@@ -145,23 +157,31 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
   }
   const std::vector<std::int64_t>& seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
   std::vector<std::vector<int>> samples = change.bootstrap_indices, others;
+  Settings settings = settings_;
+  const bool drawn = settings_.sample_size > 0 && change.bootstrap_indices.empty();
+  if (drawn && !change.tree_seeds.empty()) {  // other seeds would give other samples
+    samples = bootstrap(n(), settings_.sample_size, tree_seeds_);
+  }
+  if (!samples.empty()) {
+    settings.sample_size = 0;
+  }
   bool any_other = false;
   for (int t = 0; t < forest_.num_trees; t++) {
     const Tree& tree = *forest_.trees[t];
-    if (change.bootstrap_indices.empty()) {
+    if (!drawn && change.bootstrap_indices.empty()) {
       samples.push_back(given_[t] ? given_[t]->bootstrap_indices : tree.bootstrap_indices);
     }
     others.push_back(given_[t] ? given_[t]->other_indices : tree.other_indices);
     any_other = any_other || !others.back().empty();
   }
-  if (samples.size() != forest_.trees.size() || seeds.size() != forest_.trees.size()) {
+  if ((settings.sample_size <= 0 && samples.size() != forest_.trees.size()) || seeds.size() != forest_.trees.size()) {
     throw std::invalid_argument("refit: there must be a sample and a seed for each tree");
   }
   if (!any_other) {
     others.clear();
   }
   std::unique_ptr<ForestModel> model(
-      new ForestModel(std::move(data), settings_, std::move(samples), std::move(others), seeds, seed_));
+      new ForestModel(std::move(data), settings, std::move(samples), std::move(others), seeds, seed_));
   model->hooks_ = hooks();
   model->build(num_threads);
   model->wait(poll);
@@ -239,13 +259,14 @@ void ForestModel::run_worker() {
       if (in_rounds && !wait_for_round(t, hooks)) {
         break;
       }
+      draw_sample(*forest_.trees[t]);
       if (build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_)) {
         flatten(t);
         if (in_rounds) {
           compute_fitted(t, hooks);
         }
         forest_.trees[t]->completed.store(true, std::memory_order_release);
-        tree_completed();
+        tree_completed(t);
       } else {
         std::vector<std::unique_ptr<Node>>().swap(forest_.trees[t]->nodes);
         forest_.trees[t]->root = nullptr;
@@ -319,6 +340,7 @@ void ForestModel::tree_done() {
 }
 
 void ForestModel::prepare_tree(Tree& tree, const Hooks& hooks) {
+  draw_sample(tree);
   given_[tree.tree_num].reset(new Samples{tree.bootstrap_indices, tree.other_indices});
   call_hook("prepare_tree_script", hooks.prepare_tree, tree, forest_);
   try {
@@ -508,8 +530,9 @@ std::vector<double> ForestModel::oob_costs_by_iteration() const {
   return oob_costs_by_iteration_;
 }
 
-void ForestModel::tree_completed() {
+void ForestModel::tree_completed(int completed_tree) {
   if (!settings_.stop_at_convergence && !track_oob_costs_) {
+    oob_missed_ = true;
     return;
   }
   const Hooks hooks = this->hooks();
@@ -517,13 +540,17 @@ void ForestModel::tree_completed() {
   if (stop_) {
     return;
   }
-  // take in this tree and, if the tracking has just begun, those before it
+  // take in this tree and, if the tracking has just begun, those before it. There can be many more trees than are ever built, so do not
+  // look at all of them each time.
   oob_seen_.resize(forest_.num_trees, 0);
+  bool look_at_all = oob_missed_.exchange(false);
   const bool keep_all = hooks.aggregation != nullptr;
   const bool replicate = settings_.stop_at_convergence && hooks.converged == nullptr && !keep_all && needs_resamples(hooks);
   if (oob_counts_.empty() || (keep_all && oob_trees_.empty()) || (replicate && replicate_counts_.empty())) {
     // begin (again, if there are other custom functions now)
+    look_at_all = true;
     std::fill(oob_seen_.begin(), oob_seen_.end(), 0);
+    num_oob_seen_ = 0;
     oob_counts_.assign(n(), 0);
     oob_num_outputs_ = num_outputs();
     oob_sums_.assign(static_cast<std::size_t>(n()) * oob_num_outputs_, 0);
@@ -563,11 +590,12 @@ void ForestModel::tree_completed() {
   std::vector<int> oob_rows;
   std::vector<const Node*> leaves;
   bool any_new = false;
-  for (int t = 0; t < forest_.num_trees; t++) {
+  for (int t = look_at_all ? 0 : completed_tree; t < (look_at_all ? forest_.num_trees : completed_tree + 1); t++) {
     if (oob_seen_[t] || !completed(t)) {
       continue;
     }
     oob_seen_[t] = 1;
+    num_oob_seen_++;
     any_new = true;
     oob_rows.clear();
     for (int i = 0; i < n(); i++) {
@@ -621,7 +649,7 @@ void ForestModel::tree_completed() {
       call_hook("convergence_script", hooks.converged, oob_costs_by_iteration_.data(), static_cast<int>(oob_costs_by_iteration_.size()), forest_,
                 converged);
     } else {
-      update_convergence(hooks, static_cast<int>(std::count(oob_seen_.begin(), oob_seen_.end(), 1)));
+      update_convergence(hooks, num_oob_seen_);
       converged = convergence_.gap <= settings_.tolerance;  // not if it is NaN
     }
     if (converged) {
@@ -1474,6 +1502,7 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
       continue;
     }
     Tree& tree = *forest_.trees[t];
+    draw_sample(tree);
     if (in.get<std::uint8_t>() != 0) {
       if (!given_[t]) {
         given_[t].reset(new Samples{tree.bootstrap_indices, tree.other_indices});

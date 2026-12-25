@@ -13,7 +13,7 @@ candidates, and a change is kept by the rule at the top of metadata/audits/engin
 import argparse, collections, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CASES = ["reg5k 6", "reg500 3", "cls5k 6", "miss 6", "wide 2", "predict 2", "hook 2"]
+CASES = ["reg5k 6", "reg500 3", "cls5k 6", "miss 6", "wide 2", "predict 2", "hook 2", "converge 4"]
 SHARE = 0.90
 
 

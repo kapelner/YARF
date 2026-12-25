@@ -711,8 +711,10 @@ prepare_YARF = function(
 	model_seed = if (is.null(seed)) floor(runif(1, 0, 2^31)) else as.integer(seed)
 	tree_seeds = cpp_tree_seeds(model_seed, num_trees) #every tree has random numbers of its own
 	if (is.null(bootstrap_indices)){ #the user wants the standard non-parametric bootstrap sampling with replacement
-		bootstrap_indices = cpp_bootstrap(n, if (is.null(n_max_per_tree)) n else n_max_per_tree, tree_seeds)
+		#the engine draws the sample of a tree when it builds the tree: see `$.YARF`
+		sample_size = as.integer(if (is.null(n_max_per_tree)) n else n_max_per_tree)
 	} else {
+		sample_size = NULL
 		#ensure the indicies is the correct format
 		if (!(class(bootstrap_indices) %in% c("list"))){
 			stop("The bootstrap_indicies must be a list")
@@ -880,7 +882,8 @@ prepare_YARF = function(
 		mtry = as.integer(mtry_used),
 		nodesize = as.integer(nodesize_used),
 		tree_seeds = tree_seeds,
-		seed = model_seed
+		seed = model_seed,
+		sample_size = sample_size
 	)
 	yarf_mod$forest = forest
 	#use R's S3 object orientation for convenience
@@ -925,3 +928,39 @@ YARF_serialize = function(yarf_mod){
 	cat("done\n")	
 }
 
+##private: are the bootstrap samples drawn by the engine, tree by tree? Then the model does not hold them.
+samples_are_drawn = function(yarf_mod) is.null(.subset2(yarf_mod, "bootstrap_indices")) && !is.null(.subset2(yarf_mod, "forest")$settings$sample_size)
+
+#' Components of a YARF model
+#' 
+#' A model is a list, and its components are read as those of any list. Only the bootstrap samples, \code{bootstrap_indices}, are not kept in it
+#' unless they were given to \code{\link{YARF}}: they are drawn again from the seeds of the trees whenever they are asked for. This gives the same samples
+#' each time, but takes time and memory if there are many trees. It has a sample for each of the \code{num_trees} trees that the model may have, even if
+#' fewer were built because it converged.
+#' 
+#' @param x 			A YARF model object
+#' @param name,i 		The name of the component (or for \code{[[} also its number)
+#' @param ... 			Passed on to the usual \code{[[}
+#' @return 				The component, or \code{NULL} if there is none with this name
+#' @name YARF_components
+#' @export
+`$.YARF` = function(x, name){
+	value = .subset2(x, name, exact = FALSE)
+	if (is.null(value) && name == "bootstrap_indices") drawn_samples(x) else value
+}
+
+#' @rdname YARF_components
+#' @export
+`[[.YARF` = function(x, i, ...){
+	value = .subset2(x, i, ...)
+	if (is.null(value) && identical(i, "bootstrap_indices")) drawn_samples(x) else value
+}
+
+##private: the samples of all trees that a model may have
+drawn_samples = function(yarf_mod){
+	if (!samples_are_drawn(yarf_mod)){
+		return(NULL)
+	}
+	settings = .subset2(yarf_mod, "forest")$settings
+	cpp_bootstrap(.subset2(yarf_mod, "n"), settings$sample_size, settings$tree_seeds)
+}

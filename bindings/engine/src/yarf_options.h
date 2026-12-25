@@ -21,6 +21,7 @@ std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees);
 Random sampling_rng(std::int64_t tree_seed);
 
 // For each tree, `size` of the rows 0, ..., n - 1 with replacement
+std::vector<int> bootstrap_sample(int n, int size, std::int64_t tree_seed);
 std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds);
 
 // For each tree, num_positive of the rows `positives`, then num_negative of the rows `negatives`, with replacement

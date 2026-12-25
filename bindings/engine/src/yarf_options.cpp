@@ -27,15 +27,19 @@ Random sampling_rng(std::int64_t tree_seed) {
   return Random(static_cast<std::int64_t>(split_mix(state)));
 }
 
+std::vector<int> bootstrap_sample(int n, int size, std::int64_t tree_seed) {
+  Random rng = sampling_rng(tree_seed);
+  std::vector<int> sample(size);
+  for (int& row : sample) {
+    row = rng.rand_int(n);
+  }
+  return sample;
+}
+
 std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds) {
   std::vector<std::vector<int>> samples;
   for (std::int64_t seed : tree_seeds) {
-    Random rng = sampling_rng(seed);
-    std::vector<int> sample(size);
-    for (int& row : sample) {
-      row = rng.rand_int(n);
-    }
-    samples.push_back(std::move(sample));
+    samples.push_back(bootstrap_sample(n, size, seed));
   }
   return samples;
 }

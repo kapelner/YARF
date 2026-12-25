@@ -32,6 +32,8 @@ struct Settings {
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
   bool missing_by_quantile = false;
   int max_leaves = 0;  // of a tree; 0: no limit
+  // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
+  int sample_size = 0;
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
@@ -262,6 +264,8 @@ class ForestModel {
   std::atomic<bool> track_oob_costs_{false};
   mutable std::mutex oob_mutex_;
   std::vector<char> oob_seen_;                     // for each tree
+  int num_oob_seen_ = 0;
+  std::atomic<bool> oob_missed_{false};            // are there trees that were completed while nobody tracked the cost?
   // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sums or
   // how many there are of each class
   std::vector<TreesOfRow> oob_trees_;
@@ -285,11 +289,12 @@ class ForestModel {
   bool wait_for_round(int t, const Hooks& hooks);  // false: stopped
   void prepare_tree(Tree& tree, const Hooks& hooks);
   void tree_done();
-  void check_samples(Tree& tree);  // and set is_oob
+  void draw_sample(Tree& tree) const;  // if it has none yet
+  void check_samples(Tree& tree) const;  // and set is_oob
   double null_model_cost(const Tree& tree) const;
   void compute_fitted(int t, const Hooks& hooks);
   int num_outputs_of(int t, const Hooks& hooks) const;
-  void tree_completed();
+  void tree_completed(int completed_tree);
   double current_oob_cost(const Hooks& hooks);
   void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);
   bool needs_resamples(const Hooks& hooks) const;

@@ -127,11 +127,14 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
 		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
 	}
+	#with the same seed the same samples are drawn again
+	draw = samples_are_drawn(yarf_mod) && !is.null(yarf_mod$seed) && nrow(X) == yarf_mod$n
 	copy = YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
 		num_trees = yarf_mod$num_trees,
-		bootstrap_indices = yarf_mod$bootstrap_indices,
+		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
+		n_max_per_tree = if (draw) yarf_mod$forest$settings$sample_size,
 		other_indices = yarf_mod$other_indices,
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,
