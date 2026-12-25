@@ -18,7 +18,10 @@ SHARE = 0.90
 
 
 def run(cmd, **kw):
-    return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw).stdout
+    r = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    if r.returncode:
+        sys.exit(f"compiled_code_audit: {' '.join(cmd)[:300]}\n{r.stderr[-3000:]}")
+    return r.stdout
 
 
 def includes():
@@ -42,7 +45,10 @@ def build(work):
             key = (pathlib.Path(m[1]).name, int(m[2]))
             missed[key] = m[3] or missed.get(key, "")
         objects.append(str(o))
-    run(["g++", "-pthread", *objects, "-o", str(work / "bench")])
+    # the JavaScript interpreter, which the engine needs to link; its loops are not ours to change, so its remarks are left out
+    quickjs = work / "yarf_quickjs.o"
+    run(["gcc", "-std=c11", "-O2", "-g", "-DNDEBUG", "-D_GNU_SOURCE", "-fexceptions", "-pthread", "-c", str(src / "yarf_quickjs.c"), "-o", str(quickjs)])
+    run(["g++", "-pthread", *objects, str(quickjs), "-o", str(work / "bench"), "-lm", "-ldl"])
     return work / "bench", missed
 
 
@@ -128,7 +134,7 @@ def main():
     ap.add_argument("--report", default=str(ROOT / "metadata" / "compiled_code" / "REPORT.md"))
     ap.add_argument("--out")
     a = ap.parse_args()
-    for tool in ["g++", "perf", "objdump", "c++filt"]:
+    for tool in ["gcc", "g++", "perf", "objdump", "c++filt"]:
         if not shutil.which(tool):
             sys.exit(f"compiled_code_audit: {tool} is needed")
     report = pathlib.Path(a.report)

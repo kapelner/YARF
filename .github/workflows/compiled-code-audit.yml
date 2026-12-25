@@ -39,6 +39,7 @@ jobs:
       - name: Profile and look at the code
         id: audit
         run: |
+          set -o pipefail  # or a failure of the script is lost behind tee
           python3 scripts/compiled_code_audit.py | tee "$RUNNER_TEMP/summary.txt" >> "$GITHUB_STEP_SUMMARY"
           if grep -q " 0 new or changed" "$RUNNER_TEMP/summary.txt"; then echo "changed=false" >> "$GITHUB_OUTPUT"; else echo "changed=true" >> "$GITHUB_OUTPUT"; fi
 
