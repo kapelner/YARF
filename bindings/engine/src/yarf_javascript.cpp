@@ -1,3 +1,4 @@
+#include "yarf_forest.h"
 #include "yarf_javascript.h"
 
 #include <map>
