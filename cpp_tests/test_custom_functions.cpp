@@ -56,7 +56,7 @@ TEST_CASE("every hook of the engine has a specification") {
     CHECK_THAT(spec.body, ContainsSubstring(std::string("%s::") + spec.function + "("));
   }
   // the struct has nothing but function pointers
-  CHECK(hooks.size() == sizeof(yarf::Hooks) / sizeof(void (*)()));
+  CHECK(hooks.size() == sizeof(yarf::Hooks) / sizeof(yarf::Hook<yarf::Node&>));
 }
 
 TEST_CASE("scripts are checked before they are compiled") {

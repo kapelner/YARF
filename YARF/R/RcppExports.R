@@ -13,6 +13,18 @@ cpp_custom_functions_source <- function(hooks, codes, shared_scripts, header_has
     .Call(`_YARF_cpp_custom_functions_source`, hooks, codes, shared_scripts, header_hash)
 }
 
+cpp_custom_functions_key <- function(hooks, codes, shared_scripts, depends, header_dir) {
+    .Call(`_YARF_cpp_custom_functions_key`, hooks, codes, shared_scripts, depends, header_dir)
+}
+
+cpp_compile_custom_functions <- function(hooks, codes, shared_scripts, compiler, depends, header_dir, cache_dir, temp_dir, show, animate) {
+    .Call(`_YARF_cpp_compile_custom_functions`, hooks, codes, shared_scripts, compiler, depends, header_dir, cache_dir, temp_dir, show, animate)
+}
+
+cpp_forget_custom_functions <- function() {
+    invisible(.Call(`_YARF_cpp_forget_custom_functions`))
+}
+
 cpp_model_matrix <- function(columns, n) {
     .Call(`_YARF_cpp_model_matrix`, columns, n)
 }
@@ -77,8 +89,8 @@ cpp_defaults <- function(p, is_a_regression) {
     .Call(`_YARF_cpp_defaults`, p, is_a_regression)
 }
 
-cpp_forest_set_hooks <- function(forest, pointers) {
-    invisible(.Call(`_YARF_cpp_forest_set_hooks`, forest, pointers))
+cpp_forest_set_hooks <- function(forest, names, compiled) {
+    invisible(.Call(`_YARF_cpp_forest_set_hooks`, forest, names, compiled))
 }
 
 cpp_forest_build <- function(forest, num_cores, wait) {

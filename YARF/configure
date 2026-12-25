@@ -114,6 +114,7 @@ write_makevars() {
     echo "CXX_STD = CXX17"
     echo "PKG_CPPFLAGS = $cppflags"
     echo "PKG_CXXFLAGS = $cxxflags"
+    echo "PKG_CFLAGS = -pthread"
     echo "PKG_LIBS = $libs"
     if [ -n "$override" ]; then
       echo "override CXXFLAGS +=$override"
@@ -121,11 +122,11 @@ write_makevars() {
     fi
     echo
     if [ "$unity" = "1" ]; then
-      objects="unity_engine.o unity_rcpp.o RcppExports.o"
+      objects="unity_engine.o unity_rcpp.o RcppExports.o quickjs.o"
       echo "OBJECTS = $objects"
       echo
     else
-      objects="$(for name in $(sources engine) $(sources rcpp) RcppExports.cpp; do printf '%s ' "${name%.cpp}.o"; done)"
+      objects="$(for name in $(sources engine) $(sources rcpp) RcppExports.cpp; do printf '%s ' "${name%.cpp}.o"; done) quickjs.o"
     fi
     echo "all: \$(SHLIB)"
     echo

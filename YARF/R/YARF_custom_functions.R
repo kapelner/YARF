@@ -3,7 +3,7 @@
 #' Many steps of the forest algorithm can be replaced by your own C++ functions: which variables and split values are tried,
 #' the cost of a node, its prediction, the aggregation of the trees and more. You give the code of the function and YARF
 #' compiles it with \code{\link[Rcpp]{sourceCpp}}, so that it runs at the speed of the built-in steps, on all cores. This
-#' needs a C++ compiler: Rtools on Windows, the Xcode command line tools on macOS, \code{r-base-dev} or similar on Linux.
+#' needs a C++ compiler (or JavaScript, see below): Rtools on Windows, the Xcode command line tools on macOS, \code{r-base-dev} or similar on Linux.
 #'
 #' @section Code or a file:
 #' Every argument that ends in \code{_script}, and \code{shared_scripts}, takes either the code itself or the path to a text file
@@ -129,11 +129,25 @@
 #' \code{R::runif()}, and must not change global variables. To report a problem, \code{throw std::runtime_error("message")}: the model
 #' stops with that message. An index that is out of bounds can crash R, as always in C++.
 #'
-#' The first use of a function takes some seconds to compile; after that it is remembered for the R session. To remember compiled
-#' functions between sessions, set \code{options(rcpp.cache.dir = "a/directory")}.
+#' The first use of a function takes some seconds to compile, with a message. The compiled function is kept under a hash of its code, so the same code is
+#' not compiled again, in this session or a later one, until YARF, R or the settings of the compiler change. A file that the code includes is not part of the hash:
+#' change the code too, say a comment, if that file changes. The directory is \code{tools::R_user_dir("YARF", "cache")}, or \code{options(YARF.cache.dir = "a/directory")}.
+#' Functions that were not used for half a year are deleted from it, and you can delete all of it at any time.
 #'
-#' Up to version 1.2 these functions were written in JavaScript. Most need only new types: \code{var ys = node.node_ys()} becomes
-#' \code{VectorXd ys = node.node_ys()} and \code{ys.length} becomes \code{ys.size()}.
+#' @section JavaScript:
+#' With \code{\link{js}}, a function can be written in JavaScript instead: \code{node_assign_script = js("function assignYhatToNode(node) { return node.y_mean(); }")}. It needs no
+#' compiler, but is slower: most of all for costs of nodes, which are needed for every candidate split. A model can have functions in both languages; \code{shared_scripts} is
+#' only for those in its own. All functions, arguments and members above have the same names, with these differences:
+#' \itemize{
+#'   \item Vectors are arrays (\code{Float64Array} or \code{Int32Array}) with a \code{length}, and matrices are arrays of rows: \code{node.node_Xs()[i][j]}. They are copies. A missing number is \code{NaN}.
+#'   \item \code{data.X}, \code{data.y} and \code{data.Xother} copy everything. For one number use \code{data.X_at(i, j)}, \code{data.y_at(i)} and \code{data.Xother_at(i, j)}.
+#'   \item \code{candidates.get(k)} instead of \code{candidates[k]}, and \code{node.get_other_info("name")} and \code{node.set_other_info("name", values)} instead of \code{node.other_info["name"]}.
+#'   \item \code{trySplits()} returns an array of objects such as \code{\{features: [0, 1], values: [0.5]\}}.
+#'   \item \code{aggregateYhatsIntoOneYhat()} gets the query if it has three parameters, and \code{oobCost()} the row and the data if it has three. With two, \code{y_hat} of \code{oobCost()} is a number unless
+#'     predictions have several.
+#'   \item \code{Math.random()} is \code{node.rng().rand()}. Both work only while the tree is built, and only then can \code{node.y_pred} and the tree be changed.
+#'   \item Nodes, trees etc. can be used only during the call that they were given to. Do not keep numbers in global variables: every thread has its own.
+#' }
 #'
 #' @name YARF_custom_functions
 #' @examples
@@ -165,6 +179,32 @@
 #' }
 NULL
 
+#' Custom functions in JavaScript
+#'
+#' Marks the code of a custom function as JavaScript instead of C++. It needs no compiler, and can only reach what YARF gives it, so not your
+#' files. But it is slower: hardly for a function that is called once for each node, as \code{node_assign_script}, and about 20 times for one
+#' that does the work of every candidate split, as \code{cost_single_node_calc_script}. See \code{\link{YARF_custom_functions}}.
+#'
+#' @param code 		JavaScript, or the path of a file with it that ends in \code{.js} or \code{.mjs}
+#' @return 			The code with a first line that says that it is JavaScript, for any argument that ends in \code{_script}, or \code{shared_scripts}
+#' @examples
+#' \dontrun{
+#' YARF(X, y, node_assign_script = js("function assignYhatToNode(node) { return median(node.node_ys()); }"))
+#' }
+#' @export
+js = function(code){
+	assertString(code)
+	if (!grepl("[\r\n{;]", code) && grepl("\\.m?js\\s*$", code, ignore.case = TRUE)){
+		path = trimws(code)
+		if (!file.exists(path)){
+			stop("there is no file \"", path, "\" (the working directory is \"", getwd(), "\")", call. = FALSE)
+		}
+		code = paste(readLines(path, warn = FALSE), collapse = "\n")
+	}
+	mark = "// language: JavaScript" #as in src/yarf_javascript.cpp
+	if (startsWith(code, mark)) code else paste0(mark, "\n", code)
+}
+
 ##private: for each custom function the argument that gives it, its name, and the code that connects it to the engine
 ##(see src/yarf_custom_functions.h)
 custom_function_specs = function() cpp_custom_function_specs()
@@ -176,7 +216,7 @@ read_custom_function = function(script, arg, fun = NULL){
 		return(NULL)
 	}
 	if (!is.character(script) || length(script) != 1 || is.na(script)){
-		stop("'", arg, "' must be one character string: C++ code or the path to a file with C++ code", call. = FALSE)
+		stop("'", arg, "' must be one character string: C++ code, the path to a file with it, or js(...)", call. = FALSE)
 	}
 	if (!grepl("[\r\n{;]", script) && grepl("\\.(cpp|cc|cxx|h|hpp)\\s*$", script, ignore.case = TRUE)){
 		path = trimws(script)
@@ -212,50 +252,54 @@ read_custom_functions = function(scripts){
 	scripts
 }
 
-##private: the C++ source for a named list of scripts: the engine writes the hooks, and this adds what sourceCpp() needs
-custom_functions_source = function(scripts, shared_scripts){
-	headers = list.files(system.file("include", package = "YARF"), full.names = TRUE)
-	source = cpp_custom_functions_source(names(scripts), as.character(scripts), if (is.null(shared_scripts)) "" else shared_scripts, 
-		paste(tools::md5sum(headers), collapse = ""))
-	pointers = sprintf(paste0("  { yarf::Hooks hooks; hooks.%1$s = &yarf_hook_%1$s; pointers[\"%1$s\"] = ",
-		"R_MakeExternalPtrFn(reinterpret_cast<DL_FUNC>(hooks.%1$s), R_NilValue, R_NilValue); }"), names(scripts))
-	paste(c(
-		"// [[Rcpp::depends(YARF, RcppEigen)]]",
-		"// [[Rcpp::plugins(cpp17)]]",
-		sub("\n$", "", source),
-		"#include <Rcpp.h>",
-		"// [[Rcpp::export(rng = false)]]",
-		"Rcpp::List yarf_custom_function_pointers() {",
-		"  Rcpp::List pointers;",
-		pointers,
-		"  return pointers;",
-		"}", ""), collapse = "\n")
+##private: what compiled custom functions depend on besides their code and YARF.h
+custom_functions_depends = function(){
+	settings = c(file.path(paste0(R.home("etc"), .Platform$r_arch), "Makeconf"), Sys.getenv("R_MAKEVARS_USER"), Sys.glob("~/.R/Makevars*"))
+	settings = settings[file.exists(settings)]
+	c(R.version.string, R.version$platform, as.character(packageVersion("Rcpp")), as.character(packageVersion("RcppEigen")),
+		vapply(settings, function(file) paste(readLines(file, warn = FALSE), collapse = "\n"), character(1), USE.NAMES = FALSE),
+		Sys.getenv(c("PKG_CPPFLAGS", "PKG_CXXFLAGS", "PKG_LIBS"), names = FALSE))
 }
 
-##private: compiles custom functions, a named list of code, to a named list of pointers. The same code is compiled once a session.
+##private: the command that compiles custom functions: another R with sourceCpp(), which knows R's compiler, its flags and the attributes of
+#Rcpp in the code, as // [[Rcpp::depends(BH)]]. It gets the paths of the source and of the compiled file.
+custom_functions_compiler = function(){
+	job = file.path(tempdir(), "yarf-compile.R")
+	writeLines(c(
+		paste0(".libPaths(", paste(deparse(.libPaths()), collapse = ""), ")"),
+		"options(rcpp.warnNoExports = FALSE)",
+		"paths = commandArgs(TRUE)",
+		"code = c(\"// [[Rcpp::depends(YARF, RcppEigen)]]\", \"// [[Rcpp::plugins(cpp17)]]\", readLines(paths[1], warn = FALSE))",
+		"writeLines(code, paths[1])",
+		"dir = file.path(dirname(paths[1]), \"sourceCpp\")",
+		"dir.create(dir)",
+		"Rcpp::sourceCpp(paths[1], env = new.env(), cacheDir = dir, embeddedR = FALSE)",
+		"built = list.files(dir, pattern = paste0(\"\\\\\", .Platform$dynlib.ext, \"$\"), recursive = TRUE, full.names = TRUE)",
+		"stopifnot(length(built) == 1, file.copy(built, paths[2]))"
+	), job)
+	paste(shQuote(file.path(R.home("bin"), "Rscript")), "--vanilla", shQuote(job))
+}
+
+##private: can a line be written again and again?
+can_spin = function() getOption("YARF.spinner", isatty(stderr()) || (interactive() && .Platform$GUI == "RStudio"))
+
+##private: compiles custom functions, a named list of code, to a pointer to all of them, or NULL if there are none. The engine keeps what it has compiled, in memory and
+#in a file, under a hash of the code: see src/yarf_toolchain.h.
 compile_custom_functions = function(scripts, shared_scripts = NULL){
 	scripts = Filter(Negate(is.null), scripts)
 	if (length(scripts) == 0){
-		return(list())
+		return(NULL)
 	}
-	code = custom_functions_source(scripts, shared_scripts)
-	compiled = get("COMPILED_FUNCTIONS", YARF_globals)
-	pointers = compiled[[code]]
-	if (is.null(pointers)){
-		env = new.env()
-		tryCatch(
-			sourceCpp(code = code, env = env),
-			error = function(e){
-				args = vapply(names(scripts), function(hook) custom_function_specs()[[hook]]$arg, character(1))
-				stop("The custom function(s) of ", paste(args, collapse = ", "), " could not be compiled: ", conditionMessage(e),
-					"\nThe messages of the compiler are above. If there is no compiler, see ?YARF_custom_functions.", call. = FALSE)
-			}
-		)
-		pointers = env$yarf_custom_function_pointers()
-		compiled[[code]] = pointers
-		assign("COMPILED_FUNCTIONS", compiled, YARF_globals)
-	}
-	pointers
+	tryCatch(
+		cpp_compile_custom_functions(names(scripts), as.character(scripts), if (is.null(shared_scripts)) "" else shared_scripts,
+			compiler = custom_functions_compiler(), depends = custom_functions_depends(), header_dir = system.file("include", package = "YARF"),
+			cache_dir = path.expand(getOption("YARF.cache.dir", tools::R_user_dir("YARF", "cache"))), temp_dir = tempdir(),
+			show = function(text) message(text, appendLF = FALSE), animate = can_spin()),
+		error = function(e){
+			hint = if (grepl("could not be compiled", conditionMessage(e), fixed = TRUE)) ".\nIf there is no compiler, see ?YARF_custom_functions."
+			stop(conditionMessage(e), hint, call. = FALSE)
+		}
+	)
 }
 
 ##private: sets (or with NULL, removes) custom functions of a model that exists. `scripts` is named as custom_function_specs.
@@ -263,9 +307,9 @@ set_custom_functions = function(yarf_mod, scripts){
 	forest = yarf_mod$forest
 	pointer = forest_pointer(yarf_mod)
 	scripts = read_custom_functions(scripts)
-	pointers = compile_custom_functions(scripts, yarf_mod$shared_scripts)
+	compiled = compile_custom_functions(scripts, yarf_mod$shared_scripts)
+	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compiled)
 	for (hook in names(scripts)){
-		cpp_forest_set_hooks(pointer, stats::setNames(list(pointers[[hook]]), hook))
 		forest$scripts[hook] = list(scripts[[hook]])
 	}
 	invisible(yarf_mod)
@@ -292,7 +336,8 @@ new_forest_pointer = function(yarf_mod){
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
 		weights = as.numeric(yarf_mod$weights)
 	)
-	cpp_forest_set_hooks(pointer, compile_custom_functions(yarf_mod$forest$scripts, yarf_mod$shared_scripts))
+	scripts = Filter(Negate(is.null), yarf_mod$forest$scripts)
+	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compile_custom_functions(scripts, yarf_mod$shared_scripts))
 	pointer
 }
 

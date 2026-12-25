@@ -12,8 +12,10 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # shellcheck disable=SC2086
+"${CC:-gcc}" -std=c11 -O1 ${CXXFLAGS:-} -D_GNU_SOURCE -c "$root/YARF/src/quickjs.c" -o "$work/quickjs.o" -pthread
+# shellcheck disable=SC2086
 "${CXX:-g++}" -std=c++17 -O1 -g -Wall -Wextra ${CXXFLAGS:-} -I"$root/YARF/inst/include" -I"$root/YARF/src" -isystem "$eigen" \
-  "$root/cpp_tests/engine_test.cpp" "$root"/YARF/src/yarf_*.cpp -o "$work/engine_test" -pthread
+  "$root/cpp_tests/engine_test.cpp" "$root"/YARF/src/yarf_*.cpp "$work/quickjs.o" -o "$work/engine_test" -pthread -ldl
 # ThreadSanitizer cannot start with the address randomization of new kernels
 if [[ "${CXXFLAGS:-}" == *thread* ]] && command -v setarch > /dev/null; then
   setarch -R "$work/engine_test"

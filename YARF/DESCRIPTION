@@ -19,6 +19,7 @@ X-schema.org-keywords: random-forest, decision-trees, ensemble-learning,
     custom-split-rules, asynchronous-computing, parallel-computing, Rcpp,
     r-package
 License: GPL-3
+Copyright: see the file inst/COPYRIGHTS for QuickJS-ng, which is included
 URL: https://github.com/kapelner/YARF, https://kapelner.github.io/YARF/
 BugReports: https://github.com/kapelner/YARF/issues
 Depends:

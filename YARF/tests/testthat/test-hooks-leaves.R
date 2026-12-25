@@ -166,7 +166,7 @@ test_that("the out-of-bag cost of several numbers", {
 	expect_output(quiet(summary(quiet(suppressMessages(YARF_update_with_oob_validation_results(mod))))), NA)
 	cost = "double oobCost(const VectorXd& y_hat, int row, const TrainingData& data) {
 		return std::abs(y_hat[0] - data.y[row]) + std::abs(y_hat[1] - data.Xother(row, 0)); }"
-	expect_silent(mod <- fit(X_reg, y_reg, Xother = data.frame(second = second), node_assign_script = two, oob_cost_calculation_script = cost))
+	expect_no_message(mod <- fit(X_reg, y_reg, Xother = data.frame(second = second), node_assign_script = two, oob_cost_calculation_script = cost), message = "out-of-bag cost")
 	known = !is.na(mod$y_oob[, 1])
 	expected = abs(mod$y_oob[, 1] - y_reg) + abs(mod$y_oob[, 2] - second)
 	expect_equal(mod$y_oob_costs[known], expected[known])

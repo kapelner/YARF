@@ -80,7 +80,7 @@ double random_mode(const std::vector<double>& values, Random& rng);
 
 // calls a custom function and throws what went wrong there
 template <class... Params, class... Args>
-void call_hook(const char* name, void (*hook)(Params...), Args&&... args) {
+void call_hook(const char* name, const Hook<Params...>& hook, Args&&... args) {
   std::string error;
   hook(std::forward<Args>(args)..., error);
   if (!error.empty()) {

@@ -1,6 +1,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_custom_functions.h"
+#include "yarf_javascript.h"
 
 #include <cctype>
 
@@ -91,6 +92,22 @@ const CustomFunctionSpec& custom_function_spec(const std::string& hook) {
   throw std::invalid_argument("there is no custom function called " + hook);
 }
 
+void copy_hook(Hooks& to, const Hooks& from, const std::string& hook) {
+#define YARF_COPY(name)   \
+  if (hook == #name) {    \
+    to.name = from.name;  \
+    return;               \
+  }
+  YARF_COPY(prepare_tree) YARF_COPY(mtry) YARF_COPY(split_vals) YARF_COPY(make_node_to_leaf)
+  YARF_COPY(cost_single_node) YARF_COPY(cost_both_children) YARF_COPY(node_assign) YARF_COPY(leaf_predict)
+  YARF_COPY(after_node_birth) YARF_COPY(missing_direction) YARF_COPY(split_candidates) YARF_COPY(split_direction)
+  YARF_COPY(choose_split) YARF_COPY(split_priority) YARF_COPY(converged) YARF_COPY(aggregation) YARF_COPY(oob_cost)
+  YARF_COPY(prune_if) YARF_COPY(prox_single_node) YARF_COPY(print_at_split_node) YARF_COPY(print_at_leaf)
+  YARF_COPY(predict_if)
+#undef YARF_COPY
+  throw std::invalid_argument("there is no custom function called " + hook);
+}
+
 namespace {
 
 bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
@@ -171,8 +188,14 @@ std::string take_out(const std::string& code, std::vector<std::string>& outside)
 }  // namespace
 
 void check_script(const std::string& code, const std::string& argument, const char* function) {
+  if (is_javascript_code(code)) {  // set_javascript_hook() sees whether it is a function
+    if (function != nullptr && code.find(function) == std::string::npos) {
+      throw std::invalid_argument("'" + argument + "' must contain the JavaScript function " + function + "()");
+    }
+    return;
+  }
   if (is_javascript(code)) {
-    throw std::invalid_argument("'" + argument + "' looks like JavaScript. Since YARF 2.0 custom functions are written in C++");
+    throw std::invalid_argument("'" + argument + "' looks like JavaScript. Give it as js(\"...\"), or write it in C++");
   }
   if (function != nullptr && !has_function(code, function)) {
     throw std::invalid_argument("'" + argument + "' must contain the C++ function " + function + "()");

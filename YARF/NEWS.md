@@ -69,6 +69,10 @@ constant nodes below. Only then were the random numbers and the regression split
 * Faster on one core: about 40 times for 500 trees on the Boston housing data, and 150 times for 20 trees with n = 5,000 and p = 10.
 * Compiling the package takes about a third less compiler time: the sources are merged into two files (`YARF_UNITY=0` turns this off).
 * Compilers show no warnings about Eigen any more, neither for the package nor for custom functions.
+* Compiled custom functions are always kept in a file, under a hash of their code, so later sessions do not compile the same code again. A message says
+  what is compiled and how long it took. `options(YARF.cache.dir = )` sets the directory. See `?YARF_custom_functions`.
+* Custom functions can be written in JavaScript again, as `js("function assignYhatToNode(node) { ... }")`: without a compiler, but slower than C++. It is run
+  by the QuickJS-ng engine, which is a part of the package. See `?js`.
 
 ## Bug fixes
 

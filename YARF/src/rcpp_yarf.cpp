@@ -1,6 +1,8 @@
 // The interface to R of the forest. Only the files rcpp_*.cpp use R.
 #include "yarf_forest.h"
 
+#include "yarf_custom_functions.h"
+
 #include "rcpp_convert.h"
 #include "yarf_data.h"
 #include "yarf_oob.h"
@@ -98,50 +100,14 @@ Rcpp::List cpp_defaults(int p, bool is_a_regression) {
                             Rcpp::_["num_trees"] = yarf::DEFAULT_NUM_TREES, Rcpp::_["max_trees"] = yarf::MAX_TREES);
 }
 
-// Replaces the custom functions that are named in `pointers`; NULL removes one
+// Replaces the custom functions with these names by those of cpp_compile_custom_functions(); NULL removes them
 // [[Rcpp::export(rng = false)]]
-void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers) {
-  ForestModel& model = get(forest);
-  if (pointers.size() == 0) {
-    return;
-  }
-  const std::vector<std::string> names = Rcpp::as<std::vector<std::string>>(pointers.names());
-  model.set_hooks([&](yarf::Hooks& hooks) {
-    for (std::size_t i = 0; i < names.size(); i++) {
-      SEXP pointer = pointers[i];
-      DL_FUNC f = Rf_isNull(pointer) ? nullptr : R_ExternalPtrAddrFn(pointer);
-      if (!Rf_isNull(pointer) && f == nullptr) {
-        Rcpp::stop("the custom function of %s is not in memory", names[i]);
-      }
-#define YARF_SET_HOOK(name) \
-  if (names[i] == #name) {  \
-    hooks.name = reinterpret_cast<decltype(hooks.name)>(f); \
-    continue;               \
-  }
-      YARF_SET_HOOK(prepare_tree)
-      YARF_SET_HOOK(mtry)
-      YARF_SET_HOOK(split_vals)
-      YARF_SET_HOOK(make_node_to_leaf)
-      YARF_SET_HOOK(cost_single_node)
-      YARF_SET_HOOK(cost_both_children)
-      YARF_SET_HOOK(node_assign)
-      YARF_SET_HOOK(leaf_predict)
-      YARF_SET_HOOK(after_node_birth)
-      YARF_SET_HOOK(missing_direction)
-      YARF_SET_HOOK(split_candidates)
-      YARF_SET_HOOK(split_direction)
-      YARF_SET_HOOK(choose_split)
-      YARF_SET_HOOK(split_priority)
-      YARF_SET_HOOK(converged)
-      YARF_SET_HOOK(aggregation)
-      YARF_SET_HOOK(oob_cost)
-      YARF_SET_HOOK(prune_if)
-      YARF_SET_HOOK(prox_single_node)
-      YARF_SET_HOOK(print_at_split_node)
-      YARF_SET_HOOK(print_at_leaf)
-      YARF_SET_HOOK(predict_if)
-#undef YARF_SET_HOOK
-      Rcpp::stop("there is no custom function called %s", names[i]);
+void cpp_forest_set_hooks(SEXP forest, std::vector<std::string> names, SEXP compiled) {
+  yarf::Hooks none;
+  const yarf::Hooks& from = Rf_isNull(compiled) ? none : *Rcpp::XPtr<yarf::Hooks>(compiled).checked_get();
+  get(forest).set_hooks([&](yarf::Hooks& hooks) {
+    for (const std::string& name : names) {
+      yarf::copy_hook(hooks, from, name);
     }
   });
 }

@@ -7,7 +7,7 @@
 Many steps of the forest algorithm can be replaced by your own C++ functions: which variables and split values are tried,
 the cost of a node, its prediction, the aggregation of the trees and more. You give the code of the function and YARF
 compiles it with \code{\link[Rcpp]{sourceCpp}}, so that it runs at the speed of the built-in steps, on all cores. This
-needs a C++ compiler: Rtools on Windows, the Xcode command line tools on macOS, \code{r-base-dev} or similar on Linux.
+needs a C++ compiler (or JavaScript, see below): Rtools on Windows, the Xcode command line tools on macOS, \code{r-base-dev} or similar on Linux.
 }
 \section{Code or a file}{
 
@@ -148,11 +148,27 @@ The functions run on several threads at the same time. They must not call R, so 
 \code{R::runif()}, and must not change global variables. To report a problem, \code{throw std::runtime_error("message")}: the model
 stops with that message. An index that is out of bounds can crash R, as always in C++.
 
-The first use of a function takes some seconds to compile; after that it is remembered for the R session. To remember compiled
-functions between sessions, set \code{options(rcpp.cache.dir = "a/directory")}.
+The first use of a function takes some seconds to compile, with a message. The compiled function is kept under a hash of its code, so the same code is
+not compiled again, in this session or a later one, until YARF, R or the settings of the compiler change. A file that the code includes is not part of the hash:
+change the code too, say a comment, if that file changes. The directory is \code{tools::R_user_dir("YARF", "cache")}, or \code{options(YARF.cache.dir = "a/directory")}.
+Functions that were not used for half a year are deleted from it, and you can delete all of it at any time.
+}
 
-Up to version 1.2 these functions were written in JavaScript. Most need only new types: \code{var ys = node.node_ys()} becomes
-\code{VectorXd ys = node.node_ys()} and \code{ys.length} becomes \code{ys.size()}.
+\section{JavaScript}{
+
+With \code{\link{js}}, a function can be written in JavaScript instead: \code{node_assign_script = js("function assignYhatToNode(node) { return node.y_mean(); }")}. It needs no
+compiler, but is slower: most of all for costs of nodes, which are needed for every candidate split. A model can have functions in both languages; \code{shared_scripts} is
+only for those in its own. All functions, arguments and members above have the same names, with these differences:
+\itemize{
+  \item Vectors are arrays (\code{Float64Array} or \code{Int32Array}) with a \code{length}, and matrices are arrays of rows: \code{node.node_Xs()[i][j]}. They are copies. A missing number is \code{NaN}.
+  \item \code{data.X}, \code{data.y} and \code{data.Xother} copy everything. For one number use \code{data.X_at(i, j)}, \code{data.y_at(i)} and \code{data.Xother_at(i, j)}.
+  \item \code{candidates.get(k)} instead of \code{candidates[k]}, and \code{node.get_other_info("name")} and \code{node.set_other_info("name", values)} instead of \code{node.other_info["name"]}.
+  \item \code{trySplits()} returns an array of objects such as \code{\{features: [0, 1], values: [0.5]\}}.
+  \item \code{aggregateYhatsIntoOneYhat()} gets the query if it has three parameters, and \code{oobCost()} the row and the data if it has three. With two, \code{y_hat} of \code{oobCost()} is a number unless
+    predictions have several.
+  \item \code{Math.random()} is \code{node.rng().rand()}. Both work only while the tree is built, and only then can \code{node.y_pred} and the tree be changed.
+  \item Nodes, trees etc. can be used only during the call that they were given to. Do not keep numbers in global variables: every thread has its own.
+}
 }
 
 \examples{

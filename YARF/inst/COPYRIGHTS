@@ -1,0 +1,7 @@
+YARF is under the GPL-3. It includes this work of others:
+
+src/quickjs.c, src/quickjs.h
+  QuickJS-ng 0.19.0, https://github.com/quickjs-ng/quickjs: the files quickjs-amalgam.c and quickjs.h of its release, not changed.
+  Under the MIT License. Copyright (c) 2017-2026 Fabrice Bellard, Charlie Gordon, Ben Noordhuis, Saul Ibarra Corretge and others.
+  Its tables of characters are made from the data of Unicode, Copyright 1991-2026 Unicode, Inc., under the Unicode License.
+  The full texts of the licenses are in src/quickjs.c.

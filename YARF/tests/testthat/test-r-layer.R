@@ -8,6 +8,7 @@ test_that("results around the trees are those of commit 2ae9c1f, when they were 
 	#the source now names the version of YARF.h, and includes Rcpp.h only after the hooks
 	comparable = function(source){
 		lines = strsplit(source, "\n", fixed = TRUE)[[1]]
+		lines = lines[cumsum(grepl("^// \\[\\[Rcpp::export", lines)) == 0 & !grepl("^// \\[\\[Rcpp::", lines)] #R wrote these then; now the engine makes the pointers
 		lines = lines[!grepl("^// YARF.h ", lines) & lines != "#include <Rcpp.h>" & !grepl("^using yarf::Candidate;", lines)]
 		#custom functions that were added since then: their code, their adapter and their pointer. All else must be the same text.
 		for (hook in setdiff(names(YARF:::custom_function_specs()), hooks_then)){

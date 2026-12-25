@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -481,32 +482,57 @@ struct Query {
 // Failures come back as text in `error`: no exception may cross from one shared library into a thread of another. No
 // Eigen object crosses either, because its memory layout depends on compiler flags such as -march=native.
 
+// A custom function that the engine calls: a function and a context, a pointer that it gets back as its first argument. With it, one function
+// can stand for many: for each script of an interpreter, or each closure of another language. The context must stay valid as long as a forest
+// has the hook, and is used by several threads at once. What goes wrong is written to `error`; no exception may leave the function.
+template <class... Args>
+struct Hook {
+  typedef void (*Function)(void* context, Args..., std::string& error);
+  typedef void (*Plain)(Args..., std::string& error);
+  Function function = nullptr;
+  void* context = nullptr;
+
+  Hook() = default;
+  Hook(std::nullptr_t) {}
+  Hook(Function f, void* c) : function(f), context(c) {}
+  // a function without a context
+  Hook(Plain f) : function(f == nullptr ? nullptr : &call_plain), context(reinterpret_cast<void*>(f)) {}
+
+  void operator()(Args... args, std::string& error) const { function(context, static_cast<Args>(args)..., error); }
+  friend bool operator==(const Hook& hook, std::nullptr_t) { return hook.function == nullptr; }
+  friend bool operator!=(const Hook& hook, std::nullptr_t) { return hook.function != nullptr; }
+
+ private:
+  static void call_plain(void* context, Args... args, std::string& error) {
+    reinterpret_cast<Plain>(context)(static_cast<Args>(args)..., error);
+  }
+};
+
 struct Hooks {
-  void (*prepare_tree)(Tree&, Forest&, std::string& error) = nullptr;
-  void (*mtry)(Node&, std::vector<int>& result, std::string& error) = nullptr;
-  void (*split_vals)(Node&, int j, std::vector<double>& result, std::string& error) = nullptr;
-  void (*make_node_to_leaf)(Node&, bool& result, std::string& error) = nullptr;
-  void (*cost_single_node)(Node&, double& result, std::string& error) = nullptr;
-  void (*cost_both_children)(Node&, Node&, double& result, std::string& error) = nullptr;
-  void (*node_assign)(Node&, std::vector<double>& result, std::string& error) = nullptr;
-  void (*leaf_predict)(const Node&, const double* x, int p, std::vector<double>& result, std::string& error) = nullptr;
-  void (*after_node_birth)(Node&, std::string& error) = nullptr;
-  void (*missing_direction)(Node&, int j, double split_value, int& result, std::string& error) = nullptr;
-  void (*split_candidates)(Node&, std::vector<CustomSplit>& result, std::string& error) = nullptr;
+  Hook<Tree&, Forest&> prepare_tree;
+  Hook<Node&, std::vector<int>&> mtry;
+  Hook<Node&, int, std::vector<double>&> split_vals;
+  Hook<Node&, bool&> make_node_to_leaf;
+  Hook<Node&, double&> cost_single_node;
+  Hook<Node&, Node&, double&> cost_both_children;
+  Hook<Node&, std::vector<double>&> node_assign;
+  Hook<const Node&, const double*, int, std::vector<double>&> leaf_predict;
+  Hook<Node&> after_node_birth;
+  Hook<Node&, int, double, int&> missing_direction;
+  Hook<Node&, std::vector<CustomSplit>&> split_candidates;
   // rows: num_rows times p numbers, one row after the other; right: for each row, does it go right?
-  void (*split_direction)(const double* rows, int p, int num_rows, const CustomSplit&, char* right, std::string& error) = nullptr;
-  void (*choose_split)(Node&, const Candidates&, int& result, std::string& error) = nullptr;
-  void (*split_priority)(Node&, const Candidate&, double& result, std::string& error) = nullptr;
-  void (*converged)(const double* costs, int num, Forest&, bool& result, std::string& error) = nullptr;
+  Hook<const double*, int, int, const CustomSplit&, char*> split_direction;
+  Hook<Node&, const Candidates&, int&> choose_split;
+  Hook<Node&, const Candidate&, double&> split_priority;
+  Hook<const double*, int, Forest&, bool&> converged;
   // y_hats: num_used x num_outputs, column-major; trees and leaves: num_used
-  void (*aggregation)(const double* y_hats, int num_used, int num_outputs, const double* x, int p, int row, const int* trees,
-                      const Node* const* leaves, Forest&, std::vector<double>& result, std::string& error) = nullptr;
-  void (*oob_cost)(const double* y_hat, int num_outputs, double y, int row, const TrainingData&, double& result, std::string& error) = nullptr;
-  void (*prune_if)(Node&, bool& result, std::string& error) = nullptr;
-  void (*prox_single_node)(Node&, double& result, std::string& error) = nullptr;
-  void (*print_at_split_node)(Node&, std::string& result, std::string& error) = nullptr;
-  void (*print_at_leaf)(Node&, std::string& result, std::string& error) = nullptr;
-  void (*predict_if)(Node&, bool& result, std::string& error) = nullptr;
+  Hook<const double*, int, int, const double*, int, int, const int*, const Node* const*, Forest&, std::vector<double>&> aggregation;
+  Hook<const double*, int, double, int, const TrainingData&, double&> oob_cost;
+  Hook<Node&, bool&> prune_if;
+  Hook<Node&, double&> prox_single_node;
+  Hook<Node&, std::string&> print_at_split_node;
+  Hook<Node&, std::string&> print_at_leaf;
+  Hook<Node&, bool&> predict_if;
 };
 
 // for the static_assert of an adapter whose user function has none of the signatures that it may have

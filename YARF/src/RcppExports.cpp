@@ -45,6 +45,47 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_custom_functions_key
+std::string cpp_custom_functions_key(std::vector<std::string> hooks, std::vector<std::string> codes, std::string shared_scripts, std::vector<std::string> depends, std::string header_dir);
+RcppExport SEXP _YARF_cpp_custom_functions_key(SEXP hooksSEXP, SEXP codesSEXP, SEXP shared_scriptsSEXP, SEXP dependsSEXP, SEXP header_dirSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type hooks(hooksSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type codes(codesSEXP);
+    Rcpp::traits::input_parameter< std::string >::type shared_scripts(shared_scriptsSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type depends(dependsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type header_dir(header_dirSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_custom_functions_key(hooks, codes, shared_scripts, depends, header_dir));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_compile_custom_functions
+SEXP cpp_compile_custom_functions(std::vector<std::string> hooks, std::vector<std::string> codes, std::string shared_scripts, std::string compiler, std::vector<std::string> depends, std::string header_dir, std::string cache_dir, std::string temp_dir, Rcpp::Function show, bool animate);
+RcppExport SEXP _YARF_cpp_compile_custom_functions(SEXP hooksSEXP, SEXP codesSEXP, SEXP shared_scriptsSEXP, SEXP compilerSEXP, SEXP dependsSEXP, SEXP header_dirSEXP, SEXP cache_dirSEXP, SEXP temp_dirSEXP, SEXP showSEXP, SEXP animateSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type hooks(hooksSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type codes(codesSEXP);
+    Rcpp::traits::input_parameter< std::string >::type shared_scripts(shared_scriptsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type compiler(compilerSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type depends(dependsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type header_dir(header_dirSEXP);
+    Rcpp::traits::input_parameter< std::string >::type cache_dir(cache_dirSEXP);
+    Rcpp::traits::input_parameter< std::string >::type temp_dir(temp_dirSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type show(showSEXP);
+    Rcpp::traits::input_parameter< bool >::type animate(animateSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_compile_custom_functions(hooks, codes, shared_scripts, compiler, depends, header_dir, cache_dir, temp_dir, show, animate));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_forget_custom_functions
+void cpp_forget_custom_functions();
+RcppExport SEXP _YARF_cpp_forget_custom_functions() {
+BEGIN_RCPP
+    cpp_forget_custom_functions();
+    return R_NilValue;
+END_RCPP
+}
 // cpp_model_matrix
 Rcpp::NumericMatrix cpp_model_matrix(Rcpp::List columns, int n);
 RcppExport SEXP _YARF_cpp_model_matrix(SEXP columnsSEXP, SEXP nSEXP) {
@@ -259,12 +300,13 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_set_hooks
-void cpp_forest_set_hooks(SEXP forest, Rcpp::List pointers);
-RcppExport SEXP _YARF_cpp_forest_set_hooks(SEXP forestSEXP, SEXP pointersSEXP) {
+void cpp_forest_set_hooks(SEXP forest, std::vector<std::string> names, SEXP compiled);
+RcppExport SEXP _YARF_cpp_forest_set_hooks(SEXP forestSEXP, SEXP namesSEXP, SEXP compiledSEXP) {
 BEGIN_RCPP
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
-    Rcpp::traits::input_parameter< Rcpp::List >::type pointers(pointersSEXP);
-    cpp_forest_set_hooks(forest, pointers);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type names(namesSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type compiled(compiledSEXP);
+    cpp_forest_set_hooks(forest, names, compiled);
     return R_NilValue;
 END_RCPP
 }
@@ -556,6 +598,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_custom_function_specs", (DL_FUNC) &_YARF_cpp_custom_function_specs, 0},
     {"_YARF_cpp_check_script", (DL_FUNC) &_YARF_cpp_check_script, 3},
     {"_YARF_cpp_custom_functions_source", (DL_FUNC) &_YARF_cpp_custom_functions_source, 4},
+    {"_YARF_cpp_custom_functions_key", (DL_FUNC) &_YARF_cpp_custom_functions_key, 5},
+    {"_YARF_cpp_compile_custom_functions", (DL_FUNC) &_YARF_cpp_compile_custom_functions, 10},
+    {"_YARF_cpp_forget_custom_functions", (DL_FUNC) &_YARF_cpp_forget_custom_functions, 0},
     {"_YARF_cpp_model_matrix", (DL_FUNC) &_YARF_cpp_model_matrix, 2},
     {"_YARF_cpp_feature_columns", (DL_FUNC) &_YARF_cpp_feature_columns, 1},
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
@@ -572,7 +617,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_bootstrap", (DL_FUNC) &_YARF_cpp_bootstrap, 3},
     {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
-    {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 2},
+    {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 3},
     {"_YARF_cpp_forest_build", (DL_FUNC) &_YARF_cpp_forest_build, 3},
     {"_YARF_cpp_forest_wait", (DL_FUNC) &_YARF_cpp_forest_wait, 1},
     {"_YARF_cpp_forest_status", (DL_FUNC) &_YARF_cpp_forest_status, 1},

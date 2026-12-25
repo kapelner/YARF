@@ -35,6 +35,7 @@ reference:
   - YARFCART
   - YARFROC
   - YARF_custom_functions
+  - js
 
 - title: Predict and evaluate
   contents:

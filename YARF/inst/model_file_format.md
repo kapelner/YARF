@@ -22,7 +22,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | seeds of the trees | list of `i64`; its length is the number of trees |
 | sample of each tree | list of list of `i32` |
 | other indices of each tree; none if not used | list of list of `i32` |
-| custom functions: the hook and its C++ code | list of (text, text) |
+| custom functions: the hook and its code, in C++ or, if its first line is `// language: JavaScript`, in JavaScript | list of (text, text) |
 | shared code of the custom functions | text |
 | names of the numbers of a prediction, if there are several and they have names | list of text |
 | options that only the R package needs: name and value | list of (text, text) |

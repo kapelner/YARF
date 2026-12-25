@@ -1,0 +1,21 @@
+#ifndef YARF_JAVASCRIPT_H
+#define YARF_JAVASCRIPT_H
+
+#include "yarf_custom_functions.h"
+
+// Custom functions in JavaScript, run by QuickJS (quickjs.c). They need no compiler and can only reach what they are given here, but are
+// slower than C++. The functions, their arguments and the members of nodes, trees etc. have the names of C++.
+namespace yarf {
+
+// Code in JavaScript has this as its first line, so that models, files and other languages need nothing else to tell it from C++.
+// js("...") of the languages puts it there.
+extern const char* const JAVASCRIPT_MARK;
+bool is_javascript_code(const std::string& code);
+
+// Sets the hook of a script. shared_scripts: JavaScript that is run before it, with or without the mark. Throws if the code has an error
+// or lacks the function. The same script is set up once and stays in memory until the program ends, as compiled functions do.
+void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::string& shared_scripts);
+
+}  // namespace yarf
+
+#endif

@@ -82,7 +82,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	}
 	if (length(model$hooks) > 0 && !custom_functions){
 		stop("This model has custom functions (", paste(vapply(specs[model$hooks], `[[`, character(1), "arg"), collapse = ", "), 
-			"), whose C++ code would be compiled and run. If you trust the file, read it with custom_functions = TRUE.")
+			"), whose code would be run. If you trust the file, read it with custom_functions = TRUE.")
 	}
 	options = lapply(as.list(model$r_options), text_to_option)
 	X = columns_to_data(model$X, options$X_types)

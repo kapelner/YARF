@@ -1,6 +1,8 @@
 #one core and no messages unless a test wants something else
 use_cores = function(num_cores) assign("YARF_NUM_CORES", num_cores, envir = YARF:::YARF_globals)
 use_cores(1)
+#compiled custom functions do not go to the directory of the user
+if (is.null(getOption("YARF.cache.dir"))) options(YARF.cache.dir = file.path(tempdir(), "yarf-functions-cache"))
 quiet = function(expr){
 	utils::capture.output(result <- expr)
 	result

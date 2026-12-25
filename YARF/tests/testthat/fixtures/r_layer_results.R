@@ -90,7 +90,7 @@ r_layer_results = function(with_compiler){
 	#the source of custom functions
 	specs = YARF:::custom_function_specs
 	scripts = lapply(if (is.function(specs)) specs() else specs, function(spec) paste0("#include <cmath>\nint helper(){\n\treturn 1;\n}\nauto ", spec$fun, "(){ return helper(); }"))
-	result$source_all = YARF:::custom_functions_source(scripts, "#include <map>\ndouble shared(){ return 2; }")
-	result$source_one = YARF:::custom_functions_source(scripts["oob_cost"], NULL)
+	result$source_all = YARF:::cpp_custom_functions_source(names(scripts), as.character(scripts), "#include <map>\ndouble shared(){ return 2; }", "")
+	result$source_one = YARF:::cpp_custom_functions_source("oob_cost", scripts[["oob_cost"]], "", "")
 	result
 }
