@@ -7,13 +7,25 @@
 
 #include "quickjs.h"
 
+// what QuickJS calls instead of abort(): see yarf_quickjs.c
+extern "C" [[noreturn]] void yarf_quickjs_abort();
+
 namespace yarf {
 
 const char* const JAVASCRIPT_MARK = "// language: JavaScript";
 
 bool is_javascript_code(const std::string& code) { return code.compare(0, std::string(JAVASCRIPT_MARK).size(), JAVASCRIPT_MARK) == 0; }
 
+bool javascript_can_fail_inside = false;
+
 namespace {
+
+// QuickJS has found an error in itself and cannot go on. Not a std::exception, so that nothing on the way takes it for an error of the script
+// and gives it back to QuickJS. After it, the interpreter of the thread must not be touched any more: it is left as it is, and the thread gets
+// a new one.
+struct Broken {};
+thread_local bool is_broken = false;
+const char* const BROKEN_MESSAGE = "the JavaScript engine has found an error in itself; please report this with your script";
 
 // What a hook gets as its context
 struct Script {
@@ -74,20 +86,53 @@ struct Instance {
 
   Instance();
   ~Instance() {
-    for (auto& script : loaded) {
-      JS_FreeValue(script.second.ctx, script.second.function);
-      JS_FreeContext(script.second.ctx);
+    try {
+      for (auto& script : loaded) {
+        JS_FreeValue(script.second.ctx, script.second.function);
+        JS_FreeContext(script.second.ctx);
+      }
+      JS_FreeRuntime(runtime);
+    } catch (const Broken&) {  // the thread ends: the rest of its memory is lost
     }
-    JS_FreeRuntime(runtime);
   }
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;
   const Loaded& load(const Script& script);
 };
 
-Instance& instance() {
-  thread_local Instance of_thread;
+std::unique_ptr<Instance>& instance_pointer() {
+  thread_local std::unique_ptr<Instance> of_thread;
   return of_thread;
+}
+Instance& instance() {
+  std::unique_ptr<Instance>& of_thread = instance_pointer();
+  if (of_thread == nullptr) {
+    of_thread.reset(new Instance());
+  }
+  return *of_thread;
+}
+
+// Leaves the interpreter of the thread if it is broken. Its memory is lost: freeing it would need the interpreter.
+bool leave_if_broken() {
+  if (!is_broken) {
+    return false;
+  }
+  static std::mutex mutex;
+  static std::vector<Instance*>& left = *new std::vector<Instance*>();  // so that tools that look for leaks know them
+  std::lock_guard<std::mutex> lock(mutex);
+  left.push_back(instance_pointer().release());
+  is_broken = false;
+  return true;
+}
+
+// also on the way out of a broken interpreter, and in destructors
+void release(JSContext* ctx, JSValue value) noexcept {
+  if (!is_broken) {
+    try {
+      JS_FreeValue(ctx, value);
+    } catch (const Broken&) {  // is_broken says it
+    }
+  }
 }
 
 Instance& instance_of(JSContext* ctx) { return *static_cast<Instance*>(JS_GetRuntimeOpaque(JS_GetRuntime(ctx))); }
@@ -100,7 +145,7 @@ class Value {
       throw Thrown();
     }
   }
-  ~Value() { JS_FreeValue(ctx_, value_); }
+  ~Value() { release(ctx_, value_); }
   Value(const Value&) = delete;
   Value& operator=(const Value&) = delete;
   JSValueConst get() const { return value_; }
@@ -528,6 +573,8 @@ JSValue random_number(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   return JS_NewFloat64(ctx, rng->rand());
 }
 
+JSValue fail_inside(JSContext*, JSValueConst, int, JSValueConst*) { yarf_quickjs_abort(); }
+
 // the functions that C++ has too
 JSValue general_function(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int which) {
   try {
@@ -583,6 +630,9 @@ const Instance::Loaded& Instance::load(const Script& script) {
     for (int i = 0; i < 3; i++) {
       JS_SetPropertyStr(ctx, global.get(), names[i], JS_NewCFunctionMagic(ctx, &general_function, names[i], 0, JS_CFUNC_generic_magic, i));
     }
+    if (javascript_can_fail_inside) {
+      JS_SetPropertyStr(ctx, global.get(), "fail_inside", JS_NewCFunction(ctx, &fail_inside, "fail_inside", 0));
+    }
     const auto run = [&](const std::string& code, const std::string& name) {
       JSEvalOptions options = {};
       options.version = JS_EVAL_OPTIONS_VERSION;
@@ -606,6 +656,8 @@ const Instance::Loaded& Instance::load(const Script& script) {
     JS_FreeValue(ctx, function);
     JS_FreeContext(ctx);
     throw std::invalid_argument(message);
+  } catch (const Broken&) {
+    throw;
   } catch (...) {
     JS_FreeValue(ctx, function);
     JS_FreeContext(ctx);
@@ -655,10 +707,14 @@ void run_script(void* context, Random* rng, std::string& error, Body body) noexc
     } catch (const Thrown&) {
       error = message_of(caller.script.ctx);
     }
+  } catch (const Broken&) {  // see below
   } catch (const std::exception& e) {
     error = e.what();
   } catch (...) {
     error = "unknown exception";
+  }
+  if (leave_if_broken()) {
+    error = BROKEN_MESSAGE;
   }
 }
 
@@ -809,10 +865,18 @@ void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::st
     }
     context = known.get();
   }
+  std::string error;
   try {
     instance().load(*context);
+  } catch (const Broken&) {  // see below
   } catch (const std::exception& e) {
-    throw std::invalid_argument("the JavaScript of " + std::string(spec.argument) + " cannot be used: " + e.what());
+    error = e.what();
+  }
+  if (leave_if_broken()) {
+    error = BROKEN_MESSAGE;
+  }
+  if (!error.empty()) {
+    throw std::invalid_argument("the JavaScript of " + std::string(spec.argument) + " cannot be used: " + error);
   }
   Hooks all;
   all.prepare_tree = {&js_prepare_tree, context};
@@ -841,3 +905,8 @@ void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::st
 }
 
 }  // namespace yarf
+
+extern "C" void yarf_quickjs_abort() {
+  yarf::is_broken = true;
+  throw yarf::Broken();
+}

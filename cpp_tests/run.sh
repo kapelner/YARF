@@ -12,7 +12,7 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 # shellcheck disable=SC2086
-"${CC:-gcc}" -std=c11 -O1 ${CXXFLAGS:-} -D_GNU_SOURCE -c "$root/bindings/engine/src/quickjs.c" -o "$work/quickjs.o" -pthread
+"${CC:-gcc}" -std=c11 -O1 ${CXXFLAGS:-} -fexceptions -D_GNU_SOURCE -c "$root/bindings/engine/src/yarf_quickjs.c" -o "$work/quickjs.o" -pthread
 # shellcheck disable=SC2086
 "${CXX:-g++}" -std=c++17 -O1 -g -Wall -Wextra ${CXXFLAGS:-} -I"$root/bindings/engine/include" -I"$root/bindings/engine/src" -isystem "$eigen" \
   "$root/cpp_tests/engine_test.cpp" "$root"/bindings/engine/src/yarf_*.cpp "$work/quickjs.o" -o "$work/engine_test" -pthread -ldl

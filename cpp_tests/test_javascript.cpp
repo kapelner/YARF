@@ -264,6 +264,33 @@ TEST_CASE("JavaScript: errors") {
   }
 }
 
+TEST_CASE("JavaScript: an error of QuickJS itself is an error of the hook, and the next script works") {
+  javascript_can_fail_inside = true;
+  const std::string message = "found an error in itself";
+  // through functions of C++ and of QuickJS that are being run, on the threads of a forest
+  const Change fails = add("node_assign", "function assignYhatToNode(node) { return node.depth > 1 ? [1, 2].map(() => fail_inside()) : 1; }");
+  for (int threads : {1, 4}) {
+    CHECK_THROWS_WITH(build({fails}, threads), ContainsSubstring(message));
+  }
+  // on this thread, when called and when loaded
+  Node node;
+  Tree tree;
+  node.tree = &tree;
+  node.depth = 2;
+  for (int i = 0; i < 3; i++) {
+    std::vector<double> result;
+    std::string error;
+    js("node_assign", "function assignYhatToNode(node) { return node.depth > 1 ? [1, 2].map(() => fail_inside()) : 1; }").node_assign(node, result, error);
+    CHECK_THAT(error, ContainsSubstring(message));
+    CHECK_THROWS_WITH(js("node_assign", "fail_inside(); function assignYhatToNode(node) { return 1; }"), ContainsSubstring(message));
+    error.clear();
+    js("node_assign", "function assignYhatToNode(node) { return node.depth; }").node_assign(node, result, error);
+    CHECK(error.empty());
+    CHECK(result == std::vector<double>(1, 2));
+  }
+  javascript_can_fail_inside = false;
+}
+
 TEST_CASE("JavaScript and C++ together, and shared code") {
   const std::string mark = std::string(JAVASCRIPT_MARK) + "\n";
   const std::vector<CustomScript> scripts = {{"node_assign", mark + "function assignYhatToNode(node) { return shared(); }"},
