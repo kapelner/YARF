@@ -1,5 +1,7 @@
 #include "yarf_forest.h"
 
+#include <iterator>
+
 namespace yarf {
 
 double sum_sq_err(const std::vector<double>& ys) {
@@ -248,7 +250,7 @@ class TreeBuilder {
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
         by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
         // what a custom cost function sees of the other observations must not change when the side of missing values is drawn
-        uses_candidates_(needs_candidates() || (!by_scores_ && settings.missing_by_quantile && !tree.other_indices.empty())) {
+        uses_candidates_(needs_candidates() || (!by_scores_ && (weights_ != nullptr || (settings.missing_by_quantile && !tree.other_indices.empty())))) {
     if (default_costs_ && !regression_) {
       for (Eigen::Index i = 0; i < data_.n; i++) {
         num_classes_ = std::max(num_classes_, class_of(static_cast<int>(i)) + 1);
@@ -390,12 +392,20 @@ class TreeBuilder {
     bool missing_right;
     double left_sq, right_sq;  // classification: the sums of squared class counts
   };
+  // The same with weights
+  struct NearLowestWeighted {
+    double score;
+    double value;  // MISSING: missing or not
+    int num_left;  // of the present observations, those with weight 0 too
+    bool missing_right;
+  };
   // The features that have such splits
   struct Contender {
     int attribute;
     double lowest;
     SortedFeature sorted;
     std::vector<NearLowest> candidates;
+    std::vector<NearLowestWeighted> weighted_candidates;
   };
   std::vector<Contender> contenders_;  // more than num_contenders_, to keep the memory
   int num_contenders_ = 0;
@@ -407,6 +417,15 @@ class TreeBuilder {
   std::vector<std::int64_t> left_counts_, right_counts_;
   // for custom costs: the daughters being tried, and the best ones so far
   std::unique_ptr<Node> try_left_, try_right_, best_left_, best_right_;
+
+  // With weights, of the sorted observations that have a positive one (there is one key more behind them): their sizes and sums, or for classes the squared
+  // sums, on both sides of the split after each
+  bool any_weight_0_ = false;  // in the node
+  std::vector<std::uint64_t> weighted_keys_;
+  std::vector<int> weighted_missing_;  // positions in the node
+  std::vector<double> node_weighted_ys_;  // the weights times the centered responses
+  std::vector<double> sorted_weights_, sorted_tops_;
+  std::vector<double> left_tops_[2], right_tops_[2], weighted_left_sizes_[2], weighted_right_sizes_[2];
 
   // If all splits of a node are listed: the splits, and where their observations are
   struct Source {
@@ -548,7 +567,7 @@ class TreeBuilder {
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
-  bool needs_candidates() const { return hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || weights_ != nullptr; }
+  bool needs_candidates() const { return hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -573,7 +592,11 @@ class TreeBuilder {
     if (uses_candidates()) {
       return find_candidate(node, features, first_direction, found);
     }
+    const bool weighted = by_scores_ && weights_ != nullptr;
     if (by_scores_) {
+      if (weighted && !(node.node_cost > 0)) {
+        return false;  // no split can be better
+      }
       prepare(node);
     }
     Split best;
@@ -583,13 +606,15 @@ class TreeBuilder {
         return false;
       }
       sort_on(node, j);
-      if (by_scores_) {
+      if (weighted) {
+        score_with_weights(j, first_direction);
+      } else if (by_scores_) {
         score(j, first_direction);
       } else {
         try_with_nodes(node, j, first_direction, best);
       }
     }
-    const Contender* winner = by_scores_ ? choose(node, best) : nullptr;
+    const Contender* winner = !by_scores_ ? nullptr : weighted ? choose_with_weights(best) : choose(node, best);
     if (best.attribute < 0) {
       return false;
     }
@@ -1191,6 +1216,7 @@ class TreeBuilder {
     lowest_ = std::numeric_limits<double>::infinity();
     if (weights_ != nullptr) {
       node_weights_ = weights_of(rows);
+      any_weight_0_ = std::any_of(node_weights_.begin(), node_weights_.end(), [](double weight) { return !(weight > 0); });
     }
     if (!regression_) {
       node_classes_.resize(n);
@@ -1206,6 +1232,11 @@ class TreeBuilder {
       // the score is n (cost - 1)
       tolerance_ = 1e-13 * static_cast<double>(n);
       to_beat_ = static_cast<double>(n) * (node.node_cost - 1);
+      if (weights_ != nullptr) {  // there it is (cost - 1) times the total weight
+        const double total = total_of(node_weights_);
+        tolerance_ = (1e-12 + 1e-15 * static_cast<double>(n)) * total;
+        to_beat_ = total * (node.node_cost - 1);
+      }
       return;
     }
     node_ys_.resize(n);
@@ -1229,6 +1260,12 @@ class TreeBuilder {
     const double mean_error = size * 4e-16 * largest;
     tolerance_ = 1e-13 * size * sum_sq + total * mean_error * mean_error;
     to_beat_ = node.node_cost - sum_sq;
+    if (weights_ != nullptr) {
+      node_weighted_ys_.resize(n);
+      for (std::size_t i = 0; i < n; i++) {
+        node_weighted_ys_[i] = node_weights_[i] * node_centered_ys_[i];
+      }
+    }
   }
 
   std::unique_ptr<Node> make_daughter(Node& node) {
@@ -1417,6 +1454,291 @@ class TreeBuilder {
     const int scored = missing_right ? count : m - 1;
     return kernels_.score_classification(keys, lefts, rights, scored,
                                          1 + (missing_right ? 0 : num_missing), m + num_missing, scores_[direction].data());
+  }
+
+  // --- Scores with weights: as score() and choose(), with the splits, costs and choice of list_candidates() and choose_candidate(). Observations with
+  // weight 0 must not matter, so only the others are scored, and the split values are between them. ---
+
+  void score_with_weights(int j, bool first_direction) {
+    const std::uint64_t* keys = current_.present.data();
+    int m = current_.size();
+    const std::vector<int>* missing = &current_.missing;
+    if (any_weight_0_) {
+      const auto has_weight = [this](int position) { return node_weights_[position] > 0; };
+      weighted_keys_.clear();
+      std::copy_if(current_.present.begin(), current_.present.end(), std::back_inserter(weighted_keys_),
+                   [&](std::uint64_t key) { return has_weight(static_cast<int>(key & 0xFFFFFFFFu)); });
+      weighted_missing_.clear();
+      std::copy_if(current_.missing.begin(), current_.missing.end(), std::back_inserter(weighted_missing_), has_weight);
+      m = static_cast<int>(weighted_keys_.size());
+      weighted_keys_.push_back(~std::uint64_t(0));
+      keys = weighted_keys_.data();
+      missing = &weighted_missing_;
+    } else {
+      current_.present.push_back(~std::uint64_t(0));  // for the kernel: the next key has another rank
+      keys = current_.present.data();
+    }
+    // If all missing ones have weight 0, their side makes no difference, and the first one is taken
+    const int num_directions = missing->empty() ? 1 : 2;
+    const int count = missing->empty() ? m - 1 : m;
+    double lowest = std::numeric_limits<double>::infinity();
+    if (count > 0) {
+      sum_sorted(keys, m);
+      for (int direction = 0; direction < num_directions; direction++) {
+        const bool missing_right = direction == 0 ? first_direction : !first_direction;
+        // the last split, that on missingness, needs missing ones on the right
+        lowest = std::min(lowest, score_direction(direction, missing_right, keys, m, *missing, missing_right ? count : m - 1));
+      }
+    }
+    if (!any_weight_0_) {
+      current_.present.pop_back();
+    }
+    if (count <= 0 || !(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_) {
+      return;
+    }
+    const auto rank = [keys](int i) { return static_cast<std::uint32_t>(keys[i] >> 32); };
+    const auto value_after = [&](int i) { return (ranks_.value(j, rank(i)) + ranks_.value(j, rank(i + 1))) / 2; };
+    if (ranks_.has_touching_values(j)) {
+      lowest = correct_touching_with_weights(j, first_direction, rank, value_after, m, num_directions);
+      if (!(lowest - tolerance_ < to_beat_)) {
+        return;  // perhaps there is no split at all, and all scores are infinite
+      }
+    }
+    if (lowest < lowest_ - 2 * tolerance_) {
+      num_contenders_ = 0;
+    }
+    lowest_ = std::min(lowest_, lowest);
+    if (num_contenders_ == static_cast<int>(contenders_.size())) {
+      contenders_.emplace_back();
+    }
+    Contender& contender = contenders_[num_contenders_++];
+    contender.attribute = j;
+    contender.lowest = lowest;
+    contender.weighted_candidates.clear();
+    const double limit = lowest_ + 2 * tolerance_;
+    for (int i = 0; i + 1 < m; i++) {
+      for (int direction = 0; direction < num_directions; direction++) {
+        if (scores_[direction][i] <= limit) {
+          const double value = value_after(i);
+          contender.weighted_candidates.push_back(
+              NearLowestWeighted{scores_[direction][i], value, num_at_or_below(j, value), direction == 0 ? first_direction : !first_direction});
+        }
+      }
+    }
+    const int right = first_direction ? 0 : 1;  // the direction with the missing values on the right
+    if (num_directions == 2 && scores_[right][m - 1] <= limit) {
+      contender.weighted_candidates.push_back(NearLowestWeighted{scores_[right][m - 1], MISSING, current_.size(), true});
+    }
+    std::swap(contender.sorted, current_);
+  }
+
+  // Puts the weights and the weighted responses into the order of the feature, and for regression sums them up from both ends. So small daughters have
+  // small rounding errors, however different the weights are.
+  void sum_sorted(const std::uint64_t* keys, int m) {
+    sorted_weights_.resize(m);
+    double* weights = sorted_weights_.data();
+    for (int i = 0; i < m; i++) {
+      weights[i] = node_weights_[keys[i] & 0xFFFFFFFFu];
+    }
+    std::vector<double> &left_sizes = weighted_left_sizes_[0], &right_sizes = weighted_right_sizes_[0];
+    left_sizes.resize(m);
+    right_sizes.resize(m);
+    if (!regression_) {
+      double left = 0, right = 0;
+      for (int i = 0; i < m; i++) {
+        left_sizes[i] = left += weights[i];
+        right_sizes[m - 1 - i] = right;  // of those after it
+        right += weights[m - 1 - i];
+      }
+      return;
+    }
+    sorted_tops_.resize(m);
+    double* tops = sorted_tops_.data();
+    for (int i = 0; i < m; i++) {
+      tops[i] = node_weighted_ys_[keys[i] & 0xFFFFFFFFu];
+    }
+    left_tops_[0].resize(m);
+    right_tops_[0].resize(m);
+    double *left_tops = left_tops_[0].data(), *right_tops = right_tops_[0].data();
+    double left = 0, right = 0, left_top = 0, right_top = 0;
+    for (int i = 0, back = m - 1; i < m; i++, back--) {
+      left_sizes[i] = left += weights[i];
+      left_tops[i] = left_top += tops[i];
+      right_sizes[back] = right;
+      right_tops[back] = right_top;
+      right += weights[back];
+      right_top += tops[back];
+    }
+  }
+
+  // the scores of the splits after the observations 0, ..., count - 1 with the missing values on one side
+  double score_direction(int direction, bool missing_right, const std::uint64_t* keys, int m, const std::vector<int>& missing, int count) {
+    scores_[direction].assign(m, std::numeric_limits<double>::infinity());
+    const double *left_sizes = weighted_left_sizes_[0].data(), *right_sizes = weighted_right_sizes_[0].data();
+    if (!missing.empty()) {
+      double size = 0;
+      for (int position : missing) {
+        size += node_weights_[position];
+      }
+      std::vector<double>& with = missing_right ? weighted_right_sizes_[1] : weighted_left_sizes_[1];
+      add_to(size, missing_right ? right_sizes : left_sizes, m, with);
+      (missing_right ? right_sizes : left_sizes) = with.data();
+    }
+    if (!regression_) {
+      sum_squared_classes(missing_right, keys, m, missing);
+      return kernels_.score_weighted(keys, left_tops_[0].data(), right_tops_[0].data(), left_sizes, right_sizes, false, count, scores_[direction].data());
+    }
+    const double *left_tops = left_tops_[0].data(), *right_tops = right_tops_[0].data();
+    if (!missing.empty()) {
+      double top = 0;
+      for (int position : missing) {
+        top += node_weighted_ys_[position];
+      }
+      std::vector<double>& with = missing_right ? right_tops_[1] : left_tops_[1];
+      add_to(top, missing_right ? right_tops : left_tops, m, with);
+      (missing_right ? right_tops : left_tops) = with.data();
+    }
+    return kernels_.score_weighted(keys, left_tops, right_tops, left_sizes, right_sizes, true, count, scores_[direction].data());
+  }
+
+  static void add_to(double value, const double* from, int m, std::vector<double>& to) {
+    to.resize(m);
+    for (int i = 0; i < m; i++) {
+      to[i] = from[i] + value;
+    }
+  }
+
+  // The sums of the squared weights of the classes, from both ends for the reason above
+  void sum_squared_classes(bool missing_right, const std::uint64_t* keys, int m, const std::vector<int>& missing) {
+    left_tops_[0].resize(m);
+    right_tops_[0].resize(m);
+    double *lefts = left_tops_[0].data(), *rights = right_tops_[0].data();
+    const double* weights = sorted_weights_.data();
+    double sum_sq = 0;
+    const auto add = [&](int k, double weight) {
+      double& of_class = class_weights_[k];
+      sum_sq += weight * (2 * of_class + weight);
+      of_class += weight;
+    };
+    for (bool left : {true, false}) {
+      class_weights_.assign(num_classes_, 0);
+      sum_sq = 0;
+      if (missing_right != left) {
+        for (int position : missing) {
+          add(node_classes_[position], node_weights_[position]);
+        }
+      }
+      if (left) {
+        for (int i = 0; i < m; i++) {
+          add(node_classes_[keys[i] & 0xFFFFFFFFu], weights[i]);
+          lefts[i] = sum_sq;
+        }
+      } else {
+        for (int i = m - 1; i >= 0; i--) {
+          rights[i] = sum_sq;
+          add(node_classes_[keys[i] & 0xFFFFFFFFu], weights[i]);
+        }
+      }
+    }
+  }
+
+  // as correct_touching()
+  template <class Rank, class Value>
+  double correct_touching_with_weights(int j, bool first_direction, const Rank& rank, const Value& value_after, int m, int num_directions) {
+    const double INF = std::numeric_limits<double>::infinity();
+    double lowest = INF;
+    for (int i = 0; i + 1 < m; i++) {
+      if (rank(i) == rank(i + 1)) {
+        continue;
+      }
+      const double value = value_after(i);
+      int num_left = i + 1;
+      while (num_left < m && ranks_.value(j, rank(num_left)) <= value) {
+        num_left++;
+      }
+      for (int direction = 0; direction < num_directions; direction++) {
+        const bool missing_right = direction == 0 ? first_direction : !first_direction;
+        double& score = scores_[direction][i];
+        if (num_left == m && !(num_directions == 2 && missing_right)) {
+          score = INF;  // nothing is on the right
+        } else if (num_left != i + 1) {
+          score = scores_[direction][num_left - 1];
+        }
+        lowest = std::min(lowest, score);
+      }
+    }
+    return num_directions == 2 ? std::min(lowest, scores_[first_direction ? 0 : 1][m - 1]) : lowest;
+  }
+
+  // The costs are exactly those that default_cost() computes for the daughters: the same numbers added in the same order
+  const Contender* choose_with_weights(Split& best) {
+    const double limit = lowest_ + 2 * tolerance_;
+    const Contender* winner = nullptr;
+    for (int k = 0; k < num_contenders_; k++) {
+      const Contender& contender = contenders_[k];
+      if (contender.lowest > limit) {
+        continue;
+      }
+      const SortedFeature& sorted = contender.sorted;
+      for (const NearLowestWeighted& c : contender.weighted_candidates) {
+        if (c.score > limit) {
+          continue;
+        }
+        double left_size, right_size;
+        const double left_cost = exact_weighted_cost(sorted, 0, c.num_left, !c.missing_right, left_size);
+        const double right_cost = exact_weighted_cost(sorted, c.num_left, sorted.size(), c.missing_right, right_size);
+        const double cost = combine(left_cost, right_cost, left_size, right_size);
+        if (cost < best.cost) {
+          best.cost = cost;
+          best.attribute = contender.attribute;
+          best.on_missing = is_missing(c.value);
+          best.value = c.value;
+          best.missing_right = c.missing_right;
+          best.num_left = c.num_left;
+          best.left_cost = left_cost;
+          best.right_cost = right_cost;
+          winner = &contender;
+        }
+      }
+    }
+    return winner;
+  }
+
+  // of the sorted observations begin, ..., end - 1 and perhaps the missing ones after them
+  double exact_weighted_cost(const SortedFeature& sorted, int begin, int end, bool with_missing, double& size) {
+    const auto for_each = [&](const auto& f) {
+      for (int i = begin; i < end; i++) {
+        f(sorted.position(i));
+      }
+      if (with_missing) {
+        for (int position : sorted.missing) {
+          f(position);
+        }
+      }
+    };
+    double total = 0;
+    if (regression_) {
+      double sum = 0, sse = 0;
+      for_each([&](int position) {
+        sum += node_weights_[position] * node_ys_[position];
+        total += node_weights_[position];
+      });
+      const double mean = sum / total;
+      for_each([&](int position) { sse += node_weights_[position] * ((node_ys_[position] - mean) * (node_ys_[position] - mean)); });
+      size = total;
+      return sse;
+    }
+    class_weights_.assign(num_classes_, 0);
+    for_each([&](int position) {
+      class_weights_[node_classes_[position]] += node_weights_[position];
+      total += node_weights_[position];
+    });
+    double sum = 0;
+    for (double weight : class_weights_) {
+      sum += weight * (total - weight);
+    }
+    size = total;
+    return sum / (total * total);
   }
 
   // If the midpoint of two values is rounded to the larger one, the observations with that value go left too: the split is the

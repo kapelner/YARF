@@ -119,6 +119,18 @@ void test_kernels() {
     const double class_a = portable_kernels().score_classification(keys.data(), left.data(), right.data(), count, 1, count + 1, a.data());
     const double class_b = kernels().score_classification(keys.data(), left.data(), right.data(), count, 1, count + 1, b.data());
     CHECK(class_a == class_b || std::abs(class_a - class_b) < 1e-12);
+    for (bool squares : {true, false}) {  // the sizes are `left` and `right`
+      const auto score = [&](const Kernels& k, std::vector<double>& scores) {
+        return k.score_weighted(keys.data(), sums.data(), right.data(), left.data(), right.data(), squares, count, scores.data());
+      };
+      const double weighted_a = score(portable_kernels(), a), weighted_b = score(kernels(), b);
+      CHECK(weighted_a == weighted_b || std::abs(weighted_a - weighted_b) < 1e-12);
+      for (int i = 0; i < count; i++) {
+        const double top = squares ? sums[i] * sums[i] : sums[i], expected = -(top / left[i] + (squares ? right[i] : 1));
+        CHECK(a[i] == b[i] || std::abs(a[i] - b[i]) < 1e-12);
+        CHECK(i % 2 == 0 ? std::isinf(a[i]) : std::abs(a[i] - expected) < 1e-12 * std::abs(expected));
+      }
+    }
   }
 }
 
