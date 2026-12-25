@@ -17,12 +17,19 @@ number of progress updates defined by \code{time_delay_in_seconds}
 versus error which allows assessing the convergence more closely.
 Default is \code{50}.}
 }
+\value{
+A list (invisibly) with \code{oob_cost_by_iteration}, the errors in the plot, and \code{num_trees}, the number of trees of each.
+}
 \description{
 Prints out a messages reflecting the progress of the YARF model construction until completion.
 }
 \details{
 If \code{time_delay_in_seconds} is not NULL, running this function once will slow down your model construction since it will forever
 be calculating OOB statistics after each tree (until completion or until the user stops the function).
+
+With a custom aggregation, the error after each tree takes time, as your function is called for every observation again. So then it is only computed
+while this function runs, and the plot begins with the first tree that is completed after you call it. Call it soon after \code{\link{YARF}} with
+\code{wait = FALSE} to see (nearly) all trees. A \code{convergence_script} needs the errors of all trees, so with one the plot has all.
 }
 \author{
 Adam Kapelner

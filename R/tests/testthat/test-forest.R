@@ -353,3 +353,31 @@ test_that("a duplicate has the samples of the model, with and without a seed", {
 		if (!is.null(seed)) expect_identical(all_trees(copy), all_trees(mod))
 	}
 })
+
+test_that("with a custom aggregation the error after each tree is only computed for those who want it", {
+	skip_if_no_compiler()
+	costs = function(mod) YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
+	mean_script = "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return y_hats.mean(); }"
+	mod = until_convergence(X_reg, y_reg, num_trees = 300, tolerance = 0.02, aggregation_script = mean_script)
+	expect_length(costs(mod), 0)
+	B = status_of(mod)$num_trees_completed
+	expect_true(status_of(mod)$converged)
+	#the rule of a script sees them all
+	never = "bool hasConverged(const VectorXd& oob_costs, Forest& yarf) { return false; }"
+	scripted = until_convergence(X_reg, y_reg, num_trees = B, aggregation_script = mean_script, convergence_script = never)
+	expect_equal(costs(scripted), costs(until_convergence(X_reg, y_reg, num_trees = B, tolerance = 1e-12)))
+	expect_identical(predict(scripted, X_reg), predict(mod, X_reg))
+	#a complete model has no errors to plot, unless there were costs all along
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	expect_output(shown <- YARF_convergence(mod), "no errors to plot")
+	expect_length(shown$num_trees, 0)
+	shown = quiet(YARF_convergence(scripted))
+	expect_identical(shown$num_trees, seq_len(B))
+	expect_identical(shown$oob_cost_by_iteration, costs(scripted))
+	#several numbers need a cost, as before
+	two = "std::vector<double> aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf) { return {y_hats.col(0).mean(), 1}; }"
+	mod = fit(X_reg, y_reg, num_trees = 200, fit_until_convergence = TRUE, aggregation_script = two)
+	expect_error(YARF:::cpp_forest_wait(mod$forest$pointer), "2 numbers.*oob_cost_calculation_script")
+	expect_identical(status_of(mod)$num_trees_completed, 1L)
+})

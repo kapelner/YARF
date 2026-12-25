@@ -149,6 +149,10 @@ void cpp_forest_track_oob_costs(SEXP forest, bool on) { get(forest).track_oob_co
 // [[Rcpp::export(rng = false)]]
 std::vector<double> cpp_forest_oob_costs_by_iteration(SEXP forest) { return get(forest).oob_costs_by_iteration(); }
 
+// how many trees the last of these costs is for
+// [[Rcpp::export(rng = false)]]
+int cpp_forest_num_trees_of_last_cost(SEXP forest) { return get(forest).num_trees_of_last_cost(); }
+
 // a matrix with a column for each number of a prediction
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericMatrix cpp_forest_predict(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {

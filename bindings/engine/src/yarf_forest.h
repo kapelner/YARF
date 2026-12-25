@@ -176,7 +176,10 @@ class ForestModel {
   double completion_time_ms() const { return completion_time_ms_; }
 
   void track_oob_costs(bool on) { track_oob_costs_ = on; }
+  // The cost after each tree. With a custom aggregation it begins with the first tree that is completed after track_oob_costs(true), unless a hook decides
+  // about convergence.
   std::vector<double> oob_costs_by_iteration() const;
+  int num_trees_of_last_cost() const;  // how many trees the last of them is for
 
   int n() const { return forest_.data.n; }
   int p() const { return forest_.data.p; }
@@ -274,6 +277,7 @@ class ForestModel {
   int oob_num_outputs_ = 1;
   std::vector<std::vector<int>> oob_votes_;
   std::vector<double> oob_costs_by_iteration_;
+  int num_trees_of_last_cost_ = 0;  // 0: not known, in a forest from a file
   // for the gap. A forest that is not a plain average gets resamples of its trees. Replicate 0 is the forest itself.
   double y_variance_ = 0;                        // with the weights of the observations
   std::vector<double> oob_sum_sq_;               // for each row: the squared deviations of its predictions from their mean
@@ -296,6 +300,7 @@ class ForestModel {
   int num_outputs_of(int t, const Hooks& hooks) const;
   void tree_completed(int completed_tree);
   double current_oob_cost(const Hooks& hooks);
+  void check_that_cost_is_known(const Hooks& hooks);
   void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);
   bool needs_resamples(const Hooks& hooks) const;
   std::vector<int> replicate_weights(int t) const;  // how often tree t is in each replicate

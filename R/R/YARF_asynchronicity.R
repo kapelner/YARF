@@ -90,6 +90,10 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 #' If \code{time_delay_in_seconds} is not NULL, running this function once will slow down your model construction since it will forever
 #' be calculating OOB statistics after each tree (until completion or until the user stops the function).
 #' 
+#' With a custom aggregation, the error after each tree takes time, as your function is called for every observation again. So then it is only computed
+#' while this function runs, and the plot begins with the first tree that is completed after you call it. Call it soon after \code{\link{YARF}} with
+#' \code{wait = FALSE} to see (nearly) all trees. A \code{convergence_script} needs the errors of all trees, so with one the plot has all.
+#' 
 #' @param yarf_mod 							The yarf model object
 #' @param time_delay_in_seconds				Frequency of messages in seconds. Default is \code{5} seconds. Minimum is 0.1. 
 #' 											\code{NULL} indicates it is shown once and then it completes.
@@ -97,6 +101,7 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 #' 											number of progress updates defined by \code{time_delay_in_seconds} 
 #' 											versus error which allows assessing the convergence more closely.
 #' 											Default is \code{50}. 								
+#' @return 									A list (invisibly) with \code{oob_cost_by_iteration}, the errors in the plot, and \code{num_trees}, the number of trees of each.
 #' 
 #' @author Adam Kapelner
 #' @export
@@ -120,26 +125,31 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		#first get the iteration data
 		oob_costs_by_iteration = cpp_forest_oob_costs_by_iteration(pointer)
 		t = length(oob_costs_by_iteration)
+		num_trees = cpp_forest_num_trees_of_last_cost(pointer) - t + seq_len(t) #with a custom aggregation the first one may be for more than one tree
 #		cat("t", t, "trail_pts", trail_pts, "oob_costs_by_iteration", oob_costs_by_iteration, "\n")
 		
 		#now plot it if the user wishes
 		if (t > 0){
 
 			
-			long_range_plot = ggplot(data.frame(x = 1 : t, y = oob_costs_by_iteration), aes(x = 1 : t, y = oob_costs_by_iteration)) +
-					geom_point() + geom_line() + xlab("# periods") + ylab(ylab)
+			long_range_plot = ggplot(data.frame(x = num_trees, y = oob_costs_by_iteration), aes(x = .data[["x"]], y = .data[["y"]])) +
+					geom_point() + geom_line() + xlab("# trees") + ylab(ylab)
 			
 			if (!is.null(trail_pts) && t > trail_pts){
-				short_range_plot = ggplot(data.frame(x = (t - trail_pts) : t, y = oob_costs_by_iteration[(t - trail_pts) : t]), aes(x = (t - trail_pts) : t, y = oob_costs_by_iteration[(t - trail_pts) : t])) +
-						geom_point() + geom_line() + xlab("# periods") + ylab(ylab)
+				short_range_plot = ggplot(data.frame(x = num_trees, y = oob_costs_by_iteration)[(t - trail_pts) : t, ], aes(x = .data[["x"]], y = .data[["y"]])) +
+						geom_point() + geom_line() + xlab("# trees") + ylab(ylab)
 				grid.arrange(long_range_plot, short_range_plot, ncol = 2)
 			} else {
 				print(long_range_plot)				
 			}
 
 		}
+		status = cpp_forest_status(pointer)
+		if (t == 0 && !status$building){
+			cat("There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n")
+		}
 		#now ditch if the model is done, converged or halted by the user
-		if (cpp_forest_status(pointer)$stopped){
+		if (status$stopped){
 			break
 		}
 		progress = YARF_progress(yarf_mod)
@@ -152,7 +162,7 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		#otherwise take a break and then do it again
 		Sys.sleep(time_delay_in_seconds)
 	}
-	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration))
+	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration, num_trees = num_trees))
 }
 
 #' Halts the model building.

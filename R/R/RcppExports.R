@@ -117,6 +117,10 @@ cpp_forest_oob_costs_by_iteration <- function(forest) {
     .Call(`_YARF_cpp_forest_oob_costs_by_iteration`, forest)
 }
 
+cpp_forest_num_trees_of_last_cost <- function(forest) {
+    .Call(`_YARF_cpp_forest_num_trees_of_last_cost`, forest)
+}
+
 cpp_forest_predict <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_predict`, forest, X, num_cores)
 }

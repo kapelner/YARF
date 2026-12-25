@@ -268,3 +268,31 @@ TEST_CASE("trees that are completed while nobody tracks the cost are taken in la
   CHECK(some[5] == Catch::Approx(all[10]));
   CHECK(some.back() == Catch::Approx(all.back()));
 }
+
+TEST_CASE("the costs of a custom aggregation begin when somebody asks for them, and are the same then") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto build = [&](void (*prepare)(yarf::Tree&, yarf::Forest&, std::string&), bool track) {
+    auto model = example_forest(data, 40, 1, false, 1e-9);
+    tracked = model.get();
+    model->track_oob_costs(track);
+    model->set_hooks([&](yarf::Hooks& hooks) {
+      hooks.prepare_tree = prepare;
+      hooks.aggregation = average;
+    });
+    model->build(1);
+    model->wait(no_poll);
+    return model;
+  };
+  const auto untracked = build(nullptr, false), all = build(nullptr, true);
+  const auto some = build([](yarf::Tree& tree, yarf::Forest&, std::string&) { tracked->track_oob_costs(tree.tree_num >= 25); }, false);
+  CHECK(untracked->oob_costs_by_iteration().empty());
+  CHECK(untracked->num_trees_of_last_cost() == 0);
+  const std::vector<double> costs = all->oob_costs_by_iteration(), last = some->oob_costs_by_iteration();
+  REQUIRE(costs.size() == 40);
+  CHECK(all->num_trees_of_last_cost() == 40);
+  REQUIRE(last.size() == 15);  // trees 26 to 40
+  CHECK(some->num_trees_of_last_cost() == 40);
+  CHECK(last == std::vector<double>(costs.end() - 15, costs.end()));
+  CHECK(untracked->convergence().gap == all->convergence().gap);
+  CHECK(untracked->convergence().num_trees_needed == all->convergence().num_trees_needed);
+}
