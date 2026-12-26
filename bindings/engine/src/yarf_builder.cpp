@@ -262,9 +262,9 @@ struct FoundSplit {
 class TreeBuilder {
  public:
   TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-              const std::atomic<bool>& stop)
+              const std::atomic<bool>& stop, SpareNodes& spare)
       : tree_(tree), data_(*tree.data), y_(tree.responses()), weights_(tree.row_weights()),
-        regression_(tree.is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop),
+        regression_(tree.is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop), spare_(spare),
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
         by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
         // what a custom cost function sees of the other observations must not change when the side of missing values is drawn
@@ -281,7 +281,7 @@ class TreeBuilder {
 
   // false: stopped
   bool build() {
-    tree_.root = adopt(std::unique_ptr<Node>(new Node()));
+    tree_.root = adopt(make_node());
     tree_.root->tree = &tree_;
     tree_.root->own_indices = tree_.bootstrap_indices;
     tree_.root->own_other_indices = tree_.other_indices;
@@ -385,6 +385,7 @@ class TreeBuilder {
   const Settings& settings_;
   const Hooks& hooks_;
   const std::atomic<bool>& stop_;
+  SpareNodes& spare_;
   const bool default_costs_;
   const bool by_scores_;  // the fast way for the usual splits
   const bool uses_candidates_;
@@ -1302,8 +1303,22 @@ class TreeBuilder {
     }
   }
 
+  // a new node, or one of a finished tree that is made as good as new but keeps the memory of its row numbers
+  std::unique_ptr<Node> make_node() {
+    if (spare_.empty()) {
+      return std::unique_ptr<Node>(new Node());
+    }
+    std::unique_ptr<Node> node = std::move(spare_.back());
+    spare_.pop_back();
+    std::vector<int> rows = std::move(node->own_indices);
+    rows.clear();
+    *node = Node();
+    node->own_indices = std::move(rows);
+    return node;
+  }
+
   std::unique_ptr<Node> make_daughter(Node& node) {
-    std::unique_ptr<Node> daughter(new Node());
+    std::unique_ptr<Node> daughter = make_node();
     daughter->tree = &tree_;
     daughter->parent = &node;
     daughter->depth = node.depth + 1;
@@ -1945,8 +1960,8 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
 }  // namespace
 
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-                const std::atomic<bool>& stop) {
-  return TreeBuilder(tree, ranks, settings, hooks, stop).build();
+                const std::atomic<bool>& stop, SpareNodes& spare) {
+  return TreeBuilder(tree, ranks, settings, hooks, stop, spare).build();
 }
 
 }  // namespace yarf

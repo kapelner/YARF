@@ -483,3 +483,43 @@ TEST_CASE("the gap of large data is that of a sample of the observations") {
   // a data set of this size is not large
   CHECK(static_cast<std::size_t>(100000) * 51 * 3 < usual.max_cells);
 }
+
+TEST_CASE("a tree is the same whether or not it is made of the nodes of finished trees") {
+  for (int num_classes : {0, 3}) {
+    yarf::TrainingData data = example_data(200, 4, num_classes);
+    for (int i = 0; i < data.n; i += 7) {
+      data.X(i, 1) = yarf::MISSING;
+    }
+    // trees of very different sizes, one after the other on one thread
+    const int num_trees = 8;
+    const std::vector<std::int64_t> seeds = yarf::tree_seeds(4, num_trees);
+    std::vector<std::vector<int>> samples = yarf::bootstrap(data.n, data.n, seeds);
+    for (int t = 0; t < num_trees; t += 2) {
+      samples[t].resize(3 + 5 * t);
+    }
+    const auto forest = [&](int first, int last) {
+      yarf::Settings settings;
+      std::unique_ptr<yarf::ForestModel> model(new yarf::ForestModel(data, settings, std::vector<std::vector<int>>(samples.begin() + first, samples.begin() + last), {},
+                                                                     std::vector<std::int64_t>(seeds.begin() + first, seeds.begin() + last), 1));
+      model->build(1);
+      model->wait(no_poll);
+      return model;
+    };
+    const auto all = forest(0, num_trees);
+    std::vector<double> together(static_cast<std::size_t>(data.n) * num_trees), alone(data.n);
+    all->predict_all_trees(data.X.data(), data.n, false, together.data(), 1, no_poll);
+    for (int t = 0; t < num_trees; t++) {
+      const auto one = forest(t, t + 1);
+      one->predict_all_trees(data.X.data(), data.n, false, alone.data(), 1, no_poll);
+      CHECK(std::equal(alone.begin(), alone.end(), together.begin() + static_cast<std::ptrdiff_t>(t) * data.n));
+      const yarf::Tree &a = all->tree(t), &b = one->tree(0);
+      REQUIRE(a.nodes.size() == b.nodes.size());
+      for (std::size_t i = 0; i < a.nodes.size(); i++) {
+        CHECK(a.nodes[i]->indices() == b.nodes[i]->indices());
+        CHECK(a.nodes[i]->node_cost == b.nodes[i]->node_cost);
+        CHECK(a.nodes[i]->split_attribute == b.nodes[i]->split_attribute);
+        CHECK(a.nodes[i]->split_on_missing == b.nodes[i]->split_on_missing);
+      }
+    }
+  }
+}

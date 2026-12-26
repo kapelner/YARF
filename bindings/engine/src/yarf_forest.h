@@ -66,10 +66,13 @@ class FeatureRanks {
   std::vector<Feature> features_;
 };
 
+// Nodes of finished trees that a thread uses again for its next tree, as allocating them takes about a tenth of the time of a tree
+typedef std::vector<std::unique_ptr<Node>> SpareNodes;
+
 // Grows one tree from its samples, seed, responses and weights. Returns false if `stop` was set before the end; the tree is then of no use. Throws
 // std::runtime_error if a custom function fails or returns what makes no sense. `ranks` must have been computed from the same training data.
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-                const std::atomic<bool>& stop);
+                const std::atomic<bool>& stop, SpareNodes& spare);
 
 // The default costs, predictions and aggregations. No vector may be empty and no response missing.
 // The sum of squared errors around the mean, the cost of a regression as in CART (Breiman, Friedman, Olshen and Stone 1984, Classification and regression
@@ -366,7 +369,7 @@ class ForestModel {
   double cost_of(const std::vector<double>& y_hat, int i, const Hooks& hooks) const;
   void join();
   void flatten(int t);  // throws if its leaves have another number of values than those before
-  void drop_nodes(int t);  // unless they have something that flat_ has not, or there is a custom function
+  void drop_nodes(int t, SpareNodes* spare = nullptr);  // unless they have something that flat_ has not, or there is a custom function
   bool write_flat(int t, Writer& out) const;
   std::vector<std::unique_ptr<Node>> make_nodes(int t) const;
   void restore_nodes(int t) const;  // for good

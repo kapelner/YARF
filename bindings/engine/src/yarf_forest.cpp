@@ -276,17 +276,18 @@ void ForestModel::run_worker() {
   try {
     const Hooks hooks = this->hooks();
     const bool in_rounds = hooks.prepare_tree != nullptr;
+    SpareNodes spare;
     for (int t = next_tree_++; t < forest_.num_trees && !stop_; t = next_tree_++) {
       if (in_rounds && !wait_for_round(t, hooks)) {
         break;
       }
       draw_sample(*forest_.trees[t]);
-      if (build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_)) {
+      if (build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, spare)) {
         flatten(t);
         if (in_rounds) {
           compute_fitted(t, hooks);
         }
-        drop_nodes(t);
+        drop_nodes(t, &spare);
         forest_.trees[t]->completed.store(true, std::memory_order_release);
         tree_completed(t);
       } else {
@@ -504,7 +505,7 @@ void visit_flat(const std::vector<FlatNode>& nodes, Visit visit) {
 
 // Keeps a finished tree in a tenth of the memory. Custom functions are to find the forest as they know it, also those that look at other trees or
 // keep pointers to nodes. So with any custom function nothing is dropped, and set_hooks() brings back what was.
-void ForestModel::drop_nodes(int t) {
+void ForestModel::drop_nodes(int t, SpareNodes* spare) {
   std::lock_guard<std::mutex> lock(node_mutexes_[t]);
   Tree& tree = *forest_.trees[t];
   FlatTree& flat = flat_[t];
@@ -523,6 +524,9 @@ void ForestModel::drop_nodes(int t) {
     }
   });
   tree.root = nullptr;
+  if (spare != nullptr) {
+    spare->insert(spare->end(), std::make_move_iterator(tree.nodes.rbegin()), std::make_move_iterator(tree.nodes.rend()));
+  }
   std::vector<std::unique_ptr<Node>>().swap(tree.nodes);
   dropped_[t] = true;
 }
