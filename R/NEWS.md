@@ -99,6 +99,14 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_predict_all_trees()` returns a matrix for a classification too, a factor with dimensions. They were lost.
 * An ordered factor as `y` gives an error that says what to do instead.
 * `YARF_update_with_oob_test_results()` prints the right percentage of the data. It was one observation too low.
+* A classification whose `aggregation_script` returns something that is no class counts it as an error, with and without `weights`.
+* If a custom function fails while a tree is pruned, the tree stays as it was. It was half pruned, but predicted as before.
+* `YARFROC()` ends for any `tolerance`. It could go on forever with a tiny one.
+* With `replace_missing_data_with_x_j_bar`, a factor without any value is left out, as a number without any. It got its first level.
+* `fit_until_convergence` takes at most about 200 MB for its estimate of the gap, unless there are very many classes. For a classification with a million observations and 10 classes, it was
+  2.2 GB. Larger data are represented by a random sample of at least 20,000 observations; nothing changes for others.
+* `node.tree->num_leaves` is 1, not 0, for custom functions that are called for the root.
+* A damaged saved forest whose nodes have wrong sizes is refused.
 * A regression node whose responses are all equal is a leaf. Rounding errors could split it before; predictions were the same.
 * `query_variable_counts(type = "trees")` counts trees. It returned at most 2.
 * `max_depths` of `get_tree_num_nodes_leaves_max_depths()` is the depth of the deepest leaf (the root has depth 1), not nearly twice that.

@@ -1,7 +1,13 @@
 # Audit of the C++ code: defects and documentation
 
 Date: 2026-12-25. Scope: the hand-written C++ in `bindings/engine`, `R/src/rcpp_*` and `cpp_tests` (not QuickJS, Catch2 or `RcppExports.cpp`), at commit
-8270630. The audit changed no behavior. Defects 1 to 4 were fixed on 2026-12-26, with tests; the others are open. Line numbers are those of that commit; the comments added since move them.
+8270630. The audit changed no behavior. All 13 defects were fixed on 2026-12-26, with tests. What differs from the suggested fix:
+
+- 9: stopping at neighboring numbers would leave a search of astronomical length, so below the default tolerance it also stops if both samples have equally many positives.
+- 10: 0.1 averaged is not exactly 0.1, so a cost of the size of rounding errors is 0 too.
+- 13: a random sample of the rows above 200 MB, never fewer than 20,000 rows. In three simulations with 30,000 rows, the gap from 20,000 of them was within 4% of that from all.
+
+The table describes the code as it was. Line numbers are those of that commit; the comments added since move them.
 
 CONFIRMED: reproduced. PLAUSIBLE: found by reading only.
 

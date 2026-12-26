@@ -56,6 +56,8 @@ void copy_rows(const double* X, int n, int p, int begin, int end, std::vector<do
 
 }  // namespace
 
+ReplicateLimits replicate_limits;
+
 // The mean as Apache Commons Math computes it: with a second pass that corrects the rounding of the first
 double commons_mean(const double* values, int n) {
   double sum = 0;
@@ -718,7 +720,6 @@ void ForestModel::tree_completed(int completed_tree) {
     }
     y_variance_ = sum_weights > 0 ? sum_sq / sum_weights : 0;
     if (replicate) {
-      const std::size_t cells = static_cast<std::size_t>(n()) * NUM_REPLICATES;
       num_classes_ = 0;
       if (!oob_votes_.empty()) {
         num_classes_ = 1;
@@ -726,6 +727,7 @@ void ForestModel::tree_completed(int completed_tree) {
           num_classes_ = is_missing(y) ? num_classes_ : std::max(num_classes_, 1 + static_cast<int>(y));
         }
       }
+      const std::size_t cells = choose_replicate_rows() * NUM_REPLICATES;
       replicate_sums_.assign(oob_votes_.empty() ? cells * oob_num_outputs_ : 0, 0);
       replicate_counts_.assign(cells * std::max(1, num_classes_), 0);
     }
@@ -916,6 +918,13 @@ double ForestModel::current_oob_cost(const Hooks& hooks) {
   if (hooks.oob_cost != nullptr) {
     return cost;
   }
+  if (forest_.data.is_a_regression && around_mean == 0) {
+    // All responses are equal, as far as they have a prediction. A forest that is right up to the rounding of averages has no cost.
+    const double rounding = 1e-12 * std::abs(mean);
+    if (cost <= sum_weights * rounding * rounding) {
+      return 0;
+    }
+  }
   return cost / (forest_.data.is_a_regression ? around_mean : sum_weights);
 }
 
@@ -981,12 +990,36 @@ std::vector<int> ForestModel::replicate_weights(int t) const {
   return weights;
 }
 
+// Decides which rows have replicates, and returns how many. All rows, unless that would take too much memory. Then it is a random sample, which is
+// the same for the same seed: the gap is an average over the rows, which a large sample tells nearly as well.
+std::size_t ForestModel::choose_replicate_rows() {
+  const std::size_t num = static_cast<std::size_t>(n());
+  // a sum is a double, as large as two numbers
+  const std::size_t cells = static_cast<std::size_t>(NUM_REPLICATES) * (num_classes_ > 0 ? num_classes_ : 1 + 2 * static_cast<std::size_t>(oob_num_outputs_));
+  const std::size_t size = std::min(num, std::max(replicate_limits.min_rows, replicate_limits.max_cells / cells));
+  replicate_positions_.clear();
+  if (size == num) {
+    return num;
+  }
+  replicate_positions_.assign(num, -1);
+  Random rng(tree_seeds_[0] ^ 0x2545F4914F6CDD1DLL);  // not the numbers that made the tree or its replicates
+  std::size_t chosen = 0;
+  for (std::size_t i = 0; i < num && chosen < size; i++) {
+    // so that each set of `size` rows is as likely (selection sampling)
+    if (rng.rand() * static_cast<double>(num - i) < static_cast<double>(size - chosen)) {
+      replicate_positions_[i] = static_cast<int>(chosen++);
+    }
+  }
+  return size;
+}
+
 // adds what a tree predicts for row i to every replicate, as often as the tree is in it
 void ForestModel::add_to_replicates(int i, const std::vector<double>& y_hat, const std::vector<int>& weights) {
-  if (std::any_of(y_hat.begin(), y_hat.end(), is_missing)) {
+  const int position = replicate_position(i);
+  if (position < 0 || std::any_of(y_hat.begin(), y_hat.end(), is_missing)) {
     return;
   }
-  const std::size_t row = static_cast<std::size_t>(i) * NUM_REPLICATES;
+  const std::size_t row = static_cast<std::size_t>(position) * NUM_REPLICATES;
   if (num_classes_ == 0) {
     for (int r = 0; r < NUM_REPLICATES; r++) {
       for (std::size_t l = 0; l < y_hat.size(); l++) {
@@ -1064,12 +1097,13 @@ double ForestModel::gap_of_resamples(const Hooks& hooks) {
   TreesOfRow resample;
   std::vector<std::size_t> chosen;  // positions in oob_trees_[i], each as often as its tree is in the replicate
   for (int i = 0; i < n(); i++) {
-    if (is_missing(forest_.data.y[i])) {
+    const int position = hooks.aggregation != nullptr ? 0 : replicate_position(i);
+    if (is_missing(forest_.data.y[i]) || position < 0) {
       continue;
     }
     // a custom cost takes the weight of the observation into account itself, if it wants to
     const double weight = hooks.oob_cost != nullptr ? 1 : weight_of(forest_.data, i);
-    const std::size_t row = static_cast<std::size_t>(i) * NUM_REPLICATES;
+    const std::size_t row = static_cast<std::size_t>(position) * NUM_REPLICATES;
     const VectorXd x = hooks.aggregation != nullptr ? VectorXd(forest_.data.X.row(i)) : VectorXd();
     for (int r = 0; r < NUM_REPLICATES; r++) {
       double cost = 0;
@@ -1547,6 +1581,48 @@ void ForestModel::prune(int t) {
     throw std::runtime_error("the forest cannot be pruned while it is being built");
   }
   Tree& tree = this->tree(t);
+  // What pruned nodes were before. If a custom function fails, all of them become that again: the tree must stay the one that predicts.
+  struct Before {
+    Node* node;
+    Node *left, *right;
+    std::unique_ptr<CustomSplit> custom_split;
+    std::vector<int> own_indices, own_other_indices;
+    double y_pred;
+    std::vector<double> y_preds;
+    std::map<std::string, std::vector<double>> other_info;
+  };
+  std::vector<Before> pruned;
+  const std::vector<double> fitted_values = tree.fitted_values;
+  try {
+    prune_nodes(tree, hooks, [&](Node& node) {
+      pruned.push_back(Before{&node, node.left, node.right, std::move(node.custom_split), node.own_indices, node.own_other_indices, node.y_pred,
+                              node.y_preds, node.other_info});
+    });
+    flatten(t);
+    if (!tree.fitted_values.empty()) {
+      compute_fitted(t, hooks);
+    }
+  } catch (...) {
+    for (Before& before : pruned) {
+      Node& node = *before.node;
+      node.left = before.left;
+      node.right = before.right;
+      node.custom_split = std::move(before.custom_split);
+      node.own_indices = std::move(before.own_indices);
+      node.own_other_indices = std::move(before.own_other_indices);
+      node.is_leaf = false;
+      node.y_pred = before.y_pred;
+      node.y_preds = std::move(before.y_preds);
+      node.other_info = std::move(before.other_info);
+    }
+    tree.fitted_values = fitted_values;
+    flatten(t);
+    throw;
+  }
+}
+
+// Turns the nodes into leaves for which the custom function says so. about_to_prune(node) is called before a node is changed.
+void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune) {
   std::vector<Node*> todo(1, tree.root);
   while (!todo.empty()) {
     Node& node = *todo.back();
@@ -1561,6 +1637,7 @@ void ForestModel::prune(int t) {
       todo.push_back(node.left);
       continue;
     }
+    about_to_prune(node);
     node.own_indices = node.indices();
     node.own_other_indices = node.other_node_indices();
     node.left = node.right = nullptr;
@@ -1584,10 +1661,6 @@ void ForestModel::prune(int t) {
                         ? ys.sum() / static_cast<double>(ys.size())
                         : random_mode(std::vector<double>(ys.data(), ys.data() + ys.size()), tree.rng);
     }
-  }
-  flatten(t);
-  if (!tree.fitted_values.empty()) {
-    compute_fitted(t, hooks);
   }
 }
 
@@ -1891,6 +1964,14 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
     }
     if (num_nodes == 0 || !open.empty()) {
       throw std::runtime_error("the saved forest is damaged: a tree is incomplete");
+    }
+    // a custom function reads as many responses, weights etc. as the size of the node says
+    for (const std::unique_ptr<Node>& node : tree.nodes) {
+      const std::size_t size = node->is_leaf ? node->own_indices.size()
+                                             : static_cast<std::size_t>(std::max(0, node->left->size)) + static_cast<std::size_t>(std::max(0, node->right->size));
+      if (node->size < 0 || static_cast<std::size_t>(node->size) != size) {
+        throw std::runtime_error("the saved forest is damaged: the size of a node is not the number of its observations");
+      }
     }
     // daughters side by side, as the builder has them
     std::vector<int> order(1, 0);

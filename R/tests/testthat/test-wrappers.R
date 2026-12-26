@@ -81,3 +81,22 @@ test_that("the test results tell their part of the data", {
 	mod = quiet(YARF_update_with_oob_validation_results(fit(X_reg, y_reg), 0.5))
 	expect_output(YARF_update_with_oob_test_results(mod), "(50% of the data)", fixed = TRUE)
 })
+
+test_that("an error while trees are pruned changes nothing", {
+	mod = fit(X_reg, y_reg, num_trees = 1)
+	before = list(predict(mod, X_reg), get_tree_num_nodes_leaves_max_depths(mod))
+	expect_error(prune_YARF_model(mod, js("let calls = 0; function pruneIf(node) { if (++calls == 5) throw new Error('mine'); return node.depth == 3; }")), "mine")
+	expect_identical(list(predict(mod, X_reg), get_tree_num_nodes_leaves_max_depths(mod)), before)
+})
+
+test_that("predictions that are no class count as errors", {
+	mod = fit(X_reg, y_cls, aggregation_script = js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return 1.5; }"))
+	expect_equal(mod$misclassification_error, 1)
+})
+
+test_that("a factor without any value cannot be imputed, as a number without any", {
+	X = cbind(X_reg, empty = factor(rep(NA, n), levels = c("p", "q")), none = NA_real_)
+	mod = fit(X, y_reg, replace_missing_data_with_x_j_bar = TRUE)
+	expect_equal(names(mod$X), names(X_reg))
+	expect_length(predict(mod, X_reg), n)
+})

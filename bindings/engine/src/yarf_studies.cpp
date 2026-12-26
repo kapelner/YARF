@@ -109,10 +109,14 @@ class RocSearch {
     if (std::abs(a - b) < options_.tolerance) {
       return;
     }
+    const double middle = (a + b) / 2;
+    // With a tolerance below the usual one: samples with equally many positives differ only by chance, and between neighboring numbers is nothing
+    if ((std::abs(a - b) < RocOptions().tolerance && num_positive(a) == num_positive(b)) || middle == a || middle == b) {
+      return;
+    }
     const double at_a = fit(a).*metric, at_b = fit(b).*metric;
     on_step_(points());
     if (std::abs(at_a - at_b) > options_.desired_interval) {  // false if one is NaN
-      const double middle = (a + b) / 2;
       refine(a, middle, metric);
       refine(middle, b, metric);
     }
@@ -138,20 +142,22 @@ class RocSearch {
   std::vector<int> positives_, negatives_;
   std::map<double, RocPoint> by_proportion_;
 
+  int sample_size() const { return std::max(1, static_cast<int>(std::nearbyint(options_.use_proportion * model_.n()))); }
+  // in the sample of a tree
+  int num_positive(double p_pos) const { return static_cast<int>(std::nearbyint(p_pos * sample_size())); }
+
   // the forest for this proportion of the positive class; fitted if it is not known yet
   const RocPoint& fit(double p_pos) {
     const auto known = by_proportion_.find(p_pos);
     if (known != by_proportion_.end()) {
       return known->second;
     }
-    const int size = std::max(1, static_cast<int>(std::nearbyint(options_.use_proportion * model_.n())));
-    const int num_positive = static_cast<int>(std::nearbyint(p_pos * size));
     Refit change;
     // other seeds for each fit
     const std::int64_t seed = tree_seeds(options_.seed, static_cast<int>(by_proportion_.size()) + 1).back();
     change.tree_seeds = tree_seeds(seed, model_.num_trees());
     change.bootstrap_indices =
-        stratified_bootstrap(positives_, negatives_, num_positive, size - num_positive, change.tree_seeds);
+        stratified_bootstrap(positives_, negatives_, num_positive(p_pos), sample_size() - num_positive(p_pos), change.tree_seeds);
     const std::unique_ptr<ForestModel> refit = model_.refit(change, num_threads_, poll_);
     const OobSummary summary = oob_summary(*refit, 2, nullptr, false, num_threads_, poll_);
     oob_error(summary);  // throws if there is not one prediction for each observation

@@ -289,9 +289,9 @@ class TreeBuilder {
       throw std::runtime_error("the sample of tree " + std::to_string(tree_.tree_num + 1) +
                                " has no observation with a positive weight. Other bootstrap_indices are needed.");
     }
+    tree_.num_leaves = 1;  // custom functions may look at it from the cost of the root on
     compute_cost(*tree_.root);
     after_birth(*tree_.root);
-    tree_.num_leaves = 1;
     if (hooks_.split_priority != nullptr || settings_.max_leaves > 0) {
       return build_best_first();
     }

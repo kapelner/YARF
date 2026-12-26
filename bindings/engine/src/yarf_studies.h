@@ -41,7 +41,7 @@ struct RocOptions {
   double min_proportion = 0.02;    // the smallest p_pos of either class
   double use_proportion = 1;       // the size of the samples of the trees, as a proportion of the number of observations
   double desired_interval = 0.05;  // between the metrics of neighbors
-  // Proportions that differ by less than this are not told apart. It must be far above the rounding of a double, or the search may not end.
+  // Proportions that differ by less than this are not told apart. Below the default, neither are those with equally many positives in the samples.
   double tolerance = 0.001;
   bool fine_y = false;             // refine along y too
   std::int64_t seed = 0;

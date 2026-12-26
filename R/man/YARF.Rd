@@ -315,7 +315,7 @@ The default is \code{NULL} for no shared scripts.}
 default is \code{TRUE}. With \code{FALSE}, missing values are an error, unless they are replaced.}
 
 \item{replace_missing_data_with_x_j_bar}{Replace missing values before fitting: numbers by the mean of their column in the training data, and factors
-by their most frequent level. Characters are left as they are. Default is \code{FALSE}.}
+by their most frequent level. Characters are left as they are. Columns without any value are left out. Default is \code{FALSE}.}
 
 \item{no_missing_data_split_rule}{What rule should be used for missing data seen in testing for nodes that did not 
 see missing data in training? Choices: \code{"RANDOM"} and \code{"CONDITIONAL_ON_QUANTILE"}.
@@ -356,7 +356,7 @@ bootstrap sample too. By default, R's random numbers give the seed, so \code{set
                                             For a classification, and with an \code{oob_cost_calculation_script} or a custom aggregation, there is no such formula. There
                                             the trees are resampled 50 times (a bootstrap of the trees, not of the observations), and the gap is the typical (root mean square)
                                             difference between the out-of-bag error of the resampled forests and that of the forest. It is computed again whenever there are
-                                            10\% more trees (Lopes, 2019).
+                                            10\% more trees (Lopes, 2019). For large data, a random sample of at least 20,000 observations stands for all.
 
                                             This is only about the number of trees. The uncertainty that comes from having n observations remains, however many trees there are.
                                             Upon convergence, no more trees are built. \code{\link{YARF_progress}} tells the gap and how many trees are needed.

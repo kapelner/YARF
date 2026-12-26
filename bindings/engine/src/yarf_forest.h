@@ -154,6 +154,14 @@ struct Refit {
   std::vector<std::int64_t> tree_seeds;             // for each tree
 };
 
+// How much memory a forest that stops at convergence may take for the resamples of its trees, unless it is a plain average or has a custom aggregation.
+// Data with more rows are represented by a random sample of them.
+struct ReplicateLimits {
+  std::size_t max_cells = 50000000;  // numbers of 4 bytes, so 200 MB
+  std::size_t min_rows = 20000;      // but never fewer rows than this, or all
+};
+extern ReplicateLimits replicate_limits;  // the tests change it, and only while no forest is built
+
 // How far the error of a forest that stops at convergence is from that of infinitely many trees on the same data: for an average
 // the expected error for new data, otherwise the out-of-bag error
 struct Convergence {
@@ -324,12 +332,14 @@ class ForestModel {
   std::vector<double> oob_sum_sq_;               // for each row: the squared deviations of its predictions from their mean
   std::vector<double> replicate_sums_;           // rows x replicates x oob_num_outputs_
   std::vector<int> replicate_counts_;            // rows x replicates or, for classes, rows x classes x replicates
+  std::vector<int> replicate_positions_;         // for each row, its place in the two above, or -1 if it has none. Empty: all rows, in order
   int num_classes_ = 0;                          // with 0 for predictions that are no class
   Convergence convergence_;
   int next_resampling_ = 0;  // the number of trees at which the gap is computed again
 
   Hooks hooks() const;  // a copy
   void run_worker();    // what each thread does. Throws nothing.
+  void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);
   void stop_all();                                 // the threads stop as soon as they notice
   bool wait_for_round(int t, const Hooks& hooks);  // false: stopped
   void prepare_tree(Tree& tree, const Hooks& hooks);  // calls the hook and checks what it has set
@@ -347,6 +357,8 @@ class ForestModel {
   void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);
   bool needs_resamples(const Hooks& hooks) const;
   std::vector<int> replicate_weights(int t) const;  // how often tree t is in each replicate
+  std::size_t choose_replicate_rows();
+  int replicate_position(int i) const { return replicate_positions_.empty() ? i : replicate_positions_[i]; }
   void add_to_replicates(int i, const std::vector<double>& y_hat, const std::vector<int>& weights);
   void update_convergence(const Hooks& hooks, int num_seen);
   double gap_of_average(int num_seen) const;

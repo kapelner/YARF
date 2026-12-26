@@ -82,11 +82,20 @@ TEST_CASE("columns that new data lack or have in another type are errors") {
 
 TEST_CASE("missing values are replaced by the mean or the most frequent level") {
   const std::vector<DataColumn> data = {number("a", {1, MISSING, 4}), factor("tied", {2, 1, MISSING}, {"p", "q"}),
-                                        number("none", {MISSING, MISSING, MISSING})};
+                                        number("none", {MISSING, MISSING, MISSING}), factor("no value", {MISSING, MISSING, MISSING}, {"p", "q"})};
   const auto imputed = yarf::impute(data, data);
   REQUIRE(imputed.size() == 2);
   check_values(imputed[0].values, {1, 2.5, 4});
   check_values(imputed[1].values, {2, 1, 1});  // the first of the tied levels
+}
+
+TEST_CASE("the columns that missing values are taken from must have the same types and levels") {
+  const std::vector<DataColumn> numbers = {number("a", {1, MISSING, 3})}, levels = {factor("a", {1, MISSING, 2}, {"p", "q"})};
+  CHECK_THROWS(yarf::impute(levels, numbers));
+  CHECK_THROWS(yarf::impute(numbers, levels));
+  CHECK_THROWS(yarf::impute(levels, {factor("a", {1, 1, 3}, {"p", "q", "r"})}));
+  CHECK_THROWS(yarf::impute(levels, {factor("a", {1, 1, 2}, {"q", "p"})}));
+  CHECK_NOTHROW(yarf::impute(levels, levels));
 }
 
 TEST_CASE("the mean of infinite values is infinite") {

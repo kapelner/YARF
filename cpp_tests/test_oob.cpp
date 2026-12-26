@@ -127,3 +127,35 @@ TEST_CASE("node ids can be asked for the trees where a row is out of bag") {
     }
   }
 }
+
+namespace {
+void no_class(const double*, int, int, const double*, int, int, const int*, const yarf::Node* const*, yarf::Forest&, std::vector<double>& result,
+              std::string&) {
+  result.assign(1, 1.5);
+}
+}  // namespace
+
+TEST_CASE("predictions that are no class are errors, with and without weights") {
+  for (bool weighted : {false, true}) {
+    yarf::TrainingData data = example_data(100, 3, 3);
+    if (weighted) {
+      data.weights.assign(100, 1);
+    }
+    const auto model = example_forest(data, 20, 1);
+    model->set_hooks([](yarf::Hooks& hooks) { hooks.aggregation = no_class; });
+    const yarf::OobSummary s = yarf::oob_summary(*model, 3, nullptr, false, 1, no_poll);
+    CHECK(s.misclassification == 1);
+    CHECK(std::accumulate(s.confusion.begin(), s.confusion.end(), 0) == 0);
+  }
+}
+
+TEST_CASE("a perfect forest has no costs by iteration, also if all responses are equal") {
+  for (double y : {0.0, 0.1, -3e5}) {
+    yarf::TrainingData data = example_data(100, 3);
+    data.y.setConstant(y);
+    const auto model = example_forest(data, 40, 1, true, 1e-9);
+    const std::vector<double> costs = model->oob_costs_by_iteration();
+    REQUIRE_FALSE(costs.empty());
+    CHECK(costs == std::vector<double>(costs.size(), 0));
+  }
+}

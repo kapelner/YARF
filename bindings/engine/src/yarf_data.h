@@ -37,9 +37,8 @@ struct NewData {
 };
 
 // Missing numbers become the mean of the column in `reference`, missing levels its most frequent level (the first one of
-// several). Numeric columns with a missing number are left out if they have no value there, and factors if they have no levels; a factor
-// with levels but no value gets the first level. Both must have the same columns with the same types and levels: only their number is
-// checked.
+// several). Columns with a missing value are left out if they have no value there. std::invalid_argument unless both have the same number of
+// columns with the same types and levels.
 std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::vector<DataColumn>& reference);
 
 // The numeric columns, then for each factor a dummy "<column>_<level>" for each of its levels

@@ -26,7 +26,7 @@ struct OobSummary {
   int num_classes = 0;
   std::vector<int> confusion;                    // actual x predicted, column-major
   std::vector<double> model_errors, use_errors;  // of each actual and of each predicted class; NaN: no observations
-  // Predictions that are no class are in neither the matrix nor, without weights, the errors
+  // of all rows with a prediction. One that is no class, as an aggregation may return, is an error, but is not in the matrix.
   double misclassification = MISSING;
 };
 

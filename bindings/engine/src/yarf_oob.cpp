@@ -76,7 +76,6 @@ void summarize_classes(const std::vector<double>& y, int num_known, OobSummary& 
       s.confusion[(static_cast<std::size_t>(s.y_hat[i]) - 1) * K + static_cast<std::size_t>(y[i]) - 1]++;
     }
   }
-  int total = 0, right = 0;
   for (int k = 0; k < K; k++) {
     int actual = 0, predicted = 0;
     for (int l = 0; l < K; l++) {
@@ -86,10 +85,13 @@ void summarize_classes(const std::vector<double>& y, int num_known, OobSummary& 
     const double both = s.confusion[static_cast<std::size_t>(k) * K + k];
     s.model_errors.push_back(1 - both / actual);
     s.use_errors.push_back(1 - both / predicted);
-    total += actual;
-    right += static_cast<int>(both);
   }
-  s.misclassification = static_cast<double>(total - right) / num_known;
+  // not from the matrix, which has no place for predictions that are no class
+  int wrong = 0;
+  for (std::size_t i = 0; i < y.size(); i++) {
+    wrong += is_missing(s.y_hat[i]) || is_missing(y[i]) || s.y_hat[i] == y[i] ? 0 : 1;
+  }
+  s.misclassification = static_cast<double>(wrong) / num_known;
 }
 
 }  // namespace
@@ -158,7 +160,7 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
     if (!weights.empty()) {  // the confusion matrix stays one of counts
       double wrong = 0;
       for (std::size_t i = 0; i < y.size(); i++) {
-        wrong += is_missing(s.y_hat[i]) || s.y_hat[i] == y[i] ? 0 : weights[i];
+        wrong += is_missing(s.y_hat[i]) || is_missing(y[i]) || s.y_hat[i] == y[i] ? 0 : weights[i];
       }
       s.misclassification = wrong / known_weight;
     }

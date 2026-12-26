@@ -173,3 +173,22 @@ TEST_CASE("interactions are ranked, with ties in the order of the pairs") {
   CHECK(all == std::vector<std::vector<int>>{{1, 2, 7}, {0, 1, 5}, {1, 1, 5}, {0, 2, 2}, {0, 0, 1}, {2, 2, 0}});
   CHECK(yarf::rank_interactions(counts, 3, true).size() == 3);
 }
+
+TEST_CASE("the ROC search ends for any tolerance") {
+  yarf::TrainingData data = example_data(60, 2, 2);
+  yarf::Random rng(3);
+  for (int i = 0; i < 60; i++) {
+    data.y[i] = rng.rand() < 0.3 ? 3 - data.y[i] : data.y[i];
+  }
+  const auto model = example_forest(data, 3, 1, false);
+  yarf::RocOptions options;
+  options.desired_interval = 0;
+  options.tolerance = 1e-300;
+  int steps = 0;
+  const auto count = [&](const auto&) {
+    if (++steps > 20000) {
+      throw std::runtime_error("no end");
+    }
+  };
+  CHECK_NOTHROW(yarf::roc_search(*model, options, 1, count, no_poll));
+}

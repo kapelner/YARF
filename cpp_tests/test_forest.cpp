@@ -459,3 +459,27 @@ TEST_CASE("a custom function that is set while the trees are built finds the nod
     CHECK(num_compact(*model) == 0);
   }
 }
+
+TEST_CASE("the gap of large data is that of a sample of the observations") {
+  yarf::TrainingData data = example_data(3000, 3, 2);
+  for (int i = 0; i < data.n; i += 4) {
+    data.y[i] = 3 - data.y[i];  // noise
+  }
+  const yarf::ReplicateLimits usual = yarf::replicate_limits;
+  const double all = example_forest(data, 60, 1, true, 1e-9)->convergence().gap;
+  yarf::replicate_limits.max_cells = 1;
+  yarf::replicate_limits.min_rows = 1000;
+  const double sampled = example_forest(data, 60, 1, true, 1e-9)->convergence().gap;
+  const double again = example_forest(data, 60, 1, true, 1e-9)->convergence().gap;
+  yarf::replicate_limits.min_rows = 3000;
+  const double not_fewer = example_forest(data, 60, 1, true, 1e-9)->convergence().gap;
+  yarf::replicate_limits = usual;
+  CAPTURE(all, sampled);
+  CHECK(sampled != all);
+  CHECK(sampled > all / 2);
+  CHECK(sampled < all * 2);
+  CHECK(again == sampled);
+  CHECK(not_fewer == all);
+  // a data set of this size is not large
+  CHECK(static_cast<std::size_t>(100000) * 51 * 3 < usual.max_cells);
+}

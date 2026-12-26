@@ -28,7 +28,7 @@ void check_column(const DataColumn& column, int n) {
 // level: from 0 here
 std::string dummy_name(const DataColumn& column, std::size_t level) { return column.name + "_" + column.levels[level]; }
 
-// 1, 2, ...; the first one of several, also if all values are missing. MISSING if there are no levels. Only for a factor
+// 1, 2, ...; the first one of several. MISSING if there are no values. Only for a factor
 double most_frequent_level(const DataColumn& column) {
   std::vector<int> counts(column.levels.size(), 0);
   for (double value : column.values) {
@@ -36,7 +36,8 @@ double most_frequent_level(const DataColumn& column) {
       counts[static_cast<std::size_t>(value) - 1]++;
     }
   }
-  return counts.empty() ? MISSING : 1.0 + static_cast<double>(std::max_element(counts.begin(), counts.end()) - counts.begin());
+  const auto most = std::max_element(counts.begin(), counts.end());
+  return most == counts.end() || *most == 0 ? MISSING : 1.0 + static_cast<double>(most - counts.begin());
 }
 
 }  // namespace
@@ -49,6 +50,9 @@ std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::v
   for (std::size_t j = 0; j < data.size(); j++) {
     check_column(data[j], static_cast<int>(data[j].values.size()));
     check_column(reference[j], static_cast<int>(reference[j].values.size()));
+    if (data[j].is_factor != reference[j].is_factor || (data[j].is_factor && data[j].levels != reference[j].levels)) {
+      throw std::invalid_argument("impute: the column \"" + data[j].name + "\" must have the same type and levels in both data sets");
+    }
     DataColumn column = data[j];
     if (std::any_of(column.values.begin(), column.values.end(), is_missing)) {
       const double value = column.is_factor ? most_frequent_level(reference[j]) : mean_of(reference[j].values);

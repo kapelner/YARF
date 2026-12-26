@@ -512,3 +512,88 @@ TEST_CASE("the fast search with weights makes the same trees as listing all spli
     REQUIRE(same);
   }
 }
+
+namespace {
+int leaves_at_root = -1, leaves_at_birth = -1;
+void cost_that_looks(yarf::Node& node, double& result, std::string&) {
+  if (node.parent == nullptr) {
+    leaves_at_root = node.tree->num_leaves;
+  }
+  const yarf::VectorXd ys = node.node_ys();
+  result = (ys.array() - ys.mean()).square().sum();
+}
+void birth_that_looks(yarf::Node& node, std::string&) {
+  if (node.parent == nullptr) {
+    leaves_at_birth = node.tree->num_leaves;
+  }
+}
+int num_pruned = 0;
+void prune_deep_ones(yarf::Node& node, bool& result, std::string& error) {
+  result = node.depth == 3;
+  if (result && ++num_pruned == 3) {
+    error = "not this one";
+  }
+}
+void prune_all_deep_ones(yarf::Node& node, bool& result, std::string&) { result = node.depth == 3; }
+void note_and_assign(yarf::Node& node, std::vector<double>& result, std::string&) {
+  node.other_info["seen"].push_back(node.is_leaf ? 1 : 0);
+  result.assign(1, node.node_ys().mean() + 100 * static_cast<double>(node.other_info["seen"].size()));
+}
+}  // namespace
+
+TEST_CASE("a tree has one leaf when its root is made") {
+  const auto model = example_forest(example_data(60, 2), 1, 1, false);
+  model->set_hooks([](yarf::Hooks& hooks) {
+    hooks.cost_single_node = cost_that_looks;
+    hooks.after_node_birth = birth_that_looks;
+  });
+  model->build(1);
+  model->wait(no_poll);
+  CHECK(leaves_at_root == 1);
+  CHECK(leaves_at_birth == 1);
+}
+
+TEST_CASE("an error while a tree is pruned leaves it as it was") {
+  const auto model = example_forest(example_data(200, 3), 1, 1, false);
+  model->set_hooks([](yarf::Hooks& hooks) {
+    hooks.node_assign = note_and_assign;
+    hooks.prune_if = prune_deep_ones;
+  });
+  model->build(1);
+  model->wait(no_poll);
+  const auto predictions = [&] { return model->predict(model->data().X.data(), model->n(), 1, no_poll); };
+  const std::vector<unsigned char> before = model->serialize();
+  const std::vector<double> y_hat = predictions();
+  num_pruned = 0;
+  CHECK_THROWS(model->prune(0));
+  CHECK(num_pruned == 3);
+  const bool same = model->serialize() == before;
+  CHECK(same);
+  CHECK(predictions() == y_hat);
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.prune_if = prune_all_deep_ones; });
+  model->prune(0);
+  CHECK(predictions() != y_hat);
+}
+
+TEST_CASE("a saved node whose size is not that of its observations is refused") {
+  const auto model = example_forest(example_data(60, 2), 1, 1);
+  yarf::Tree& tree = model->tree(0);
+  const auto load = [&] {
+    const std::vector<unsigned char> bytes = model->serialize();
+    example_forest(example_data(60, 2), 1, 1, false)->deserialize(bytes.data(), bytes.size());
+  };
+  CHECK_NOTHROW(load());
+  yarf::Node* leaf = tree.root;
+  while (!leaf->is_leaf) {
+    leaf = leaf->left;
+  }
+  for (yarf::Node* node : {leaf, tree.root}) {
+    for (int change : {1000, -1}) {
+      const int size = node->size;
+      node->size = node->nodeSize() + change;
+      CHECK_THROWS(load());
+      node->size = size;
+    }
+  }
+  CHECK_NOTHROW(load());
+}
