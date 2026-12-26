@@ -12,7 +12,7 @@ Random forests have changed a lot since Breiman (2001). This file lists the impr
 
 Rules for all versions:
 
-1. In 2.x, the default forest does not change. New methods are off until asked for. Defaults and the last digits of results change only in 3.0, defaults only with evidence from `benchmarking/`.
+1. In 2.x, the default forest does not change. New methods are off until asked for. Defaults change only in 3.0, and only with evidence from `benchmarking/`.
 2. Each method is compared with a reference implementation (named in the row, if there is one) or with a direct calculation, before it is released.
 3. The default path does not get slower, and no argument is accepted and then ignored.
 
@@ -181,20 +181,17 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 
 #### The same results everywhere
 
-**All of this belongs in the shared C++ engine, `bindings/engine`, once for all languages.** A package only checks arguments and converts data: it draws no random numbers, does no arithmetic on results and
-sets no compiler flags that change numbers. So this comes before the 13 packages, which then have the same results without work of their own.
+The engine does this for all languages, once: see [FINISHED](#finished). A package only checks arguments and converts data: it draws no random numbers but a seed where none is given, does no arithmetic on
+results and sets no compiler flags that change numbers. What is left:
 
-| Part | Today | What the engine needs | Size |
+| Part | Today | What 3.0 needs | Size |
 |---|---|---|---|
-| **Sums** | Already in the engine, but `yarf_math.h` and `yarf_oob.cpp` add up in `long double`, which has 80 bits on Intel Linux but 64 on Apple processors and with Microsoft's compiler | Compensated sums in `double`, which are the same everywhere | M |
-| **Compiler flags** | The flags come from the language: R's own for the engine, and `sourceCpp()` for custom functions. With `-march=native`, a product and a sum may be rounded once instead of twice. This changes the last digits, which can turn a tie between two splits | The engine and its toolchain (`yarf_toolchain.h`) switch this off themselves (`-ffp-contract=off` or the pragma of each compiler) for their own code and for custom functions, whatever flags the language brings. The build stops if a flag such as `-ffast-math` is set. (The AVX2 kernels are not the problem: the forests do not depend on them) | M |
-| **Ties** | Ties between features are broken by the random numbers of the tree | Equal costs are settled by a documented rule, and no result depends on the order in which a standard library sorts equal values | S |
-| **Mathematical functions** | The engine itself uses only `sqrt`, which is the same everywhere. But custom functions, in JavaScript too, get `log`, `exp` and `pow` from the system, and these differ in the last digit | One implementation in the engine, which JavaScript uses for `Math.log()` etc., and which `YARF.h` offers to custom functions in C++. Those that call the system's instead are the one exception, and the help pages say so | M |
-| **Random numbers** | The trees use the engine's xoshiro256++. R draws the split into validation and test, the seeds of the permutation tests, and the seed of a model without one | The engine draws all of them from the `seed` of the model. A language may only supply that seed | S |
-| **Convergence** | The number of trees can depend on the number of cores, as trees are completed in another order | The engine checks its rule, and `hasConverged()`, on the trees in the order of their numbers, and drops those built beyond the last one needed. Stopping by hand remains the exception | M |
-| **Proof** | Tests on each system, without comparing results between them | One set of reference forests, predictions and out-of-bag results. Their checksums must be equal in CI, first for the engine alone (`cpp_tests/`) on Linux (x86-64 and ARM), macOS (Apple and Intel) and Windows, then for every language | M |
+| **Mathematical functions** | The engine itself uses only `sqrt`, which is the same everywhere. But custom functions, in JavaScript too, get `log`, `exp` and `pow` from the system, and these differ in the last digit | One implementation in the engine, such as [CORE-MATH](https://core-math.gitlabpages.inria.fr), which JavaScript uses for `Math.log()` etc., and which `YARF.h` offers to custom functions in C++. Functions that call the system's instead are the one exception | M |
+| **Statistics that R still does** | `na.omit()` if missing data is turned off, and the `lm()` of `model_fit_test()` | Both in the engine, or left out in the other languages | S |
+| **Compiling custom functions** | R calls `sourceCpp()`, though the engine's toolchain can call a compiler itself. The numbers are the same | R uses the engine's toolchain too, unless the code needs Rcpp's attributes | S |
+| **Proof for every language** | The checksums of `cpp_tests/reference_checksums.txt` are compared for the engine alone, in CI on Linux, macOS and Windows | Each package gives the same checksums on each system | M |
 
-3.0 is released when that comparison passes for all 14 languages, without exceptions for a system. These changes move the last digits, and so some trees, of 2.x: another reason to make them together with the new defaults.
+3.0 is released when that comparison passes for all 14 languages, without exceptions for a system.
 
 ## NOT PLANNED
 
@@ -226,6 +223,7 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **When to stop adding trees** | `convergence_script` | Your own convergence rule |
 | **Dependence between trees** | `prepare_tree_script`, `trees_per_round` | Boosting or adaptive sampling |
 | **Choosing trees for a prediction** ([#2](https://github.com/kapelner/YARF/issues/2)) | `predict_if()` with a C++ function `predictIf` | Predicting with only the trees that pass a test, such as those where the row lands in a large leaf, or that never split on a feature |
+| **The same results everywhere** | Compensated sums in `double`; no fused multiply-adds, also in custom functions; all random numbers from the engine and the seed of the model; convergence judged in the order of the trees | One forest for a seed, bit for bit, whatever the system, the compiler, its flags and the number of cores. `cpp_tests/test_reference.cpp` compares checksums |
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods

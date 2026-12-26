@@ -20,11 +20,10 @@ Divides the observations at random into a validation and a test part, and calcul
 models with it, and still get an honest estimate for the one that you choose from \code{\link{YARF_update_with_oob_test_results}}.
 }
 \details{
-The division is drawn when the model is built, with R's random numbers. To compare models on the same validation part, call \code{set.seed()} with the same number before you build each.
+The division is drawn from the seed of the model. To compare models on the same validation part, build them with the same \code{seed}.
 }
 \examples{
-set.seed(1)
-fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 fit = YARF_update_with_oob_validation_results(fit, validation_proportion = 0.7)
 fit$n_validation
 

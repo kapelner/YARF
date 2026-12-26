@@ -64,4 +64,14 @@ std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& posit
   return samples;
 }
 
+std::vector<int> validation_order(int n, std::int64_t seed) {
+  std::vector<int> order(n);
+  for (int i = 0; i < n; i++) {
+    order[i] = i;
+  }
+  std::uint64_t state = static_cast<std::uint64_t>(seed) ^ 0x56414C4944415445ULL;  // "VALIDATE": not the numbers of the trees
+  Random(static_cast<std::int64_t>(split_mix(state))).shuffle(order);
+  return order;
+}
+
 }  // namespace yarf

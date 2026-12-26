@@ -126,7 +126,7 @@ Do not judge a forest by its predictions for the data that it was trained on. Us
 - `max_leaves` limits the size of the trees. The splits that help most are made first.
 - `n_max_per_tree` draws fewer observations for each tree, and `bootstrap_indices` gives the samples of all trees yourself.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
-- `seed` makes the forest reproducible. The result does not depend on the number of cores. Without it, `set.seed()` works too.
+- `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. Without it, `set.seed()` works too.
 
 Data can also come as one table whose last column is the response, the argument `Xy`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
 
@@ -158,8 +158,7 @@ get_tree_num_nodes_leaves_max_depths(tree)
 If you compare many models by their out-of-bag errors and keep the best one, its error looks better than it is. YARF can set aside observations for this: compare models on the validation part, and look at the test part once, for the model that you have chosen.
 
 ```r
-set.seed(1)
-candidate = YARF(X, y, num_trees = 500, mtry = 12, verbose = FALSE)
+candidate = YARF(X, y, num_trees = 500, mtry = 12, seed = 1, verbose = FALSE)
 candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
 #> Validation Results (70% of the data) for...
 #> YARF v2.0.0 for regression
@@ -167,11 +166,11 @@ candidate = YARF_update_with_oob_validation_results(candidate, validation_propor
 #> 500 trees, training data n = 201 and p = 45 
 #> Model construction completed within 0 minutes.
 #> OOB results on all observations:
-#>   R^2: 0.93171 
-#>   RMSE: 0.128 
-#>   MAE: 0.098 
-#>   L2: 2.3 
-#>   L1: 13.81
+#>   R^2: 0.92665 
+#>   RMSE: 0.133 
+#>   MAE: 0.105 
+#>   L2: 2.5 
+#>   L1: 14.82
 candidate = YARF_update_with_oob_test_results(candidate)
 #> FINAL Test Results (29.9% of the data) for...
 #> YARF v2.0.0 for regression
@@ -179,11 +178,11 @@ candidate = YARF_update_with_oob_test_results(candidate)
 #> 500 trees, training data n = 201 and p = 45 
 #> Model construction completed within 0 minutes.
 #> OOB results on all observations:
-#>   R^2: 0.92322 
-#>   RMSE: 0.145 
-#>   MAE: 0.117 
-#>   L2: 1.26 
-#>   L1: 7
+#>   R^2: 0.93607 
+#>   RMSE: 0.128 
+#>   MAE: 0.099 
+#>   L2: 0.99 
+#>   L1: 5.96
 ```
 
 ### Every tree's own prediction
@@ -366,7 +365,6 @@ pairs$sorted_counts
 `cov_importance_test()` answers this with a permutation test. It shuffles the variable, builds the forest again, and repeats this. If the variable matters, the real forest beats nearly all of the shuffled ones. Several variables can be shuffled as one block, and without any the test is about all of them together.
 
 ```r
-set.seed(1)
 cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
 #> YARF test for importance of covariate(s): width, horsepower 
 #> ..................................................
@@ -388,9 +386,8 @@ The $p$-value is the smallest that 100 permutations can give. It says that these
 ```r
 complete = na.omit(automobile[, c("horsepower", "curb_weight", "width", "log_price")])
 covariates = complete[, 1:3]
-set.seed(1)
 model_fit_test(covariates, complete$log_price, num_permutation_samples = 100, plot = FALSE,
-  num_trees = 100, verbose = FALSE)
+  num_trees = 100, seed = 1, verbose = FALSE)
 #> YARF omnibus test for covariate importance
 #> ..................................................
 #> ..................................................
@@ -497,7 +494,7 @@ A good way to work is to try an idea in JavaScript on few trees, and to write it
 
 What a function gets is a `node`: its responses `node.node_ys()`, features `node.node_Xs_by_feature(j)`, `node.node_X_others()` for further columns that trees never split on (the argument `Xother`), `node.weights()`, `node.nodeSize()`, `node.depth`, `node.parent`, random numbers `node.rng()`, and more. `?YARF_custom_functions` lists all of it. Features, rows and trees are counted from 0, and classes from 1. In both languages, the names are the same. The functions run on several threads at once, so they must not change global variables.
 
-In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. (If your C++ compiler is set to use every instruction of your processor, with `-march=native`, it may round the last digit differently. This can turn a tie between two splits, most visibly in boosting, where each tree builds on the ones before.)
+In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. The numbers are the same on every system. Only `log()`, `exp()` and the like come from the system, and may differ in the last digit.
 
 ## A cost of your own: how much to bake
 
@@ -584,7 +581,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 500 and p = 10 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.14 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 38.89 
 #>   median cost: 25.758 
@@ -1462,8 +1459,6 @@ function hasConverged(oob_costs, yarf) {
 
 ```r
 library(YARF)
-set_YARF_num_cores(1)                             # one core, so that the number of trees is the same every time
-#> YARF is now making use of one core. Are you sure?
 data(benchmark_datasets)
 wine = subset(wine.red, select = -quality)
 grade = as.numeric(wine.red$quality)
@@ -1677,7 +1672,7 @@ Table: RMSE
 |squared error (usual)      |  2.51|  1.54|        5.20|
 |squared error, line leaves |  2.51|  1.53|        4.97|
 |line                       |  1.78|  1.43|        4.76|
-|absolute error             |  2.63|  2.01|        4.65|
+|absolute error             |  2.64|  2.01|        4.65|
 
 ```r
 table_of("MAE")

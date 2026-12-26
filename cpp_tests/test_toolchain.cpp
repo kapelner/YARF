@@ -125,3 +125,23 @@ TEST_CASE("custom functions are compiled once, kept and loaded") {
   CHECK(value_of(compile("44")) == 44);
   CHECK_THAT(shown, ContainsSubstring("not kept"));
 }
+
+// (1 + e)^2 - (1 + 2 e) is e^2 if the multiply-add is fused, and 0 if the product is rounded first. The compiler must not know the numbers.
+#if defined(__x86_64__) && defined(__GNUC__)
+TEST_CASE("no multiply-add is fused in custom functions, whatever the flags") {
+  if (!__builtin_cpu_supports("fma")) {
+    SKIP("the processor has no fused multiply-add");
+  }
+  const TempDir temp;
+  yarf::Toolchain toolchain = yarf::default_toolchain(INCLUDES);
+  const auto command = toolchain.command;
+  toolchain.command = [&](const std::string& source, const std::string& output) { return command(source, output) + " -mfma -O3"; };
+  yarf::CompileOptions options;
+  options.header_dir = YARF_INCLUDE;
+  options.cache_dir = (temp.path / "cache").string();
+  options.temp_dir = temp.path.string();
+  const std::string code =
+      "double assignYhatToNode(Node& node) { volatile double a = 1 + 0x1p-30, c = -(1 + 0x1p-29); const double x = a, z = c; return x * x + z; }";
+  CHECK(value_of(yarf::compile_custom_functions({{"node_assign", code}}, "", toolchain, options)) == 0);
+}
+#endif

@@ -1,0 +1,270 @@
+// The same results on every system: forests, predictions and studies of all kinds, against checksums that are committed (reference_checksums.txt).
+// CI runs this on Linux, macOS and Windows, on x86-64 and ARM, with several compilers and flags. One bit that differs in one number changes a checksum.
+//
+// After a change of results that NEWS.md describes: YARF_WRITE_REFERENCE=1 build/test_reference writes the file anew. If a checksum differs on one system
+// only, it is not the file that is wrong.
+#include "example.h"
+
+#include "yarf_data.h"
+#include "yarf_javascript.h"
+#include "yarf_math.h"
+#include "yarf_oob.h"
+#include "yarf_options.h"
+#include "yarf_studies.h"
+
+#include "catch_amalgamated.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <thread>
+
+using namespace yarf;
+
+namespace {
+
+// FNV-1a with 64 bits (Fowler, Noll and Vo, RFC 9923) of the bits of all that is added
+class Checksum {
+ public:
+  Checksum& add(const unsigned char* bytes, std::size_t size) {
+    for (std::size_t i = 0; i < size; i++) {
+      hash_ = (hash_ ^ bytes[i]) * 0x100000001B3ULL;
+    }
+    return *this;
+  }
+  Checksum& add(double value) {
+    std::uint64_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    if (is_missing(value)) {
+      bits = 0x7FF8000000000000ULL;  // the sign of a NaN depends on the processor and means nothing
+    }
+    unsigned char bytes[8];
+    for (int k = 0; k < 8; k++) {
+      bytes[k] = static_cast<unsigned char>(bits >> (8 * k));
+    }
+    return add(bytes, 8);
+  }
+  template <class T>
+  Checksum& add(const std::vector<T>& values) {
+    add(static_cast<double>(values.size()));
+    for (const T& value : values) {
+      add(static_cast<double>(value));
+    }
+    return *this;
+  }
+  std::string text() const {
+    char text[17];
+    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash_));
+    return text;
+  }
+
+ private:
+  std::uint64_t hash_ = 0xCBF29CE484222325ULL;
+};
+
+std::map<std::string, std::string> read_reference() {
+  std::map<std::string, std::string> reference;
+  std::ifstream file(YARF_REFERENCE);
+  std::string checksum, name;
+  while (file >> checksum && std::getline(file >> std::ws, name)) {
+    if (!name.empty() && name.back() == '\r') {
+      name.pop_back();
+    }
+    reference[name] = checksum;
+  }
+  return reference;
+}
+
+std::map<std::string, std::string> found;
+void check(const std::string& name, const Checksum& checksum) {
+  static const std::map<std::string, std::string> reference = read_reference();
+  found[name] = checksum.text();
+  if (std::getenv("YARF_WRITE_REFERENCE") != nullptr) {
+    std::ofstream file(YARF_REFERENCE, std::ios::binary);
+    for (const auto& entry : found) {
+      file << entry.second << " " << entry.first << "\n";
+    }
+    return;
+  }
+  INFO(name);
+  const auto expected = reference.find(name);
+  CHECK((expected == reference.end() ? "no such name in reference_checksums.txt" : expected->second) == checksum.text());
+}
+
+// Numbers of many sizes, ties and missing values. y is far from a round number, so that sums are rounded.
+TrainingData reference_data(int num_classes = 0) {
+  TrainingData data = example_data(300, 5, num_classes, 41);
+  Random rng(42);
+  for (int i = 0; i < data.n; i++) {
+    data.X(i, 1) = static_cast<double>(rng.rand_int(6));
+    data.X(i, 2) = data.X(i, 2) * 1e6 / 3;
+    data.X(i, 3) = rng.rand() < 0.2 ? MISSING : data.X(i, 3) / 7;
+    if (num_classes == 0) {
+      data.y[i] = data.y[i] / 3 + data.X(i, 1) * 0.1 + (i % 50 == 0 ? 1e5 / 7 : 0);
+    } else if (rng.rand() < 0.2) {
+      data.y[i] = 1 + rng.rand_int(num_classes);
+    }
+  }
+  return data;
+}
+
+struct Example {
+  int num_classes = 0;
+  int num_trees = 40;
+  bool weighted = false;
+  std::function<void(Settings&)> set = [](Settings&) {};
+  std::vector<std::pair<std::string, std::string>> scripts;  // hooks in JavaScript
+};
+
+std::unique_ptr<ForestModel> build(const Example& example, int num_threads) {
+  TrainingData data = reference_data(example.num_classes);
+  if (example.weighted) {
+    Random rng(43);
+    for (int i = 0; i < data.n; i++) {
+      data.weights.push_back(rng.rand() / 3);
+    }
+  }
+  Settings settings;
+  settings.mtry = 2;
+  settings.nodesize = default_nodesize(data.is_a_regression);
+  settings.sample_size = data.n;
+  example.set(settings);
+  std::unique_ptr<ForestModel> model(new ForestModel(data, settings, {}, {}, tree_seeds(2026, example.num_trees), 2026));
+  for (const auto& script : example.scripts) {
+    model->set_hooks([&](Hooks& hooks) { set_javascript_hook(hooks, {script.first, std::string(JAVASCRIPT_MARK) + "\n" + script.second}, ""); });
+  }
+  model->build(num_threads);
+  model->wait(no_poll);
+  return model;
+}
+
+Checksum checksum_of(ForestModel& model, int num_classes, bool custom_cost) {
+  Checksum checksum;
+  std::vector<unsigned char> bytes = model.serialize();
+  std::memset(bytes.data() + 14, 0, sizeof(double));  // the time of completion
+  checksum.add(bytes.data(), bytes.size());
+  const TrainingData& data = model.data();
+  checksum.add(model.predict(data.X.data(), data.n, 2, no_poll));
+  const OobSummary s = oob_summary(model, num_classes, nullptr, custom_cost, 2, no_poll);
+  checksum.add(s.y_hat).add(s.residuals).add(s.costs).add(s.confusion).add(s.model_errors).add(s.use_errors);
+  for (double value : {s.l1, s.l2, s.pseudo_rsq, s.rmse, s.mae, s.total_cost, s.average_cost, s.median_cost, s.misclassification}) {
+    checksum.add(value);
+  }
+  checksum.add(static_cast<double>(model.progress())).add(model.oob_costs_by_iteration());
+  checksum.add(model.convergence().gap).add(static_cast<double>(model.convergence().num_trees_needed));
+  return checksum;
+}
+
+// with one thread and with four
+void check_forest(const std::string& name, const Example& example, bool custom_cost = false) {
+  const Checksum one = checksum_of(*build(example, 1), example.num_classes, custom_cost);
+  CHECK(one.text() == checksum_of(*build(example, 4), example.num_classes, custom_cost).text());
+  check(name, one);
+}
+
+void converge(Settings& settings, double tolerance) {
+  settings.stop_at_convergence = true;
+  settings.tolerance = tolerance;
+}
+
+}  // namespace
+
+TEST_CASE("the numbers of a generator") {
+  Checksum checksum;
+  Random rng(5);
+  std::vector<int> order(100, 1);
+  for (int i = 0; i < 1000; i++) {
+    checksum.add(rng.rand()).add(static_cast<double>(rng.rand_int(1 + i)));
+  }
+  check("random numbers", checksum);
+  checksum = Checksum().add(validation_order(1000, 7)).add(tree_seeds(7, 100)).add(bootstrap_sample(1000, 1000, 7));
+  check("samples, seeds and the validation part", checksum);
+}
+
+TEST_CASE("sums, means, medians and percentiles") {
+  std::vector<double> values;
+  Random rng(6);
+  for (int i = 0; i < 10001; i++) {
+    values.push_back((rng.rand() - 0.5) * (i % 7 == 0 ? 1e12 : 1) / 3);
+  }
+  Checksum checksum;
+  checksum.add(sum_of(values)).add(mean_of(values)).add(median_of(values));
+  const Eigen::Map<const VectorXd> vector(values.data(), static_cast<Eigen::Index>(values.size()));
+  for (double p : {1.0, 12.5, 50.0, 99.9}) {
+    checksum.add(percentile(vector, p));
+  }
+  check("sums and quantiles", checksum);
+}
+
+TEST_CASE("forests without custom functions") {
+  check_forest("a regression", {});
+  Example weighted;
+  weighted.weighted = true;
+  check_forest("a regression with weights", weighted);
+  Example small;
+  small.set = [](Settings& settings) {
+    settings.max_leaves = 7;
+    settings.missing_by_quantile = true;
+  };
+  check_forest("a regression with few leaves", small);
+  Example classes;
+  classes.num_classes = 3;
+  check_forest("a classification", classes);
+  classes.weighted = true;
+  check_forest("a classification with weights", classes);
+}
+
+TEST_CASE("forests that are built until they converge") {
+  Example regression;
+  regression.num_trees = 2000;
+  regression.set = [](Settings& settings) { converge(settings, 0.01); };
+  check_forest("a regression until convergence", regression);
+  Example classes;
+  classes.num_classes = 3;
+  classes.num_trees = 2000;
+  classes.set = [](Settings& settings) { converge(settings, 0.012); };
+  check_forest("a classification until convergence", classes);
+}
+
+// The functions use +, -, * and / only: log() etc. come from the system
+TEST_CASE("forests with custom functions in JavaScript") {
+  Example absolute;
+  absolute.num_trees = 10;
+  absolute.scripts = {
+      {"cost_single_node",
+       "function nodeCost(node) { const y = node.node_ys(), m = median(y); let s = 0; for (const v of y) s += Math.abs(v - m); return s; }"},
+      {"node_assign", "function assignYhatToNode(node) { return node.y_mean() / 3 + node.y_quantile(37); }"},
+      {"oob_cost", "function oobCost(y_hat, y) { return Math.abs(y_hat - y) / 7; }"}};
+  check_forest("absolute errors", absolute, true);
+  Example boosting;
+  boosting.set = [](Settings& settings) { settings.max_leaves = 6; };
+  boosting.scripts = {{"prepare_tree",
+                       "function prepareTree(tree, yarf) {\n"
+                       "  const r = yarf.data.y;\n"
+                       "  for (let t = 0; t < tree.tree_num; t++) { const f = yarf.fitted(t); for (let i = 0; i < r.length; i++) r[i] -= 0.1 * f[i]; }\n"
+                       "  tree.y = r;\n"
+                       "}"},
+                      {"aggregation", "function aggregateYhatsIntoOneYhat(y_hats, yarf) { let s = 0; for (const v of y_hats) s += 0.1 * v; return s; }"}};
+  check_forest("boosting", boosting);
+}
+
+TEST_CASE("studies") {
+  Example example;
+  const auto regression = build(example, 2);
+  const PermutationTest test = permutation_test(*regression, 0, false, {0}, 10, 2026, 2, [](int) {}, no_poll);
+  check("a permutation test", Checksum().add(test.observed).add(test.permuted).add(test.p_value));
+  check("counts", Checksum().add(regression->attribute_counts(false)).add(regression->attribute_counts(true)).add(regression->interaction_counts()));
+  example.num_classes = 2;
+  RocOptions options;
+  options.seed = 2026;
+  options.desired_interval = 0.2;
+  std::vector<double> x, y, p;
+  for (const RocPoint& point : roc_search(*build(example, 2), options, 2, [](const std::vector<RocPoint>&) {}, no_poll)) {
+    x.push_back(point.x);
+    y.push_back(point.y);
+    p.push_back(point.p_pos);
+  }
+  check("a ROC curve and its area", Checksum().add(x).add(y).add(p).add(simpson_auc(x, y)));
+}

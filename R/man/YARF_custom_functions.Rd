@@ -148,6 +148,9 @@ The functions run on several threads at the same time. They must not call R, so 
 \code{R::runif()}, and must not change global variables. To report a problem, \code{throw std::runtime_error("message")}: the model
 stops with that message. An index that is out of bounds can crash R, as always in C++.
 
+The same function gives the same numbers on every computer, whatever flags your compiler is set to: YARF turns off fused multiply-adds and the vectorization of Eigen for it. Only functions
+of the system's library, such as \code{std::log()}, \code{std::exp()} and \code{std::pow()}, and \code{Math.log()} etc. in JavaScript, may differ in the last digit between systems.
+
 The first use of a function takes some seconds to compile, with a message. The compiled function is kept under a hash of its code, so the same code is
 not compiled again, in this session or a later one, until YARF, R or the settings of the compiler change. A file that the code includes is not part of the hash:
 change the code too, say a comment, if that file changes. The directory is \code{tools::R_user_dir("YARF", "cache")}, or \code{options(YARF.cache.dir = "a/directory")}.

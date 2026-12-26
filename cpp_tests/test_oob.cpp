@@ -1,6 +1,7 @@
 // Summaries of the out-of-bag predictions
 #include "example.h"
 
+#include "yarf_math.h"
 #include "yarf_oob.h"
 
 #include "catch_amalgamated.hpp"
@@ -158,4 +159,17 @@ TEST_CASE("a perfect forest has no costs by iteration, also if all responses are
     REQUIRE_FALSE(costs.empty());
     CHECK(costs == std::vector<double>(costs.size(), 0));
   }
+}
+
+TEST_CASE("sums keep what doubles lose, also when they are infinite") {
+  const double INF = std::numeric_limits<double>::infinity();
+  CHECK(yarf::sum_of({1e100, 1, -1e100}) == 1);
+  CHECK(yarf::sum_of(std::vector<double>(10, 0.1)) == 1);
+  CHECK(yarf::sum_of({}) == 0);
+  CHECK(yarf::sum_of({1, yarf::MISSING, 2}) == 3);
+  CHECK(yarf::sum_of({1, INF}) == INF);
+  CHECK(std::isnan(yarf::sum_of({INF, -INF})));
+  CHECK(yarf::mean_of({1e308, 1e308, 1e308}) == Approx(1e308));
+  CHECK(yarf::mean_of({1, yarf::MISSING, 2}) == 1.5);
+  CHECK(yarf::is_missing(yarf::mean_of({yarf::MISSING})));
 }

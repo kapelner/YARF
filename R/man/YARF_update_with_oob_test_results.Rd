@@ -17,8 +17,7 @@ Calculates and prints the out-of-bag results of the observations that were not i
 change the model after it, you adapt it to the test data, and the results are too optimistic. A second time gives a warning.
 }
 \examples{
-set.seed(1)
-fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 fit = YARF_update_with_oob_validation_results(fit)
 # ... change the model here until its validation results are good, and then once:
 fit = YARF_update_with_oob_test_results(fit)

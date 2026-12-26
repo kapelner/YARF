@@ -96,6 +96,13 @@ Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
   return Rcpp::NumericVector(seeds.begin(), seeds.end());
 }
 
+// the rows (from 1) in random order, from the seed of the model: the first ones are for validation
+// [[Rcpp::export(rng = false)]]
+Rcpp::IntegerVector cpp_validation_order(int n, double seed) {
+  const std::vector<int> order = yarf::validation_order(n, static_cast<std::int64_t>(seed));
+  return Rcpp::IntegerVector(order.begin(), order.end()) + 1;
+}
+
 // a list with the rows (from 1) of the sample of each tree
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds) {

@@ -116,7 +116,7 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 #' Divides the observations at random into a validation and a test part, and calculates and prints the out-of-bag results of the validation part only. So you can compare many
 #' models with it, and still get an honest estimate for the one that you choose from \code{\link{YARF_update_with_oob_test_results}}.
 #'
-#' The division is drawn when the model is built, with R's random numbers. To compare models on the same validation part, call \code{set.seed()} with the same number before you build each.
+#' The division is drawn from the seed of the model. To compare models on the same validation part, build them with the same \code{seed}.
 #'
 #' @param yarf_mod 				The YARF model object
 #' @param validation_proportion	The proportion of the observations for validation. The rest is for the test. The default is 0.8, and it must be below 1 if you want test results.
@@ -125,8 +125,7 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 #'
 #' @seealso \code{\link{YARF_update_with_oob_test_results}}
 #' @examples
-#' set.seed(1)
-#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 #' fit = YARF_update_with_oob_validation_results(fit, validation_proportion = 0.7)
 #' fit$n_validation
 #'
@@ -156,8 +155,7 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 #'
 #' @seealso \code{\link{YARF_update_with_oob_validation_results}}
 #' @examples
-#' set.seed(1)
-#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 #' fit = YARF_update_with_oob_validation_results(fit)
 #' # ... change the model here until its validation results are good, and then once:
 #' fit = YARF_update_with_oob_test_results(fit)

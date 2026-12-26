@@ -14,7 +14,7 @@ set_YARF_num_cores(num_cores)
 }
 \description{
 Sets how many cores YARF uses for everything that can run in parallel, such as building models and predicting, until the end of the session. The results do not depend on it, except for models that
-are built until convergence, or stopped.
+are stopped while they are built.
 }
 \details{
 When the package is attached, the number is set to all cores but one if the environment variable \code{NUMBER_OF_PROCESSORS} has their number, as on Windows. Otherwise it is 1.

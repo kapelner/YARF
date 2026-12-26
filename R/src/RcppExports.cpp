@@ -277,6 +277,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_validation_order
+Rcpp::IntegerVector cpp_validation_order(int n, double seed);
+RcppExport SEXP _YARF_cpp_validation_order(SEXP nSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_validation_order(n, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_bootstrap
 Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds);
 RcppExport SEXP _YARF_cpp_bootstrap(SEXP nSEXP, SEXP sizeSEXP, SEXP tree_seedsSEXP) {
@@ -626,6 +637,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 21},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
+    {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 2},
     {"_YARF_cpp_bootstrap", (DL_FUNC) &_YARF_cpp_bootstrap, 3},
     {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
     {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 3},

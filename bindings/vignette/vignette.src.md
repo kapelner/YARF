@@ -117,7 +117,7 @@ Do not judge a forest by its predictions for the data that it was trained on. Us
 - `max_leaves` limits the size of the trees. The splits that help most are made first.
 - `n_max_per_tree` draws fewer observations for each tree, and `bootstrap_indices` gives the samples of all trees yourself.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
-- `seed` makes the forest reproducible. The result does not depend on the number of cores. {{r: Without it, `set.seed()` works too.}}
+- `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. {{r: Without it, `set.seed()` works too.}}
 
 Data can also come as one table whose last column is the response{{r:, the argument `Xy`}}. Two special cases have functions of their own: {{bag}} tries all features at every node, which is bagging, and {{cart}} grows a single tree on all the data.
 
@@ -144,8 +144,7 @@ If you compare many models by their out-of-bag errors and keep the best one, its
 
 <!-- only r -->
 ```{r validation}
-set.seed(1)
-candidate = YARF(X, y, num_trees = 500, mtry = 12, verbose = FALSE)
+candidate = YARF(X, y, num_trees = 500, mtry = 12, seed = 1, verbose = FALSE)
 candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
 candidate = YARF_update_with_oob_test_results(candidate)
 ```
@@ -310,7 +309,6 @@ pairs$sorted_counts
 
 <!-- only r -->
 ```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled width and horsepower, all far below that of the real forest, a blue line."}
-set.seed(1)
 cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
 ```
 <!-- end only -->
@@ -325,9 +323,8 @@ The $p$-value is the smallest that 100 permutations can give. It says that these
 ```{r model-fit}
 complete = na.omit(automobile[, c("horsepower", "curb_weight", "width", "log_price")])
 covariates = complete[, 1:3]
-set.seed(1)
 model_fit_test(covariates, complete$log_price, num_permutation_samples = 100, plot = FALSE,
-  num_trees = 100, verbose = FALSE)
+  num_trees = 100, seed = 1, verbose = FALSE)
 ```
 <!-- end only -->
 
@@ -424,7 +421,7 @@ A good way to work is to try an idea in JavaScript on few trees, and to write it
 
 What a function gets is a `node`: its responses `node.node_ys()`, features `node.node_Xs_by_feature(j)`, `node.node_X_others()` for further columns that trees never split on{{r:  (the argument `Xother`)}}, `node.weights()`, `node.nodeSize()`, `node.depth`, `node.parent`, random numbers `node.rng()`, and more. {{r: `?YARF_custom_functions` lists all of it.}} Features, rows and trees are counted from 0, and classes from 1. In both languages, the names are the same. The functions run on several threads at once, so they must not change global variables.
 
-In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. (If your C++ compiler is set to use every instruction of your processor, with `-march=native`, it may round the last digit differently. This can turn a tie between two splits, most visibly in boosting, where each tree builds on the ones before.)
+In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. The numbers are the same on every system. Only `log()`, `exp()` and the like come from the system, and may differ in the last digit.
 
 ## A cost of your own: how much to bake
 <!-- part bakery -->
@@ -832,7 +829,6 @@ With {{until_convergence}}, your own rule can decide when to stop. This one has 
 <!-- only r -->
 ```{r patience}
 library(YARF)
-set_YARF_num_cores(1)                             # one core, so that the number of trees is the same every time
 data(benchmark_datasets)
 wine = subset(wine.red, select = -quality)
 grade = as.numeric(wine.red$quality)

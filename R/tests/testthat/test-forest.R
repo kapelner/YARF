@@ -397,3 +397,35 @@ test_that("YARF_convergence() has the errors of all trees if the model is comple
 	expect_identical(shown$num_trees, 1 : 2000)
 	expect_length(shown$oob_cost_by_iteration, 2000)
 })
+
+test_that("a model that converges is the same with any number of cores", {
+	for (y in list(y_reg, y_cls)){
+		build = function(cores) with_cores(cores, until_convergence(X_reg, y, num_trees = 3000, tolerance = if (is.factor(y)) 0.02 else 0.005))
+		one = build(1)
+		expect_true(status_of(one)$converged)
+		for (i in 1 : 3){
+			many = build(4)
+			expect_identical(status_of(many)[c("num_trees_completed", "gap")], status_of(one)[c("num_trees_completed", "gap")])
+			expect_identical(YARF:::cpp_forest_oob_costs_by_iteration(many$forest$pointer), YARF:::cpp_forest_oob_costs_by_iteration(one$forest$pointer))
+			expect_identical(predict(many, X_reg), predict(one, X_reg))
+			expect_identical(quiet(YARF_update_with_oob_results(many))$y_oob, quiet(YARF_update_with_oob_results(one))$y_oob)
+		}
+	}
+})
+
+test_that("the validation part and the permutations come from the seed of the model, not from R", {
+	set.seed(1)
+	before = .Random.seed
+	a = fit(X_reg, y_reg)
+	first = quiet(cov_importance_test(a, "c", num_permutation_samples = 5, plot = FALSE))
+	expect_identical(.Random.seed, before)
+	set.seed(2)
+	b = fit(X_reg, y_reg)
+	expect_identical(a$validation_test_indices, b$validation_test_indices)
+	expect_identical(sort(a$validation_test_indices), seq_len(n))
+	expect_false(identical(fit(X_reg, y_reg, seed = 2)$validation_test_indices, a$validation_test_indices))
+	expect_identical(quiet(cov_importance_test(b, "c", num_permutation_samples = 5, plot = FALSE)), first)
+	other = quiet(cov_importance_test(a, "c", num_permutation_samples = 5, plot = FALSE, seed = 9))
+	expect_false(identical(other$permutation_samples_of_error, first$permutation_samples_of_error))
+	expect_identical(other$observed_error_estimate, first$observed_error_estimate)
+})

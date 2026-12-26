@@ -28,7 +28,7 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
   bool any_missing = is_missing(result.observed);
   // The refits have the samples and the seeds of the model, so that the error is the same function of the data in all of them. Only
   // then is the test exact: with other seeds, a model with lucky ones would look better than the permuted fits.
-  const std::vector<std::int64_t> seeds = tree_seeds(seed, num_permutations);
+  const std::vector<std::int64_t> seeds = tree_seeds(seed ^ 0x5045524D55544553LL, num_permutations);  // "PERMUTES": not those of the trees
   for (int b = 0; b < num_permutations; b++) {
     std::vector<int> permutation(data.n);
     std::iota(permutation.begin(), permutation.end(), 0);

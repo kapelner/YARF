@@ -195,9 +195,9 @@
 #' 
 #' @param max_leaves						The largest number of leaves of a tree. The splits that lower the cost of the tree most are made first, or those with the highest priority if there is
 #' 											a \code{split_priority_script}. The default is \code{NULL} for no limit.
-#' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each completed tree, one call at a time. It needs 
-#' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read completed trees only
-#' 											(\code{yarf.trees[t]->completed}). 
+#' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
+#' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
+#' 											that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
 #' 
 #' 											  bool hasConverged(const VectorXd& oob_costs, Forest& yarf)\{ //the out-of-bag costs, one for each call so far
 #' 
@@ -280,7 +280,7 @@
 #' 											time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 #' 											we will automatically serialize after other operations that add data (such as the OOB evaluation).
 #' @param seed								Set a random seed for reproducibility. Every tree gets random numbers of its own from it, for its
-#' 											bootstrap sample too. By default, R's random numbers give the seed, so \code{set.seed()} works as well.
+#' 											bootstrap sample too, and the permutation tests and the validation part of the model come from it as well. By default, R's random numbers give the seed, so \code{set.seed()} works as well.
 #' @param wait								Should R wait until the model is completed? The default is \code{TRUE}. With \code{FALSE}, it is built in the background (see below).
 #' @param calculate_oob_error				Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
 #' 											\code{wait} is \code{FALSE}, also by \code{fit_until_convergence}.
@@ -303,7 +303,8 @@
 #' 											10\% more trees (Lopes, 2019). For large data, a random sample of at least 20,000 observations stands for all.
 #' 
 #' 											This is only about the number of trees. The uncertainty that comes from having n observations remains, however many trees there are.
-#' 											Upon convergence, no more trees are built. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
+#' 											Upon convergence, no more trees are built. The forest does not depend on the number of cores: trees beyond the last one needed, which other cores have built
+#' 											in the meantime, are left out. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
 #' 
 #' 											A \code{convergence_script} replaces this rule by your own.
 #' 
@@ -954,7 +955,7 @@ prepare_YARF = function(
 		training_data_features = colnames(model_matrix_training_data),
 		training_columns = data_columns(X, values = FALSE),
 		predictors_which_are_factors = predictors_which_are_factors,
-		validation_test_indices = sample(1 : n),
+		validation_test_indices = cpp_validation_order(n, model_seed),
 		fit_until_convergence = fit_until_convergence,
 		oob_cost_calculation_script = custom_functions$oob_cost,
 		tolerance = tolerance
@@ -982,7 +983,7 @@ prepare_YARF = function(
 #' Set the number of cores
 #'
 #' Sets how many cores YARF uses for everything that can run in parallel, such as building models and predicting, until the end of the session. The results do not depend on it, except for models that
-#' are built until convergence, or stopped.
+#' are stopped while they are built.
 #'
 #' When the package is attached, the number is set to all cores but one if the environment variable \code{NUMBER_OF_PROCESSORS} has their number, as on Windows. Otherwise it is 1.
 #'

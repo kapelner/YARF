@@ -240,7 +240,11 @@ std::string custom_functions_source(const std::vector<CustomScript>& scripts, co
     hooks += "static void yarf_hook_" + script.hook + "(" + spec.parameters + ", std::string& error) noexcept {\n" +
              "  yarf::guard(error, [&] { " + fill_in(spec.body, name_space) + " });\n}\n";
   }
-  std::string source = "// YARF.h " + header_hash + "\n#include <YARF.h>\n";
+  // The same numbers on every computer, whatever flags the compiler is called with: no multiply-add is fused, and Eigen adds up in the order of
+  // the elements, not in one that depends on the width of the processor's registers. All of it must come before the first include.
+  std::string source = "// YARF.h " + header_hash +
+                       "\n#if defined(__clang__)\n#pragma clang fp contract(off)\n#elif defined(__GNUC__)\n#pragma GCC optimize(\"fp-contract=off\")\n#endif\n"
+                       "#ifndef EIGEN_DONT_VECTORIZE\n#define EIGEN_DONT_VECTORIZE\n#endif\n#include <YARF.h>\n";
   for (const std::string& line : outside) {
     source += line + "\n";
   }
