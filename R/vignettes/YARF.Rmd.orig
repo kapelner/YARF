@@ -1,0 +1,1580 @@
+---
+title: "YARF: random forests whose every step is yours to change"
+output:
+  rmarkdown::html_vignette:
+    toc: true
+    toc_depth: 3
+vignette: >
+  %\VignetteIndexEntry{YARF: random forests whose every step is yours to change}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+<!-- Made from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit that file, not this one. -->
+
+YARF is "Yet Another Random Forests" package. Used as it is, it fits the random forests of Breiman (2001) for regression and classification, in parallel, with missing values handled inside the trees. What sets it apart is that nearly every step of the algorithm can be replaced by a short function of your own, in C++ or in JavaScript: how splits are proposed, scored and chosen, what a leaf predicts, how the trees are combined, what counts as an error, and when to stop. A forest for quantiles, survival times, treatment effects or a cost that only your business has is then twenty lines of code and not a new package.
+
+This vignette has three parts:
+
+- **Using YARF** fits, checks, explains and saves forests for real data, without any code of your own.
+- **Functions of your own** goes through every step that can be replaced. Each example is a small data problem, with the function in both C++ and JavaScript.
+- **A bakeoff of split functions** is a simulation that asks when another split function pays off, by RMSE and MAE.
+
+The engine of YARF is one C++ library that does not depend on the language that calls it, and custom functions are given to it as text. So the functions in this vignette work unchanged from every language that YARF has a package for. This is the vignette for R.
+
+```{r install, eval=FALSE}
+install.packages("YARF", repos = c(kapelner = "https://kapelner.r-universe.dev", CRAN = "https://cloud.r-project.org"))
+```
+
+The outputs below were made when this page was built: 4 cores, a C++ compiler for the functions in C++, and nothing but the package for those in JavaScript.
+
+# How a random forest works, and where you can step in
+
+## The algorithm
+
+Let $\mathbf{x}_1, \ldots, \mathbf{x}_n$ be the observations of $p$ features and $y_1, \ldots, y_n$ their responses. Each of the $B$ trees is grown on its own bootstrap sample, $n$ observations drawn with replacement. At each node, `mtry` features are drawn at random. For each of them, each cutoff between two values that are there is tried, and the split with the lowest cost of the two daughters is made,
+
+$$ \min_{j,\,c} \; \mathrm{cost}(\{i : x_{ij} \le c\}) + \mathrm{cost}(\{i : x_{ij} > c\}), \qquad \mathrm{cost}(S) = \sum_{i \in S} (y_i - \bar{y}_S)^2 $$
+
+for a regression. For a classification, the cost is the Gini impurity $1 - \sum_k \hat{p}_k^2$, averaged over the daughters by their sizes. A node becomes a leaf when it has fewer observations than `nodesize` or when no split lowers the cost. A leaf predicts the mean of its responses, or their most frequent class, and the forest predicts the mean of the trees, or the class that most of them predict.
+
+About 37% of the observations are not in the sample of a given tree: they are *out of bag* for it. Predicting each observation with only those trees gives an honest estimate of the error for new data, without a test set. YARF does this for every forest.
+
+## The steps that can be replaced
+
+| Step | Argument | Your function |
+|---|---|---|
+| Before a tree is grown | `prepare_tree_script` | `prepareTree` |
+| Is this node a leaf? | `make_node_to_leaf_script` | `makeNodeIntoLeaf` |
+| Which features are tried? | `mtry_script` | `tryVars` |
+| Which cutoffs are tried? | `split_vals_script` | `tryVals` |
+| Splits of another form | `split_candidates_script`, `split_direction_script` | `trySplits`, `goesRight` |
+| Where do missing values go? | `missing_direction_script` | `missingDirection` |
+| What does a node cost? | `cost_single_node_calc_script` | `nodeCost` |
+| What does a split cost? | `cost_both_children_calc_script` | `totalChildrenCost` |
+| Which split is made? | `choose_split_script` | `chooseSplit` |
+| Which node is split next? | `split_priority_script` | `splitPriority` |
+| Something to do for each new node | `after_node_birth_function_script` | `nodeAfterNodeBirth` |
+| What does a leaf predict? | `node_assign_script` | `assignYhatToNode` |
+| ... for this observation? | `leaf_predict_script` | `predictAtLeaf` |
+| How are the trees combined? | `aggregation_script` | `aggregateYhatsIntoOneYhat` |
+| What does an error cost? | `oob_cost_calculation_script` | `oobCost` |
+| Are there enough trees? | `convergence_script` | `hasConverged` |
+| Which trees predict? | `predict_if_script` | `predictIf` |
+| Which splits are undone? | `prune_if_script` | `pruneIf` |
+| The value of a node on a path | `prox_single_node_calc_script` | `proxNodeCost` |
+| What do drawings say? | `print_at_split_node_script`, `print_at_leaf_script` | `printAtSplitNode`, `printAtLeaf` |
+
+Code that several of your functions need goes into `shared_scripts`.
+
+# Using YARF
+
+The examples of each section stand by themselves: run the first two lines below, and then the section that you want.
+
+## Fitting a regression forest
+<!-- part regression -->
+
+`automobile` has the specifications of 201 cars of 1985 and the logarithm of their price in dollars. It has factors and 49 missing values, and needs no preparation for either.
+
+```{r fit}
+library(YARF)
+set_YARF_num_cores(4)
+data(automobile)
+
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+fit = YARF(X, y, num_trees = 500, seed = 1, verbose = FALSE)
+fit
+```
+
+The errors are out of bag. The model is a list, and the errors and out-of-bag predictions are components of it. `summary(fit)` prints the same as `fit`. A prediction needs a data frame with the columns of the training data:
+
+```{r predict}
+c(rmse = fit$rmse_oob, mae = fit$mae_oob, r_squared = fit$pseudo_rsq_oob)
+exp(predict(fit, X[1:4, ]))       # dollars; these cars were in the training data, so this looks too good
+exp(fit$y_oob[1:4])               # the same cars, only by trees that did not see them
+exp(y[1:4])                       # their prices
+```
+
+Do not judge a forest by its predictions for the data that it was trained on. Use the out-of-bag ones, as here.
+
+### Settings
+
+- `num_trees` is the number of trees, `mtry` the number of features tried at each node (`"all"` for all of them), and `nodesize` the smallest node that is still split.
+- `max_leaves` limits the size of the trees. The splits that help most are made first.
+- `n_max_per_tree` draws fewer observations for each tree, and `bootstrap_indices` gives the samples of all trees yourself.
+- `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
+- `seed` makes the forest reproducible. The result does not depend on the number of cores. Without it, `set.seed()` works too.
+
+Data can also come as one table whose last column is the response, the argument `Xy`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
+
+```{r special}
+bag = YARFBAG(Xy = automobile, num_trees = 500, seed = 1, verbose = FALSE)
+small = YARF(X, y, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
+recent = YARF(X, y, num_trees = 500, n_max_per_tree = 100, mtry = 12, nodesize = 3, seed = 1,
+  weights = ifelse(X$fuel_type == "gas", 1, 2), verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
+
+tree = YARFCART(Xy = automobile, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+get_tree_num_nodes_leaves_max_depths(tree)
+```
+
+(The error of `recent` is weighted, so it cannot be compared with the others.)
+
+```{r, include=FALSE}
+export_data(automobile)
+```
+
+### Validation and test
+
+If you compare many models by their out-of-bag errors and keep the best one, its error looks better than it is. YARF can set aside observations for this: compare models on the validation part, and look at the test part once, for the model that you have chosen.
+
+```{r validation}
+set.seed(1)
+candidate = YARF(X, y, num_trees = 500, mtry = 12, verbose = FALSE)
+candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
+candidate = YARF_update_with_oob_test_results(candidate)
+```
+
+### Every tree's own prediction
+
+The predictions of the single trees, for new data and out of bag, are there for anything that you want to compute from them.
+
+```{r all-trees}
+each = YARF_predict_all_trees(fit, X[1:3, ])
+dim(each)
+round(apply(each, 1, sd), 3)      # how much the trees disagree about each car
+out_of_bag = YARF_all_oob_results_matrix(fit)
+round(mean(!is.na(out_of_bag)), 3) # the share of trees for which a car is out of bag
+```
+
+## How many trees?
+<!-- part trees -->
+
+More trees never hurt, but at some point they no longer help. The mean of $B$ trees has the expected squared error of infinitely many trees plus $V / B$, where $V$ is the variance between the trees for the same observation. YARF estimates $V$ out of bag. With `fit_until_convergence = TRUE` it builds trees until this gap is at most `tolerance`, in units of $R^2$. For a classification, it resamples the trees instead (Lopes, 2019).
+
+Such a forest is built in the background, and so is any forest with `wait = FALSE`. You can go on working, look at its progress, use the trees that there are, and stop it.
+
+```{r convergence, fig.show="hide"}
+data(automobile)
+until_good = YARF(Xy = automobile, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
+errors = YARF_convergence(until_good, time_delay_in_seconds = 0.5)   # plots the error until the forest has converged
+YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
+```
+
+```{r convergence-plot, fig.width=7, fig.height=3.5, fig.alt="The out-of-bag error against the number of trees. It falls quickly over the first trees and is then nearly flat."}
+plot(errors$num_trees, errors$oob_cost_by_iteration, type = "l", lwd = 2, col = "#2a78d6", las = 1,
+  xlab = "trees", ylab = "1 - R^2, out of bag")
+```
+
+```{r background}
+background = YARF(Xy = automobile, num_trees = 1e6, wait = FALSE, seed = 1, verbose = FALSE)
+Sys.sleep(1)                      # ... do something else ...
+YARF_stop(background)
+background = YARF_update_with_oob_results(background)
+YARF_progress(background, console_message = FALSE)$num_trees_completed > 500
+round(background$rmse_oob, 2)
+```
+
+A rule of your own for when to stop is in [Enough trees](#enough-trees).
+
+## Missing values
+<!-- part missing -->
+
+YARF does not impute. For each split, missing values are tried on both sides, and whether the value is missing is tried as a split of its own: *missingness incorporated in attributes* (Twala et al., 2008; Kapelner and Bleich, 2015). So a value that is missing for a reason helps to predict.
+
+Here is such a reason. In these simulated loan applications, people with irregular income tend to leave out their income, and they fall behind with payments more often.
+
+```{r missing}
+set.seed(1)
+n = 600
+irregular = rbinom(n, 1, 0.3)
+applications = data.frame(income = rlnorm(n, 10.5, 0.4), age = round(runif(n, 21, 70)))
+days_late = 20 + 25 * irregular - 8 * log(applications$income / 36000) - 0.1 * applications$age + rnorm(n, sd = 5)
+applications$income[irregular == 1 & runif(n) < 0.8] = NA
+colSums(is.na(applications))
+
+inside = YARF(applications, days_late, num_trees = 300, seed = 1, verbose = FALSE)
+imputed = YARF(applications, days_late, num_trees = 300, seed = 1, verbose = FALSE,
+  replace_missing_data_with_x_j_bar = TRUE)
+c(missingness_used = inside$rmse_oob, mean_filled_in = imputed$rmse_oob)
+predict(inside, data.frame(income = c(30000, NA), age = 40))
+```
+
+```{r, include=FALSE}
+export_data(applications, days_late)
+```
+
+Filling in the mean does nearly as well here, but only because so many incomes that are equal to the last digit give themselves away: the trees find them. The forest that uses the missingness needs no such luck.
+
+A new observation can have a missing value where no training observation had one. Then the node was given a direction at random when the tree was grown, or, with `no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE"`, left with the probability that the training data went left. `use_missing_data = FALSE` makes missing values an error. Responses must be known, unless you set `allow_missingness_in_y` and all of your own functions can handle it.
+
+## Classification
+<!-- part classification -->
+
+A response with classes gives a classification. Of the 1,599 red wines of `wine.red`, tasters gave 217 a grade of 7 or more. Which ones?
+
+```{r classification}
+data(benchmark_datasets)
+wine = subset(wine.red, select = -quality)
+good = factor(ifelse(wine.red$quality >= 7, "good", "other"))
+fit = YARF(wine, good, num_trees = 500, seed = 1, verbose = FALSE)
+fit$confusion_matrix
+```
+
+```{r, include=FALSE}
+export_data(wine.red)
+```
+
+The accuracy is high, but only because most wines are not good: more than two in five of the good ones are missed. If a missed good wine is worse than a false hope, let each tree see as many good wines as others. The samples of the trees are yours to give.
+
+```{r balanced}
+set.seed(1)
+balanced = lapply(1:500, function(t) c(sample(which(good == "good"), 200, replace = TRUE),
+  sample(which(good == "other"), 200, replace = TRUE)))
+fit_balanced = YARF(wine, good, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+fit_balanced$confusion_matrix
+```
+
+`YARFROC()` does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and `calcAUC()` gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.54 has an area of at most 0.54. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).
+
+```{r roc, fig.width=4.5, fig.height=4.5, fig.alt="The ROC curve of the forest for good red wines, far above the diagonal."}
+set.seed(1)
+roc = YARFROC(wine, good, num_trees = 200, desired_interval = 0.1, plot = FALSE, verbose = FALSE)
+roc[seq(1, nrow(roc), length.out = 5), ]
+calcAUC(roc, plot = FALSE)
+plot(roc$fpr, roc$tpr, type = "b", pch = 19, col = "#2a78d6", xlim = 0:1, ylim = 0:1, las = 1,
+  xlab = "other wines called good", ylab = "good wines found")
+abline(0, 1, col = "grey70")
+```
+
+The votes of the trees say how sure the forest is:
+
+```{r votes}
+votes = YARF_predict_all_trees(fit, wine[c(8, 9, 1), ])
+rowMeans(matrix(as.character(votes), nrow(votes)) == "good")
+```
+
+## Understanding a forest
+<!-- part understanding -->
+
+### Which variables does it use?
+
+```{r counts}
+data(automobile)
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+fit = YARF(X, y, num_trees = 200, seed = 1, verbose = FALSE)
+head(sort(query_variable_counts(fit), decreasing = TRUE), 5)
+head(sort(query_variable_proportions_across_trees(fit, type = "trees"), decreasing = TRUE), 5)
+```
+
+Counts say what a forest uses, not what matters: a variable with many values offers more splits. (A factor has a feature for each of its levels.) Two variables of which one is often split below the other *may* interact. Shallow trees show this best:
+
+```{r interactions}
+shallow = YARF(X, y, num_trees = 200, max_leaves = 5, seed = 1, verbose = FALSE)
+pairs = first_order_interaction_investigator(shallow, plot = FALSE, only_non_self_interactions = TRUE, num_var_plot = 4)
+pairs$sorted_counts
+```
+
+### Does a variable matter?
+
+`cov_importance_test()` answers this with a permutation test. It shuffles the variable, builds the forest again, and repeats this. If the variable matters, the real forest beats nearly all of the shuffled ones. Several variables can be shuffled as one block, and without any the test is about all of them together.
+
+```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled width and horsepower, all far below that of the real forest, a blue line."}
+set.seed(1)
+cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
+```
+
+The $p$-value is the smallest that 100 permutations can give. It says that these variables help to predict, not by how much: the distance of the blue line from the histogram shows that.
+
+### Is a simpler model enough?
+
+`model_fit_test()` builds a forest for the residuals of *your* model and tests whether anything is left that the covariates predict. If the $p$-value is small, your model misses something.
+
+```{r model-fit}
+complete = na.omit(automobile[, c("horsepower", "curb_weight", "width", "log_price")])
+covariates = complete[, 1:3]
+set.seed(1)
+model_fit_test(covariates, complete$log_price, num_permutation_samples = 100, plot = FALSE,
+  num_trees = 100, verbose = FALSE)
+```
+
+So a linear model of these three variables leaves something out.
+
+### Looking at trees and nodes
+
+`illustrate_trees()` draws trees into image files. A line of your own can be added to each node: see [After the fit](#after-the-fit). The nodes are also there as data: `prediction_nodes()` gives, for each observation and tree, the leaf, and from it the way up to the root and the training observations in it.
+
+```{r nodes}
+sizes = get_tree_num_nodes_leaves_max_depths(fit)
+c(leaves = median(sizes$num_leaves), depth = median(sizes$max_depths))
+
+leaf = prediction_nodes(fit, X[1, ])[[1]][[1]]    # the first car in the first tree
+c(leaf$location, leaf$size)
+unique(leaf$indices)                              # the cars that share its leaf
+```
+
+### Which observations are alike?
+
+Two cars are alike, for the forest, if they often share a leaf. The proportion of trees where they do is their *proximity* (Shi and Horvath, 2006).
+
+```{r proximity}
+# the cars that are most like the sixth one, an Audi
+raw = compute_raw_proximity_info(fit, X[6, ], X[-6, ], verbose = FALSE)
+raw[[1]][[1]][[1]]$shared_node_location       # where it parts from the first car in the first tree ("P" is the root)
+average = tree_average_proximity_info(raw)
+cars = cbind(X[-6, c("body_style", "horsepower", "curb_weight")], price = round(exp(y[-6])),
+  proximity = sapply(average[[1]], function(pair) pair$same_node))
+rbind(this_car = cbind(X[6, names(cars)[1:3]], price = round(exp(y[6])), proximity = 1),
+  head(cars[order(-cars$proximity), ], 4))
+```
+
+`proximity_info()` gives the way of each observation through each tree, with a value for every node on it, for proximities of your own.
+
+## Saving, copying and reproducing
+<!-- part saving -->
+
+`YARF_export()` writes everything about a model to one file: data, settings, trees and the text of your functions. The file does not depend on R, so another language can read it.
+
+```{r saving}
+data(automobile)
+fit = YARF(Xy = automobile, num_trees = 100, seed = 1, verbose = FALSE)
+file = tempfile(fileext = ".yarf")
+YARF_export(fit, file)
+again = YARF_import(file)
+identical(predict(again, automobile[, -25]), predict(fit, automobile[, -25]))
+```
+
+The usual `saveRDS()` and `save()` work after `YARF_serialize(fit)`, or with `YARF(..., serialize = TRUE)`: the trees live in C++, and this puts a copy of them into the R object.
+
+`yarf_duplicate()` builds a model again with the same settings, samples and functions, if you like for other data. Here the information in one variable is taken away:
+
+```{r duplicate}
+X = fit$X
+set.seed(1)
+X$curb_weight = sample(X$curb_weight)
+c(original = fit$rmse_oob, shuffled = yarf_duplicate(fit, X = X)$rmse_oob)
+```
+
+If a file has functions of a model, they are only run if you say `custom_functions = TRUE`. C++ code can do anything that you can, so say it only for files that you trust.
+
+### Speed
+
+`set_YARF_num_cores()` says how many cores are used, for building, predicting and everything else. `YARF_build_info()` tells how the package was compiled. If you install it from source for one computer only, the environment variable `YARF_PORTABLE=0` tunes it to that computer.
+
+```{r build-info}
+YARF_build_info()$kernels
+```
+
+# Functions of your own
+
+## How it works
+
+Write the function with the name and arguments of the table above, as text or in a file, and pass it to the argument for that step. A file may hold several functions: give its path to each of the arguments. This vignette does so, and each file is shown in full.
+
+| | C++ | JavaScript |
+|---|---|---|
+| Give it as | code, or a file `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp` | `js(...)`, with code or a file `.js`, `.mjs` |
+| Needs | a C++ compiler | nothing |
+| Speed | that of the built-in steps | about the same for steps done once for each node, but about 20 times slower for the cost of every possible split |
+| First use | some seconds to compile, and the result is kept for later sessions | at once |
+| Can reach | anything that you can | only what YARF hands to it |
+
+A good way to work is to try an idea in JavaScript on few trees, and to write it in C++ if it becomes slow. One model can have both.
+
+What a function gets is a `node`: its responses `node.node_ys()`, features `node.node_Xs_by_feature(j)`, `node.node_X_others()` for further columns that trees never split on (the argument `Xother`), `node.weights()`, `node.nodeSize()`, `node.depth`, `node.parent`, random numbers `node.rng()`, and more. `?YARF_custom_functions` lists all of it. Features, rows and trees are counted from 0, and classes from 1. In both languages, the names are the same. The functions run on several threads at once, so they must not change global variables.
+
+In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. (If your C++ compiler is set to use every instruction of your processor, with `-march=native`, it may round the last digit differently. This can turn a tie between two splits, most visibly in boosting, where each tree builds on the ones before.)
+
+## A cost of your own: how much to bake
+<!-- part bakery -->
+
+*`cost_single_node_calc_script`, `node_assign_script`, `oob_cost_calculation_script`, `shared_scripts`*
+
+A bakery decides each evening how many loaves to bake. A loaf that is left over costs 1, a customer who is sent away costs 3. The mean demand is the wrong answer: the bakery should bake for the 75th percentile, and the forest should look for days that are alike *in this cost*. We simulate two years. On weekends and holidays, more people come, and it is much less certain how many.
+
+```{r bakery-data}
+set.seed(1)
+n = 730
+bakery = data.frame(weekday = factor(rep(c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), length.out = n)),
+  temperature = round(12 - 10 * cos(2 * pi * (1:n) / 365) + rnorm(n, sd = 3), 1),
+  rain = rbinom(n, 1, 0.3), holiday = rbinom(n, 1, 0.05))
+weekend = bakery$weekday %in% c("Sat", "Sun")
+bakery$demand = round(200 + 80 * weekend - 40 * bakery$rain - 2 * bakery$temperature + 60 * bakery$holiday +
+  rnorm(n, sd = ifelse(weekend | bakery$holiday == 1, 50, 15)))
+train = 1:500
+days = subset(bakery, select = -demand)
+```
+
+```{r, include=FALSE}
+export_data(bakery)
+```
+
+The cost of one day is shared by the split function and the out-of-bag error:
+
+`bakery_shared.cpp`:
+
+```cpp
+// what a day costs per loaf: 3 for a customer sent away, 1 for a loaf thrown away
+double loaf_cost(double baked, double demand) {
+  return demand > baked ? 3 * (demand - baked) : baked - demand;
+}
+```
+
+`bakery_shared.js`:
+
+```js
+// what a day costs per loaf: 3 for a customer sent away, 1 for a loaf thrown away
+function loaf_cost(baked, demand) {
+  return demand > baked ? 3 * (demand - baked) : baked - demand;
+}
+```
+
+`bakery.cpp`:
+
+```cpp
+// the best single number to bake for the days in this node is the 75th percentile, as 3 / (3 + 1) = 0.75
+double nodeCost(Node& node) {
+  const VectorXd demand = node.node_ys();
+  node.y_pred = percentile(demand, 75);
+  double total = 0;
+  for (double d : demand) total += loaf_cost(node.y_pred, d);
+  return total;
+}
+
+double assignYhatToNode(Node& node) { return node.y_pred; }
+
+double oobCost(double y_hat, double y) { return loaf_cost(y_hat, y); }
+```
+
+`bakery.js`:
+
+```js
+// the best single number to bake for the days in this node is the 75th percentile, as 3 / (3 + 1) = 0.75
+function nodeCost(node) {
+  const demand = node.node_ys();
+  node.y_pred = percentile(demand, 75);
+  let total = 0;
+  for (const d of demand) total += loaf_cost(node.y_pred, d);
+  return total;
+}
+
+function assignYhatToNode(node) { return node.y_pred; }
+
+function oobCost(y_hat, y) { return loaf_cost(y_hat, y); }
+```
+
+```{r bakery-fit}
+usual = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
+in_cpp = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
+  shared_scripts = "bakery_shared.cpp", cost_single_node_calc_script = "bakery.cpp",
+  node_assign_script = "bakery.cpp", oob_cost_calculation_script = "bakery.cpp")
+in_js = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
+  shared_scripts = js("bakery_shared.js"), cost_single_node_calc_script = js("bakery.js"),
+  node_assign_script = js("bakery.js"), oob_cost_calculation_script = js("bakery.js"))
+in_cpp
+
+# what 230 new days would have cost
+cost = function(baked, demand) mean(ifelse(demand > baked, 3 * (demand - baked), baked - demand))
+new = days[-train, ]
+actual = bakery$demand[-train]
+round(c(mean_forest = cost(predict(usual, new), actual), bakery_forest = cost(predict(in_cpp, new), actual)), 1)
+all.equal(predict(in_cpp, new), predict(in_js, new))
+```
+
+The out-of-bag cost is now in the bakery's own money. `cost_single_node_calc_script` should return a total over the observations of the node, not a mean, as the costs of the two daughters are added up.
+
+## Another aggregation: price ranges instead of prices
+<!-- part prices -->
+
+*`aggregation_script`*
+
+What should a used car of 1985 cost? A seller wants a range, not a number. A quantile regression forest (Meinshausen, 2006) looks at the *training observations* that share leaves with the new car. Each gets a weight, `query.weights()`, and the quantiles are those of the training prices with these weights. The trees themselves are the usual ones.
+
+`price_range.cpp`:
+
+```cpp
+// the 10%, 50% and 90% quantiles of the training prices, weighted by how often each car shares a leaf with this one
+std::vector<double> aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf) {
+  const VectorXd w = query.weights();
+  const VectorXd& y = yarf.data.y;
+  std::vector<int> order(y.size());
+  for (int i = 0; i < y.size(); i++) order[i] = i;
+  std::stable_sort(order.begin(), order.end(), [&](int i, int j) { return y[i] < y[j]; });
+  std::vector<double> quantiles;
+  for (double p : {0.1, 0.5, 0.9}) {
+    double sum = 0, quantile = y[order.back()];
+    for (int i : order) {
+      sum += w[i];
+      if (sum >= p - 1e-9) { quantile = y[i]; break; }
+    }
+    quantiles.push_back(quantile);
+  }
+  return quantiles;
+}
+```
+
+`price_range.js`:
+
+```js
+// the 10%, 50% and 90% quantiles of the training prices, weighted by how often each car shares a leaf with this one
+function aggregateYhatsIntoOneYhat(y_hats, query, yarf) {
+  const w = query.weights(), y = yarf.data.y;
+  const order = Array.from(y.keys()).sort((i, j) => y[i] - y[j]);
+  return [0.1, 0.5, 0.9].map(p => {
+    let sum = 0;
+    for (const i of order) {
+      sum += w[i];
+      if (sum >= p - 1e-9) return y[i];
+    }
+    return y[order[order.length - 1]];
+  });
+}
+```
+
+```{r prices}
+data(automobile)
+X = subset(automobile, select = -log_price)
+price = exp(automobile$log_price)
+in_cpp = YARF(X, price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE,
+  aggregation_script = "price_range.cpp")
+cars = c(19, 30, 70)
+range = in_cpp$y_oob                              # out of bag: a matrix with a column for each quantile
+colnames(range) = c("low", "median", "high")
+cbind(X[cars, c("body_style", "horsepower")], round(range[cars, ]), price = price[cars])
+mean(price >= range[, 1] & price <= range[, 3])
+
+in_js = YARF(X, price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE)
+YARF_set_aggregation_method(in_js, js("price_range.js"))
+all.equal(predict(in_cpp, X), predict(in_js, X))
+```
+
+The ranges are made to hold 80% of the prices. Note the last lines: `YARF_set_aggregation_method()` changes the aggregation of a forest that is built already.
+
+## Another split function: who benefits from a drug?
+<!-- part trial -->
+
+*`cost_both_children_calc_script`, `choose_split_script`, `other_indices`, `Xother`*
+
+In a clinical trial, 1,000 patients got a drug or a placebo at random, and $y$ is how much their blood pressure fell. The question is not who has a large $y$, but for whom the *difference* between drug and placebo is large. No patient shows this difference, so there is nothing to compute a squared error with. But a split can be scored by how far apart the effects in its two daughters are.
+
+One more thing is needed. If the same patients choose the splits and estimate the effects, the leaves with the largest effects are those with the luckiest noise. *Honest* trees (Wager and Athey, 2018) use one half of a sample for the splits and the other half, the `other_indices`, for the leaves.
+
+```{r trial-data}
+set.seed(1)
+n = 1000
+trial = data.frame(age = round(runif(n, 30, 80)), bmi = round(rnorm(n, 28, 4), 1),
+  salt = round(runif(n, 2, 14), 1), smoker = rbinom(n, 1, 0.25), exercise = round(rexp(n, 1 / 2), 1))
+drug = rbinom(n, 1, 0.5)
+true_effect = ifelse(trial$salt > 8, 12, 2)       # it works for those who eat much salt
+fall = 0.2 * (trial$age - 55) - 0.5 * (trial$bmi - 28) + true_effect * drug + rnorm(n, sd = 8)
+```
+
+```{r, include=FALSE}
+export_data(trial, drug, true_effect, fall)
+```
+
+`trial.cpp`:
+
+```cpp
+// Xother has one column: 1 for the drug, 0 for the placebo
+struct Arms { double n1 = 0, n0 = 0, sum1 = 0, sum0 = 0; };
+
+Arms arms_of(const VectorXd& y, const MatrixXd& drug) {
+  Arms a;
+  for (int i = 0; i < y.size(); i++) {
+    if (drug(i, 0) == 1) { a.n1++; a.sum1 += y[i]; } else { a.n0++; a.sum0 += y[i]; }
+  }
+  return a;
+}
+
+double effect(const Arms& a) { return a.sum1 / a.n1 - a.sum0 / a.n0; }
+
+// a good split has daughters whose effects are far apart
+double totalChildrenCost(Node& left, Node& right) {
+  const Arms l = arms_of(left.node_ys(), left.node_X_others());
+  const Arms r = arms_of(right.node_ys(), right.node_X_others());
+  if (std::min({l.n1, l.n0, r.n1, r.n0}) < 5) return INFINITY;  // too few patients in an arm to compare
+  const double n_l = l.n1 + l.n0, n_r = r.n1 + r.n0, gap = effect(l) - effect(r);
+  return -n_l * n_r / (n_l + n_r) * gap * gap;
+}
+
+// the cost of a node plays no role here, only which split is best: the engine's rule "lower than the node" does not apply
+int chooseSplit(Node& node, const Candidates& candidates) {
+  int best = -1;
+  double lowest = 0;
+  for (int k = 0; k < candidates.size(); k++) {
+    if (candidates[k].cost < lowest) { best = k; lowest = candidates[k].cost; }
+  }
+  if (best == -1) return -1;
+  // honesty: the leaves are estimated from the other half of the patients, who must be there in both arms on both sides
+  for (const std::vector<int>& rows : {candidates.left_other_indices(best), candidates.right_other_indices(best)}) {
+    int treated = 0;
+    for (int i : rows) treated += node.data().Xother(i, 0) == 1;
+    if (treated < 5 || static_cast<int>(rows.size()) - treated < 5) return -1;
+  }
+  return best;
+}
+
+double assignYhatToNode(Node& node) { return effect(arms_of(node.other_ys(), node.other_X_others())); }
+```
+
+`trial.js`:
+
+```js
+// Xother has one column: 1 for the drug, 0 for the placebo
+function arms_of(y, drug) {
+  const a = {n1: 0, n0: 0, sum1: 0, sum0: 0};
+  for (let i = 0; i < y.length; i++) {
+    if (drug[i][0] === 1) { a.n1++; a.sum1 += y[i]; } else { a.n0++; a.sum0 += y[i]; }
+  }
+  return a;
+}
+
+function effect(a) { return a.sum1 / a.n1 - a.sum0 / a.n0; }
+
+// a good split has daughters whose effects are far apart
+function totalChildrenCost(left, right) {
+  const l = arms_of(left.node_ys(), left.node_X_others());
+  const r = arms_of(right.node_ys(), right.node_X_others());
+  if (Math.min(l.n1, l.n0, r.n1, r.n0) < 5) return Infinity;  // too few patients in an arm to compare
+  const n_l = l.n1 + l.n0, n_r = r.n1 + r.n0, gap = effect(l) - effect(r);
+  return -n_l * n_r / (n_l + n_r) * gap * gap;
+}
+
+// the cost of a node plays no role here, only which split is best: the engine's rule "lower than the node" does not apply
+function chooseSplit(node, candidates) {
+  let best = -1, lowest = 0;
+  for (let k = 0; k < candidates.size(); k++) {
+    const cost = candidates.get(k).cost;
+    if (cost < lowest) { best = k; lowest = cost; }
+  }
+  if (best === -1) return -1;
+  // honesty: the leaves are estimated from the other half of the patients, who must be there in both arms on both sides
+  const data = node.data();
+  for (const rows of [candidates.left_other_indices(best), candidates.right_other_indices(best)]) {
+    let treated = 0;
+    for (const i of rows) treated += data.Xother_at(i, 0) === 1 ? 1 : 0;
+    if (treated < 5 || rows.length - treated < 5) return -1;
+  }
+  return best;
+}
+
+function assignYhatToNode(node) { return effect(arms_of(node.other_ys(), node.other_X_others())); }
+```
+
+```{r trial-fit}
+halves = lapply(1:200, function(t) sample(n, 700))
+arguments = list(X = trial, y = fall, Xother = data.frame(drug = drug), num_trees = 200, mtry = 3, seed = 1, verbose = FALSE,
+  bootstrap_indices = lapply(halves, function(half) half[1:350]),
+  other_indices = lapply(halves, function(half) half[351:700]), calculate_oob_error = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "trial.cpp",
+  choose_split_script = "trial.cpp", node_assign_script = "trial.cpp"))
+estimate = predict(in_cpp, trial)
+round(tapply(estimate, ifelse(trial$salt > 8, "much salt", "little salt"), mean), 1)
+round(cor(estimate, true_effect), 2)
+
+# what does the first split of each tree use?
+first_split = sapply(prediction_nodes(in_cpp, trial[1, ])[[1]], function(node) {
+  while (!is.null(node$parent)) node = node$parent
+  node$split_attribute
+})
+table(names(trial)[first_split])
+
+in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("trial.js"),
+  choose_split_script = js("trial.js"), node_assign_script = js("trial.js")))
+all.equal(estimate, predict(in_js, trial))
+```
+
+The true effects are 12 and 2. The forest was never told that salt matters, but almost whenever salt is among the three features that the first split may use, it is chosen. Age and BMI change the blood pressure, but not what the drug does, and the forest is not misled by them. The averages are pulled towards each other, as leaves near the cutoff mix both kinds of patients.
+
+## Curves instead of numbers: when do machines fail?
+<!-- part survival -->
+
+*`cost_both_children_calc_script`, `choose_split_script`, `node_assign_script` with several numbers, `output_names`*
+
+A factory follows 800 machines for up to 36 months. Those that still run at the end, or that were sold before, are *censored*: we only know that they lasted at least so long. Leaving them out would make machines look worse than they are. A random survival forest (Ishwaran et al., 2008) splits where the log-rank test finds the largest difference between the lifetimes on both sides, and each leaf predicts a Kaplan-Meier curve.
+
+```{r survival-data}
+set.seed(1)
+n = 800
+machines = data.frame(load = round(runif(n, 20, 100)), temperature = round(rnorm(n, 60, 10)),
+  serviced = rbinom(n, 1, 0.5), age = round(runif(n, 0, 15)))
+rate = 0.03 * exp(0.03 * (machines$load - 60) - 1 * machines$serviced)
+lifetime = ceiling(rexp(n, rate))
+sold = sample(6:60, n, replace = TRUE)
+months = pmin(lifetime, sold, 36)
+failed = as.numeric(lifetime <= pmin(sold, 36))
+mean(failed)
+```
+
+```{r, include=FALSE}
+export_data(machines, months, failed, rate)
+```
+
+`survival.cpp`:
+
+```cpp
+// y is the time in months; Xother has one column: 1 if the machine failed then, 0 if it still ran when we last looked
+
+// minus the log-rank statistic: how different are the lifetimes on the two sides?
+double totalChildrenCost(Node& left, Node& right) {
+  const VectorXd y_l = left.node_ys(), y_r = right.node_ys();
+  const VectorXd failed_l = left.node_X_others().col(0), failed_r = right.node_X_others().col(0);
+  if (failed_l.sum() < 3 || failed_r.sum() < 3) return INFINITY;
+  double observed_minus_expected = 0, variance = 0;
+  for (int month = 1; month <= 36; month++) {
+    const double at_risk_l = (y_l.array() >= month).count(), at_risk = at_risk_l + (y_r.array() >= month).count();
+    const double deaths_l = ((y_l.array() == month) && (failed_l.array() == 1)).count();
+    const double deaths = deaths_l + ((y_r.array() == month) && (failed_r.array() == 1)).count();
+    if (deaths == 0 || at_risk < 2) continue;
+    const double share = at_risk_l / at_risk;
+    observed_minus_expected += deaths_l - deaths * share;
+    variance += deaths * share * (1 - share) * (at_risk - deaths) / (at_risk - 1);
+  }
+  return variance > 0 ? -observed_minus_expected * observed_minus_expected / variance : INFINITY;
+}
+
+// the split with the largest statistic, if it is at least 2
+int chooseSplit(Node& node, const Candidates& candidates) {
+  int best = -1;
+  double lowest = -2;
+  for (int k = 0; k < candidates.size(); k++) {
+    if (candidates[k].cost < lowest) { best = k; lowest = candidates[k].cost; }
+  }
+  return best;
+}
+
+// the Kaplan-Meier curve of the leaf, at 12, 24 and 36 months
+std::vector<double> assignYhatToNode(Node& node) {
+  const VectorXd y = node.node_ys(), failed = node.node_X_others().col(0);
+  std::vector<double> curve;
+  double alive = 1;
+  for (int month = 1; month <= 36; month++) {
+    const double at_risk = (y.array() >= month).count();
+    const double deaths = ((y.array() == month) && (failed.array() == 1)).count();
+    if (at_risk > 0) alive *= 1 - deaths / at_risk;
+    if (month % 12 == 0) curve.push_back(alive);
+  }
+  return curve;
+}
+```
+
+`survival.js`:
+
+```js
+// y is the time in months; Xother has one column: 1 if the machine failed then, 0 if it still ran when we last looked
+
+// for each month: how many machines were at risk, and how many of them failed
+function life_table(node) {
+  const y = node.node_ys(), other = node.node_X_others();
+  const at_risk = new Array(38).fill(0), deaths = new Array(38).fill(0);
+  for (let i = 0; i < y.length; i++) {
+    at_risk[y[i]]++;
+    deaths[y[i]] += other[i][0];
+  }
+  for (let month = 36; month >= 1; month--) at_risk[month] += at_risk[month + 1];
+  return {at_risk, deaths, failures: deaths.reduce((a, b) => a + b, 0)};
+}
+
+// minus the log-rank statistic: how different are the lifetimes on the two sides?
+function totalChildrenCost(left, right) {
+  const l = life_table(left), r = life_table(right);
+  if (l.failures < 3 || r.failures < 3) return Infinity;
+  let observed_minus_expected = 0, variance = 0;
+  for (let month = 1; month <= 36; month++) {
+    const at_risk = l.at_risk[month] + r.at_risk[month], deaths = l.deaths[month] + r.deaths[month];
+    if (deaths === 0 || at_risk < 2) continue;
+    const share = l.at_risk[month] / at_risk;
+    observed_minus_expected += l.deaths[month] - deaths * share;
+    variance += deaths * share * (1 - share) * (at_risk - deaths) / (at_risk - 1);
+  }
+  return variance > 0 ? -observed_minus_expected * observed_minus_expected / variance : Infinity;
+}
+
+// the split with the largest statistic, if it is at least 2
+function chooseSplit(node, candidates) {
+  let best = -1, lowest = -2;
+  for (let k = 0; k < candidates.size(); k++) {
+    const cost = candidates.get(k).cost;
+    if (cost < lowest) { best = k; lowest = cost; }
+  }
+  return best;
+}
+
+// the Kaplan-Meier curve of the leaf, at 12, 24 and 36 months
+function assignYhatToNode(node) {
+  const {at_risk, deaths} = life_table(node), curve = [];
+  let alive = 1;
+  for (let month = 1; month <= 36; month++) {
+    if (at_risk[month] > 0) alive *= 1 - deaths[month] / at_risk[month];
+    if (month % 12 === 0) curve.push(alive);
+  }
+  return curve;
+}
+```
+
+```{r survival-fit}
+arguments = list(X = machines, y = months, Xother = data.frame(failed = failed), num_trees = 200, mtry = 2,
+  nodesize = 80, output_names = c("12 months", "24 months", "36 months"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "survival.cpp",
+  choose_split_script = "survival.cpp", node_assign_script = "survival.cpp"))
+new = data.frame(load = c(30, 90, 90), temperature = 60, serviced = c(1, 1, 0), age = 5)
+cbind(new[, c("load", "serviced")], round(predict(in_cpp, new), 2))
+round(exp(-0.03 * exp(0.03 * (new$load - 60) - new$serviced) %o% c(12, 24, 36)), 2) # the truth
+
+in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("survival.js"),
+  choose_split_script = js("survival.js"), node_assign_script = js("survival.js")))
+all.equal(predict(in_cpp, new), predict(in_js, new))
+```
+
+If the leaves return several numbers, predictions are a matrix with a column for each. The curves are close to the truth, though six in ten machines never failed while they were watched.
+
+## Two outcomes at once: yield and protein of wheat
+<!-- part wheat -->
+
+*`cost_single_node_calc_script`, `node_assign_script`, and `oob_cost_calculation_script` with the row and the data*
+
+Wheat is paid by weight and by protein, and the two pull against each other: more rain gives more grain with less protein in it. One forest for both finds fields that are alike in both. The second outcome comes in `Xother`, where functions can see it but trees cannot split on it.
+
+```{r wheat-data}
+set.seed(1)
+n = 500
+fields = data.frame(nitrogen = round(runif(n, 0, 200)), rain = round(runif(n, 200, 700)), clay = round(runif(n, 5, 50)))
+yield = 3 + 3 * (1 - exp(-fields$nitrogen / 60)) + 0.005 * (fields$rain - 450) + rnorm(n, sd = 0.5)
+protein = 11 + 0.015 * fields$nitrogen - 0.005 * (fields$rain - 450) + rnorm(n, sd = 0.5)
+```
+
+```{r, include=FALSE}
+export_data(fields, yield, protein)
+```
+
+`wheat.cpp`:
+
+```cpp
+// y is the yield (t/ha), Xother the protein (%). Each is measured in units of its spread, so that both count the same.
+const double YIELD_SD = 1.5, PROTEIN_SD = 1.2;
+
+double nodeCost(Node& node) {
+  const VectorXd yield = node.node_ys(), protein = node.node_X_others().col(0);
+  return (yield.array() - yield.mean()).square().sum() / (YIELD_SD * YIELD_SD) +
+         (protein.array() - protein.mean()).square().sum() / (PROTEIN_SD * PROTEIN_SD);
+}
+
+std::vector<double> assignYhatToNode(Node& node) {
+  return {node.y_mean(), node.node_X_others().col(0).mean()};
+}
+
+// with the row and the data, the cost can look up the second outcome
+double oobCost(const VectorXd& y_hat, int row, const TrainingData& data) {
+  return std::pow((y_hat[0] - data.y[row]) / YIELD_SD, 2) + std::pow((y_hat[1] - data.Xother(row, 0)) / PROTEIN_SD, 2);
+}
+```
+
+`wheat.js`:
+
+```js
+// y is the yield (t/ha), Xother the protein (%). Each is measured in units of its spread, so that both count the same.
+const YIELD_SD = 1.5, PROTEIN_SD = 1.2;
+
+const mean = v => v.reduce((a, b) => a + b, 0) / v.length;
+const sum_of_squares = v => { const m = mean(v); return v.reduce((sum, x) => sum + (x - m) ** 2, 0); };
+const protein_of = node => node.node_X_others().map(row => row[0]);
+
+function nodeCost(node) {
+  return sum_of_squares(node.node_ys()) / YIELD_SD ** 2 + sum_of_squares(protein_of(node)) / PROTEIN_SD ** 2;
+}
+
+function assignYhatToNode(node) { return [node.y_mean(), mean(protein_of(node))]; }
+
+// with the row and the data, the cost can look up the second outcome
+function oobCost(y_hat, row, data) {
+  return ((y_hat[0] - data.y_at(row)) / YIELD_SD) ** 2 + ((y_hat[1] - data.Xother_at(row, 0)) / PROTEIN_SD) ** 2;
+}
+```
+
+```{r wheat-fit}
+arguments = list(X = fields, y = yield, Xother = data.frame(protein = protein), num_trees = 100,
+  output_names = c("yield", "protein"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_single_node_calc_script = "wheat.cpp", node_assign_script = "wheat.cpp",
+  oob_cost_calculation_script = "wheat.cpp"))
+new = data.frame(nitrogen = c(20, 180, 180), rain = c(450, 300, 600), clay = 25)
+cbind(new, round(predict(in_cpp, new), 1))
+in_cpp$y_oob_average_cost
+c(yield = cor(in_cpp$y_oob[, 1], yield)^2, protein = cor(in_cpp$y_oob[, 2], protein)^2)
+
+in_js = do.call(YARF, c(arguments, cost_single_node_calc_script = js("wheat.js"), node_assign_script = js("wheat.js"),
+  oob_cost_calculation_script = js("wheat.js")))
+all.equal(predict(in_cpp, new), predict(in_js, new))
+```
+
+## Lines in the leaves: heating a house
+<!-- part heating -->
+
+*`cost_single_node_calc_script`, `node_assign_script`, `leaf_predict_script`*
+
+The colder it is, the more a house needs for heating, in a straight line, up to about 16 degrees. How steep the line is depends on the house. A tree has to draw this line as a staircase, and for a night that is colder than all that it has seen, it is flat. So let each leaf keep a line instead of a mean: `assignYhatToNode` fits it and stores it with the node, and `predictAtLeaf` uses it for each observation.
+
+The split function should know about this. The usual one looks for daughters whose *means* fit well, and so spends its splits on the temperature. This one looks for daughters where a *line* fits well, and so can split on what changes the line: insulation, area, and the 16 degrees.
+
+```{r heating-data}
+set.seed(1)
+n = 400
+houses = data.frame(temperature = round(runif(n, -5, 25), 1), area = round(runif(n, 60, 200)), insulated = rbinom(n, 1, 0.5))
+kwh = function(h) 8 + 0.02 * h$area * ifelse(h$insulated == 1, 0.5, 1) * pmax(16 - h$temperature, 0)
+used = kwh(houses) + rnorm(n, sd = 2)
+```
+
+```{r, include=FALSE}
+export_data(houses, used)
+```
+
+`heating.cpp`:
+
+```cpp
+#include <array>
+
+// feature 0 is the temperature outside. The best line through the observations of a node: intercept, slope, and what it leaves over
+std::array<double, 3> line_through(Node& node) {
+  const VectorXd x = node.node_Xs_by_feature(0), y = node.node_ys();
+  const int n = x.size();
+  double x_bar = 0, y_bar = 0, sxx = 0, sxy = 0, syy = 0;
+  for (int i = 0; i < n; i++) { x_bar += x[i] / n; y_bar += y[i] / n; }
+  for (int i = 0; i < n; i++) {
+    sxx += (x[i] - x_bar) * (x[i] - x_bar);
+    sxy += (x[i] - x_bar) * (y[i] - y_bar);
+    syy += (y[i] - y_bar) * (y[i] - y_bar);
+  }
+  const double slope = n >= 10 && sxx > 1 ? sxy / sxx : 0;  // too little to go by: a flat line
+  return {y_bar - slope * x_bar, slope, syy - slope * sxy};
+}
+
+// a good split has daughters where a line fits well
+double nodeCost(Node& node) { return line_through(node)[2]; }
+
+// a leaf keeps its line ...
+double assignYhatToNode(Node& node) {
+  const std::array<double, 3> line = line_through(node);
+  node.other_info["line"] = {line[0], line[1]};
+  return node.y_mean();
+}
+
+// ... and predicts from it
+double predictAtLeaf(const Node& leaf, const VectorXd& x) {
+  const std::vector<double>& line = leaf.other_info.at("line");
+  return line[0] + line[1] * x[0];
+}
+```
+
+`heating.js`:
+
+```js
+// feature 0 is the temperature outside. The best line through the observations of a node: intercept, slope, and what it leaves over
+function line_through(node) {
+  const x = node.node_Xs_by_feature(0), y = node.node_ys();
+  const n = x.length;
+  let x_bar = 0, y_bar = 0, sxx = 0, sxy = 0, syy = 0;
+  for (let i = 0; i < n; i++) { x_bar += x[i] / n; y_bar += y[i] / n; }
+  for (let i = 0; i < n; i++) {
+    sxx += (x[i] - x_bar) * (x[i] - x_bar);
+    sxy += (x[i] - x_bar) * (y[i] - y_bar);
+    syy += (y[i] - y_bar) * (y[i] - y_bar);
+  }
+  const slope = n >= 10 && sxx > 1 ? sxy / sxx : 0;  // too little to go by: a flat line
+  return [y_bar - slope * x_bar, slope, syy - slope * sxy];
+}
+
+// a good split has daughters where a line fits well
+function nodeCost(node) { return line_through(node)[2]; }
+
+// a leaf keeps its line ...
+function assignYhatToNode(node) {
+  const line = line_through(node);
+  node.set_other_info("line", [line[0], line[1]]);
+  return node.y_mean();
+}
+
+// ... and predicts from it
+function predictAtLeaf(leaf, x) {
+  const line = leaf.get_other_info("line");
+  return line[0] + line[1] * x[0];
+}
+```
+
+```{r heating-fit}
+usual = YARF(houses, used, num_trees = 200, mtry = "all", seed = 1, verbose = FALSE)
+lines = function(file) YARF(houses, used, num_trees = 200, mtry = "all", nodesize = 20, seed = 1, verbose = FALSE,
+  cost_single_node_calc_script = file, node_assign_script = file, leaf_predict_script = file)
+in_cpp = lines("heating.cpp")
+in_js = lines(js("heating.js"))
+round(c(means = usual$rmse_oob, lines = in_cpp$rmse_oob), 2)
+cold_night = data.frame(temperature = -12, area = 150, insulated = 0)   # colder than all of the data
+round(c(means = predict(usual, cold_night), lines = predict(in_cpp, cold_night), truth = kwh(cold_night)), 1)
+all.equal(predict(in_cpp, houses), predict(in_js, houses))
+```
+
+The noise has a standard deviation of 2, so no forest can have an error below that. Whether such a split function pays off in general is the question of [the bakeoff](#a-bakeoff-of-split-functions).
+
+## Splits of another form: loans and incomes
+<!-- part loans -->
+
+*`split_candidates_script`, `split_direction_script`, `mtry = 0`*
+
+Whether someone can pay back a loan depends less on the loan or the income than on their ratio. A tree that splits on one of them at a time has to approximate the slanted border between safe and risky with many small steps. With `trySplits`, YARF also tries splits on the ratio, and they compete with the usual ones. `goesRight` says on which side an observation belongs, in training and in prediction. (With `mtry = 0`, only your own splits are tried.)
+
+```{r loans-data}
+set.seed(1)
+n = 5000
+loans = data.frame(log_loan = rnorm(n, 11, 0.7), log_income = rnorm(n, 10.6, 0.5), age = round(runif(n, 21, 70)),
+  years_employed = round(rexp(n, 1 / 6), 1))
+risk = plogis(10 * (loans$log_loan - loans$log_income - 0.8))
+outcome = factor(ifelse(rbinom(n, 1, risk) == 1, "default", "repaid"))
+train = 1:500
+```
+
+```{r, include=FALSE}
+export_data(loans, outcome)
+```
+
+`loans.cpp`:
+
+```cpp
+// features 0 and 1 are log(loan) and log(income): their difference is the log of the loan-to-income ratio.
+// Ten cutoffs are tried, at random observations of the node.
+std::vector<CustomSplit> trySplits(Node& node) {
+  const VectorXd ratio = node.node_Xs_by_feature(0) - node.node_Xs_by_feature(1);
+  std::vector<CustomSplit> splits;
+  for (int k = 0; k < 10; k++) splits.push_back({{0, 1}, {ratio[node.rng().rand_int(ratio.size())]}});
+  return splits;
+}
+
+bool goesRight(const VectorXd& x, const CustomSplit& split) { return x[0] - x[1] > split.values[0]; }
+```
+
+`loans.js`:
+
+```js
+// features 0 and 1 are log(loan) and log(income): their difference is the log of the loan-to-income ratio.
+// Ten cutoffs are tried, at random observations of the node.
+function trySplits(node) {
+  const loan = node.node_Xs_by_feature(0), income = node.node_Xs_by_feature(1);
+  const splits = [];
+  for (let k = 0; k < 10; k++) {
+    const i = node.rng().rand_int(loan.length);
+    splits.push({features: [0, 1], values: [loan[i] - income[i]]});
+  }
+  return splits;
+}
+
+function goesRight(x, split) { return x[0] - x[1] > split.values[0]; }
+```
+
+```{r loans-fit}
+arguments = list(X = loans[train, ], y = outcome[train], num_trees = 300, nodesize = 10, seed = 1, verbose = FALSE)
+usual = do.call(YARF, arguments)
+in_cpp = do.call(YARF, c(arguments, split_candidates_script = "loans.cpp", split_direction_script = "loans.cpp"))
+in_js = do.call(YARF, c(arguments, split_candidates_script = js("loans.js"), split_direction_script = js("loans.js")))
+wrong = function(model) mean(predict(model, loans[-train, ]) != outcome[-train])
+round(c(usual_splits = wrong(usual), with_ratios = wrong(in_cpp),
+  true_border = mean(ifelse(risk > 0.5, "default", "repaid")[-train] != outcome[-train])), 3)
+all.equal(predict(in_cpp, loans), predict(in_js, loans))
+```
+
+`true_border` is the error of someone who knows the true risk and still cannot foresee the luck of each borrower. With the ratios, 500 loans are enough to come about as close as one can.
+
+## What is tried, and where: a clinic's rules
+<!-- part clinic -->
+
+*`mtry_script`, `split_vals_script`, `make_node_to_leaf_script`, `missing_direction_script`, `after_node_birth_function_script`*
+
+A model that doctors are to use has to follow their rules. In this simulated clinic, we predict the days that patients with a risk of diabetes will spend in hospital:
+
+- Age, BMI and blood pressure are always at hand, but the blood test (HbA1c) costs money, so the trees should rely on it less.
+- Cutoffs should be those that doctors know, such as a BMI of 30, and not 29.35.
+- A leaf should stand for at least 15 different patients.
+- The blood test is missing mostly for patients who look healthy, so a missing value belongs with the low ones.
+
+```{r clinic-data}
+set.seed(1)
+n = 600
+patients = data.frame(age = round(runif(n, 30, 85)), bmi = round(rnorm(n, 29, 5), 1),
+  pressure = round(rnorm(n, 135, 18)), hba1c = round(rgamma(n, 30, 5), 1))
+hospital_days = pmax(0, 1 + 0.05 * (patients$age - 50) + 2 * (patients$bmi > 35) + 3 * (patients$hba1c > 6.5) + rnorm(n))
+patients$hba1c[patients$hba1c < 6 & runif(n) < 0.7] = NA
+```
+
+```{r, include=FALSE}
+export_data(patients, hospital_days)
+```
+
+`clinic.cpp`:
+
+```cpp
+// features: 0 age, 1 bmi, 2 systolic blood pressure, 3 hba1c (a blood test: not every patient has it)
+
+// what is measured anyway is always tried, the blood test only at every second node
+std::vector<int> tryVars(Node& node) {
+  std::vector<int> vars = {0, 1, 2};
+  if (node.rng().rand() < 0.5) vars.push_back(3);
+  node.rng().shuffle(vars);  // a random order settles ties
+  return vars;
+}
+
+// only cutoffs that a doctor knows
+std::vector<double> tryVals(Node& node, int j) {
+  switch (j) {
+    case 0: return {40, 50, 60, 70};
+    case 1: return {25, 30, 35};
+    case 2: return {120, 130, 140, 160};
+    default: return {5.7, 6.5, 8.0};
+  }
+}
+
+// at least 15 different patients: the bootstrap repeats some, and nodeSize() counts them again
+bool makeNodeIntoLeaf(Node& node) {
+  std::vector<int> rows = node.indices();
+  std::sort(rows.begin(), rows.end());
+  return std::unique(rows.begin(), rows.end()) - rows.begin() < 15;
+}
+
+// nobody orders the blood test for a patient who looks healthy, so a missing hba1c goes with the low ones
+int missingDirection(Node& node, int j, double split_value) { return j == 3 ? -1 : 0; }
+
+// keep the spread of the outcome with every node, to look at later
+void nodeAfterNodeBirth(Node& node) {
+  const VectorXd y = node.node_ys();
+  node.other_info["sd"] = {std::sqrt((y.array() - y.mean()).square().mean())};
+}
+```
+
+`clinic.js`:
+
+```js
+// features: 0 age, 1 bmi, 2 systolic blood pressure, 3 hba1c (a blood test: not every patient has it)
+
+// what is measured anyway is always tried, the blood test only at every second node
+function tryVars(node) {
+  const vars = [0, 1, 2];
+  if (node.rng().rand() < 0.5) vars.push(3);
+  return node.rng().shuffle(vars);  // a random order settles ties
+}
+
+// only cutoffs that a doctor knows
+function tryVals(node, j) {
+  return [[40, 50, 60, 70], [25, 30, 35], [120, 130, 140, 160], [5.7, 6.5, 8.0]][j];
+}
+
+// at least 15 different patients: the bootstrap repeats some, and nodeSize() counts them again
+function makeNodeIntoLeaf(node) { return new Set(node.indices()).size < 15; }
+
+// nobody orders the blood test for a patient who looks healthy, so a missing hba1c goes with the low ones
+function missingDirection(node, j, split_value) { return j === 3 ? -1 : 0; }
+
+// keep the spread of the outcome with every node, to look at later
+function nodeAfterNodeBirth(node) {
+  const y = node.node_ys(), m = node.y_mean();
+  node.set_other_info("sd", [Math.sqrt(y.reduce((sum, v) => sum + (v - m) ** 2, 0) / y.length)]);
+}
+```
+
+```{r clinic-fit}
+rules = function(file) list(mtry_script = file, split_vals_script = file, make_node_to_leaf_script = file,
+  missing_direction_script = file, after_node_birth_function_script = file)
+arguments = list(X = patients, y = hospital_days, num_trees = 200, seed = 1, verbose = FALSE)
+usual = do.call(YARF, arguments)
+in_cpp = do.call(YARF, c(arguments, rules("clinic.cpp")))
+in_js = do.call(YARF, c(arguments, rules(js("clinic.js"))))
+round(c(usual = usual$rmse_oob, clinic_rules = in_cpp$rmse_oob), 2)
+
+# every cutoff that the forest uses for the BMI (column 2)
+cutoffs = function(model) {
+  nodes = unlist(lapply(prediction_nodes(model, patients[1:20, ]), function(trees) lapply(trees, function(leaf) leaf$parent)), recursive = FALSE)
+  sort(unique(unlist(lapply(nodes, function(node) if (isTRUE(node$split_attribute == 2)) node$split_value))))
+}
+cutoffs(in_cpp)
+length(cutoffs(usual))
+all.equal(predict(in_cpp, patients), predict(in_js, patients))
+```
+
+What `nodeAfterNodeBirth` stored with the nodes can be used by functions that run later. Here, only trees that put a patient into a leaf where the outcomes are close to each other may predict:
+
+```{r clinic-info}
+predict_if(in_cpp, patients[1:3, ], "bool predictIf(Node& leaf) { return leaf.other_info.at(\"sd\")[0] < 1.2; }")
+predict_if(in_js, patients[1:3, ], js("function predictIf(leaf) { return leaf.get_other_info('sd')[0] < 1.2; }"))
+```
+
+## The order of growth: short rules for wine
+<!-- part priority -->
+
+*`split_priority_script`, `max_leaves`*
+
+With `max_leaves`, a tree is a short list of rules, and the order in which nodes are split decides which ones. By default, the split that saves most comes first, which can give one long chain of conditions. If somebody has to read the rules, short ones are better. This priority halves what a split saves with each level:
+
+`short_rules.cpp`:
+
+```cpp
+// what a split saves, halved with each level: rules with few conditions are easier to explain
+double splitPriority(Node& node, const Candidate& split) {
+  return (node.cost() - split.cost) / std::pow(2, node.depth - 1);
+}
+```
+
+`short_rules.js`:
+
+```js
+// what a split saves, halved with each level: rules with few conditions are easier to explain
+function splitPriority(node, split) {
+  return (node.cost() - split.cost) / 2 ** (node.depth - 1);
+}
+```
+
+```{r priority}
+data(benchmark_datasets)
+wine = subset(wine.red, select = -quality)
+grade = as.numeric(wine.red$quality)
+arguments = list(X = wine, y = grade, num_trees = 200, max_leaves = 12, seed = 1, verbose = FALSE)
+usual = do.call(YARF, arguments)
+in_cpp = do.call(YARF, c(arguments, split_priority_script = "short_rules.cpp"))
+in_js = do.call(YARF, c(arguments, split_priority_script = js("short_rules.js")))
+depth = function(model) mean(get_tree_num_nodes_leaves_max_depths(model)$max_depths)
+rbind(usual = c(depth = depth(usual), rmse = usual$rmse_oob), short_rules = c(depth(in_cpp), in_cpp$rmse_oob))
+all.equal(predict(in_cpp, wine), predict(in_js, wine))
+```
+
+## Trees that learn from each other: boosting
+<!-- part boosting -->
+
+*`prepare_tree_script`, `trees_per_round`, `aggregation_script`*
+
+The trees of a random forest do not know of each other. `prepareTree` is called before each tree is grown, when the trees before it are complete, and may change the responses, weights and samples of the new one. If each small tree is fitted to what the trees before it have left over, and the forest predicts the sum, this is gradient boosting (Friedman, 2001).
+
+`boosting.cpp`:
+
+```cpp
+// each tree is fitted to what the trees before it have left over
+void prepareTree(Tree& tree, Forest& yarf) {
+  VectorXd left_over = yarf.data.y;
+  for (int t = 0; t < tree.tree_num; t++) left_over -= 0.1 * yarf.fitted(t);
+  tree.y.assign(left_over.data(), left_over.data() + left_over.size());
+}
+
+double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return 0.1 * y_hats.sum(); }
+```
+
+`boosting.js`:
+
+```js
+// each tree is fitted to what the trees before it have left over
+function prepareTree(tree, yarf) {
+  const left_over = yarf.data.y;
+  for (let t = 0; t < tree.tree_num; t++) {
+    const fitted = yarf.fitted(t);
+    for (let i = 0; i < left_over.length; i++) left_over[i] -= 0.1 * fitted[i];
+  }
+  tree.y = left_over;
+}
+
+function aggregateYhatsIntoOneYhat(y_hats, yarf) { return 0.1 * y_hats.reduce((a, b) => a + b, 0); }
+```
+
+```{r boosting}
+data(automobile)
+set.seed(1)
+train = sample(nrow(automobile), 150)
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+arguments = list(X = X[train, ], y = y[train], num_trees = 150, max_leaves = 6, seed = 1, verbose = FALSE,
+  bootstrap_indices = rep(list(seq_along(train)), 150), calculate_oob_error = FALSE) # each tree sees all, so nothing is out of bag
+in_cpp = do.call(YARF, c(arguments, prepare_tree_script = "boosting.cpp", aggregation_script = "boosting.cpp"))
+in_js = do.call(YARF, c(arguments, prepare_tree_script = js("boosting.js"), aggregation_script = js("boosting.js")))
+single_trees = do.call(YARF, arguments)
+rmse = function(model) sqrt(mean((predict(model, X[-train, ]) - y[-train])^2))
+round(c(averaged = rmse(single_trees), boosted = rmse(in_cpp)), 3)
+all.equal(predict(in_cpp, X), predict(in_js, X))
+```
+
+The same small trees are of more use when they build on each other. `trees_per_round` prepares several trees at once, which can then be built on several cores but cannot learn from each other.
+
+## Enough trees
+<!-- part patience -->
+
+*`convergence_script`*
+
+With `fit_until_convergence = TRUE`, your own rule can decide when to stop. This one has patience for 50 trees:
+
+`patience.cpp`:
+
+```cpp
+// stop when the last 50 trees have improved the out-of-bag error by less than half a percent of itself
+bool hasConverged(const VectorXd& oob_costs, Forest& yarf) {
+  const int n = oob_costs.size();
+  return n >= 100 && oob_costs[n - 51] - oob_costs[n - 1] < 0.005 * oob_costs[n - 1];
+}
+```
+
+`patience.js`:
+
+```js
+// stop when the last 50 trees have improved the out-of-bag error by less than half a percent of itself
+function hasConverged(oob_costs, yarf) {
+  const n = oob_costs.length;
+  return n >= 100 && oob_costs[n - 51] - oob_costs[n - 1] < 0.005 * oob_costs[n - 1];
+}
+```
+
+```{r patience}
+library(YARF)
+set_YARF_num_cores(1)                             # one core, so that the number of trees is the same every time
+data(benchmark_datasets)
+wine = subset(wine.red, select = -quality)
+grade = as.numeric(wine.red$quality)
+finish = function(model) {
+  capture.output(YARF_convergence(model, time_delay_in_seconds = 0.2))   # waits until it has converged
+  model = YARF_update_with_oob_results(model)
+  c(trees = YARF_progress(model, console_message = FALSE)$num_trees_completed, rmse = model$rmse_oob)
+}
+grDevices::pdf(NULL)                              # no plots of the progress here
+in_cpp = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = "patience.cpp", seed = 1, verbose = FALSE))
+in_js = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = js("patience.js"), seed = 1, verbose = FALSE))
+rbind(in_cpp, in_js)
+```
+
+## After the fit
+<!-- part after -->
+
+*`predict_if_script`, `prune_if_script`, `prox_single_node_calc_script`, `print_at_split_node_script`, `print_at_leaf_script`*
+
+Some functions work on a forest that is built already. Here are five for the prices of cars, all in one file:
+
+`after_the_fit.cpp`:
+
+```cpp
+// predict_if(): only trees where the car is among at least 8 others
+bool predictIf(Node& leaf) { return leaf.nodeSize() >= 8; }
+
+// prune_YARF_model(): undo splits that save less than 10% of the cost of the node
+bool pruneIf(Node& node) {
+  return !node.is_leaf && node.left->cost() + node.right->cost() > 0.9 * node.cost();
+}
+
+// proximity_info(): the spread of the log prices in a node
+double proxNodeCost(Node& node) { return std::sqrt(node.cost() / node.nodeSize()); }
+
+// illustrate_trees(): prices in dollars, and what a split explains
+std::string printAtLeaf(Node& node) {
+  return "$" + std::to_string(static_cast<int>(std::round(std::exp(node.y_pred))));
+}
+std::string printAtSplitNode(Node& node) {
+  const double saved = 1 - (node.left->cost() + node.right->cost()) / node.cost();
+  return "explains " + std::to_string(static_cast<int>(std::round(100 * saved))) + "%";
+}
+```
+
+`after_the_fit.js`:
+
+```js
+// predict_if(): only trees where the car is among at least 8 others
+function predictIf(leaf) { return leaf.nodeSize() >= 8; }
+
+// prune_YARF_model(): undo splits that save less than 10% of the cost of the node
+function pruneIf(node) {
+  return !node.is_leaf && node.left.cost() + node.right.cost() > 0.9 * node.cost();
+}
+
+// proximity_info(): the spread of the log prices in a node
+function proxNodeCost(node) { return Math.sqrt(node.cost() / node.nodeSize()); }
+
+// illustrate_trees(): prices in dollars, and what a split explains
+function printAtLeaf(node) { return "$" + Math.round(Math.exp(node.y_pred)); }
+function printAtSplitNode(node) {
+  const saved = 1 - (node.left.cost() + node.right.cost()) / node.cost();
+  return "explains " + Math.round(100 * saved) + "%";
+}
+```
+
+```{r after}
+data(automobile)
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+grow = function() YARF(X, y, num_trees = 200, seed = 1, verbose = FALSE)
+fit = grow()
+
+# only trees where the car is among at least 8 others
+large_leaves = YARF(X, y, num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
+round(exp(predict_if(large_leaves, X[1:3, ], "after_the_fit.cpp")))
+round(exp(predict_if(large_leaves, X[1:3, ], js("after_the_fit.js"))))
+
+# how the spread of prices falls on the way of the first car through the first tree
+way = proximity_info(fit, X[1, ], "after_the_fit.cpp")
+way$path[, 1]
+round(way$vals[[1]][[1]], 2)
+all.equal(way, proximity_info(fit, X[1, ], js("after_the_fit.js")))
+```
+
+Pruning changes the model itself, and all copies of it. `yarf_duplicate()` makes a model that is independent of the first.
+
+```{r prune}
+leaves = function(model) mean(get_tree_num_nodes_leaves_max_depths(model)$num_leaves)
+pruned = grow()
+prune_YARF_model(pruned, "after_the_fit.cpp")
+pruned = YARF_update_with_oob_results(pruned)
+rbind(full = c(leaves = leaves(fit), rmse = fit$rmse_oob), pruned = c(leaves(pruned), pruned$rmse_oob))
+pruned_js = grow()
+prune_YARF_model(pruned_js, js("after_the_fit.js"))
+all.equal(predict(pruned, X), predict(pruned_js, X))
+```
+
+And a drawing of a tree, with prices in dollars at the leaves and what each split explains:
+
+```{r draw}
+small = YARFCART(X, y, max_leaves = 6, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+illustrate_trees(small, trees = 1, title = "car_tree", font_family = "sans", length_in_px_per_half_split = 45,
+  print_at_split_node_script = js("after_the_fit.js"), print_at_leaf_script = js("after_the_fit.js"))
+```
+
+![A regression tree for the logarithm of the price of a car, with six leaves. Each split shows its rule and how much it explains, and each leaf a price in dollars.](figures/car_tree.png)
+
+# A bakeoff of split functions
+<!-- part bakeoff -->
+
+Does it pay to replace the split function? That depends on the data, so here are three split functions and three kinds of data. The split functions are
+
+- *squared error*, the usual one: daughters whose means fit well;
+- *line*: daughters where a line on the temperature fits well, with lines in the leaves. This is [the file of the heating example](#lines-in-the-leaves-heating-a-house), unchanged;
+- *absolute error*: daughters whose medians fit well, in the sum of the absolute errors, with medians in the leaves. One wild response then counts by its distance and not by the square of it.
+
+`absolute_error.cpp`:
+
+```cpp
+// the sum of the absolute errors around the median, instead of the squared errors around the mean
+double nodeCost(Node& node) {
+  const VectorXd y = node.node_ys();
+  return (y.array() - median(y)).abs().sum();
+}
+
+double assignYhatToNode(Node& node) { return median(node.node_ys()); }
+```
+
+`absolute_error.js`:
+
+```js
+// the sum of the absolute errors around the median, instead of the squared errors around the mean
+function nodeCost(node) {
+  const y = node.node_ys(), m = median(y);
+  let sum = 0;
+  for (const v of y) sum += Math.abs(v - m);
+  return sum;
+}
+
+function assignYhatToNode(node) { return median(node.node_ys()); }
+```
+
+A fourth forest has lines in its leaves but the usual split function. It tells what is due to the splits and what to the leaves.
+
+The data are heating bills again, with two features that do not matter, the number of people and the wind. In each replication, all forests get the same 300 houses and the same random numbers:
+
+- *lines*: the energy used is a line up to 16 degrees, as before;
+- *steps*: the heating is off, on, or on full, so that there is no line at all;
+- *bad records*: lines, but one meter in twenty was read wrongly, with an error of standard deviation 60.
+
+Each forest chooses its `nodesize`, 5 or 20, by its own out-of-bag error, as one would do with real data. The errors are those from the true energy use at 1,000 new houses.
+
+```{r bakeoff-code}
+new_houses = function(n) data.frame(temperature = round(runif(n, -5, 25), 1), area = round(runif(n, 60, 200)),
+  insulated = rbinom(n, 1, 0.5), people = sample(1:5, n, replace = TRUE), wind = round(rexp(n, 1 / 10)))
+line_use = function(h) 8 + 0.02 * h$area * ifelse(h$insulated == 1, 0.5, 1) * pmax(16 - h$temperature, 0)
+step_use = function(h) 8 + 20 * (h$temperature < 16) + 15 * (h$temperature < 8 & h$area > 120 & h$insulated == 0)
+worlds = list(
+  "lines" = list(use = line_use, noise = function(n) rnorm(n, sd = 2)),
+  "steps" = list(use = step_use, noise = function(n) rnorm(n, sd = 2)),
+  "bad records" = list(use = line_use, noise = function(n) rnorm(n, sd = 2) + rbinom(n, 1, 0.05) * rnorm(n, sd = 60)))
+
+line_leaves = list(node_assign_script = "heating.cpp", leaf_predict_script = "heating.cpp")
+forests = list(
+  "squared error (usual)" = list(),
+  "squared error, line leaves" = line_leaves,
+  "line" = c(line_leaves, cost_single_node_calc_script = "heating.cpp"),
+  "absolute error" = list(cost_single_node_calc_script = "absolute_error.cpp", node_assign_script = "absolute_error.cpp"))
+
+one_replication = function(r, world) {
+  set.seed(r)
+  X = new_houses(300)
+  y = worlds[[world]]$use(X) + worlds[[world]]$noise(300)
+  X_new = new_houses(1000)
+  do.call(rbind, lapply(names(forests), function(name) {
+    fits = lapply(c(5, 20), function(nodesize) do.call(YARF, c(list(X = X, y = y, num_trees = 100, mtry = 3,
+      nodesize = nodesize, seed = r, verbose = FALSE), forests[[name]])))
+    best = fits[[which.min(sapply(fits, function(fit) fit$rmse_oob))]]
+    off = predict(best, X_new) - worlds[[world]]$use(X_new)
+    data.frame(r, world, forest = name, RMSE = sqrt(mean(off^2)), MAE = mean(abs(off)))
+  }))
+}
+results = do.call(rbind, lapply(names(worlds), function(world) do.call(rbind, lapply(1:25, one_replication, world = world))))
+```
+
+The means over 25 replications:
+
+```{r bakeoff-table, results="asis"}
+results$world = factor(results$world, names(worlds))
+results$forest = factor(results$forest, names(forests))
+table_of = function(measure) knitr::kable(tapply(results[[measure]], results[c("forest", "world")], mean), digits = 2, caption = measure)
+table_of("RMSE")
+table_of("MAE")
+```
+
+All forests see the same data, so they can be compared within each replication. This is how much larger or smaller the error is than that of the usual forest, in percent, with two standard errors:
+
+```{r bakeoff-difference, results="asis"}
+change = function(measure) {
+  error = tapply(results[[measure]], results[c("r", "forest", "world")], mean)
+  percent = 100 * (error[, -1, ] / error[, c(1, 1, 1), ] - 1)
+  text = sprintf("%+.0f ± %.0f", round(apply(percent, 2:3, mean)) + 0, 2 * apply(percent, 2:3, sd) / sqrt(nrow(percent)))
+  knitr::kable(matrix(text, 3, dimnames = dimnames(percent)[2:3]), align = "r", caption = paste("Change of the", measure, "in percent"))
+}
+change("RMSE")
+change("MAE")
+```
+
+```{r bakeoff-plot, echo=FALSE, fig.width=7.5, fig.height=5, fig.alt="The errors of the four forests in the 25 replications, for lines, steps and bad records. The tables above have their means."}
+long = rbind(data.frame(results[c("world", "forest")], measure = "RMSE", error = results$RMSE),
+  data.frame(results[c("world", "forest")], measure = "MAE", error = results$MAE))
+long$measure = factor(long$measure, c("RMSE", "MAE"))
+ggplot2::ggplot(long, ggplot2::aes(forest, error, fill = forest)) +
+  ggplot2::geom_boxplot(outlier.size = 0.6, linewidth = 0.3) +
+  ggplot2::facet_grid(measure ~ world, scales = "free_y") +
+  ggplot2::scale_fill_manual(values = c("#2a78d6", "#a9cbf2", "#1baf7a", "#eb6834"), name = NULL) +
+  ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1)) +
+  ggplot2::expand_limits(y = 0) +
+  ggplot2::labs(x = NULL, y = "error (kWh)") +
+  ggplot2::theme_minimal() +
+  ggplot2::theme(axis.text.x = ggplot2::element_blank(), panel.grid.major.x = ggplot2::element_blank(), legend.position = "bottom")
+```
+
+What the bakeoff says:
+
+- **Where the data have the shape that a split function looks for, it pays off well.** With lines, the line split function lowers the RMSE by 29% and the MAE by 27%. This is due to the splits and not to the leaves: with lines in the leaves but the usual splits, nothing is gained.
+- **It cost nothing here where that shape is missing.** With steps, the line forest is still a little better than the usual one.
+- **Robustness has a price.** With one bad record in twenty, absolute errors lower the RMSE by 9% and the MAE by 11%. Without bad records they are worse, and with steps by a third. The line split function did as well on the bad records.
+- **RMSE and MAE agree** on all of this, so it does not depend on how the errors are measured.
+
+This is one kind of problem at one sample size. The code above is all that it takes to run the bakeoff for yours: put in your own data and your own split function.
+
+# Discussion
+
+Everything here is the same algorithm with some steps exchanged. That is the idea of YARF: when a problem does not fit the usual forest, change the step that does not fit and keep the rest, with its out-of-bag errors, missing values, parallel trees, tests and drawings. The files of all functions of this vignette are in the folder [`bindings/vignette/custom`](https://github.com/kapelner/YARF/tree/master/bindings/vignette/custom) of the repository, as starting points for your own.
+
+The vignette "Getting started with YARF" has short versions of honest trees, linear leaves, oblique splits and boosting. The help pages of each function have more examples and all details. If you write a function that others could use, or miss a step that cannot be replaced, please open an [issue](https://github.com/kapelner/YARF/issues).
+
+# References
+
+- Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+- Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
+- Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
+- Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
+- Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
+- Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
+- Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
+- Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
+- Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
+- Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)

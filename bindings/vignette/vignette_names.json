@@ -1,0 +1,20 @@
+{
+ "r": {
+  "allow_functions": "`custom_functions = TRUE`",
+  "auc": "`calcAUC()`",
+  "bag": "`YARFBAG()`",
+  "build_info": "`YARF_build_info()`",
+  "cart": "`YARFCART()`",
+  "export": "`YARF_export()`",
+  "fit_test": "`model_fit_test()`",
+  "illustrate": "`illustrate_trees()`",
+  "importance_test": "`cov_importance_test()`",
+  "js_mark": "`js(...)`",
+  "no_wait": "`wait = FALSE`",
+  "nodes": "`prediction_nodes()`",
+  "roc": "`YARFROC()`",
+  "set_aggregation": "`YARF_set_aggregation_method()`",
+  "set_cores": "`set_YARF_num_cores()`",
+  "until_convergence": "`fit_until_convergence = TRUE`"
+ }
+}

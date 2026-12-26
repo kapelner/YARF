@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""One master for the vignettes of all languages: bindings/vignette/vignette.src.md. Each language's vignette is made from it.
+
+    python3 scripts/vignette/vignette_source.py assemble [LANG...]   write the input of each language's builder from the master (default: all that have code)
+    python3 scripts/vignette/vignette_source.py check                fail if one is not what the master gives, if a feature is not in the vignette, or if
+                                                                     the C++ and JavaScript of an example do not have the same functions
+    python3 scripts/vignette/vignette_source.py todo LANG            the parts that have no code for a language yet
+
+Then the builder of the language runs the code and writes the vignette with its outputs: scripts/vignette/build_r_vignette.R for R. The idea and the
+markup are those of bartMachine's scripts/vignette/vignette_source.py. The master is Markdown with
+
+    <!-- only r python -->  ...  <!-- end only -->   lines for these languages alone: code blocks, or prose about one language
+    {{r python: text}}                              the same inside a paragraph
+    {{name}}                                        the spelling of a name of the API: vignette_names.json. {{lang}} is the name of the language
+    <!-- part NAME -->                              what follows can be run by itself, in a session of its own, up to the next part
+    <!-- custom NAME... -->                         the custom functions in custom/NAME.cpp and custom/NAME.js, which are the same for all languages
+    <!-- data NAME... -->                           R only: writes these objects to data/, for the languages that cannot draw R's random numbers
+    <!-- figure NAME TEXT -->                       the picture NAME that the code above has drawn into a file, with its description
+
+{{...}} is read in prose only, never in code blocks."""
+import difflib
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+FOLDER = ROOT / "bindings" / "vignette"
+SOURCE = FOLDER / "vignette.src.md"
+CUSTOM = FOLDER / "custom"
+# language: (its name, the input of its builder, relative to the root). A language takes part once it is in vignette_names.json.
+LANGUAGES = {
+    "r": ("R", "R/vignettes/YARF.Rmd.orig"),
+    "python": ("Python", "python/docs/vignette.src.md"),
+    "julia": ("Julia", "julia/docs/vignette.src.md"),
+    "javascript": ("JavaScript", "javascript/docs/vignette.src.md"),
+    "java": ("Java", "java/docs/vignette.src.md"),
+    "csharp": ("C#", "csharp/docs/vignette.src.md"),
+    "go": ("Go", "go/docs/vignette.src.md"),
+    "rust": ("Rust", "rust/docs/vignette.src.md"),
+    "php": ("PHP", "php/docs/vignette.src.md"),
+    "erlang": ("Erlang", "erlang/guides/vignette.src.md"),
+    "ruby": ("Ruby", "ruby/guide/vignette.src.md"),
+    "swift": ("Swift", "swift/docs/vignette.src.md"),
+    "matlab": ("MATLAB", "matlab/doc/vignette.src.md"),
+    "stata": ("Stata", "stata/docs/vignette.src.md"),
+}
+NAMES = json.loads((FOLDER / "vignette_names.json").read_text(encoding="utf-8"))
+HEADER = "<!-- Made from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit that file, not this one. -->"
+ONLY = re.compile(r"^<!-- only ([a-z ]+) -->$")
+DIRECTIVE = re.compile(r"^<!-- (custom|data|figure) (.+) -->$")
+CUSTOM_FILES = sorted([*CUSTOM.glob("*.cpp"), *CUSTOM.glob("*.js")])
+SPAN = re.compile(r"\{\{([a-z]+(?: [a-z]+)*): ?(.*?)\}\}")
+VAR = re.compile(r"\{\{(\w+)\}\}")
+
+
+def languages_of(text, where):
+    names = text.split()
+    unknown = [n for n in names if n not in LANGUAGES]
+    if unknown:
+        sys.exit(f"{SOURCE}:{where}: unknown language {' '.join(unknown)}")
+    return names
+
+
+def prose(line, lang, where):
+    line = SPAN.sub(lambda m: m[2] if lang in languages_of(m[1], where) else "", line)
+
+    def name(m):
+        if m[1] == "lang":
+            return LANGUAGES[lang][0]
+        if m[1] not in NAMES[lang]:
+            sys.exit(f"{SOURCE}:{where}: vignette_names.json has no {m[1]} for {lang}")
+        return NAMES[lang][m[1]]
+    return VAR.sub(name, line)
+
+
+def custom(name):
+    """The two files of a custom function as code blocks, each under its name."""
+    out = []
+    for extension, fence in (("cpp", "cpp"), ("js", "js")):
+        file = CUSTOM / f"{name}.{extension}"
+        out += [f"`{file.name}`:", "", f"```{fence}", *file.read_text(encoding="utf-8").rstrip().split("\n"), "```", ""]
+    return out[:-1]
+
+
+def directive(kind, text, lang):
+    if kind == "custom":
+        blocks = []
+        for name in text.split():
+            blocks += custom(name) + [""]
+        return blocks[:-1]
+    if kind == "data":
+        if lang != "r":
+            return []
+        return ["", "```{r, include=FALSE}", "export_data(%s)" % ", ".join(text.split()), "```"]
+    name, alt = text.split(" ", 1)
+    return ["", f"![{alt}](figures/{name}.png)"]
+
+
+def assemble(lang):
+    out, shown, in_code, only = [], True, False, None
+    for where, line in enumerate(SOURCE.read_text(encoding="utf-8").rstrip().split("\n"), 1):
+        if line.startswith("```"):
+            in_code = not in_code
+        elif not in_code:
+            m = ONLY.match(line)
+            if m:
+                if only is not None:
+                    sys.exit(f"{SOURCE}:{where}: the region of line {only} has no end")
+                only, shown = where, lang in languages_of(m[1], where)
+                continue
+            if line == "<!-- end only -->":
+                if only is None:
+                    sys.exit(f"{SOURCE}:{where}: this ends no region")
+                only, shown = None, True
+                continue
+            m = DIRECTIVE.match(line)
+            if m and shown:
+                out += directive(m[1], m[2], lang)
+                continue
+            if shown:
+                empty = not line
+                line = prose(line, lang, where)
+                if not line and not empty:
+                    continue
+        if shown:
+            out.append(line)
+    if in_code or only is not None:
+        sys.exit(f"{SOURCE}: a code block or region has no end")
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip() + "\n"
+    if text.startswith("---\n"):  # the header must come after the YAML
+        end = text.index("\n---\n", 4) + 5
+        return text[:end] + "\n" + HEADER + "\n" + text[end:]
+    return HEADER + "\n\n" + text
+
+
+def functions_in(path):
+    """The names of the functions that a file defines and YARF calls."""
+    known = set(re.findall(r"`(\w+)`", table_of_steps()))
+    return {f for f in known if re.search(rf"\b{f}\(", path.read_text(encoding="utf-8"))}
+
+
+def table_of_steps():
+    text = SOURCE.read_text(encoding="utf-8")
+    return text[text.index("| Step | Argument |"):text.index("Code that several of your functions need")]
+
+
+def check():
+    problems = []
+    for lang in NAMES:
+        path = ROOT / LANGUAGES[lang][1]
+        now, wanted = (path.read_text(encoding="utf-8") if path.exists() else ""), assemble(lang)
+        if now != wanted:
+            diff = list(difflib.unified_diff(now.split("\n"), wanted.split("\n"), str(path.relative_to(ROOT)), "from the master", lineterm=""))
+            problems += [f"{path.relative_to(ROOT)} is not what the master gives: edit the master, then run assemble and the builder", *diff[:20]]
+    # every function of the package, and every argument that takes a custom function, is in R's vignette
+    vignette = assemble("r")
+    exports = re.findall(r"^export\((\w+)\)", (ROOT / "R" / "NAMESPACE").read_text(encoding="utf-8"), re.M)
+    left_out = {"shared_initial_substring"}  # a helper that is not about forests
+    problems += [f"the vignette does not mention {f}()" for f in exports if f not in left_out and not re.search(rf"\b{f}\(", vignette)]
+    scripts = {s for file in (ROOT / "R" / "man").glob("*.Rd") for s in re.findall(r"\\item\{(\w+_scripts?)\}", file.read_text(encoding="utf-8"))}
+    problems += [f"the vignette does not mention {s}" for s in sorted(scripts) if s not in vignette]
+    # every step has an example, in both languages
+    shown = {name for line in re.findall(r"^<!-- custom (.+) -->$", SOURCE.read_text(encoding="utf-8"), re.M) for name in line.split()}
+    stems = {file.stem for file in CUSTOM_FILES}
+    problems += [f"custom/{name} is not in the vignette" for name in sorted(stems - shown)]
+    covered = set()
+    for name in sorted(shown):
+        in_cpp, in_js = functions_in(CUSTOM / f"{name}.cpp"), functions_in(CUSTOM / f"{name}.js")
+        covered |= in_cpp & in_js
+        if in_cpp != in_js:
+            problems.append(f"custom/{name}: only in one language: {' '.join(sorted(in_cpp ^ in_js))}")
+    steps = {f for f in re.findall(r"`(\w+)`", table_of_steps()) if not f.endswith("_script")}
+    problems += [f"no example of {f}() in both languages" for f in sorted(steps - covered)]
+    # the built vignette of R has the text and code of the master
+    built = ROOT / "R" / "vignettes" / "YARF.Rmd"
+    built_text = built.read_text(encoding="utf-8") if built.exists() else ""
+    in_code = False
+    for line in vignette.split("\n"):
+        if line.startswith("```"):
+            in_code = not in_code
+        elif not in_code and line and not line.startswith("<!--") and line not in built_text:
+            problems.append(f"R/vignettes/YARF.Rmd is older than the master: run scripts/vignette/build_r_vignette.R. Missing: {line[:80]}")
+            break
+    for file in CUSTOM_FILES:
+        if file.read_text(encoding="utf-8").rstrip() not in built_text:
+            problems.append(f"R/vignettes/YARF.Rmd is older than custom/{file.name}: run scripts/vignette/build_r_vignette.R")
+    print("\n".join(problems) or "vignette_source: ok")
+    return 1 if problems else 0
+
+
+def todo(lang):
+    part, has_r, has_lang = "introduction", False, False
+    for line in [*SOURCE.read_text(encoding="utf-8").split("\n"), "<!-- part end -->"]:
+        m = ONLY.match(line)
+        if m:
+            has_r, has_lang = has_r or "r" in m[1].split(), has_lang or lang in m[1].split()
+        m = re.match(r"^<!-- part (\w+) -->$", line)
+        if m:
+            if has_r and not has_lang:
+                print(part)
+            part, has_r, has_lang = m[1], False, False
+    missing = sorted(set(NAMES["r"]) - set(NAMES.get(lang, {})))
+    if missing:
+        print("names:", " ".join(missing))
+
+
+def main():
+    command, arguments = (sys.argv[1] if len(sys.argv) > 1 else ""), sys.argv[2:]
+    if command == "check":
+        sys.exit(check())
+    if command not in ("assemble", "todo") or any(a not in LANGUAGES for a in arguments) or (command == "todo" and len(arguments) != 1):
+        sys.exit(__doc__)
+    if command == "todo":
+        return todo(arguments[0])
+    for lang in arguments or NAMES:
+        if lang not in NAMES:
+            sys.exit(f"{lang} has no names in vignette_names.json yet")
+        path = ROOT / LANGUAGES[lang][1]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(assemble(lang), encoding="utf-8")
+        print("wrote", path.relative_to(ROOT))
+
+
+if __name__ == "__main__":
+    main()

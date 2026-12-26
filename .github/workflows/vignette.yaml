@@ -1,0 +1,22 @@
+# The vignettes are made from one master, bindings/vignette/vignette.src.md, and are committed with their outputs. This fails if they are older than the
+# master, or if the vignette leaves out a function of the package. It does not run the code of the vignette: see bindings/vignette/README.md.
+on:
+  push:
+    branches: [master, main]
+    paths: ['bindings/vignette/**', 'scripts/vignette/**', 'R/vignettes/**', 'R/NAMESPACE', 'R/man/**', '.github/workflows/vignette.yaml']
+  pull_request:
+    paths: ['bindings/vignette/**', 'scripts/vignette/**', 'R/vignettes/**', 'R/NAMESPACE', 'R/man/**', '.github/workflows/vignette.yaml']
+  workflow_dispatch:
+
+name: vignette
+
+permissions:
+  contents: read
+
+jobs:
+  fits-the-master:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/vignette/vignette_source.py check

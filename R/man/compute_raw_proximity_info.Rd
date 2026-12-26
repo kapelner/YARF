@@ -27,7 +27,7 @@ compute_raw_proximity_info(
 \item{verbose}{Whether to print the progress. The default is \code{TRUE}.}
 }
 \value{
-A list: \code{result[[i]][[j]][[t]]} is about row i of \code{X1}, row j of \code{X2} and tree t. If both data sets are the same, only pairs with i < j are calculated.
+A list: \code{result[[i]][[j]][[t]]} is about row i of \code{X1}, row j of \code{X2} and tree t. If both data sets are the same, only pairs with j < i are calculated, so \code{result[[1]]} is empty.
   Each is a list with
   \itemize{
     \item \code{node1}, \code{node2} and \code{shared_node}: the leaves of both and the last node on the way to both, as \code{YARFNode} objects (see \code{\link{prediction_nodes}});

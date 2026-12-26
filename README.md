@@ -84,6 +84,7 @@ double nodeCost(Node& node) {
 }
 ```
 
+The [vignette](https://kapelner.github.io/YARF/articles/YARF.html) has an example for each of them, in both C++ and JavaScript.
 See `?YARF_custom_functions` for all functions and what they can use. They need a C++ compiler (Rtools on Windows, the
 Xcode command line tools on macOS); everything else in YARF does not once the package is installed. YARF 1.x used Java and
 JavaScript.

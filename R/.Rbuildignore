@@ -3,3 +3,4 @@
 ^README\.Rmd$
 ^pkgdown$
 ^src/.*\.(o|so|dll)$
+^vignettes/.*\.orig$

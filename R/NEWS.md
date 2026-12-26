@@ -60,6 +60,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `other_indices` are sent down the trees, so that leaves can be estimated from other observations than those that chose the splits (`node.other_ys()` etc.).
 * An `oob_cost_calculation_script` may read the row and all training data, `Xother` included.
 * `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
+* The vignette "YARF: random forests whose every step is yours to change" (`vignette("YARF")`) goes through all features. It has an example with data for every custom function, in both C++
+  and JavaScript, and a simulation that compares split functions.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
   format is in `inst/model_file_format.md`.
 * All help pages have examples that run, nearly all without a compiler, and references. `REFERENCES.md` in the repository lists all of them.
@@ -117,6 +119,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * A class of the response without observations no longer stops a classification: it has zeros in the confusion matrix.
 * `y_oob_median_cost` leaves out observations that are never out of bag. They counted as observations with cost 0.
 * `YARF_update_with_oob_results()` uses the `oob_cost_calculation_script` it is given, not the one given to `YARF()`.
+* `YARF_convergence()` returns and plots the errors of all trees. If the model was completed while it drew a plot, those of the last trees were missing.
 * `yarf_duplicate()`, and so `cov_importance_test()`, turned classification into regression and dropped two of the custom functions.
 * `cov_importance_test()` ignored covariates given by number and names that do not exist, and with a `seed` reported p = 0 for them. Numbers are now
   those of the columns of `X`, and an unknown covariate is an error.

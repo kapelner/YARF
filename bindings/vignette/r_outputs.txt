@@ -1,0 +1,661 @@
+install.packages("YARF", repos = c(kapelner = "https://kapelner.r-universe.dev", CRAN = "https://cloud.r-project.org"))
+# How a random forest works, and where you can step in
+## The algorithm
+## The steps that can be replaced
+| Step | Argument | Your function |
+|---|---|---|
+| Before a tree is grown | `prepare_tree_script` | `prepareTree` |
+| Is this node a leaf? | `make_node_to_leaf_script` | `makeNodeIntoLeaf` |
+| Which features are tried? | `mtry_script` | `tryVars` |
+| Which cutoffs are tried? | `split_vals_script` | `tryVals` |
+| Splits of another form | `split_candidates_script`, `split_direction_script` | `trySplits`, `goesRight` |
+| Where do missing values go? | `missing_direction_script` | `missingDirection` |
+| What does a node cost? | `cost_single_node_calc_script` | `nodeCost` |
+| What does a split cost? | `cost_both_children_calc_script` | `totalChildrenCost` |
+| Which split is made? | `choose_split_script` | `chooseSplit` |
+| Which node is split next? | `split_priority_script` | `splitPriority` |
+| Something to do for each new node | `after_node_birth_function_script` | `nodeAfterNodeBirth` |
+| What does a leaf predict? | `node_assign_script` | `assignYhatToNode` |
+| ... for this observation? | `leaf_predict_script` | `predictAtLeaf` |
+| How are the trees combined? | `aggregation_script` | `aggregateYhatsIntoOneYhat` |
+| What does an error cost? | `oob_cost_calculation_script` | `oobCost` |
+| Are there enough trees? | `convergence_script` | `hasConverged` |
+| Which trees predict? | `predict_if_script` | `predictIf` |
+| Which splits are undone? | `prune_if_script` | `pruneIf` |
+| The value of a node on a path | `prox_single_node_calc_script` | `proxNodeCost` |
+| What do drawings say? | `print_at_split_node_script`, `print_at_leaf_script` | `printAtSplitNode`, `printAtLeaf` |
+# Using YARF
+## Fitting a regression forest
+library(YARF)
+set_YARF_num_cores(4)
+#> YARF can now make use of 4 cores.
+data(automobile)
+
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+fit = YARF(X, y, num_trees = 500, seed = 1, verbose = FALSE)
+fit
+#> YARF v2.0.0 for regression
+#> Missing data feature ON.
+#> 500 trees, training data n = 201 and p = 45 
+#> Model construction completed within 0 minutes.
+#> OOB results on all observations:
+#>   R^2: 0.93089 
+#>   RMSE: 0.132 
+#>   MAE: 0.102 
+#>   L2: 3.49 
+#>   L1: 20.58
+c(rmse = fit$rmse_oob, mae = fit$mae_oob, r_squared = fit$pseudo_rsq_oob)
+#>      rmse       mae r_squared 
+#>   0.13171   0.10241   0.93089
+exp(predict(fit, X[1:4, ]))       # dollars; these cars were in the training data, so this looks too good
+#> [1] 14633 14633 16073 12747
+exp(fit$y_oob[1:4])               # the same cars, only by trees that did not see them
+#> [1] 14948 13179 15365 10947
+exp(y[1:4])                       # their prices
+#> [1] 13495 16500 16500 13950
+### Settings
+bag = YARFBAG(Xy = automobile, num_trees = 500, seed = 1, verbose = FALSE)
+small = YARF(X, y, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
+recent = YARF(X, y, num_trees = 500, n_max_per_tree = 100, mtry = 12, nodesize = 3, seed = 1,
+  weights = ifelse(X$fuel_type == "gas", 1, 2), verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
+#>       forest      bagging eight_leaves 
+#>      0.13171      0.14035      0.15571
+
+tree = YARFCART(Xy = automobile, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+get_tree_num_nodes_leaves_max_depths(tree)
+#> $num_nodes
+#> [1] 159
+#> 
+#> $num_leaves
+#> [1] 80
+#> 
+#> $max_depths
+#> [1] 13
+### Validation and test
+set.seed(1)
+candidate = YARF(X, y, num_trees = 500, mtry = 12, verbose = FALSE)
+candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
+#> Validation Results (70% of the data) for...
+#> YARF v2.0.0 for regression
+#> Missing data feature ON.
+#> 500 trees, training data n = 201 and p = 45 
+#> Model construction completed within 0 minutes.
+#> OOB results on all observations:
+#>   R^2: 0.93171 
+#>   RMSE: 0.128 
+#>   MAE: 0.098 
+#>   L2: 2.3 
+#>   L1: 13.81
+candidate = YARF_update_with_oob_test_results(candidate)
+#> FINAL Test Results (29.9% of the data) for...
+#> YARF v2.0.0 for regression
+#> Missing data feature ON.
+#> 500 trees, training data n = 201 and p = 45 
+#> Model construction completed within 0 minutes.
+#> OOB results on all observations:
+#>   R^2: 0.92322 
+#>   RMSE: 0.145 
+#>   MAE: 0.117 
+#>   L2: 1.26 
+#>   L1: 7
+### Every tree's own prediction
+each = YARF_predict_all_trees(fit, X[1:3, ])
+dim(each)
+#> [1]   3 500
+round(apply(each, 1, sd), 3)      # how much the trees disagree about each car
+#> [1] 0.138 0.138 0.149
+out_of_bag = YARF_all_oob_results_matrix(fit)
+round(mean(!is.na(out_of_bag)), 3) # the share of trees for which a car is out of bag
+#> [1] 0.368
+## How many trees?
+data(automobile)
+until_good = YARF(Xy = automobile, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
+errors = YARF_convergence(until_good, time_delay_in_seconds = 0.5)   # plots the error until the forest has converged
+#> This model converged in 103 trees (estimated gap to infinitely many trees: 0.001 with tolerance 0.001)
+#> within 0 min.
+YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
+#> [1] TRUE
+plot(errors$num_trees, errors$oob_cost_by_iteration, type = "l", lwd = 2, col = "#2a78d6", las = 1,
+  xlab = "trees", ylab = "1 - R^2, out of bag")
+background = YARF(Xy = automobile, num_trees = 1e6, wait = FALSE, seed = 1, verbose = FALSE)
+Sys.sleep(1)                      # ... do something else ...
+YARF_stop(background)
+#> stopped
+background = YARF_update_with_oob_results(background)
+YARF_progress(background, console_message = FALSE)$num_trees_completed > 500
+#> [1] TRUE
+round(background$rmse_oob, 2)
+#> [1] 0.13
+## Missing values
+set.seed(1)
+n = 600
+irregular = rbinom(n, 1, 0.3)
+applications = data.frame(income = rlnorm(n, 10.5, 0.4), age = round(runif(n, 21, 70)))
+days_late = 20 + 25 * irregular - 8 * log(applications$income / 36000) - 0.1 * applications$age + rnorm(n, sd = 5)
+applications$income[irregular == 1 & runif(n) < 0.8] = NA
+colSums(is.na(applications))
+#> income    age 
+#>    134      0
+
+inside = YARF(applications, days_late, num_trees = 300, seed = 1, verbose = FALSE)
+imputed = YARF(applications, days_late, num_trees = 300, seed = 1, verbose = FALSE,
+  replace_missing_data_with_x_j_bar = TRUE)
+c(missingness_used = inside$rmse_oob, mean_filled_in = imputed$rmse_oob)
+#> missingness_used   mean_filled_in 
+#>           8.9639           9.1525
+predict(inside, data.frame(income = c(30000, NA), age = 40))
+#> [1] 17.689 42.012
+## Classification
+data(benchmark_datasets)
+wine = subset(wine.red, select = -quality)
+good = factor(ifelse(wine.red$quality >= 7, "good", "other"))
+fit = YARF(wine, good, num_trees = 500, seed = 1, verbose = FALSE)
+fit$confusion_matrix
+#>              predicted good predicted other model errors
+#> actual good          124.00          93.000        0.429
+#> actual other          33.00        1349.000        0.024
+#> use errors             0.21           0.064        0.079
+set.seed(1)
+balanced = lapply(1:500, function(t) c(sample(which(good == "good"), 200, replace = TRUE),
+  sample(which(good == "other"), 200, replace = TRUE)))
+fit_balanced = YARF(wine, good, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+fit_balanced$confusion_matrix
+#>              predicted good predicted other model errors
+#> actual good         185.000          32.000        0.147
+#> actual other        187.000        1195.000        0.135
+#> use errors            0.503           0.026        0.137
+set.seed(1)
+roc = YARFROC(wine, good, num_trees = 200, desired_interval = 0.1, plot = FALSE, verbose = FALSE)
+roc[seq(1, nrow(roc), length.out = 5), ]
+#>       fpr       tpr p_pos
+#> 1 0.00000 0.0046083 0.020
+#> 3 0.10130 0.7633588 0.740
+#> 5 0.25253 0.7777778 0.920
+#> 7 0.41245 0.9393939 0.965
+#> 9 0.53907 0.9130435 0.980
+calcAUC(roc, plot = FALSE)
+#> [1] 0.43022
+plot(roc$fpr, roc$tpr, type = "b", pch = 19, col = "#2a78d6", xlim = 0:1, ylim = 0:1, las = 1,
+  xlab = "other wines called good", ylab = "good wines found")
+abline(0, 1, col = "grey70")
+votes = YARF_predict_all_trees(fit, wine[c(8, 9, 1), ])
+rowMeans(matrix(as.character(votes), nrow(votes)) == "good")
+#> [1] 0.640 0.646 0.002
+## Understanding a forest
+### Which variables does it use?
+data(automobile)
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+fit = YARF(X, y, num_trees = 200, seed = 1, verbose = FALSE)
+head(sort(query_variable_counts(fit), decreasing = TRUE), 5)
+#>       curb_weight normalized_losses            length        horsepower 
+#>              2198              1011               898               874 
+#>       highway_mpg 
+#>               857
+head(sort(query_variable_proportions_across_trees(fit, type = "trees"), decreasing = TRUE), 5)
+#>       curb_weight normalized_losses        horsepower       highway_mpg 
+#>          0.040875          0.040670          0.040670          0.040670 
+#>            length 
+#>          0.040466
+shallow = YARF(X, y, num_trees = 200, max_leaves = 5, seed = 1, verbose = FALSE)
+pairs = first_order_interaction_investigator(shallow, plot = FALSE, only_non_self_interactions = TRUE, num_var_plot = 4)
+pairs$sorted_counts
+#> curb_weight x engine_size  curb_weight x horsepower curb_weight x highway_mpg 
+#>                        47                        43                        40 
+#> engine_size x highway_mpg 
+#>                        36
+### Does a variable matter?
+set.seed(1)
+cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
+#> YARF test for importance of covariate(s): width, horsepower 
+#> ..................................................
+#> ..................................................
+#> p_val =  0.009901
+### Is a simpler model enough?
+complete = na.omit(automobile[, c("horsepower", "curb_weight", "width", "log_price")])
+covariates = complete[, 1:3]
+set.seed(1)
+model_fit_test(covariates, complete$log_price, num_permutation_samples = 100, plot = FALSE,
+  num_trees = 100, verbose = FALSE)
+#> YARF omnibus test for covariate importance
+#> ..................................................
+#> ..................................................
+#> 
+#> p_val =  0.009901
+### Looking at trees and nodes
+sizes = get_tree_num_nodes_leaves_max_depths(fit)
+c(leaves = median(sizes$num_leaves), depth = median(sizes$max_depths))
+#> leaves  depth 
+#>     77     13
+
+leaf = prediction_nodes(fit, X[1, ])[[1]][[1]]    # the first car in the first tree
+c(leaf$location, leaf$size)
+#> [1] "RLLLLLLRLR" "4"
+unique(leaf$indices)                              # the cars that share its leaf
+#> [1] 2 1
+### Which observations are alike?
+# the cars that are most like the sixth one, an Audi
+raw = compute_raw_proximity_info(fit, X[6, ], X[-6, ], verbose = FALSE)
+raw[[1]][[1]][[1]]$shared_node_location       # where it parts from the first car in the first tree ("P" is the root)
+#> [1] "RLLLLLL"
+average = tree_average_proximity_info(raw)
+cars = cbind(X[-6, c("body_style", "horsepower", "curb_weight")], price = round(exp(y[-6])),
+  proximity = sapply(average[[1]], function(pair) pair$same_node))
+rbind(this_car = cbind(X[6, names(cars)[1:3]], price = round(exp(y[6])), proximity = 1),
+  head(cars[order(-cars$proximity), ], 4))
+#>          body_style horsepower curb_weight price proximity
+#> this_car      sedan        110        2507 15250     1.000
+#> 192           sedan        110        2661 13295     0.350
+#> 5             sedan        115        2824 17450     0.140
+#> 4             sedan        102        2337 13950     0.125
+#> 59        hatchback        135        2500 15645     0.115
+## Saving, copying and reproducing
+data(automobile)
+fit = YARF(Xy = automobile, num_trees = 100, seed = 1, verbose = FALSE)
+file = tempfile(fileext = ".yarf")
+YARF_export(fit, file)
+again = YARF_import(file)
+identical(predict(again, automobile[, -25]), predict(fit, automobile[, -25]))
+#> [1] TRUE
+X = fit$X
+set.seed(1)
+X$curb_weight = sample(X$curb_weight)
+c(original = fit$rmse_oob, shuffled = yarf_duplicate(fit, X = X)$rmse_oob)
+#> original shuffled 
+#>  0.13255  0.13965
+### Speed
+YARF_build_info()$kernels
+#> [1] "avx2"
+# Functions of your own
+## How it works
+| | C++ | JavaScript |
+|---|---|---|
+| Give it as | code, or a file `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp` | `js(...)`, with code or a file `.js`, `.mjs` |
+| Needs | a C++ compiler | nothing |
+| Speed | that of the built-in steps | about the same for steps done once for each node, but about 20 times slower for the cost of every possible split |
+| First use | some seconds to compile, and the result is kept for later sessions | at once |
+| Can reach | anything that you can | only what YARF hands to it |
+## A cost of your own: how much to bake
+set.seed(1)
+n = 730
+bakery = data.frame(weekday = factor(rep(c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), length.out = n)),
+  temperature = round(12 - 10 * cos(2 * pi * (1:n) / 365) + rnorm(n, sd = 3), 1),
+  rain = rbinom(n, 1, 0.3), holiday = rbinom(n, 1, 0.05))
+weekend = bakery$weekday %in% c("Sat", "Sun")
+bakery$demand = round(200 + 80 * weekend - 40 * bakery$rain - 2 * bakery$temperature + 60 * bakery$holiday +
+  rnorm(n, sd = ifelse(weekend | bakery$holiday == 1, 50, 15)))
+train = 1:500
+days = subset(bakery, select = -demand)
+usual = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
+in_cpp = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
+  shared_scripts = "bakery_shared.cpp", cost_single_node_calc_script = "bakery.cpp",
+  node_assign_script = "bakery.cpp", oob_cost_calculation_script = "bakery.cpp")
+in_js = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
+  shared_scripts = js("bakery_shared.js"), cost_single_node_calc_script = js("bakery.js"),
+  node_assign_script = js("bakery.js"), oob_cost_calculation_script = js("bakery.js"))
+in_cpp
+#> YARF v2.0.0 for regression
+#> Missing data feature ON.
+#> 200 trees, training data n = 500 and p = 10 
+#> Model construction completed within 0 minutes.
+#> OOB results on all observations for your custom cost function:
+#>   average cost: 38.89 
+#>   median cost: 25.758 
+#>   total cost: 19445
+
+# what 230 new days would have cost
+cost = function(baked, demand) mean(ifelse(demand > baked, 3 * (demand - baked), baked - demand))
+new = days[-train, ]
+actual = bakery$demand[-train]
+round(c(mean_forest = cost(predict(usual, new), actual), bakery_forest = cost(predict(in_cpp, new), actual)), 1)
+#>   mean_forest bakery_forest 
+#>          51.0          45.5
+all.equal(predict(in_cpp, new), predict(in_js, new))
+#> [1] TRUE
+## Another aggregation: price ranges instead of prices
+data(automobile)
+X = subset(automobile, select = -log_price)
+price = exp(automobile$log_price)
+in_cpp = YARF(X, price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE,
+  aggregation_script = "price_range.cpp")
+cars = c(19, 30, 70)
+range = in_cpp$y_oob                              # out of bag: a matrix with a column for each quantile
+colnames(range) = c("low", "median", "high")
+cbind(X[cars, c("body_style", "horsepower")], round(range[cars, ]), price = price[cars])
+#>     body_style horsepower   low median  high price
+#> 20   hatchback         70  5195   5572  6695  6295
+#> 31   hatchback         58  5195   5572  6855  6479
+#> 73 convertible        155 17199  32250 37028 35056
+mean(price >= range[, 1] & price <= range[, 3])
+#> [1] 0.82587
+
+in_js = YARF(X, price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE)
+YARF_set_aggregation_method(in_js, js("price_range.js"))
+all.equal(predict(in_cpp, X), predict(in_js, X))
+#> [1] TRUE
+## Another split function: who benefits from a drug?
+set.seed(1)
+n = 1000
+trial = data.frame(age = round(runif(n, 30, 80)), bmi = round(rnorm(n, 28, 4), 1),
+  salt = round(runif(n, 2, 14), 1), smoker = rbinom(n, 1, 0.25), exercise = round(rexp(n, 1 / 2), 1))
+drug = rbinom(n, 1, 0.5)
+true_effect = ifelse(trial$salt > 8, 12, 2)       # it works for those who eat much salt
+fall = 0.2 * (trial$age - 55) - 0.5 * (trial$bmi - 28) + true_effect * drug + rnorm(n, sd = 8)
+halves = lapply(1:200, function(t) sample(n, 700))
+arguments = list(X = trial, y = fall, Xother = data.frame(drug = drug), num_trees = 200, mtry = 3, seed = 1, verbose = FALSE,
+  bootstrap_indices = lapply(halves, function(half) half[1:350]),
+  other_indices = lapply(halves, function(half) half[351:700]), calculate_oob_error = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "trial.cpp",
+  choose_split_script = "trial.cpp", node_assign_script = "trial.cpp"))
+estimate = predict(in_cpp, trial)
+round(tapply(estimate, ifelse(trial$salt > 8, "much salt", "little salt"), mean), 1)
+#> little salt   much salt 
+#>         3.3        11.5
+round(cor(estimate, true_effect), 2)
+#> [1] 0.97
+
+# what does the first split of each tree use?
+first_split = sapply(prediction_nodes(in_cpp, trial[1, ])[[1]], function(node) {
+  while (!is.null(node$parent)) node = node$parent
+  node$split_attribute
+})
+table(names(trial)[first_split])
+#> 
+#>      age      bmi exercise     salt   smoker 
+#>       12       22       47      116        1
+
+in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("trial.js"),
+  choose_split_script = js("trial.js"), node_assign_script = js("trial.js")))
+all.equal(estimate, predict(in_js, trial))
+#> [1] TRUE
+## Curves instead of numbers: when do machines fail?
+set.seed(1)
+n = 800
+machines = data.frame(load = round(runif(n, 20, 100)), temperature = round(rnorm(n, 60, 10)),
+  serviced = rbinom(n, 1, 0.5), age = round(runif(n, 0, 15)))
+rate = 0.03 * exp(0.03 * (machines$load - 60) - 1 * machines$serviced)
+lifetime = ceiling(rexp(n, rate))
+sold = sample(6:60, n, replace = TRUE)
+months = pmin(lifetime, sold, 36)
+failed = as.numeric(lifetime <= pmin(sold, 36))
+mean(failed)
+#> [1] 0.40625
+arguments = list(X = machines, y = months, Xother = data.frame(failed = failed), num_trees = 200, mtry = 2,
+  nodesize = 80, output_names = c("12 months", "24 months", "36 months"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "survival.cpp",
+  choose_split_script = "survival.cpp", node_assign_script = "survival.cpp"))
+new = data.frame(load = c(30, 90, 90), temperature = 60, serviced = c(1, 1, 0), age = 5)
+cbind(new[, c("load", "serviced")], round(predict(in_cpp, new), 2))
+#>   load serviced 12 months 24 months 36 months
+#> 1   30        1      0.94      0.90      0.87
+#> 2   90        1      0.69      0.51      0.40
+#> 3   90        0      0.44      0.21      0.11
+round(exp(-0.03 * exp(0.03 * (new$load - 60) - new$serviced) %o% c(12, 24, 36)), 2) # the truth
+#>      [,1] [,2] [,3]
+#> [1,] 0.95 0.90 0.85
+#> [2,] 0.72 0.52 0.38
+#> [3,] 0.41 0.17 0.07
+
+in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("survival.js"),
+  choose_split_script = js("survival.js"), node_assign_script = js("survival.js")))
+all.equal(predict(in_cpp, new), predict(in_js, new))
+#> [1] TRUE
+## Two outcomes at once: yield and protein of wheat
+set.seed(1)
+n = 500
+fields = data.frame(nitrogen = round(runif(n, 0, 200)), rain = round(runif(n, 200, 700)), clay = round(runif(n, 5, 50)))
+yield = 3 + 3 * (1 - exp(-fields$nitrogen / 60)) + 0.005 * (fields$rain - 450) + rnorm(n, sd = 0.5)
+protein = 11 + 0.015 * fields$nitrogen - 0.005 * (fields$rain - 450) + rnorm(n, sd = 0.5)
+arguments = list(X = fields, y = yield, Xother = data.frame(protein = protein), num_trees = 100,
+  output_names = c("yield", "protein"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_single_node_calc_script = "wheat.cpp", node_assign_script = "wheat.cpp",
+  oob_cost_calculation_script = "wheat.cpp"))
+new = data.frame(nitrogen = c(20, 180, 180), rain = c(450, 300, 600), clay = 25)
+cbind(new, round(predict(in_cpp, new), 1))
+#>   nitrogen rain clay yield protein
+#> 1       20  450   25   4.3    11.3
+#> 2      180  300   25   4.9    14.5
+#> 3      180  600   25   6.6    13.0
+in_cpp$y_oob_average_cost
+#> [1] 0.39713
+c(yield = cor(in_cpp$y_oob[, 1], yield)^2, protein = cor(in_cpp$y_oob[, 2], protein)^2)
+#>   yield protein 
+#> 0.74316 0.77595
+
+in_js = do.call(YARF, c(arguments, cost_single_node_calc_script = js("wheat.js"), node_assign_script = js("wheat.js"),
+  oob_cost_calculation_script = js("wheat.js")))
+all.equal(predict(in_cpp, new), predict(in_js, new))
+#> [1] TRUE
+## Lines in the leaves: heating a house
+set.seed(1)
+n = 400
+houses = data.frame(temperature = round(runif(n, -5, 25), 1), area = round(runif(n, 60, 200)), insulated = rbinom(n, 1, 0.5))
+kwh = function(h) 8 + 0.02 * h$area * ifelse(h$insulated == 1, 0.5, 1) * pmax(16 - h$temperature, 0)
+used = kwh(houses) + rnorm(n, sd = 2)
+usual = YARF(houses, used, num_trees = 200, mtry = "all", seed = 1, verbose = FALSE)
+lines = function(file) YARF(houses, used, num_trees = 200, mtry = "all", nodesize = 20, seed = 1, verbose = FALSE,
+  cost_single_node_calc_script = file, node_assign_script = file, leaf_predict_script = file)
+in_cpp = lines("heating.cpp")
+in_js = lines(js("heating.js"))
+round(c(means = usual$rmse_oob, lines = in_cpp$rmse_oob), 2)
+#> means lines 
+#>  2.59  2.36
+cold_night = data.frame(temperature = -12, area = 150, insulated = 0)   # colder than all of the data
+round(c(means = predict(usual, cold_night), lines = predict(in_cpp, cold_night), truth = kwh(cold_night)), 1)
+#> means lines truth 
+#>  67.1  87.7  92.0
+all.equal(predict(in_cpp, houses), predict(in_js, houses))
+#> [1] TRUE
+## Splits of another form: loans and incomes
+set.seed(1)
+n = 5000
+loans = data.frame(log_loan = rnorm(n, 11, 0.7), log_income = rnorm(n, 10.6, 0.5), age = round(runif(n, 21, 70)),
+  years_employed = round(rexp(n, 1 / 6), 1))
+risk = plogis(10 * (loans$log_loan - loans$log_income - 0.8))
+outcome = factor(ifelse(rbinom(n, 1, risk) == 1, "default", "repaid"))
+train = 1:500
+arguments = list(X = loans[train, ], y = outcome[train], num_trees = 300, nodesize = 10, seed = 1, verbose = FALSE)
+usual = do.call(YARF, arguments)
+in_cpp = do.call(YARF, c(arguments, split_candidates_script = "loans.cpp", split_direction_script = "loans.cpp"))
+in_js = do.call(YARF, c(arguments, split_candidates_script = js("loans.js"), split_direction_script = js("loans.js")))
+wrong = function(model) mean(predict(model, loans[-train, ]) != outcome[-train])
+round(c(usual_splits = wrong(usual), with_ratios = wrong(in_cpp),
+  true_border = mean(ifelse(risk > 0.5, "default", "repaid")[-train] != outcome[-train])), 3)
+#> usual_splits  with_ratios  true_border 
+#>        0.065        0.056        0.058
+all.equal(predict(in_cpp, loans), predict(in_js, loans))
+#> [1] TRUE
+## What is tried, and where: a clinic's rules
+set.seed(1)
+n = 600
+patients = data.frame(age = round(runif(n, 30, 85)), bmi = round(rnorm(n, 29, 5), 1),
+  pressure = round(rnorm(n, 135, 18)), hba1c = round(rgamma(n, 30, 5), 1))
+hospital_days = pmax(0, 1 + 0.05 * (patients$age - 50) + 2 * (patients$bmi > 35) + 3 * (patients$hba1c > 6.5) + rnorm(n))
+patients$hba1c[patients$hba1c < 6 & runif(n) < 0.7] = NA
+rules = function(file) list(mtry_script = file, split_vals_script = file, make_node_to_leaf_script = file,
+  missing_direction_script = file, after_node_birth_function_script = file)
+arguments = list(X = patients, y = hospital_days, num_trees = 200, seed = 1, verbose = FALSE)
+usual = do.call(YARF, arguments)
+in_cpp = do.call(YARF, c(arguments, rules("clinic.cpp")))
+in_js = do.call(YARF, c(arguments, rules(js("clinic.js"))))
+round(c(usual = usual$rmse_oob, clinic_rules = in_cpp$rmse_oob), 2)
+#>        usual clinic_rules 
+#>         1.01         0.98
+
+# every cutoff that the forest uses for the BMI (column 2)
+cutoffs = function(model) {
+  nodes = unlist(lapply(prediction_nodes(model, patients[1:20, ]), function(trees) lapply(trees, function(leaf) leaf$parent)), recursive = FALSE)
+  sort(unique(unlist(lapply(nodes, function(node) if (isTRUE(node$split_attribute == 2)) node$split_value))))
+}
+cutoffs(in_cpp)
+#> [1] 25 30 35
+length(cutoffs(usual))
+#> [1] 364
+all.equal(predict(in_cpp, patients), predict(in_js, patients))
+#> [1] TRUE
+predict_if(in_cpp, patients[1:3, ], "bool predictIf(Node& leaf) { return leaf.other_info.at(\"sd\")[0] < 1.2; }")
+#> [1] 3.45525 0.86347 6.60346
+predict_if(in_js, patients[1:3, ], js("function predictIf(leaf) { return leaf.get_other_info('sd')[0] < 1.2; }"))
+#> [1] 3.45525 0.86347 6.60346
+## The order of growth: short rules for wine
+data(benchmark_datasets)
+wine = subset(wine.red, select = -quality)
+grade = as.numeric(wine.red$quality)
+arguments = list(X = wine, y = grade, num_trees = 200, max_leaves = 12, seed = 1, verbose = FALSE)
+usual = do.call(YARF, arguments)
+in_cpp = do.call(YARF, c(arguments, split_priority_script = "short_rules.cpp"))
+in_js = do.call(YARF, c(arguments, split_priority_script = js("short_rules.js")))
+depth = function(model) mean(get_tree_num_nodes_leaves_max_depths(model)$max_depths)
+rbind(usual = c(depth = depth(usual), rmse = usual$rmse_oob), short_rules = c(depth(in_cpp), in_cpp$rmse_oob))
+#>             depth    rmse
+#> usual       6.490 0.64395
+#> short_rules 5.475 0.64428
+all.equal(predict(in_cpp, wine), predict(in_js, wine))
+#> [1] TRUE
+## Trees that learn from each other: boosting
+data(automobile)
+set.seed(1)
+train = sample(nrow(automobile), 150)
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+arguments = list(X = X[train, ], y = y[train], num_trees = 150, max_leaves = 6, seed = 1, verbose = FALSE,
+  bootstrap_indices = rep(list(seq_along(train)), 150), calculate_oob_error = FALSE) # each tree sees all, so nothing is out of bag
+in_cpp = do.call(YARF, c(arguments, prepare_tree_script = "boosting.cpp", aggregation_script = "boosting.cpp"))
+in_js = do.call(YARF, c(arguments, prepare_tree_script = js("boosting.js"), aggregation_script = js("boosting.js")))
+single_trees = do.call(YARF, arguments)
+rmse = function(model) sqrt(mean((predict(model, X[-train, ]) - y[-train])^2))
+round(c(averaged = rmse(single_trees), boosted = rmse(in_cpp)), 3)
+#> averaged  boosted 
+#>    0.193    0.150
+all.equal(predict(in_cpp, X), predict(in_js, X))
+#> [1] TRUE
+## Enough trees
+library(YARF)
+set_YARF_num_cores(1)                             # one core, so that the number of trees is the same every time
+#> YARF is now making use of one core. Are you sure?
+data(benchmark_datasets)
+wine = subset(wine.red, select = -quality)
+grade = as.numeric(wine.red$quality)
+finish = function(model) {
+  capture.output(YARF_convergence(model, time_delay_in_seconds = 0.2))   # waits until it has converged
+  model = YARF_update_with_oob_results(model)
+  c(trees = YARF_progress(model, console_message = FALSE)$num_trees_completed, rmse = model$rmse_oob)
+}
+grDevices::pdf(NULL)                              # no plots of the progress here
+in_cpp = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = "patience.cpp", seed = 1, verbose = FALSE))
+in_js = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = js("patience.js"), seed = 1, verbose = FALSE))
+rbind(in_cpp, in_js)
+#>        trees    rmse
+#> in_cpp   215 0.56286
+#> in_js    215 0.56286
+## After the fit
+data(automobile)
+X = subset(automobile, select = -log_price)
+y = automobile$log_price
+grow = function() YARF(X, y, num_trees = 200, seed = 1, verbose = FALSE)
+fit = grow()
+
+# only trees where the car is among at least 8 others
+large_leaves = YARF(X, y, num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
+round(exp(predict_if(large_leaves, X[1:3, ], "after_the_fit.cpp")))
+#> [1] 13850 13850 15965
+round(exp(predict_if(large_leaves, X[1:3, ], js("after_the_fit.js"))))
+#> [1] 13850 13850 15965
+
+# how the spread of prices falls on the way of the first car through the first tree
+way = proximity_info(fit, X[1, ], "after_the_fit.cpp")
+way$path[, 1]
+#> [1] "RLLLLLLRLRT"
+round(way$vals[[1]][[1]], 2)
+#>  [1] 0.49 0.37 0.34 0.27 0.23 0.17 0.15 0.14 0.11 0.09 0.10
+all.equal(way, proximity_info(fit, X[1, ], js("after_the_fit.js")))
+#> [1] TRUE
+leaves = function(model) mean(get_tree_num_nodes_leaves_max_depths(model)$num_leaves)
+pruned = grow()
+prune_YARF_model(pruned, "after_the_fit.cpp")
+pruned = YARF_update_with_oob_results(pruned)
+rbind(full = c(leaves = leaves(fit), rmse = fit$rmse_oob), pruned = c(leaves(pruned), pruned$rmse_oob))
+#>        leaves    rmse
+#> full   76.940 0.13182
+#> pruned 69.455 0.13233
+pruned_js = grow()
+prune_YARF_model(pruned_js, js("after_the_fit.js"))
+all.equal(predict(pruned, X), predict(pruned_js, X))
+#> [1] TRUE
+small = YARFCART(X, y, max_leaves = 6, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+illustrate_trees(small, trees = 1, title = "car_tree", font_family = "sans", length_in_px_per_half_split = 45,
+  print_at_split_node_script = js("after_the_fit.js"), print_at_leaf_script = js("after_the_fit.js"))
+# A bakeoff of split functions
+new_houses = function(n) data.frame(temperature = round(runif(n, -5, 25), 1), area = round(runif(n, 60, 200)),
+  insulated = rbinom(n, 1, 0.5), people = sample(1:5, n, replace = TRUE), wind = round(rexp(n, 1 / 10)))
+line_use = function(h) 8 + 0.02 * h$area * ifelse(h$insulated == 1, 0.5, 1) * pmax(16 - h$temperature, 0)
+step_use = function(h) 8 + 20 * (h$temperature < 16) + 15 * (h$temperature < 8 & h$area > 120 & h$insulated == 0)
+worlds = list(
+  "lines" = list(use = line_use, noise = function(n) rnorm(n, sd = 2)),
+  "steps" = list(use = step_use, noise = function(n) rnorm(n, sd = 2)),
+  "bad records" = list(use = line_use, noise = function(n) rnorm(n, sd = 2) + rbinom(n, 1, 0.05) * rnorm(n, sd = 60)))
+
+line_leaves = list(node_assign_script = "heating.cpp", leaf_predict_script = "heating.cpp")
+forests = list(
+  "squared error (usual)" = list(),
+  "squared error, line leaves" = line_leaves,
+  "line" = c(line_leaves, cost_single_node_calc_script = "heating.cpp"),
+  "absolute error" = list(cost_single_node_calc_script = "absolute_error.cpp", node_assign_script = "absolute_error.cpp"))
+
+one_replication = function(r, world) {
+  set.seed(r)
+  X = new_houses(300)
+  y = worlds[[world]]$use(X) + worlds[[world]]$noise(300)
+  X_new = new_houses(1000)
+  do.call(rbind, lapply(names(forests), function(name) {
+    fits = lapply(c(5, 20), function(nodesize) do.call(YARF, c(list(X = X, y = y, num_trees = 100, mtry = 3,
+      nodesize = nodesize, seed = r, verbose = FALSE), forests[[name]])))
+    best = fits[[which.min(sapply(fits, function(fit) fit$rmse_oob))]]
+    off = predict(best, X_new) - worlds[[world]]$use(X_new)
+    data.frame(r, world, forest = name, RMSE = sqrt(mean(off^2)), MAE = mean(abs(off)))
+  }))
+}
+results = do.call(rbind, lapply(names(worlds), function(world) do.call(rbind, lapply(1:25, one_replication, world = world))))
+results$world = factor(results$world, names(worlds))
+results$forest = factor(results$forest, names(forests))
+table_of = function(measure) knitr::kable(tapply(results[[measure]], results[c("forest", "world")], mean), digits = 2, caption = measure)
+table_of("RMSE")
+Table: RMSE
+|                           | lines| steps| bad records|
+|:--------------------------|-----:|-----:|-----------:|
+|squared error (usual)      |  2.51|  1.54|        5.20|
+|squared error, line leaves |  2.51|  1.53|        4.97|
+|line                       |  1.78|  1.43|        4.76|
+|absolute error             |  2.63|  2.01|        4.65|
+table_of("MAE")
+Table: MAE
+|                           | lines| steps| bad records|
+|:--------------------------|-----:|-----:|-----------:|
+|squared error (usual)      |  1.63|  0.92|        3.35|
+|squared error, line leaves |  1.63|  0.90|        3.21|
+|line                       |  1.19|  0.84|        3.00|
+|absolute error             |  1.73|  1.25|        2.95|
+change = function(measure) {
+  error = tapply(results[[measure]], results[c("r", "forest", "world")], mean)
+  percent = 100 * (error[, -1, ] / error[, c(1, 1, 1), ] - 1)
+  text = sprintf("%+.0f ± %.0f", round(apply(percent, 2:3, mean)) + 0, 2 * apply(percent, 2:3, sd) / sqrt(nrow(percent)))
+  knitr::kable(matrix(text, 3, dimnames = dimnames(percent)[2:3]), align = "r", caption = paste("Change of the", measure, "in percent"))
+}
+change("RMSE")
+Table: Change of the RMSE in percent
+|                           |   lines|   steps| bad records|
+|:--------------------------|-------:|-------:|-----------:|
+|squared error, line leaves |  +0 ± 0|  -1 ± 1|      -5 ± 2|
+|line                       | -29 ± 2|  -7 ± 4|      -9 ± 4|
+|absolute error             |  +5 ± 3| +32 ± 7|      -9 ± 4|
+change("MAE")
+Table: Change of the MAE in percent
+|                           |   lines|   steps| bad records|
+|:--------------------------|-------:|-------:|-----------:|
+|squared error, line leaves |  +0 ± 0|  -2 ± 1|      -4 ± 2|
+|line                       | -27 ± 2|  -8 ± 3|     -10 ± 3|
+|absolute error             |  +6 ± 2| +36 ± 6|     -11 ± 4|
+# Discussion
+# References

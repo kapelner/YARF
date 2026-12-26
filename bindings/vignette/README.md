@@ -1,0 +1,41 @@
+# One vignette for every language
+
+`vignette.src.md` is the master: the prose once, and the code blocks of each language. Each language's vignette is made from it, so a change of the text reaches all of them.
+The idea and the markup are those of [bartMachine](https://github.com/kapelner/bartMachine/tree/master/bindings/vignette). R is the first language; the 13 others of
+`scripts/vignette/vignette_source.py` (Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, Erlang, Ruby, Swift, MATLAB, Stata) join when their packages exist.
+
+| | |
+|---|---|
+| `vignette.src.md` | the master. The head of `scripts/vignette/vignette_source.py` describes its markup |
+| `vignette_names.json` | how each language spells the names that the prose uses. A language takes part once it is here |
+| `custom/` | the custom functions of the examples, each in C++ and in JavaScript. They are the same for all languages, as the engine gets them as text |
+| `data/` | the data of the examples as CSV, written by the builder of R: the packaged data and those that R simulates. An empty field is a missing value |
+| `r_outputs.txt` | the code of R's vignette and what it printed: the numbers that the other languages must give |
+
+## Changing the vignette
+
+```sh
+R_MAKEVARS_USER=$PWD/scripts/vignette/Makevars R CMD INSTALL R       # the YARF of the working tree; add --library to install it elsewhere
+python3 scripts/vignette/vignette_source.py assemble                 # vignette.src.md -> R/vignettes/YARF.Rmd.orig
+Rscript scripts/vignette/build_r_vignette.R                          # runs it -> R/vignettes/YARF.Rmd, figures/, data/ and r_outputs.txt
+python3 scripts/vignette/vignette_source.py check
+```
+
+The builder takes about a minute on 12 cores, and needs a C++ compiler. With the names of parts (`build_r_vignette.R bakery trial`), it runs only these again, and the
+others if they changed. Commit everything that it writes: `R/vignettes/YARF.Rmd` has the outputs in it, so building or checking the package runs none of the code. Never edit
+`YARF.Rmd` or `YARF.Rmd.orig`.
+
+`check`, which `scripts/check_all.sh` and CI run, fails if a made file does not fit the master, if the vignette leaves out a function that the package exports or an argument for custom
+functions, or if an example does not define the same functions in both C++ and JavaScript. It does not run the code or compare numbers. The numbers in the prose are not
+checked: read them again after a change of the engine or of an example.
+
+## Adding a language
+
+1. Give its spelling of every name in `vignette_names.json`.
+2. Put its code blocks next to those of R, in `<!-- only python -->` regions. `vignette_source.py todo python` lists the parts that have none yet. Take the data from `data/` and the
+   custom functions from `custom/`, as they are.
+3. `assemble` writes the input of its builder, in the file that `LANGUAGES` names. Write the builder, as `build_r_vignette.R` is for R, and let it compare the numbers with `r_outputs.txt`.
+
+The engine and its random numbers are the same in every language, so the same settings and seeds give the same forests. These numbers cannot be compared, as they depend on R's
+own random numbers or on time: the balanced samples and ROC curve of the classification, the halves of the clinical trial, the split into validation and test, the permutation tests, the shuffled
+variable, the forests stopped by time or by convergence on several cores, and the bakeoff.

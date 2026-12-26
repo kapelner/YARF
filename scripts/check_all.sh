@@ -1,11 +1,12 @@
 #!/bin/sh
-# scripts/check_all.sh: the check that the engine has no R, the C++ tests and the R tests, at the same time.
+# scripts/check_all.sh: the checks that the engine has no R and that the vignette fits its master, the C++ tests and the R tests, at the same time.
 # YARF_CPP_BUILD: the directory of the CMake build (default: a directory in TMPDIR that is used again)
 set -eu
 cd "$(dirname "$0")/.."
 build="${YARF_CPP_BUILD:-${TMPDIR:-/tmp}/yarf-cpp-build}"
 mkdir -p "$build"
 python3 scripts/check_core_no_r.py
+python3 scripts/vignette/vignette_source.py check
 scripts/link_engine.sh --check
 scripts/check_unity.sh
 launcher=""

@@ -151,7 +151,10 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 	cpp_forest_track_oob_costs(pointer, TRUE)
 	on.exit(cpp_forest_track_oob_costs(pointer, FALSE))
 	repeat {
-		#first get the iteration data
+		#whether the model is done comes first: the errors read after it are then those of all its trees
+		status = cpp_forest_status(pointer)
+		finished = status$stopped || YARF_progress(yarf_mod, console_message = FALSE)$done
+		#then get the iteration data
 		oob_costs_by_iteration = cpp_forest_oob_costs_by_iteration(pointer)
 		t = length(oob_costs_by_iteration)
 		num_trees = cpp_forest_num_trees_of_last_cost(pointer) - t + seq_len(t) #with a custom aggregation the first one may be for more than one tree
@@ -173,7 +176,6 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 			}
 
 		}
-		status = cpp_forest_status(pointer)
 		if (t == 0 && !status$building){
 			cat("There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n")
 		}
@@ -181,8 +183,8 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		if (status$stopped){
 			break
 		}
-		progress = YARF_progress(yarf_mod)
-		if (progress$done){
+		YARF_progress(yarf_mod)
+		if (finished){
 			break
 		}
 		if (is.null(time_delay_in_seconds)){

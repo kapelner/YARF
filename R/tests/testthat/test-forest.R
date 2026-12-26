@@ -381,3 +381,19 @@ test_that("with a custom aggregation the error after each tree is only computed 
 	expect_error(YARF:::cpp_forest_wait(mod$forest$pointer), "2 numbers.*oob_cost_calculation_script")
 	expect_identical(status_of(mod)$num_trees_completed, 1L)
 })
+
+test_that("YARF_convergence() has the errors of all trees if the model is completed while it draws", {
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	mod = quiet(YARF(X_reg, y_reg, num_trees = 2000, seed = 1, fit_until_convergence = TRUE, tolerance = 1e-12, verbose = FALSE))
+	read_costs = YARF:::cpp_forest_oob_costs_by_iteration
+	#the model is completed right after the errors were read for the first time
+	testthat::local_mocked_bindings(cpp_forest_oob_costs_by_iteration = function(pointer){
+		costs = read_costs(pointer)
+		YARF:::cpp_forest_wait(pointer)
+		costs
+	}, .package = "YARF")
+	shown = quiet(YARF_convergence(mod, time_delay_in_seconds = 0.1))
+	expect_identical(shown$num_trees, 1 : 2000)
+	expect_length(shown$oob_cost_by_iteration, 2000)
+})

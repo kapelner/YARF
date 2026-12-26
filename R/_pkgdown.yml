@@ -14,7 +14,7 @@ home:
 
 navbar:
   structure:
-    left: [intro, reference, news]
+    left: [intro, reference, articles, news]
     right: [search, github]
   components:
     github:
@@ -25,6 +25,7 @@ navbar:
 articles:
 - title: Get started
   contents:
+  - YARF
   - getting-started
 
 reference:

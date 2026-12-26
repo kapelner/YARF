@@ -1,0 +1,4 @@
+# for scripts/vignette/build_r_vignette.R: C++ that gives the same numbers on every x86-64 computer, whatever the flags that R was built with
+CXXFLAGS = -g0 -O2
+CXX17FLAGS = -g0 -O2
+CFLAGS = -g0 -O2
