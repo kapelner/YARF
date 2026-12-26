@@ -1,4 +1,5 @@
-// The interface to R of yarf_model_file.h: a model file is a list with the members of yarf::ModelFile
+// The interface to R of yarf_model_file.h: a model file is a list with the members of yarf::ModelFile. Rows are counted from 1 in R and from 0 in the
+// file; r_options are texts with names.
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
@@ -42,6 +43,7 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   return Rcpp::RawVector(bytes.begin(), bytes.end());
 }
 
+// Does not run the custom functions in the file
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   const yarf::ModelFile file = yarf::read_model(bytes.begin(), static_cast<std::size_t>(bytes.size()));

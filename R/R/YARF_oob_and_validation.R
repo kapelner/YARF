@@ -1,23 +1,50 @@
-#' Computes the out-of-bag (OOB) predictions for the training data. 
-#' This gives a good sense of out-of-sample performance in the future.
-#' 
-#' @param yarf_mod 							The yarf model object
-#' @param oob_cost_calculation_script		An optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
-#' 											value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
-#' 											is recommended to share code between them by writing a function included in \code{shared_scripts} which is
-#' 											passed into \code{YARF} upon construction and can be referenced when calculating OOB results.
-#' 
-#' 											  double oobCost(double y_hat, double y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
-#' 
-#' 											    ...
-#' 
-#' 											    return double //where a larger number indicates a higher cost to the error between y and y_hat.
-#' 
-#' 											  \}
-#' 
-#' @param indices							The indices to compute OOB performance. This is generally a private argument
-#' 											for use by the validation / test functions.
-#' 
+#' Out-of-bag results
+#'
+#' Predicts each training observation with only the trees whose sample does not have it, and calculates the errors of these predictions. This tells, without
+#' other data, about how good the model is for new observations (Breiman, 2001). \code{\link{YARF}} does it already, unless the model is
+#' built in the background or \code{calculate_oob_error = FALSE}.
+#'
+#' @param yarf_mod 	The YARF model object. If it is not completed, the trees that there are are used.
+#' @param oob_cost_calculation_script A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the cost of a prediction. The default, \code{NULL}, is for the usual errors, even if
+#'   the model was built with a cost of its own. It is likely similar to \code{cost_single_node_calc_script}, and both can share code in the \code{shared_scripts} of
+#'   \code{\link{YARF}}. For other signatures, e.g. for predictions with several numbers, see \code{\link{YARF_custom_functions}}.
+#'
+#'   \preformatted{
+#'   double oobCost(double y_hat, double y) { // the prediction and the true value
+#'     ...
+#'     return double; // a larger number is a higher cost
+#'   }
+#'   }
+#' @param indices		The observations to use. The default, \code{NULL}, is for all. This is for the functions for validation and test results.
+#' @return 			The model with the results as components, so assign it: \code{fit = YARF_update_with_oob_results(fit)}. They are \code{y_oob}, the predictions (\code{NA} for an observation in the samples of all trees),
+#'   \code{num_oob_obs_missing}, the number of these \code{NA}s, \code{num_trees_completed}, and
+#'   \itemize{
+#'     \item for a regression, \code{residuals}, \code{L1_err_oob} and \code{L2_err_oob} (the sums of the absolute and of the squared errors), \code{mae_oob}, \code{rmse_oob} and \code{pseudo_rsq_oob};
+#'     \item for a classification, \code{misclassification_error}, \code{classification_accuracy} and \code{confusion_matrix};
+#'     \item with a cost of your own, \code{y_oob_costs} for each observation, \code{y_oob_total_cost}, \code{y_oob_average_cost} and \code{y_oob_median_cost}.
+#'   }
+#'
+#' @seealso \code{\link{YARF_all_oob_results_matrix}}, \code{\link{YARF_update_with_oob_validation_results}}
+#' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+#'
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, calculate_oob_error = FALSE,
+#'   verbose = FALSE)
+#' fit = YARF_update_with_oob_results(fit)
+#' fit$rmse_oob
+#' head(fit$y_oob)
+#'
+#' # a cost of your own: errors below 0.5 do not matter. JavaScript needs no compiler
+#' fit = YARF_update_with_oob_results(fit,
+#'   js("function oobCost(y_hat, y) { return Math.max(Math.abs(y_hat - y) - 0.5, 0); }"))
+#' fit$y_oob_average_cost
+#'
+#' \dontrun{
+#' # the same in C++, which needs a compiler
+#' fit = YARF_update_with_oob_results(fit,
+#'   "double oobCost(double y_hat, double y) { return std::max(std::abs(y_hat - y) - 0.5, 0.0); }")
+#' }
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = NULL, indices = NULL){
@@ -84,14 +111,25 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 	yarf_mod
 }
 
-#' Computes the out-of-bag (OOB) predictions for the validation subset of the training data. 
-#' This allows the user to try many different models while still leaving test data for 
-#' true out-of-sample performance estimation.
-#' 
-#' @param yarf_mod 							The yarf model object
-#' @param validation_proportion				The percentage of the data to use for validation data
-#' 											(and the remaining is test data). The default is 80\%.
-#' 
+#' Out-of-bag results for a validation part of the data
+#'
+#' Divides the observations at random into a validation and a test part, and calculates and prints the out-of-bag results of the validation part only. So you can compare many
+#' models with it, and still get an honest estimate for the one that you choose from \code{\link{YARF_update_with_oob_test_results}}.
+#'
+#' The division is drawn when the model is built, with R's random numbers. To compare models on the same validation part, call \code{set.seed()} with the same number before you build each.
+#'
+#' @param yarf_mod 				The YARF model object
+#' @param validation_proportion	The proportion of the observations for validation. The rest is for the test. The default is 0.8, and it must be below 1 if you want test results.
+#' @return 						The model with the out-of-bag results of the validation part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{n_validation}, its number of
+#'   observations, which \code{\link{YARF_update_with_oob_test_results}} needs.
+#'
+#' @seealso \code{\link{YARF_update_with_oob_test_results}}
+#' @examples
+#' set.seed(1)
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+#' fit = YARF_update_with_oob_validation_results(fit, validation_proportion = 0.7)
+#' fit$n_validation
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_validation_results = function(yarf_mod, validation_proportion = 0.8){
@@ -108,14 +146,22 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 	yarf_mod
 }
 
-#' Computes the out-of-bag (OOB) predictions for the test subset of the training data. 
-#' This function should only be run once. If it run again you risk adapting your model to the 
-#' test data which will lead to overfitting and hence a biased out-of-sample performance estimate.
-#' 
-#' @param yarf_mod 							The yarf model object such that \code{YARF_update_with_oob_validation_results}
-#' 											has been run before on a user-determined proportion of OOB samples 
-#' 											as data validation.
-#' 
+#' Out-of-bag results for the test part of the data
+#'
+#' Calculates and prints the out-of-bag results of the observations that were not in the validation part. Run it only once, for the final model. If you
+#' change the model after it, you adapt it to the test data, and the results are too optimistic. A second time gives a warning.
+#'
+#' @param yarf_mod 	The YARF model object, as \code{\link{YARF_update_with_oob_validation_results}} returned it
+#' @return 			The model with the out-of-bag results of the test part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{test_data_revealed = TRUE}
+#'
+#' @seealso \code{\link{YARF_update_with_oob_validation_results}}
+#' @examples
+#' set.seed(1)
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+#' fit = YARF_update_with_oob_validation_results(fit)
+#' # ... change the model here until its validation results are good, and then once:
+#' fit = YARF_update_with_oob_test_results(fit)
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_test_results = function(yarf_mod){
@@ -139,15 +185,22 @@ YARF_update_with_oob_test_results = function(yarf_mod){
 
 
 
-#' All OOB Results Matrix
-#' 
-#' Computes the out-of-bag (OOB) predictions for all observations in training data by tree,
-#' returning a matrix. This is useful for debugging or other analyses
-#' 
-#' @param yarf_mod 							The yarf model object such that \code{YARF_update_with_oob_validation_results}
-#' 											has been run before on a user-determined proportion of OOB samples 
-#' 											as data validation.
-#' 
+#' Out-of-bag predictions of every tree
+#'
+#' The predictions of the single trees for the training data, before they are aggregated. This is useful to look for errors, or for aggregations and intervals of your own.
+#'
+#' @param yarf_mod 	The YARF model object
+#' @return 			A matrix with a row for each training observation and a column for each tree, \code{NA} where the sample of the tree has the
+#'   observation. For a classification, the numbers are those of the classes in \code{yarf_mod$y_levels}. If each tree predicts K > 1 numbers, an array (n x num_trees x K).
+#'
+#' @seealso \code{\link{YARF_predict_all_trees}} for new data
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+#' oob = YARF_all_oob_results_matrix(fit)
+#' dim(oob)
+#' # their averages are the out-of-bag predictions
+#' all.equal(rowMeans(oob, na.rm = TRUE), fit$y_oob)
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_all_oob_results_matrix = function(yarf_mod){

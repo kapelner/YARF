@@ -18,8 +18,23 @@ files. But it is slower: hardly for a function that is called once for each node
 that does the work of every candidate split, as \code{cost_single_node_calc_script}. See \code{\link{YARF_custom_functions}}.
 }
 \examples{
-\dontrun{
 medians = js("function assignYhatToNode(node) { return median(node.node_ys()); }")
-YARF(X, y, node_assign_script = medians)
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 20, node_assign_script = medians, seed = 1,
+  verbose = FALSE)
+fit$mae_oob
+
+# from a file
+file = tempfile(fileext = ".js")
+writeLines("function assignYhatToNode(node) { return median(node.node_ys()); }", file)
+identical(js(file), js(paste(readLines(file), collapse = "\n")))
+unlink(file)
 }
+\references{
+The engine is QuickJS-ng, \url{https://github.com/quickjs-ng/quickjs}.
+}
+\seealso{
+\code{\link{YARF_custom_functions}}
+}
+\author{
+Adam Kapelner
 }

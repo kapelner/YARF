@@ -6,7 +6,7 @@ converts data, as `R/R` and `R/src/rcpp_*.cpp` are for R. Every language gets a 
 | | |
 |---|---|
 | `engine/include/` | `YARF.h`, the public types, which custom functions also use, and `YARF_eigen.h`, which includes Eigen |
-| `engine/src/` | the engine: `yarf_forest.h` is the forest, `yarf_data.h`, `yarf_oob.h`, `yarf_studies.h` and `yarf_model_file.h` are the rest. `quickjs.{c,h}` is QuickJS-ng, unchanged (see `R/inst/COPYRIGHTS`), for custom functions in JavaScript |
+| `engine/src/` | the engine: `yarf_forest.h` is the forest, `yarf_data.h`, `yarf_oob.h`, `yarf_studies.h` and `yarf_model_file.h` are the rest. `quickjs.h` and `quickjs-amalgam.h` are QuickJS-ng, almost unchanged (see `R/inst/COPYRIGHTS`), for custom functions in JavaScript, and `yarf_quickjs.c` compiles it |
 
 `cpp_tests/` tests it without R. `scripts/check_core_no_r.py` makes sure that it stays free of R.
 

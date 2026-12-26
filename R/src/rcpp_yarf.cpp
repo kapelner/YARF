@@ -1,4 +1,8 @@
 // The interface to R of the forest. Only the files rcpp_*.cpp use R.
+//
+// The functions are called by the R code of the package, which has checked the arguments. They run on R's main thread. Rcpp turns C++ exceptions into
+// errors of R. `forest` is always the pointer that cpp_forest_new() returned. Trees are counted from 0, as are the ids of nodes, but observations and
+// features from 1.
 #include "yarf_forest.h"
 
 #include "yarf_custom_functions.h"
@@ -17,8 +21,10 @@ using yarf::Node;
 
 namespace {
 
+// R deletes the forest when it collects the pointer, or at the end of the session, which also stops its threads
 typedef Rcpp::XPtr<ForestModel, Rcpp::PreserveStorage, Rcpp::standard_delete_finalizer<ForestModel>, true> ForestPtr;
 
+// throws if the user has interrupted R
 void poll() { Rcpp::checkUserInterrupt(); }
 
 ForestModel& get(SEXP forest) { return yarf_r::forest_of(forest); }
@@ -35,6 +41,8 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
 
 }  // namespace
 
+// A forest without trees. feature_columns: for each column of X the column of the original data it comes from (from 1). other_indices: an empty list if
+// there are none. The seeds are whole numbers below 2^53, as R has no larger integers.
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
@@ -80,6 +88,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                                    seeds, static_cast<std::int64_t>(seed)));
 }
 
+// a seed for each tree, from that of the model
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
   const std::vector<std::int64_t> seeds = yarf::tree_seeds(static_cast<std::int64_t>(seed), num_trees);
@@ -112,6 +121,7 @@ void cpp_forest_set_hooks(SEXP forest, std::vector<std::string> names, SEXP comp
   });
 }
 
+// wait: return when the forest is finished, otherwise at once
 // [[Rcpp::export(rng = false)]]
 void cpp_forest_build(SEXP forest, int num_cores, bool wait) {
   ForestModel& model = get(forest);
@@ -125,6 +135,7 @@ void cpp_forest_build(SEXP forest, int num_cores, bool wait) {
 // [[Rcpp::export(rng = false)]]
 void cpp_forest_wait(SEXP forest) { get(forest).wait(poll); }
 
+// How far the building is. completion_time: seconds since 1970; error: "" if there is none; gap: see yarf::Convergence
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_forest_status(SEXP forest) {
   ForestModel& model = get(forest);
@@ -195,6 +206,7 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
       Rcpp::_["use_errors"] = s.use_errors, Rcpp::_["misclassification"] = s.misclassification);
 }
 
+// NaN for trees that are not completed and, if only_oob, where an observation is not out of bag
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
   ForestModel& model = get(forest);
@@ -211,6 +223,7 @@ Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatri
   return y_hats;
 }
 
+// observations x trees: the id of the leaf; -1 where cpp_forest_predict_all_trees() has NaN
 // [[Rcpp::export(rng = false)]]
 Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {
   ForestModel& model = get(forest);
@@ -220,8 +233,8 @@ Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, bool
   return ids;
 }
 
-// custom_features and custom_values: of the custom splits, NULL for all other nodes. Their split_attribute is NA.
-// All nodes of tree t (from 0), parents first and left before right; ids are those of cpp_forest_node_ids()
+// All nodes of tree t (from 0), parents first and left before right; ids are those of cpp_forest_node_ids(). Features are counted from 1.
+// custom_features and custom_values: of the custom splits, NULL for all other nodes. The split_attribute of a custom split is NA.
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
   yarf::Tree& tree = get(forest).tree(t);
@@ -349,9 +362,11 @@ Rcpp::List cpp_forest_tree_sizes(SEXP forest) {
                             Rcpp::_["max_depths"] = max_depths);
 }
 
+// for each feature the number of splits on it, or of trees that split on it
 // [[Rcpp::export(rng = false)]]
 std::vector<int> cpp_forest_attribute_counts(SEXP forest, bool by_tree) { return get(forest).attribute_counts(by_tree); }
 
+// features x features, only the upper triangle: see ForestModel::interaction_counts()
 // [[Rcpp::export(rng = false)]]
 Rcpp::IntegerMatrix cpp_forest_interaction_counts(SEXP forest) {
   ForestModel& model = get(forest);
@@ -359,6 +374,7 @@ Rcpp::IntegerMatrix cpp_forest_interaction_counts(SEXP forest) {
   return Rcpp::IntegerMatrix(model.p(), model.p(), counts.begin());
 }
 
+// path: observations x trees, the way to the leaf as "LRT"; vals: for each observation and tree the costs of the nodes on it
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_forest_proximity(SEXP forest, Rcpp::NumericMatrix X, int num_cores) {
   ForestModel& model = get(forest);
@@ -380,6 +396,7 @@ Rcpp::List cpp_forest_proximity(SEXP forest, Rcpp::NumericMatrix X, int num_core
   return Rcpp::List::create(Rcpp::_["path"] = path, Rcpp::_["vals"] = vals);
 }
 
+// prunes these trees (from 0, which must exist) with the custom function prune_if; those that are not completed are left out
 // [[Rcpp::export(rng = false)]]
 void cpp_forest_prune(SEXP forest, std::vector<int> trees) {
   ForestModel& model = get(forest);
@@ -396,6 +413,7 @@ Rcpp::RawVector cpp_forest_serialize(SEXP forest) {
   return Rcpp::RawVector(bytes.begin(), bytes.end());
 }
 
+// puts saved trees into a new forest with the same data, settings and custom functions
 // [[Rcpp::export(rng = false)]]
 void cpp_forest_deserialize(SEXP forest, Rcpp::RawVector bytes) {
   get(forest).deserialize(bytes.begin(), static_cast<std::size_t>(bytes.size()));
@@ -405,6 +423,7 @@ void cpp_forest_deserialize(SEXP forest, Rcpp::RawVector bytes) {
 // [[Rcpp::export(rng = false)]]
 bool cpp_forest_is_dead(SEXP forest) { return TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr; }
 
+// how the package was compiled, see configure, and which kernels this processor uses
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_build_info() {
   return Rcpp::List::create(Rcpp::_["portable"] = std::string(YARF_BUILD_PORTABLE) == "1",

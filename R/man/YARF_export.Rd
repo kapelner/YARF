@@ -14,7 +14,7 @@ YARF_import(file, custom_functions = FALSE)
 
 \item{file}{The path of the file. \code{YARF_export()} replaces a file that exists.}
 
-\item{custom_functions}{Whether the C++ code of custom functions in the file may be compiled and run. If a model has such code and this is
+\item{custom_functions}{Whether the code (C++ or JavaScript) of custom functions in the file may be compiled and run. If a model has such code and this is
 \code{FALSE}, the default, reading it is an error. Say \code{TRUE} only for files that you trust: the code can do anything that you can.}
 }
 \value{
@@ -30,11 +30,23 @@ Out-of-bag results are computed again when the model is read, for all observatio
 logicals, characters and (ordered) factors. Other classes, such as dates, become numbers.
 }
 \examples{
-\dontrun{
-mod = YARF(X, y)
-YARF_export(mod, "my_model.yarf")
-mod = YARF_import("my_model.yarf")
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+file = tempfile(fileext = ".yarf")
+YARF_export(fit, file)
+again = YARF_import(file)
+identical(predict(again, iris[1:5, 2:4]), predict(fit, iris[1:5, 2:4]))
+
+# a model with custom functions, whose code is run only if you allow it
+YARF_set_aggregation_method(fit,
+  js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return median(y_hats); }"))
+YARF_export(fit, file)
+try(YARF_import(file))
+again = YARF_import(file, custom_functions = TRUE)
+unlink(file)
+
 }
+\seealso{
+\code{\link{YARF_serialize}} for \code{saveRDS()}
 }
 \author{
 Adam Kapelner

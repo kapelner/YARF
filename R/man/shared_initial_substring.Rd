@@ -2,7 +2,7 @@
 % Please edit documentation in R/YARF_node_info.R
 \name{shared_initial_substring}
 \alias{shared_initial_substring}
-\title{Returns the shared initial portion of a string}
+\title{The common beginning of two strings}
 \usage{
 shared_initial_substring(s1, s2)
 }
@@ -12,14 +12,17 @@ shared_initial_substring(s1, s2)
 \item{s2}{The second string}
 }
 \value{
-The shared substring
+The longest string that both begin with. It is empty if already their first characters differ.
 }
 \description{
-Given two strings, return the identical portion beginning from the first character and on.
+The common beginning of two strings
 }
 \examples{
-shared_initial_substring("money can't buy me love", "money can buy me love") 
-#> "money can"
+shared_initial_substring("money can't buy me love", "money can buy me love")
+
+# the location of the last node that two leaves share
+shared_initial_substring("LRLL", "LRR")
+
 }
 \author{
 Adam Kapelner

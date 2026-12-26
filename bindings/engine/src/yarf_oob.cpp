@@ -1,3 +1,4 @@
+// Summaries of the out-of-bag predictions: see yarf_oob.h
 #include "yarf_forest.h"
 
 #include "yarf_math.h"
@@ -40,6 +41,7 @@ void summarize_weighted_regression(const std::vector<double>& y, const std::vect
   }
 }
 
+// num_known: the number of predictions that are known, as in summarize_classes()
 void summarize_regression(const std::vector<double>& y, int num_known, OobSummary& s) {
   for (std::size_t i = 0; i < y.size(); i++) {
     s.residuals.push_back(y[i] - s.y_hat[i]);

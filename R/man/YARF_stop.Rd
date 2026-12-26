@@ -2,15 +2,30 @@
 % Please edit documentation in R/YARF_asynchronicity.R
 \name{YARF_stop}
 \alias{YARF_stop}
-\title{Halts the model building.}
+\title{Halt the construction of a model}
 \usage{
 YARF_stop(yarf_mod)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object, which is built in the background: with \code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see \code{\link{YARF}})}
+}
+\value{
+The model (invisibly), with the component \code{stopped} set to \code{TRUE}. The trees are shared by all copies of the model, so \code{yarf_mod}
+  itself is halted too.
 }
 \description{
-Halts the model building.
+No more trees are built. The completed ones stay, and the model can predict with them.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 5000, wait = FALSE, verbose = FALSE)
+Sys.sleep(0.1)
+YARF_stop(fit)
+fit = YARF_update_with_oob_results(fit) # with the trees that there are
+fit
+
+}
+\seealso{
+\code{\link{YARF_progress}}
 }
 \author{
 Adam Kapelner

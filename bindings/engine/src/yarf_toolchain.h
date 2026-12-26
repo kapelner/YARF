@@ -1,3 +1,4 @@
+// From the code of custom functions to hooks that can be called
 #ifndef YARF_TOOLCHAIN_H
 #define YARF_TOOLCHAIN_H
 
@@ -7,10 +8,13 @@
 // compiled once: the hooks are kept in memory and, for later sessions, in a file, both under a hash of the code and of all else that
 // the compiled file depends on. The source is the same for every language, but a language's compiler command may link its own libraries (R's
 // does), so what `depends` says must differ between them.
+//
+// The compiled files are code that is loaded without any check but their name, so no one else should be able to write to the cache directory. A new one
+// can be read and written only by its owner.
 namespace yarf {
 
 struct Toolchain {
-  // The command that compiles the file `source` to the shared library `output`. Its output is shown if it fails.
+  // Returns the command that compiles the file `source` to the shared library `output`. Its output is shown if it fails.
   std::function<std::string(const std::string& source, const std::string& output)> command;
   // What the compiled file depends on besides the code and YARF.h: versions, flags, settings (or their files' contents). If "=native"
   // is in one of them, the name of the computer is added.
@@ -40,7 +44,7 @@ std::string custom_functions_key(const std::vector<CustomScript>& scripts, const
 
 // Hooks with the custom functions of these scripts; the others are nullptr. They stay in memory until the program ends.
 // Those in JavaScript (see yarf_javascript.h) are not compiled and need no toolchain. shared_scripts is used by the scripts of its own language.
-// Throws std::runtime_error if the code cannot be compiled, std::invalid_argument if the JavaScript has an error.
+// Throws std::runtime_error if the code cannot be compiled or loaded, std::invalid_argument if the JavaScript has an error, and what options.show throws.
 Hooks compile_custom_functions(const std::vector<CustomScript>& scripts, const std::string& shared_scripts, const Toolchain& toolchain,
                                const CompileOptions& options);
 
@@ -49,6 +53,7 @@ void forget_custom_functions();
 
 extern const char* const LIBRARY_EXTENSION;  // of the compiled files: ".so" or ".dll"
 
+// SHA-256 (NIST 2015, Secure hash standard, FIPS 180-4, https://doi.org/10.6028/NIST.FIPS.180-4)
 std::string sha256(const std::string& text);  // in hexadecimal digits
 std::string quote_argument(const std::string& argument);  // for a command
 

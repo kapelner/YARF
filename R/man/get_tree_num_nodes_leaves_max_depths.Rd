@@ -2,22 +2,29 @@
 % Please edit documentation in R/YARF_queries.R
 \name{get_tree_num_nodes_leaves_max_depths}
 \alias{get_tree_num_nodes_leaves_max_depths}
-\title{Gets information about each tree: the number of nodes, number of leaves and maximum depth.}
+\title{Size and depth of each tree}
 \usage{
 get_tree_num_nodes_leaves_max_depths(yarf_mod)
 }
 \arguments{
-\item{yarf_mod}{The YARF model in which to query}
+\item{yarf_mod}{The YARF model object}
 }
 \value{
-A list with three integer vector components all of which have length equal to the 
-						number of trees (\code{NA} for trees that are not completed): (1) \code{num_nodes} has entries equal to the number of nodes
-						in each tree, (2) \code{num_leaves} has entries equal to the number of leaves (terminal
-						nodes) in each tree and (3) \code{max_depths} has entries equal to the maximum depth of
-						each tree.
+A list of three integer vectors with a number for each tree, \code{NA} for trees that are not completed: \code{num_nodes}, the nodes with the leaves;
+  \code{num_leaves}, the leaves; and \code{max_depths}, the depth of the deepest leaf, where the root has depth 1.
 }
 \description{
-Gets information about each tree: the number of nodes, number of leaves and maximum depth.
+Size and depth of each tree
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+sizes = get_tree_num_nodes_leaves_max_depths(fit)
+summary(sizes$num_leaves)
+summary(sizes$max_depths)
+
+}
+\seealso{
+\code{\link{prune_YARF_model}}, \code{\link{illustrate_trees}}
 }
 \author{
 Adam Kapelner

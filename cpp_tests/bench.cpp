@@ -1,4 +1,5 @@
-// bench <case> <reps>: prints seconds (minimum over reps) and a checksum of all trees and predictions
+// bench <case> <reps>: prints seconds (minimum over reps) and a checksum of all trees and predictions. A change that only makes the engine faster must keep
+// the checksum: see metadata/audits/engine_audit.md. Used by scripts/compiled_code_audit.py. The time is that of building, for `predict` that of predicting.
 #include "yarf_forest.h"
 #include <chrono>
 #include <cstdio>
@@ -6,8 +7,9 @@
 #include <cstring>
 #include <string>
 using namespace yarf;
-static std::uint64_t H=1469598103934665603ULL;
+static std::uint64_t H=1469598103934665603ULL;  // the checksum, much like FNV-1a
 static void mix(const void* p,std::size_t n){const unsigned char*c=(const unsigned char*)p;for(std::size_t i=0;i<n;i++){H^=c[i];H*=1099511628211ULL;}}
+// miss: the share of missing values; levels: the number of values of every other feature, 0: all differ; npred: rows to predict
 struct Case{int n,p,trees,mtry,nodesize,classes;double miss;int levels;int npred;};
 static void hook(Node& nd,double& r,std::string& e)noexcept{guard(e,[&]{VectorXd y=nd.node_ys();nd.y_pred=median(y);r=(y.array()-nd.y_pred).abs().sum();});}
 int main(int argc,char**argv){

@@ -1,3 +1,4 @@
+// The model matrix, new data and imputation: see yarf_data.h
 #include "yarf_forest.h"
 
 #include "yarf_data.h"
@@ -9,6 +10,7 @@ namespace yarf {
 
 namespace {
 
+// throws unless the column has n values and those of a factor are levels
 void check_column(const DataColumn& column, int n) {
   if (column.values.size() != static_cast<std::size_t>(n)) {
     throw std::invalid_argument("the column \"" + column.name + "\" has " + std::to_string(column.values.size()) +
@@ -23,9 +25,10 @@ void check_column(const DataColumn& column, int n) {
   }
 }
 
+// level: from 0 here
 std::string dummy_name(const DataColumn& column, std::size_t level) { return column.name + "_" + column.levels[level]; }
 
-// 1, 2, ...; MISSING if there are no levels
+// 1, 2, ...; the first one of several, also if all values are missing. MISSING if there are no levels. Only for a factor
 double most_frequent_level(const DataColumn& column) {
   std::vector<int> counts(column.levels.size(), 0);
   for (double value : column.values) {
@@ -100,7 +103,7 @@ NewData match_new_data(const std::vector<DataColumn>& data, int n, const std::ve
   // for each column of the training data the one of the new data, and for each level of the new one that of the training data
   std::vector<const DataColumn*> matched(training.size());
   std::vector<std::vector<int>> level_of(training.size());
-  std::vector<std::vector<std::string>> unseen(data.size());
+  std::vector<std::vector<std::string>> unseen(data.size());  // the levels that occur only in the new data
   std::vector<char> known(data.size(), 0);
   for (std::size_t j = 0; j < training.size(); j++) {
     const auto found = column_of.find(training[j].name);

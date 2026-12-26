@@ -1,4 +1,4 @@
-// The interface to R of yarf_studies.h
+// The interface to R of yarf_studies.h. The functions of R that are called at each step run on R's main thread, and their errors end the study.
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
@@ -18,6 +18,7 @@ yarf::Metric metric_called(const std::string& name) {
   Rcpp::stop("there is no metric called %s", name);
 }
 
+// the columns x, y and p_pos
 Rcpp::NumericMatrix matrix_of(const std::vector<yarf::RocPoint>& points) {
   Rcpp::NumericMatrix M(static_cast<int>(points.size()), 3);
   for (int i = 0; i < M.nrow(); i++) {
@@ -62,6 +63,7 @@ Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, do
       [] { Rcpp::checkUserInterrupt(); }));
 }
 
+// the area under the curve through these points, in any order
 // [[Rcpp::export(rng = false)]]
 double cpp_simpson_auc(std::vector<double> x, std::vector<double> y) { return yarf::simpson_auc(x, y); }
 

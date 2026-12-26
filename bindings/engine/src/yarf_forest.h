@@ -1,3 +1,4 @@
+// The engine: ForestModel builds, keeps, changes, saves and uses a forest. Of the .cpp files, yarf_builder.cpp grows a tree and yarf_forest.cpp has the rest.
 #ifndef YARF_FOREST_H
 #define YARF_FOREST_H
 
@@ -18,15 +19,15 @@
 #include <mutex>
 #include <thread>
 
-// The engine. Nothing here or in the .cpp files other than rcpp_yarf.cpp may use R: this code runs on worker threads.
+// Nothing in the files yarf_* may use R: this code runs on worker threads. Only rcpp_*.cpp of the R package do.
 namespace yarf {
 
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
 
 struct Settings {
-  int mtry = 1;
-  int nodesize = 1;
+  int mtry = 1;      // features that are tried in a node; 0: only custom splits. At most p.
+  int nodesize = 1;  // a node with fewer observations (not weights) is not split
   bool stop_at_convergence = false;
   double tolerance = 0.001;  // converged: the gap is at most this, see Convergence
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
@@ -41,8 +42,10 @@ class FeatureRanks {
  public:
   static constexpr std::uint32_t MISSING_RANK = 0xFFFFFFFFu;
 
+  // must be done before a tree is built; then it is only read, by all threads
   void compute(const TrainingData& data);
   bool empty() const { return features_.empty(); }
+  // of feature j for each row, from 0; MISSING_RANK where the value is missing
   const std::uint32_t* ranks(int j) const { return features_[j].ranks.data(); }
   double value(int j, std::uint32_t rank) const { return features_[j].values[rank]; }
   int num_values(int j) const { return static_cast<int>(features_[j].values.size()); }
@@ -60,22 +63,28 @@ class FeatureRanks {
   std::vector<Feature> features_;
 };
 
-// builds one tree; returns false if it was stopped before the end
+// Grows one tree from its samples, seed, responses and weights. Returns false if `stop` was set before the end; the tree is then of no use. Throws
+// std::runtime_error if a custom function fails or returns what makes no sense. `ranks` must have been computed from the same training data.
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
                 const std::atomic<bool>& stop);
 
-// the default costs, predictions and aggregations
+// The default costs, predictions and aggregations. No vector may be empty and no response missing.
+// The sum of squared errors around the mean, the cost of a regression as in CART (Breiman, Friedman, Olshen and Stone 1984, Classification and regression
+// trees, https://doi.org/10.1201/9781315139470)
 double sum_sq_err(const std::vector<double>& ys);
+// The Gini impurity 1 - the sum of the squared shares of the classes, the cost of a classification there
 double gini(const std::vector<double>& ys);
 // the same with a weight for each value
 double weighted_sum_sq_err(const std::vector<double>& ys, const std::vector<double>& weights);
 double weighted_gini(const std::vector<double>& ys, const std::vector<double>& weights);
 double weighted_mean(const std::vector<double>& ys, const std::vector<double>& weights);
+// the values with the largest total weight, ascending
 std::vector<double> weighted_modes_of(const std::vector<double>& values, const std::vector<double>& weights);
 // throws unless they are finite, not negative and not all 0, one for each of n rows. `whose`: for the message
 void check_weights(const std::vector<double>& weights, int n, const std::string& whose);
-double commons_mean(const double* values, int n);
+double commons_mean(const double* values, int n);  // of n > 0 values
 std::vector<double> modes_of(const std::vector<double>& values);  // the most frequent values, ascending
+// one of them, each with the same probability; MISSING if there are no values
 double random_mode(const std::vector<double>& values, Random& rng);
 
 // calls a custom function and throws what went wrong there
@@ -99,7 +108,7 @@ inline void assign_custom_prediction(const Hooks& hooks, Node& leaf) {
   leaf.y_preds = std::move(y_preds);
 }
 
-// the child of a split node for a value of its split attribute
+// does this value of the split attribute go to the right daughter? Not for custom splits
 inline bool goes_right(const Node& node, double x) {
   if (is_missing(x)) {
     return node.send_missing_data_right;
@@ -110,7 +119,7 @@ inline bool goes_right(const Node& node, double x) {
   return !(x <= node.split_value);
 }
 
-// The daughter of a split node for an observation with the p features x
+// The daughter of a split node for an observation with the p features x. Throws if the custom function for the direction does.
 inline Node* next_node(const Node& node, const double* x, int p, const Hooks& hooks) {
   if (!node.custom_split) {
     return goes_right(node, x[node.split_attribute]) ? node.right : node.left;
@@ -137,7 +146,7 @@ inline std::vector<int> features_of(const Node& node) {
 // What is different when a model is fitted again. What is empty stays as it is.
 struct Refit {
   std::vector<double> X;  // n x p, column-major
-  std::vector<double> y;
+  std::vector<double> y;  // n
   std::vector<std::vector<int>> bootstrap_indices;  // for each tree
   std::vector<std::int64_t> tree_seeds;             // for each tree
 };
@@ -149,31 +158,42 @@ struct Convergence {
   int num_trees_needed = 0;  // an estimate for the tolerance; 0: not known
 };
 
+// A forest with its data, settings, custom functions and threads.
+//
+// build() returns at once and worker threads build the trees; everything else is called by one thread, that of the caller. It may predict and ask for
+// results in the meantime, which use the trees completed so far, but not prune, serialize or refit. What fails on a worker is kept as text and thrown by
+// wait(). The model must stay where it is (trees point to its data), so it cannot be copied; the destructor stops the threads and waits for them.
 class ForestModel {
  public:
+  // Rows from 0; a sample, other indices (or none for all trees: {}) and a seed for each tree, whose number is that of the samples. `seed` breaks ties
+  // between classes in predictions. Throws if a row or a weight is wrong or a sample is empty.
   ForestModel(TrainingData data, const Settings& settings, std::vector<std::vector<int>> bootstrap_indices,
               std::vector<std::vector<int>> other_indices, const std::vector<std::int64_t>& tree_seeds, std::int64_t seed);
   ~ForestModel();
   ForestModel(const ForestModel&) = delete;
   ForestModel& operator=(const ForestModel&) = delete;
 
+  // `change` gets the hooks in use. Threads and predictions that have begun go on with those from before.
   void set_hooks(const std::function<void(Hooks&)>& change);
 
   // A new forest with all settings and custom functions of this one, built. This one need not be built.
   std::unique_ptr<ForestModel> refit(const Refit& change, int num_threads, const Poll& poll) const;
 
-  void build(int num_threads);            // starts the threads and returns
+  void build(int num_threads);            // starts the threads and returns; only once for a model
   void wait(const Poll& poll);            // until they are done; throws what a tree threw
-  void stop_building();
+  void stop_building();                   // returns at once: trees that are not completed are given up
   bool is_building() const { return num_running_ > 0; }
-  std::string error() const;
-  int progress() const;
+  std::string error() const;  // of the first tree that failed; "" if none did
+  int progress() const;       // the number of completed trees
   bool stopped() const { return stop_; }
   bool converged() const { return converged_; }
   Convergence convergence() const;
+  // when the last thread ended, in milliseconds since 1970; 0: not yet
   double completion_time_ms() const { return completion_time_ms_; }
 
+  // Computes the out-of-bag cost after each tree, also without stopping at convergence
   void track_oob_costs(bool on) { track_oob_costs_ = on; }
+  // In units of 1 - R^2, of the misclassification rate or of the custom cost (a sum). Trees that were completed at the same time can share one number.
   std::vector<double> oob_costs_by_iteration() const;
 
   int n() const { return forest_.data.n; }
@@ -199,22 +219,29 @@ class ForestModel {
   // The custom costs of the out-of-bag predictions y_hats (a column for each number) of these rows, or of all (nullptr). 0 where there is none.
   std::vector<double> oob_costs(const std::vector<double>& y_hats, int num_outputs, const std::vector<int>* rows);
 
-  // for every row and tree the way to the leaf and the cost of each node on it
+  // For every row and tree (row + n_star * tree) the way to the leaf, as "LRT" with T for the end, and the cost of each node on it, by the custom
+  // function if there is one
   void proximity(const double* X, int n_star, std::vector<std::string>& paths, std::vector<std::vector<double>>& costs,
                  int num_threads, const Poll& poll);
 
+  // Makes a leaf of the nodes of tree t for which hooks.prune_if says so, from the root on. If a custom function throws, the tree can be half pruned.
   void prune(int t);
+  // for each feature the number of nodes, or of trees, that split on it
   std::vector<int> attribute_counts(bool by_tree) const;
   std::vector<int> interaction_counts() const;  // p x p, column-major, upper triangle
   std::string print_at(const Node& node);       // the custom text of a node; "" if there is none
 
+  // The trees as bytes, which are the same on every machine. deserialize() puts them into a new model with the same data, samples, settings and custom
+  // functions. It checks that the bytes make trees that can be used and throws if not; the model is then of no use.
   std::vector<unsigned char> serialize() const;
   void deserialize(const unsigned char* bytes, std::size_t size);
 
-  // f(i) for i = 0, ..., n - 1
+  // f(i) for i = 0, ..., n - 1, in any order. poll() runs on this thread about every 0.1 seconds. The first exception, of f or of poll, ends the work and
+  // is thrown here once all threads have ended.
   static void parallel_for(int n, int num_threads, const Poll& poll, const std::function<void(int)>& f);
 
  private:
+  // A tree for predictions, made by flatten(). Its pointers are to nodes of the tree.
   struct FlatTree {
     std::vector<FlatNode> nodes;  // the root is first. Empty if the tree has custom splits: it must be walked node by node.
     std::vector<double> y_preds;  // Node::y_pred of each; only used at leaves
@@ -230,8 +257,8 @@ class ForestModel {
   Forest forest_;
   Settings settings_;
   FeatureRanks ranks_;
-  std::vector<FlatTree> flat_;
-  Hooks hooks_;
+  std::vector<FlatTree> flat_;  // for each tree, set before it is completed
+  Hooks hooks_;  // use a copy: hooks()
   const std::int64_t seed_;
   const std::vector<std::int64_t> tree_seeds_;
   // the samples as they were given, of the trees that a hook has prepared, for refits
@@ -241,11 +268,11 @@ class ForestModel {
   std::vector<std::unique_ptr<Samples>> given_;  // for each tree; nullptr: not prepared
 
   // the rounds of trees, if a hook prepares them
-  std::mutex round_mutex_;
+  std::mutex round_mutex_;  // for the three below
   std::condition_variable round_changed_;
   int num_rounds_prepared_ = 0;
   int num_trees_done_ = 0;
-  bool preparing_ = false;
+  bool preparing_ = false;  // one thread is at it
 
   mutable std::mutex mutex_;  // for hooks_, error_ and the threads' last steps
   std::condition_variable finished_;
@@ -260,15 +287,15 @@ class ForestModel {
 
   // the out-of-bag cost after each tree
   std::atomic<bool> track_oob_costs_{false};
-  mutable std::mutex oob_mutex_;
-  std::vector<char> oob_seen_;                     // for each tree
+  mutable std::mutex oob_mutex_;  // for all that follows
+  std::vector<char> oob_seen_;                     // for each tree: is it counted in what follows?
   // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sums or
   // how many there are of each class
   std::vector<TreesOfRow> oob_trees_;
   std::vector<int> oob_counts_;
   std::vector<double> oob_sums_;  // oob_num_outputs_ for each row
   int oob_num_outputs_ = 1;
-  std::vector<std::vector<int>> oob_votes_;
+  std::vector<std::vector<int>> oob_votes_;  // for each row, by class
   std::vector<double> oob_costs_by_iteration_;
   // for the gap. A forest that is not a plain average gets resamples of its trees. Replicate 0 is the forest itself.
   double y_variance_ = 0;                        // with the weights of the observations
@@ -277,20 +304,22 @@ class ForestModel {
   std::vector<int> replicate_counts_;            // rows x replicates or, for classes, rows x classes x replicates
   int num_classes_ = 0;                          // with 0 for predictions that are no class
   Convergence convergence_;
-  int next_resampling_ = 0;
+  int next_resampling_ = 0;  // the number of trees at which the gap is computed again
 
-  Hooks hooks() const;
-  void run_worker();
+  Hooks hooks() const;  // a copy
+  void run_worker();    // what each thread does. Throws nothing.
   void stop_all();                                 // the threads stop as soon as they notice
   bool wait_for_round(int t, const Hooks& hooks);  // false: stopped
-  void prepare_tree(Tree& tree, const Hooks& hooks);
-  void tree_done();
+  void prepare_tree(Tree& tree, const Hooks& hooks);  // calls the hook and checks what it has set
+  void tree_done();                                // counts a tree of the round
   void check_samples(Tree& tree);  // and set is_oob
-  double null_model_cost(const Tree& tree) const;
+  double null_model_cost(const Tree& tree) const;  // the default cost of a node with all rows, for the responses and weights of the tree
   void compute_fitted(int t, const Hooks& hooks);
   int num_outputs_of(int t, const Hooks& hooks) const;
-  void tree_completed();
+  void tree_completed();  // the out-of-bag cost and convergence, if they are wanted
+  // the functions from here to cost_of() need oob_mutex_
   double current_oob_cost(const Hooks& hooks);
+  // the out-of-bag prediction of row i from the trees so far
   void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);
   bool needs_resamples(const Hooks& hooks) const;
   std::vector<int> replicate_weights(int t) const;  // how often tree t is in each replicate
@@ -300,7 +329,7 @@ class ForestModel {
   double gap_of_resamples(const Hooks& hooks);
   double cost_of(const std::vector<double>& y_hat, int i, const Hooks& hooks) const;
   void join();
-  void flatten(int t);
+  void flatten(int t);  // throws if its leaves have another number of values than those before
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each
   void locate(int t, const double* rows, int num_rows, std::uint32_t* leaves) const;
   void leaves_of(int t, const double* rows, int num_rows, const Hooks& hooks, std::vector<const Node*>& leaves) const;

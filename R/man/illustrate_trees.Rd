@@ -2,7 +2,7 @@
 % Please edit documentation in R/YARF_imaging.R
 \name{illustrate_trees}
 \alias{illustrate_trees}
-\title{Illustrates trees to image files in the local directory.}
+\title{Illustrate trees as image files}
 \usage{
 illustrate_trees(
   yarf_mod,
@@ -28,7 +28,7 @@ illustrate_trees(
 \arguments{
 \item{yarf_mod}{The YARF model whose trees are to be illustrated}
 
-\item{trees}{A vector of the tree indices (a subset of 1...num_trees)}
+\item{trees}{A vector of the tree indices (a subset of 1...num_trees). The default, \code{NULL}, is for all trees.}
 
 \item{max_depth}{Illustrate the tree only up to this depth. Default is \code{-1}
 indicating no restriction. Images can be at most 32,767 pixels wide, so large trees need this.}
@@ -49,7 +49,7 @@ of the text. Default is \code{c(0, 0, 0)} for black.}
 \item{margin_in_px}{The margin in pixels of the entire illustration (equal on all sides). Default
 is \code{70}.}
 
-\item{character_width_in_px}{Estimate as to the size of the character width in pixels. Differs based on fonts.}
+\item{character_width_in_px}{Estimate as to the size of the character width in pixels. Differs based on fonts. Default is \code{4.2}.}
 
 \item{length_in_px_per_half_split}{A quarter of the distance between neighboring leaves in pixels. Default is \code{20}.}
 
@@ -79,17 +79,38 @@ is \code{70}.}
 
 \item{file_format}{The image format of the resulting illustration. Legal values are "png" and "jpg". Default is "png".}
 
-\item{use_real_names}{In the illustrations of split rules, set this to \code{TRUE} to use the names in the data frame.
+\item{use_real_names}{In the illustrations of split rules, set this to \code{TRUE} to use the names in the data frame
 and \code{FALSE} to use "X_1", "X_2", etc. Default is \code{TRUE}.}
 
-\item{title}{The name of the file. Note that "_00t.png" will be added where "t"
+\item{title}{The name of the file, which may begin with the path of a directory; otherwise the file is in the
+working directory. Note that "_00t.png" will be added where "t"
 is the tree index and "00" is an appropriate number of leading zeroes.
 Default is "yarf_mod_tree".}
 
 \item{open_file}{Should the first file be opened by the operating system? Default is \code{FALSE}.}
 }
+\value{
+\code{NULL}, invisibly. The function is called for the files that it writes.
+}
 \description{
-Illustrates trees to image files in the local directory.
+Draws each tree to a file of its own. A split node shows its rule, where missing values go (\code{<-M} is left and \code{M->} right), the number of its
+observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+file = file.path(tempdir(), "my_tree")
+illustrate_trees(fit, trees = 1, max_depth = 4, title = file, font_family = "sans")
+list.files(tempdir(), "my_tree")
+
+# with a line of your own at each leaf, in JavaScript, which needs no compiler
+illustrate_trees(fit, trees = 2, max_depth = 4, title = file, font_family = "sans",
+  print_at_leaf_script =
+    js("function printAtLeaf(node) { return 'cost ' + node.cost().toFixed(2); }"))
+unlink(list.files(tempdir(), "my_tree", full.names = TRUE))
+
+}
+\seealso{
+\code{\link{prediction_nodes}} for the nodes as R objects
 }
 \author{
 Adam Kapelner

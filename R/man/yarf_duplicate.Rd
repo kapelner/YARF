@@ -2,25 +2,33 @@
 % Please edit documentation in R/YARF_hypothesis_tests.R
 \name{yarf_duplicate}
 \alias{yarf_duplicate}
-\title{Duplicates the settings of YARF model. Wait is \code{TRUE}, all verbose logging is turned
-off and serializing is turned off as well.}
+\title{Build a model again, with the same or other data}
 \usage{
 yarf_duplicate(yarf_mod, X = NULL, y = NULL)
 }
 \arguments{
-\item{yarf_mod}{The YARF model with settings you wish to duplicate}
+\item{yarf_mod}{The YARF model whose settings are used}
 
-\item{X}{The training data as a data frame. Default is \code{NULL} indicating the original training data.}
+\item{X}{The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.}
 
-\item{y}{The training responses as numeric / integer / factor vector. Default is \code{NULL} indicating 
-the original training responses.}
+\item{y}{The responses as a numeric, integer or factor vector. The default, \code{NULL}, is for those of \code{yarf_mod}.
+New data must have as many observations as the old, because the bootstrap samples are kept.}
 }
 \value{
-A newly fitted YARF model with the original settings and the supplied training data.
+The new YARF model, with its out-of-bag results
 }
 \description{
-Duplicates the settings of YARF model. Wait is \code{TRUE}, all verbose logging is turned
-off and serializing is turned off as well.
+The new model has the settings of the old one, its custom functions, bootstrap samples and \code{seed} included. It is always completed before the function returns, prints
+nothing while it is built, and is not serialized.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 20, seed = 1, verbose = FALSE)
+# the same model without the information in the first covariate
+X = fit$X
+X$Sepal.Width = sample(X$Sepal.Width)
+permuted = yarf_duplicate(fit, X = X)
+c(original = fit$rmse_oob, permuted = permuted$rmse_oob)
+
 }
 \author{
 Adam Kapelner

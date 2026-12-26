@@ -1,13 +1,28 @@
-#' Prints out a message reflecting the progress of the YARF model construction
-#' 
-#' @param yarf_mod 							The yarf model object
-#' @param console_message					Should we print a message to console? Default is \code{TRUE}.
-#' @return 									A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done}, 
-#' 											\code{time_elapsed_in_min} and \code{time_remaining_estimate}. For a model with \code{fit_until_convergence}
-#' 											also \code{gap}, the estimated distance of its error from that of infinitely many trees, and 
-#' 											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
-#' 											a \code{convergence_script}.
-#' 
+#' Progress of the construction of a model
+#'
+#' Tells how many trees are completed, and about how long the rest will take. This is useful for models that are built in the background, with
+#' \code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see \code{\link{YARF}}).
+#'
+#' @param yarf_mod 		The YARF model object
+#' @param console_message	Whether to print a message to the console. The default is \code{TRUE}.
+#' @return 				A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done} (whether all
+#'   \code{num_trees} are completed), \code{time_elapsed_in_min} and \code{time_remaining_estimate} (\code{NULL} if it is not known). For a model with
+#'   \code{fit_until_convergence} also \code{gap}, the estimated distance of its error from that of infinitely many trees, and
+#'   \code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
+#'   a \code{convergence_script}.
+#'
+#' @seealso \code{\link{YARF_convergence}} for a plot, \code{\link{YARF_stop}}
+#' @references Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
+#'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}. (The gap of a classification or a custom cost.)
+#'
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 5000, wait = FALSE, verbose = FALSE)
+#' Sys.sleep(0.1)
+#' YARF_progress(fit)
+#' YARF_stop(fit)
+#' progress = YARF_progress(fit, console_message = FALSE)
+#' progress$num_trees_completed
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_progress = function(yarf_mod, console_message = TRUE){
@@ -83,21 +98,36 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 	invisible(result)
 }
 
-#' Plot YARF convergence
-#' 
-#' Prints out a messages reflecting the progress of the YARF model construction until completion.
-#' 
-#' If \code{time_delay_in_seconds} is not NULL, running this function once will slow down your model construction since it will forever
-#' be calculating OOB statistics after each tree (until completion or until the user stops the function).
-#' 
-#' @param yarf_mod 							The yarf model object
-#' @param time_delay_in_seconds				Frequency of messages in seconds. Default is \code{5} seconds. Minimum is 0.1. 
-#' 											\code{NULL} indicates it is shown once and then it completes.
-#' @param trail_pts							If non-null, it will plot a secondary window with only the trees in the last \code{trail_trees}
-#' 											number of progress updates defined by \code{time_delay_in_seconds} 
-#' 											versus error which allows assessing the convergence more closely.
-#' 											Default is \code{50}. 								
-#' 
+#' Plot the out-of-bag error against the number of trees
+#'
+#' Draws the out-of-bag error after each tree. While the model is built in the background, the plot and a message of its progress are renewed until it
+#' is completed, converged or stopped, or until you interrupt the function.
+#'
+#' The errors after each tree are only known for a model with \code{fit_until_convergence = TRUE} (see \code{\link{YARF}}), and for the trees of other models that are
+#' completed while this function runs. So for another model that is completed already, there is nothing to plot.
+#'
+#' The console is locked while the function runs. For a model without \code{fit_until_convergence}, following the errors slows down the construction, since the out-of-bag error is
+#' then calculated after each tree. This ends when the function returns.
+#'
+#' @param yarf_mod 				The YARF model object
+#' @param time_delay_in_seconds	The time between two plots. The default is \code{5} seconds and the minimum 0.1.
+#'   \code{NULL} plots once and returns.
+#' @param trail_pts				A second plot next to the first shows only this many of the last trees, once there are more than that. This tells the convergence more
+#'   closely. The default is \code{50}, and \code{NULL} is for no second plot.
+#' @return 						A list (invisibly) with \code{oob_cost_by_iteration}, the out-of-bag errors that are known (see Details): 1 - R^2 for a regression, the
+#'   misclassification rate for a classification, or your own cost.
+#'
+#' @seealso \code{\link{YARF_progress}}, and the argument \code{fit_until_convergence} of \code{\link{YARF}}
+#' @references Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
+#'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
+#'
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, fit_until_convergence = TRUE, tolerance = 0.002,
+#'   verbose = FALSE)
+#' # until it has converged
+#' errors = YARF_convergence(fit, time_delay_in_seconds = 0.5)
+#' tail(errors$oob_cost_by_iteration)
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50){
@@ -155,10 +185,22 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration))
 }
 
-#' Halts the model building.
-#' 
-#' @param yarf_mod 								The yarf model object
-#' 
+#' Halt the construction of a model
+#'
+#' No more trees are built. The completed ones stay, and the model can predict with them.
+#'
+#' @param yarf_mod 	The YARF model object, which is built in the background: with \code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see \code{\link{YARF}})
+#' @return 			The model (invisibly), with the component \code{stopped} set to \code{TRUE}. The trees are shared by all copies of the model, so \code{yarf_mod}
+#'   itself is halted too.
+#'
+#' @seealso \code{\link{YARF_progress}}
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 5000, wait = FALSE, verbose = FALSE)
+#' Sys.sleep(0.1)
+#' YARF_stop(fit)
+#' fit = YARF_update_with_oob_results(fit) # with the trees that there are
+#' fit
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_stop = function(yarf_mod){

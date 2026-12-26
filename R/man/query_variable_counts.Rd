@@ -2,22 +2,36 @@
 % Please edit documentation in R/YARF_queries.R
 \name{query_variable_counts}
 \alias{query_variable_counts}
-\title{Function which queries the YARF model about how many times the variables are used when splitting}
+\title{How often the variables are used in splits}
 \usage{
 query_variable_counts(yarf_mod, type = "splits")
 }
 \arguments{
-\item{yarf_mod}{The model in which to query}
+\item{yarf_mod}{The YARF model object}
 
-\item{type}{Either "\code{trees}" which counts the number of trees where each variable was used one (or more) times
-or "\code{splits}" which counts the number of times each variable was used across the whole model.}
+\item{type}{Either \code{"splits"}, the default, which counts the splits on each variable in the whole forest,
+or \code{"trees"}, which counts the trees that split on it at least once.}
 }
 \value{
-A vector with length \code{p}, the number of variables considered in this YARF model, with either a binary
-					value for \code{type = "trees"} or a count value for \code{type = "splits"}.
+A named vector of counts with length \code{p}, the number of features of the model matrix, where a factor has a feature for each level. For \code{type = "trees"}, they are at
+  most the number of trees. A split of your own on several features (see \code{split_candidates_script} of \code{\link{YARF}}) counts for each of them.
 }
 \description{
-Function which queries the YARF model about how many times the variables are used when splitting
+Counts say how much the forest uses a variable, not how much the variable improves the predictions. Variables with many different values offer more splits, so they are
+used more often even if they do not matter (Strobl et al., 2007). \code{\link{cov_importance_test}} tests whether a variable matters.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+query_variable_counts(fit)
+query_variable_counts(fit, type = "trees")
+
+}
+\references{
+Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures:
+  illustrations, sources and a solution. BMC Bioinformatics 8, 25, \doi{10.1186/1471-2105-8-25}.
+}
+\seealso{
+\code{\link{query_variable_proportions_across_trees}}, \code{\link{first_order_interaction_investigator}}
 }
 \author{
 Adam Kapelner

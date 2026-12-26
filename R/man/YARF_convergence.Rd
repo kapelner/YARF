@@ -2,27 +2,48 @@
 % Please edit documentation in R/YARF_asynchronicity.R
 \name{YARF_convergence}
 \alias{YARF_convergence}
-\title{Plot YARF convergence}
+\title{Plot the out-of-bag error against the number of trees}
 \usage{
 YARF_convergence(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object}
 
-\item{time_delay_in_seconds}{Frequency of messages in seconds. Default is \code{5} seconds. Minimum is 0.1. 
-\code{NULL} indicates it is shown once and then it completes.}
+\item{time_delay_in_seconds}{The time between two plots. The default is \code{5} seconds and the minimum 0.1.
+\code{NULL} plots once and returns.}
 
-\item{trail_pts}{If non-null, it will plot a secondary window with only the trees in the last \code{trail_trees}
-number of progress updates defined by \code{time_delay_in_seconds} 
-versus error which allows assessing the convergence more closely.
-Default is \code{50}.}
+\item{trail_pts}{A second plot next to the first shows only this many of the last trees, once there are more than that. This tells the convergence more
+closely. The default is \code{50}, and \code{NULL} is for no second plot.}
+}
+\value{
+A list (invisibly) with \code{oob_cost_by_iteration}, the out-of-bag errors that are known (see Details): 1 - R^2 for a regression, the
+  misclassification rate for a classification, or your own cost.
 }
 \description{
-Prints out a messages reflecting the progress of the YARF model construction until completion.
+Draws the out-of-bag error after each tree. While the model is built in the background, the plot and a message of its progress are renewed until it
+is completed, converged or stopped, or until you interrupt the function.
 }
 \details{
-If \code{time_delay_in_seconds} is not NULL, running this function once will slow down your model construction since it will forever
-be calculating OOB statistics after each tree (until completion or until the user stops the function).
+The errors after each tree are only known for a model with \code{fit_until_convergence = TRUE} (see \code{\link{YARF}}), and for the trees of other models that are
+completed while this function runs. So for another model that is completed already, there is nothing to plot.
+
+The console is locked while the function runs. For a model without \code{fit_until_convergence}, following the errors slows down the construction, since the out-of-bag error is
+then calculated after each tree. This ends when the function returns.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, fit_until_convergence = TRUE, tolerance = 0.002,
+  verbose = FALSE)
+# until it has converged
+errors = YARF_convergence(fit, time_delay_in_seconds = 0.5)
+tail(errors$oob_cost_by_iteration)
+
+}
+\references{
+Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
+  47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
+}
+\seealso{
+\code{\link{YARF_progress}}, and the argument \code{fit_until_convergence} of \code{\link{YARF}}
 }
 \author{
 Adam Kapelner

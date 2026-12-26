@@ -1,3 +1,4 @@
+// Summaries of the out-of-bag predictions
 #include "example.h"
 
 #include "yarf_oob.h"

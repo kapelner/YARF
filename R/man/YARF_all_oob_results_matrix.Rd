@@ -2,18 +2,30 @@
 % Please edit documentation in R/YARF_oob_and_validation.R
 \name{YARF_all_oob_results_matrix}
 \alias{YARF_all_oob_results_matrix}
-\title{All OOB Results Matrix}
+\title{Out-of-bag predictions of every tree}
 \usage{
 YARF_all_oob_results_matrix(yarf_mod)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object such that \code{YARF_update_with_oob_validation_results}
-has been run before on a user-determined proportion of OOB samples 
-as data validation.}
+\item{yarf_mod}{The YARF model object}
+}
+\value{
+A matrix with a row for each training observation and a column for each tree, \code{NA} where the sample of the tree has the
+  observation. For a classification, the numbers are those of the classes in \code{yarf_mod$y_levels}. If each tree predicts K > 1 numbers, an array (n x num_trees x K).
 }
 \description{
-Computes the out-of-bag (OOB) predictions for all observations in training data by tree,
-returning a matrix. This is useful for debugging or other analyses
+The predictions of the single trees for the training data, before they are aggregated. This is useful to look for errors, or for aggregations and intervals of your own.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+oob = YARF_all_oob_results_matrix(fit)
+dim(oob)
+# their averages are the out-of-bag predictions
+all.equal(rowMeans(oob, na.rm = TRUE), fit$y_oob)
+
+}
+\seealso{
+\code{\link{YARF_predict_all_trees}} for new data
 }
 \author{
 Adam Kapelner

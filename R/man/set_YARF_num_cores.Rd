@@ -2,17 +2,28 @@
 % Please edit documentation in R/YARF_builders.R
 \name{set_YARF_num_cores}
 \alias{set_YARF_num_cores}
-\title{Sets the number of cores for YARF to use for all operations
-which are multithreaded (e.g. model construction, prediction, etc)}
+\title{Set the number of cores}
 \usage{
 set_YARF_num_cores(num_cores)
 }
 \arguments{
 \item{num_cores}{The number of cores to use}
 }
+\value{
+\code{NULL}, invisibly. The number is printed.
+}
 \description{
-Sets the number of cores for YARF to use for all operations
-which are multithreaded (e.g. model construction, prediction, etc)
+Sets how many cores YARF uses for everything that can run in parallel, such as building models and predicting, until the end of the session. The results do not depend on it, except for models that
+are built until convergence, or stopped.
+}
+\details{
+When the package is attached, the number is set to all cores but one if the environment variable \code{NUMBER_OF_PROCESSORS} has their number, as on Windows. Otherwise it is 1.
+}
+\examples{
+set_YARF_num_cores(2)
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+set_YARF_num_cores(1)
+
 }
 \author{
 Adam Kapelner

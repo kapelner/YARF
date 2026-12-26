@@ -2,7 +2,7 @@
 % Please edit documentation in R/YARFBAG.R
 \name{YARFBAG}
 \alias{YARFBAG}
-\title{A convenience method to build a Bagged Tree model via YARF.}
+\title{Build bagged trees}
 \usage{
 YARFBAG(
   X = NULL,
@@ -53,21 +53,22 @@ YARFBAG(
 \arguments{
 \item{X}{The data frame of training data}
 
-\item{y}{The vector of training responses}
+\item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
+are not accepted: turn them into numbers, or into a factor without an order.}
 
-\item{Xy}{The data frame of training data where the last column is responses}
+\item{Xy}{Not supported here, although it is an argument: use \code{X} and \code{y}.}
 
-\item{Xother}{Other data that is used in the training but the RF doesn't split on it}
+\item{Xother}{A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.}
 
-\item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. If this is not
-handled in the custom functions, YARF will crash. Default is \code{FALSE}.}
+\item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. Your custom functions must
+handle it then: the built-in costs and predictions do not, and YARF may crash. Default is \code{FALSE}.}
 
 \item{num_trees}{The number of trees in the RF. Default is \code{NULL} which sets the value to \code{500} 
 if \code{fit_until_convergence} is set to \code{FALSE} and 10,000 if \code{fit_until_convergence} 
 is set to \code{TRUE}.
 
 If the model is fit asynchronously via the \code{wait} parameter
-being set to \code{TRUE}, this number represents a vague contract between the user and the 
+being set to \code{FALSE}, this number represents a vague contract between the user and the 
 software as the model fitting can be (a) halted by the user or the model can be (b) set 
 to converge automatically (by setting the \code{fit_until_convergence} parameter
 to \code{TRUE}). In the latter case, this parameter functions as the maximum number of trees
@@ -76,26 +77,38 @@ of 10,000.}
 
 \item{bootstrap_indices}{A list with keys 1, 2, ..., num_trees where each value is the indices of the training data
 you wish to use for each tree. The default is \code{NULL} indicating the default algorithm 
-of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap default). Needless
-to say indices specified here will not be part of the out-of-bag collection of indices.    You may
+of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap default). The
+observations of a tree are not out of bag for it. You may
 specify more than enough (i.e. more than \code{num_trees}) elements in this list. Only the first
-\code{num_trees} will be used. No warning message will be displayed if you include too many.}
+\code{num_trees} will be used. No warning message will be displayed if you include too many. If 
+this parameter is specified, there is no need to specify \code{n_max_per_tree}.}
 
-\item{n_max_per_tree}{An upper limit on the number of observations used to build each tree. If this parameter is specified,
+\item{n_max_per_tree}{The number of observations drawn, with replacement, for each tree. If this parameter is specified,
 there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.}
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
-you wish to use in some custom way for each tree using a custom function. If not custom function
-is specified which makes use of this, it will be ignored. However, indices specified here will not be part of 
+you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
+from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
+makes use of this, it does not change the trees. However, indices specified here will not be part of 
 the out-of-bag collection of indices. If this is not your wish, the elements in the vectors
 specified in this list's values should be a subset of those in the values of \code{bootstrap_indices}.
 The default is \code{NULL} indicating you do not wish to specify any "other" data records.}
 
-\item{nodesize}{The minimum number of observations in a node. YARF will stop splitting at this point.
+\item{nodesize}{The minimum number of observations that a node must have to be split. Its daughters may have fewer.
 If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification 
 will be used.}
 
-\item{mtry_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that selects candidate variables at each split.}
+\item{mtry_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the variables to be greedily searched (see below)
+                                            The default is \code{NULL} which employs the \code{mtry} argument. If you specify your function
+                                            please randomize the order of the returned attributes to arbitrate ties.
+
+                                              std::vector<int> tryVars(Node& node)\{
+
+                                                ...
+
+                                                return a vector of ints //a subset of 0,...,p-1, indices indicating the variables to perform the exhaustive search on
+
+                                              \}}
 
 \item{split_vals_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which selects the split values to be greedily searched in feature j.
                                             The default is \code{NULL} which employs the midpoints of all sorted values.
@@ -156,7 +169,7 @@ will be used.}
 
                                                 ...
 
-                                                return double //assigned as this node's predicted value ("y_hat")
+                                                return double //assigned as this node's predicted value ("y_hat"); or several numbers: std::vector<double> or VectorXd
 
                                               \}}
 
@@ -250,11 +263,11 @@ bootstrap samples do not depend on the weights, and neither does the confusion m
 \item{trees_per_round}{Only with a \code{prepare_tree_script}: how many trees are prepared together, when all trees before them are completed. They are built at the same time, on
 several cores, and cannot use each other. The default is \code{NULL} for 1. If the trees do not use earlier ones, \code{num_trees} is fastest.}
 
-\item{convergence_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides after each tree whether there are enough. It needs 
+\item{convergence_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called after each tree, but on several cores one call can be for several trees that were completed at the same time. It needs 
                                             \code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read completed trees only
                                             (\code{yarf.trees[t]->completed}). 
 
-                                              bool hasConverged(const VectorXd& oob_costs, Forest& yarf)\{ //the out-of-bag costs after each of the trees so far
+                                              bool hasConverged(const VectorXd& oob_costs, Forest& yarf)\{ //the out-of-bag costs, one for each call so far
 
                                                 ...
 
@@ -263,7 +276,7 @@ several cores, and cannot use each other. The default is \code{NULL} for 1. If t
                                               \}}
 
 \item{missing_direction_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
-                                            (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node has missing values in the feature, and otherwise 
+                                            (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node, its \code{other_indices} included, has missing values in the feature, and otherwise 
                                             once, for the split that is made. Whether the value is missing is still tried as a split of its own.
 
                                               int missingDirection(Node& node, int j, double split_value)\{
@@ -291,10 +304,11 @@ several cores, and cannot use each other. The default is \code{NULL} for 1. If t
 \item{shared_scripts}{C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 The default is \code{NULL} for no shared scripts.}
 
-\item{use_missing_data}{Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
-default is \code{TRUE}.}
+\item{use_missing_data}{Use the "missingness incorporated in attributes" strategy to fit data with missingness (see below). The 
+default is \code{TRUE}. With \code{FALSE}, missing values are an error, unless they are replaced.}
 
-\item{replace_missing_data_with_x_j_bar}{Replace missing predictor values with their training-column means before fitting.}
+\item{replace_missing_data_with_x_j_bar}{Replace missing values before fitting: numbers by the mean of their column in the training data, and factors
+by their most frequent level. Characters are left as they are. Default is \code{FALSE}.}
 
 \item{no_missing_data_split_rule}{What rule should be used for missing data seen in testing for nodes that did not 
 see missing data in training? Choices: \code{"RANDOM"} and \code{"CONDITIONAL_ON_QUANTILE"}.
@@ -307,26 +321,54 @@ probability .25 to go right. Note that for either of these options, the randomiz
 happens at training time and thus during prediction the rule will be deterministic. The
 default is \code{"RANDOM"}.}
 
-\item{serialize}{Should the YARF model be saved? The default is \code{FALSE} as this is costly in processing
+\item{serialize}{Should the model be made ready for \code{save()} and \code{saveRDS()} (see \code{\link{YARF_serialize}})? The default is \code{FALSE} as this is costly in processing
 time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 we will automatically serialize after other operations that add data (such as the OOB evaluation).}
 
-\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it. By default, R's random numbers
-give the seed, so \code{set.seed()} works as well.}
+\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it, for its
+bootstrap sample too. By default, R's random numbers give the seed, so \code{set.seed()} works as well.}
 
-\item{wait}{Should we hang R to wait for the YARF model to complete? The default is \code{TRUE}.}
+\item{wait}{Should R wait until the model is completed? The default is \code{TRUE}. With \code{FALSE}, it is built in the background (see below).}
 
 \item{calculate_oob_error}{Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
-\code{wait} becomes \code{FALSE}.}
+\code{wait} is \code{FALSE}, also by \code{fit_until_convergence}.}
 
-\item{fit_until_convergence}{Build trees until more of them would hardly change the out-of-bag error: see \code{\link{YARF}}.}
+\item{fit_until_convergence}{Default is \code{FALSE}. If \code{TRUE}, then the \code{wait} parameter is set to \code{FALSE}
+                                            regardless of the user-specified value. Then, the Random Forest model is fit until "convergence"
+                                            as defined below:  
+
+                                            The error of a forest falls towards that of a forest of infinitely many trees on the same data. The forest has converged
+                                            once its distance from that limit, the gap, is estimated to be at most \code{tolerance}. At least 30 trees are built.
+
+                                            For a regression, trees are independent draws given the data, so the expected squared error of the average of B
+                                            trees is that of infinitely many plus V / B. Here V is the variance between the predictions of the trees for the same
+                                            observation, averaged over the observations and estimated out of bag. The gap is V / B in units of the variance of
+                                            the response: infinitely many trees would raise R^2 for new data by about this much. The out-of-bag error is farther from
+                                            its limit, about 2.7 times, as only 37\% of the trees predict each observation out of bag.
+
+                                            For a classification, and with an \code{oob_cost_calculation_script} or a custom aggregation, there is no such formula. There
+                                            the trees are resampled 50 times (a bootstrap of the trees, not of the observations), and the gap is the typical (root mean square)
+                                            difference between the out-of-bag error of the resampled forests and that of the forest. It is computed again whenever there are
+                                            10\% more trees (Lopes, 2019).
+
+                                            This is only about the number of trees. The uncertainty that comes from having n observations remains, however many trees there are.
+                                            Upon convergence, no more trees are built. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
+
+                                            A \code{convergence_script} replaces this rule by your own.
+
+                                            It is strongly recommended to set the \code{num_trees} parameter large, otherwise the model can halt before
+                                            it has converged since \code{num_trees} represents an upper limit. If left unspecified, \code{num_trees}
+                                            is set to 10,000 when \code{fit_until_convergence} set to \code{TRUE}.
+
+                                            If the user wishes to view the convergence in real time, we recommend the \code{\link{YARF_progress}} 
+                                            function. However, this function will lock the console.}
 
 \item{oob_cost_calculation_script}{This parameter will determine the out-of-bag cost of the RF forest model. Default is \code{NULL}. If
                                             it is \code{NULL}, then the cost will be 1-R^2 for regression models and misclassification error for classification 
                                             models.
 
                                             If non-null, an optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
-                                            value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
+                                            value of the prediction (see below; predictions with several numbers need another signature, see \code{\link{YARF_custom_functions}}). It is likely similar to \code{cost_single_node_calc_script}. It
                                             is recommended to share code between them by writing a function included in the \code{shared_scripts} argument  
                                             which can be referenced when calculating OOB results.
 
@@ -345,24 +387,63 @@ give the seed, so \code{set.seed()} works as well.}
 regression, of the misclassification rate for a classification, and of the average cost of an observation with an
 \code{oob_cost_calculation_script}. The default is 0.001 for a regression and 0.005 for a classification. There is none for a custom cost.}
 
-\item{verbose}{Should we print out messages verbosely during construction? Default is \code{FALSE}.}
+\item{verbose}{Should we print out messages verbosely during construction? Default is \code{TRUE}.}
 
 \item{debug_log}{Should we print out debug messages? Ignored since version 2.0: there is no log any more.}
 }
 \value{
-A list that (a) reiterates all ob the above arguments passed in and (b) \code{pred_type} is the 
-											guess as to modeling type: regression or classification (c) \code{forest} holds the C++ forest
-											(d) \code{y_levels} is the unique values of the response variable (e) \code{model_matrix_training_data}
-											is the data matrix with factor variables converted to dummies that is fed into YARF as the X variables
-											(f) \code{training_data_features} is the names of the features (g) \code{predictors_which_are_factors}
-											is a list of the variables that are factors and (h) \code{n} and \code{p} which are the dimensions of
-											the training data model matrix and (i) various other convenient data and internal data of use to 
-											other functions in this package.
+A list of class \code{YARF}. It has the arguments above under their names, and among others
+  \itemize{
+    \item \code{pred_type}: \code{"regression"} or \code{"classification"}, by the class of \code{y};
+    \item \code{y_levels}: the classes, \code{NULL} for a regression. \code{y} holds their numbers;
+    \item \code{model_matrix_training_data}: the matrix that the trees are built from, where a factor has a column of 0 and 1 for each level;
+    \item \code{training_data_features}: the names of its columns; \code{n} and \code{p}: its dimensions;
+    \item \code{predictors_which_are_factors}: the names of the columns of \code{X} that are factors;
+    \item \code{forest}: the trees, which are kept in C++ and shared by all copies of the model;
+    \item if they were calculated, the out-of-bag results: see \code{\link{YARF_update_with_oob_results}}.
+  }
 }
 \description{
-You can conceptualize this as a random forest without the feature that de-correlates the trees, namely
-trying random subsets of variables at each split. Here, all splits are considered. You can also think about
-this as model averaging many CART trees built from bootstrap samples (or specific samples you choose).
+Bagging (Breiman, 1996) is a random forest without the random choice of features: all features are tried at each split, so the trees are more alike. It averages
+many CART trees, built from bootstrap samples or from samples that you choose. This is \code{\link{YARF}} with \code{mtry = "all"}, and
+its other arguments mean the same.
+}
+\section{Missing values}{
+
+Values of the features may be missing. With \code{use_missing_data = TRUE}, the default, missingness is incorporated in attributes (Twala et al., 2008; Kapelner and Bleich, 2015): for each split, missing values are tried on both
+sides, and whether the value is missing is tried as a split of its own. So nothing is imputed, and that a value is missing can itself help to predict.
+}
+
+\section{Building in the background}{
+
+With \code{wait = FALSE}, or \code{fit_until_convergence = TRUE}, the function returns at once and the trees are built in the background. The completed trees can be used at any time.
+\code{\link{YARF_progress}} and \code{\link{YARF_convergence}} tell how far the model is, and \code{\link{YARF_stop}} halts it. The out-of-bag results have to be calculated with \code{\link{YARF_update_with_oob_results}}.
+}
+
+\examples{
+bag = YARFBAG(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+forest = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+c(bagging = bag$rmse_oob, random_forest = forest$rmse_oob)
+predict(bag, iris[1:5, 2:4])
+
+}
+\references{
+Breiman, L. (1996). Bagging predictors. Machine Learning 24(2), 123-140, \doi{10.1007/BF00058655}.
+
+  Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. Pattern
+  Recognition Letters 29(7), 950-956, \doi{10.1016/j.patrec.2008.01.010}.
+
+  Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. Canadian Journal of
+  Statistics 43(2), 224-239, \doi{10.1002/cjs.11248}.
+
+  Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
+  47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
+
+  Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the
+  American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}.
+}
+\seealso{
+\code{\link{YARF}}, \code{\link{YARFCART}} for one tree, \code{\link{YARF_custom_functions}}
 }
 \author{
 Adam Kapelner

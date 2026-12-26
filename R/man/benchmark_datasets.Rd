@@ -21,6 +21,17 @@ Data frames whose last column is the response, with 186, 1,599 and 4,898 rows an
 \description{
 Three data frames for benchmarks of regression: \code{triazine}, \code{wine.red} and \code{wine.white}.
 }
+\examples{
+data(benchmark_datasets) # makes triazine, wine.red and wine.white
+fit = YARF(Xy = triazine, num_trees = 50, seed = 1, verbose = FALSE)
+fit
+
+\donttest{
+wine.red$quality = as.numeric(wine.red$quality)
+fit = YARF(Xy = wine.red, num_trees = 500, seed = 1, verbose = FALSE)
+fit
+}
+}
 \references{
 King, R. D., Hirst, J. D. and Sternberg, M. J. E. (1995). Comparison of artificial intelligence methods for modeling
   pharmaceutical QSARs. Applied Artificial Intelligence 9(2), 213-233, \doi{10.1080/08839519508945474}.

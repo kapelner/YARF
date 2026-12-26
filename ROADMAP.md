@@ -1,15 +1,168 @@
 # YARF Roadmap
 
-## OPEN
+Random forests have changed a lot since Breiman (2001). This file lists the improvements, additions and variants from the literature (searched in December
+2026) that fit YARF, and places them into versions. References are at the end. Finished work is in [FINISHED](#finished).
 
-Built-in versions of methods that now need C++ code of your own. They should run without a compiler. The names of the arguments are only suggestions.
+## How to read this
 
-| Method | Possible today with | What a built-in version would add |
+- YARF 2.0 made every step replaceable by a custom function. So the versions below mostly add **built-in** methods, which need neither a compiler nor code of your own.
+  "Today" says what already makes a method possible, and "–" means that nothing does without work outside of YARF.
+- **Size** is a guess of the work relative to the other rows: S, M or L.
+- The versions are ordered by what depends on what, then by use for the effort. The order and the names of arguments are proposals.
+
+Rules for all versions:
+
+1. In 2.x, the default forest does not change. New methods are off until asked for. Defaults change only in 3.0, and only with evidence from `benchmarking/`.
+2. Each method is compared with a reference implementation (named in the row, if there is one) or with a direct calculation, before it is released.
+3. The default path does not get slower, and no argument is accepted and then ignored.
+
+## PLANNED VERSIONS
+
+| Version | Theme | Needs |
 |---|---|---|
-| **Honest estimation** | `other_indices` and `node.other_ys()` in `node_assign_script` | `honest = TRUE`: draws the two samples for each tree, and has a rule for leaves without estimation observations |
-| **Linear leaves** | `node_assign_script` and `leaf_predict_script` | `leaf_model = "linear"`: a ridge regression in each leaf, with a choice of features and penalty, and a rule for small leaves and missing values |
-| **Generalized random forests** | Honest estimation, custom costs, and `query.other_weights()` in `aggregation_script` | Splits on gradients and estimates from forest weights, for example for quantiles and treatment effects, with standard errors. Builds on honest estimation |
-| **Boosting** | `prepare_tree_script`, `aggregation_script`, `max_leaves` | A function such as `YARFBOOST()` with a learning rate, losses for regression and classification, and early stopping |
+| [2.1](#21-sampling-splitting-and-shrinkage) | Sampling, splitting and shrinkage | |
+| [2.2](#22-importance-and-explanation) | Importance and explanation | |
+| [2.3](#23-uncertainty-and-probabilities) | Uncertainty and probabilities | 2.1 (subsampling) |
+| [2.4](#24-honest-generalized-and-causal-forests) | Honest, generalized and causal forests | 2.1 (subsampling), 2.3 (standard errors) |
+| [2.5](#25-linear-leaves-and-oblique-splits) | Linear leaves and oblique splits | |
+| [2.6](#26-boosting-and-weighted-trees) | Boosting and weighted trees | |
+| [2.7](#27-survival-and-other-responses) | Survival and other responses | 2.4 (causal survival forests), 2.5 (oblique survival forests) |
+| [2.8](#28-dependent-data) | Dependent data | 2.1 (sampling of clusters) |
+| [3.0](#30-new-defaults-and-new-kinds-of-forests) | New defaults and new kinds of forests | all of the above |
+
+### 2.1 Sampling, splitting and shrinkage
+
+Small changes that other packages have and that later versions build on.
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Subsampling and sampling rate** [1, 2, 3] | Samples without replacement, or smaller or larger than n. The best rate depends on the data: on 39 regression data sets, a rate of 1 was best in only 4 | `bootstrap_indices`, `n_max_per_tree` | `replace = FALSE`, `sample_fraction`, which may be above 1 | S |
+| **Balanced and stratified samples** [4] | Each tree gets as many observations of the rare class as of the others | `bootstrap_indices`; `YARFROC()` does it for two classes | `strata`, `sample_sizes` for any number of classes | S |
+| **Samples of whole clusters** [5] | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic | `bootstrap_indices` | `clusters` | S |
+| **Extremely randomized trees** [6] | Random split values instead of the best ones. Fast, and less variance | `split_vals_script` | `split_rule = "extratrees"`, `num_random_splits` in the engine, without sorting. Compare with ranger | S |
+| **Splits on groups of categories** [7, 8] | Levels are ordered by the response and split as a number, k - 1 splits instead of 2^(k-1) - 1. Now each level is a 0/1 column, so only one level is split off at a time and factors with many levels get more chances in `mtry` | `split_candidates_script`, `feature_groups` | `factors = "ordered"`, with a rule for levels that a node has not seen | M |
+| **More split rules** [9, 10] | Poisson deviance for counts, absolute error for heavy tails, ranks (Wilcoxon) for outliers and mixed scales | Custom cost | `split_rule = "poisson"`, `"absolute"`, `"rank"` in the engine | M |
+| **Hierarchical shrinkage** [11] | Shrinks each leaf towards its ancestors, after fitting, with one penalty. Often improves forests, and costs almost nothing | `node_assign_script` with `node.parent` | `YARF_shrink(mod, lambda)`, `lambda` chosen out of bag. Compare with `ranger::hshrink()` | S |
+| **Adaptive pruning** [12, 13] | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. On 46 data sets it was never much worse than full trees | `prune_YARF_model()` with a script | `prune = "alpha"` in `prune_YARF_model()` | M |
+| **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
+| **Monotone features** [15] | Predictions may only rise, or only fall, in a feature | `choose_split_script`, in part | `monotone = c(age = 1)`. Compare with scikit-learn | M |
+| **Tuning out of bag** [1, 13] | `mtry`, `nodesize`, sampling rate and depth matter more than the number of trees, which should just be large enough [16] | A loop of your own | `YARF_tune()`, on the out-of-bag cost | M |
+
+### 2.2 Importance and explanation
+
+YARF counts splits (`query_variable_counts()`) and tests covariates by refitting (`cov_importance_test()`). It has neither of the two importance measures of Breiman's program. Both are known to be flawed,
+so they should come with their corrections.
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Impurity importance, corrected** [17, 18, 19, 20] | The decrease in impurity favors features with many values and deep trees. Measuring it out of bag, or subtracting that of permuted copies, corrects this | Walking the nodes | `YARF_importance(type = "impurity_oob")`; the raw one only for comparison | S |
+| **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `type = "permutation"`, by groups of features too [23] | M |
+| **Importance under dependence** [24, 25, 26] | Permuting makes the forest extrapolate if features are correlated. Conditional permutation, and Sobol-MDA, which drops a feature by ignoring its splits, avoid that | – | `type = "sobol"` first, then `"conditional"`. Compare with the package sobolMDA | M |
+| **Fast p-values** [27, 28] | Tests without hundreds of refits: from the negative importances, or by exchanging trees between two forests | `cov_importance_test()` refits for each permutation | `method = ` in `cov_importance_test()` | M |
+| **Feature selection** [29, 30] | Boruta compares features with permuted copies; one of the best methods in a comparison on omics data | – | `YARF_select()` | M |
+| **SHAP values** [31] | How much each feature moved one prediction, exact for trees | – | `predict(type = "shap")`, in the engine | L |
+| **MDI+** [32, 33] | Sees the impurity importance as the R^2 of a regression on the splits, and replaces that by better models; also for single observations | – | `type = "mdi_plus"` | L |
+| **Interactions** [34, 35] | Iterative random forests: refit with features weighted by importance, then find features that often share a path. Interactions without main effects are missed by the usual splits | `first_order_interaction_investigator()` | Paths of any length and their stability | M |
+| **Better proximities** [36] | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction | `proximity_info()` | `type = "gap"` | S |
+| **Rules** [37] | SIRUS: a short, stable list of rules from the paths that occur most often | `prediction_nodes()` | `YARF_rules()` | M |
+
+Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
+2.2 is final.
+
+### 2.3 Uncertainty and probabilities
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Class probabilities** | The mean of the class frequencies in the leaves, not only the class with most votes | `node_assign_script` with several numbers | `predict(type = "prob")`, and log and Brier scores out of bag. Trees should not be too deep for probabilities [39] | S |
+| **Threshold for rare classes** [40] | Predicts the rare class if its probability exceeds its share of the data; needs no subsampling | `aggregation_script` | `threshold = "prevalence"` | S |
+| **Quantile regression forests** [41] | All quantiles from the weights of the training observations | `query.weights()`; `variants/quantile_regression` | `predict(type = "quantiles")`. Compare with quantregForest | S |
+| **Out-of-bag prediction intervals** [42, 43] | Quantiles of the out-of-bag errors around the prediction, with proven coverage. Same width everywhere | `y_oob` | `predict(interval = "oob")` | S |
+| **Local errors** [44] | The distribution of out-of-bag errors of similar observations: intervals of local width, conditional bias and mean squared error | `query.weights()` | `predict(interval = "local")`. Compare with the package forestError | M |
+| **Conformal intervals and sets** [45, 46, 47] | Jackknife+-after-bootstrap: from the same forest, coverage at least 1 - 2 alpha without assumptions on the distribution. Also sets of classes | `YARF_all_oob_results_matrix()` | `predict(interval = "conformal")`. Compare with coverforest | M |
+| **Standard errors of the mean** [48, 49, 50] | Infinitesimal jackknife and U-statistics: how much the prediction would differ with other data. Needs subsampling and many trees | `YARF_predict_all_trees()`, `bootstrap_indices` | `predict(se = TRUE)`, with the correction for a finite number of trees, and a warning if there are too few | M |
+
+### 2.4 Honest, generalized and causal forests
+
+The hooks for all of this exist. The version adds the statistics and the speed.
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Honest estimation** [51] | One sample chooses the splits, the other estimates the leaves, so that inference is valid | `other_indices` and `node.other_ys()` in `node_assign_script` | `honest = TRUE`: draws the two samples for each tree, and has a rule for leaves without estimation observations | M |
+| **Generalized random forests** [52] | Solves an equation of moments with forest weights, and splits on its gradients | Honest estimation, custom costs, and `query.other_weights()` in `aggregation_script` | The general engine, for example for quantiles, with standard errors. Builds on honest estimation. Compare with grf | L |
+| **Causal forests** [51, 52, 53] | The effect of a treatment as a function of x, after removing the effects of x on treatment and outcome | As above | `YARF_causal()`, the average effect, and a test for heterogeneity. Instruments follow from the same engine | L |
+| **Fixed-point splits** [54] | Splits without the inverse of the gradient, several times faster for many treatments | – | An option of the engine | M |
+| **Local linear forests** [55] | A ridge regression with forest weights at each new x. Better for smooth functions and at the edges | `aggregation_script` with `query.weights()` | `aggregation = "local_linear"` | M |
+| **Distributional forests** [56, 57] | Splits on the whole distribution of one or several responses (MMD). Worth it for several responses; for one number, splits on the mean stay the better default [57] | Custom cost, `query.weights()` | `split_rule = "mmd"`. Compare with drf | M |
+
+### 2.5 Linear leaves and oblique splits
+
+Where ordinary forests lose most: smooth or linear functions, and borders that are not parallel to an axis.
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Linear leaves** [58] | A ridge regression in each leaf, with splits chosen for it | `node_assign_script` and `leaf_predict_script` | `leaf_model = "linear"`: a choice of features and penalty, and a rule for small leaves and missing values. Compare with Rforestry | L |
+| **RaFFLE** [59, 60] | A forest of PILOT trees, which choose in each node between a constant, a line and pieces of lines. Its authors report better accuracy than random forests and XGBoost on 136 regression data sets | – | `leaf_model = "pilot"`, after the ridge version | L |
+| **Regression first, forest on the residuals** [61] | A lasso or ridge takes the linear part, so the forest can extrapolate | Two fits by hand | `offset_model = "ridge"` | S |
+| **Sparse oblique splits** [62] | SPORF: splits on sums of a few random features. More accurate on a benchmark of more than 100 classification problems, and still robust to noise features | `split_candidates_script` and `split_direction_script` | `split_shape = "sparse_oblique"` with fast scoring in the engine | M |
+| **Supervised oblique splits** [63, 64] | Directions from a ridge regression or from canonical correlations in the node | As above | `split_shape = "ridge"`, `"cca"` | M |
+| **Rotations** [65] | A random rotation of the numeric features for each tree | – | Only if sparse oblique splits turn out not to be enough | S |
+
+### 2.6 Boosting and weighted trees
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Boosting** | Each tree corrects those before it | `prepare_tree_script`, `aggregation_script`, `max_leaves` | A function such as `YARFBOOST()` with a learning rate, losses for regression and classification, and early stopping | L |
+| **One-step boosted forest** [66] | A second forest on the out-of-bag residuals of the first. Less bias, and the variance can still be estimated | Two fits by hand | `YARF_boost_once()` | S |
+| **Weighted trees** [67, 68] | Trees weighted by a lasso or by a criterion for model averaging, not equally. A plain lasso can hurt when there is much noise; the adaptive version combines both | `aggregation_script` | `YARF_weight_trees()`, fitted on out-of-bag predictions | M |
+| **Aggregated subtrees** [69] | WildWood: averages all prunings of a tree, weighted by their out-of-bag loss, exactly | – | `subtree_aggregation = TRUE` | M |
+| **Smoothing** [70, 71] | Kernel smoothing of the steps, which helps most for small data. RanBu does it with proximities of shallow trees, and predicts much faster | `aggregation_script` | One of them, after a comparison in `benchmarking/` | M |
+
+### 2.7 Survival and other responses
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Random survival forests** [72] | Log-rank splits and a cumulative hazard in each leaf, for censored times | Custom cost, `Xother`, several numbers for each leaf | A `Surv` response, survival curves, and the C-index and Brier score out of bag. Compare with randomForestSRC | L |
+| **Competing risks** [73] | Cumulative incidence of each cause | As above | Follows from the above | M |
+| **Unbiased survival splits** [74] | Maximally selected rank statistics, which do not favor features with many values | `choose_split_script` | `split_rule = "maxstat"` | S |
+| **Late entry and features that change** [75] | Observations enter late, or their features change over time | – | `Surv(start, stop, event)` | M |
+| **Oblique survival forests** [76] | Linear combinations from Cox regressions in the nodes | Custom splits | With the oblique splits of 2.5. Compare with aorsf | M |
+| **Causal survival forests** [77] | Effects of a treatment on censored times | – | With the causal forests of 2.4 | L |
+| **Several responses** [78] | One forest for several outcomes, with splits on all of them | `Xother`, custom cost, several numbers for each leaf | A matrix as `y`, for numbers and classes | M |
+| **Counts** [9, 101] | Splits on the Poisson deviance (2.1), and two forests for data with many zeros: one for zero or not, one for the counts above zero | Counts are fitted as numbers, or a custom cost | `y_type = "count"`: the Poisson deviance out of bag, exposures, and the forest for many zeros. Compare with ranger | M |
+| **Ordered classes** [79, 102, 103] | Scores for the classes chosen by the forest, not 1, 2, 3, or trees for ordered responses | `y` as numbers 1, 2, ... or a custom cost; an ordered factor is an error | An ordered factor as `y`, with ranked scores. Compare with the package ordinalForest | M |
+| **Extreme quantiles** [80] | A generalized Pareto distribution fitted with forest weights, beyond the data | `aggregation_script` | `predict(type = "extreme")`, after the quantiles of 2.3 | M |
+
+### 2.8 Dependent data
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Mixed effects** [81] | Alternates between a forest and random effects of the clusters | A loop of your own | `YARF_mixed()` with random intercepts and slopes | M |
+| **Clustered forests** [5] | Leaves are weighted least squares that use the correlation in a cluster. Almost linear time, narrower confidence intervals | – | `correlation = ` together with `clusters` | L |
+| **Time series** [82] | Samples of blocks of consecutive times | `bootstrap_indices` | `blocks` | S |
+| **Spatial data** [83, 84] | RF-GLS uses the spatial covariance in splits and leaves. In a comparison no method was always best, but spatial basis functions as extra features did well | Extra features by hand | A vignette on basis functions first; RF-GLS only if it is asked for | S, then L |
+
+### 3.0 New defaults and new kinds of forests
+
+Changes that break results, or that need another kind of engine.
+
+| Method | What it is | What YARF would do | Size |
+|---|---|---|---|
+| **New defaults** | Candidates: groups of categories, shrinkage, a tuned sampling rate, trees that are less deep for probabilities | Change what wins in `benchmarking/`, and give one argument that restores the 2.x forest | M |
+| **Online forests** [85, 86] | Mondrian forests learn from one observation at a time, with optimal rates of convergence | `YARF_update()` with new observations | L |
+| **Forests without a response** [87, 88, 89] | Isolation forests find outliers. Adversarial random forests estimate densities, make synthetic data and fill in missing values | `YARF_isolation()` first, then adversarial forests | L |
+| **Responses in metric spaces** [90, 91] | Curves, matrices, distributions. Medoids avoid most of the cost | A distance as a custom function | L |
+| **Jointly optimized first splits** [92] | Unity forests choose the first few splits together, and so find interactions without main effects. From January 2026 | Watch, and try if others confirm it | L |
+
+## NOT PLANNED
+
+| Method | Why not |
+|---|---|
+| Deep forests [93] | Cascades of forests can be built from YARF models, and need no support in the engine |
+| Histograms and smooth approximations of the splits [94] | The [engine audit](metadata/audits/engine_audit.md) rejected histograms because their splits are only approximate. To be reconsidered if n above a million becomes a goal |
+| Bayesian additive regression trees | Another algorithm (MCMC over trees), with packages of its own |
+| Differential privacy, federated learning, exact deletion of observations [95, 96, 97] | Active research with few users of YARF, and each changes how trees are grown and stored |
+| Imputation such as missForest [98] | Removed in 2.0, because the trees handle missing values themselves [99, 100] |
+| Forests with neural networks, attention or language models | Need large dependencies |
 
 ## FINISHED
 
@@ -33,4 +186,113 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
-in the last column. Four of those are planned: see OPEN.
+in the last column. Those that are planned are under PLANNED VERSIONS.
+
+## REFERENCES
+
+Years are those of the first publication, online or in print. "Preprint" means that only the preprint was checked, though a journal version may exist; many of these results are not peer-reviewed. Accuracy claims in the tables are those of
+the authors, not of tests with YARF. For the theory, see Biau & Scornet (2016), A random forest guided tour, *TEST* 25, [doi:10.1007/s11749-016-0481-7](https://doi.org/10.1007/s11749-016-0481-7).
+
+1. Probst, Wright & Boulesteix (2019). Hyperparameters and tuning strategies for random forest. *WIREs Data Mining and Knowledge Discovery* 9. [doi:10.1002/widm.1301](https://doi.org/10.1002/widm.1301)
+2. Kaźmierczak & Mańdziuk (2024). Bootstrap sampling rate greater than 1.0 may improve random forest performance. Preprint. [arXiv:2410.04297](https://arxiv.org/abs/2410.04297)
+3. Iwaniuk et al. (2025). The impact of bootstrap sampling rate on random forest performance in regression tasks. Preprint. [arXiv:2511.13952](https://arxiv.org/abs/2511.13952)
+4. Chen, Liaw & Breiman (2004). Using random forest to learn imbalanced data. Technical report, University of California, Berkeley. (Cited from later papers, not checked at the source.)
+5. Young & Bühlmann (2025). Clustered random forests with correlated data for optimal estimation and inference under potential covariate shift. Preprint. [arXiv:2503.12634](https://arxiv.org/abs/2503.12634)
+6. Geurts, Ernst & Wehenkel (2006). Extremely randomized trees. *Machine Learning* 63. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
+7. Wright & König (2019). Splitting on categorical predictors in random forests. *PeerJ* 7. [doi:10.7717/peerj.6339](https://doi.org/10.7717/peerj.6339)
+8. Au (2018). Random forests, decision trees, and categorical predictors: the "absent levels" problem. *Journal of Machine Learning Research* 19. [arXiv:1706.03492](https://arxiv.org/abs/1706.03492)
+9. scikit-learn: `RandomForestRegressor` (criteria "poisson" and "absolute_error"). [link](https://scikit-learn.org/stable/modules/generated/sklearn.ensemble.RandomForestRegressor.html)
+10. Shi, Shepherd & Li (2026). Wilcoxon random forests for robust distributional prediction. Preprint. [arXiv:2609.31931](https://arxiv.org/abs/2609.31931)
+11. Agarwal, Tan, Ronen, Singh & Yu (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based methods. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+12. Surjanovic, Henrey & Loughin (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
+13. Zhou & Mentch (2022). Trees, forests, chickens, and eggs: when and why to prune trees in a random forest. *Statistical Analysis and Data Mining* 16. [doi:10.1002/sam.11594](https://doi.org/10.1002/sam.11594)
+14. Deng & Runger (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
+15. Bartley, Liu & Reynolds (2019). Enhanced random forest algorithms for partially monotone ordinal classification. *AAAI* 33. [doi:10.1609/aaai.v33i01.33013224](https://doi.org/10.1609/aaai.v33i01.33013224)
+16. Probst & Boulesteix (2018). To tune or not to tune the number of trees in random forest. *Journal of Machine Learning Research* 18(181). [arXiv:1705.05654](https://arxiv.org/abs/1705.05654)
+17. Strobl, Boulesteix, Zeileis & Hothorn (2007). Bias in random forest variable importance measures. *BMC Bioinformatics* 8. [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25)
+18. Nembrini, König & Wright (2018). The revival of the Gini importance? *Bioinformatics* 34. [doi:10.1093/bioinformatics/bty373](https://doi.org/10.1093/bioinformatics/bty373)
+19. Li, Wang, Basu, Kumbier & Yu (2019). A debiased MDI feature importance measure for random forests. *NeurIPS*. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
+20. Loecher (2020). Unbiased variable importance for random forests. Preprint. [arXiv:2003.02106](https://arxiv.org/abs/2003.02106)
+21. Breiman (2001). Random forests. *Machine Learning* 45. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+22. Ishwaran & Lu (2018). Standard errors and confidence intervals for variable importance in random forest regression, classification, and survival. *Statistics in Medicine* 38. [doi:10.1002/sim.7803](https://doi.org/10.1002/sim.7803)
+23. Gregorutti, Michel & Saint-Pierre (2015). Grouped variable importance with random forests and application to multiple functional data analysis. *Computational Statistics & Data Analysis* 90. [doi:10.1016/j.csda.2015.04.002](https://doi.org/10.1016/j.csda.2015.04.002)
+24. Strobl, Boulesteix, Kneib, Augustin & Zeileis (2008). Conditional variable importance for random forests. *BMC Bioinformatics* 9. [doi:10.1186/1471-2105-9-307](https://doi.org/10.1186/1471-2105-9-307)
+25. Hooker, Mentch & Zhou (2021). Unrestricted permutation forces extrapolation. *Statistics and Computing* 31. [doi:10.1007/s11222-021-10057-z](https://doi.org/10.1007/s11222-021-10057-z)
+26. Bénard, Da Veiga & Scornet (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
+27. Janitza, Celik & Boulesteix (2016). A computationally fast variable importance test for random forests for high-dimensional data. *Advances in Data Analysis and Classification* 12. [doi:10.1007/s11634-016-0276-4](https://doi.org/10.1007/s11634-016-0276-4)
+28. Coleman, Peng & Mentch (2019). Scalable and efficient hypothesis testing with random forests. Preprint. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
+29. Kursa & Rudnicki (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36. [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
+30. Degenhardt, Seifert & Szymczak (2017). Evaluation of variable selection methods for random forests and omics data sets. *Briefings in Bioinformatics* 20. [doi:10.1093/bib/bbx124](https://doi.org/10.1093/bib/bbx124)
+31. Lundberg et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
+32. Agarwal, Kenney, Tan, Tang & Yu (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability (first version: MDI+). Preprint. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
+33. Liang, Rewolinski, Agarwal, Tang & Yu (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
+34. Basu, Kumbier, Brown & Yu (2018). Iterative random forests to discover predictive and stable high-order interactions. *PNAS* 115. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
+35. Blum, Hiabu, Mammen & Meyer (2024). Pure interaction effects unseen by random forests. Preprint. [arXiv:2406.15500](https://arxiv.org/abs/2406.15500)
+36. Rhodes, Cutler & Moon (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE TPAMI* 45. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
+37. Bénard, Biau, Da Veiga & Scornet (2020). Interpretable random forests via rule extraction. Preprint. [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
+38. Durst, Fröhlich & Behr (2026). When independent noise outranks correlated signal: max-selection bias in random forests. Preprint. [arXiv:2612.38959](https://arxiv.org/abs/2612.38959)
+39. Barreñada, Dhiman, Timmerman, Boulesteix & Van Calster (2024). Understanding overfitting in random forest for probability estimation. *Diagnostic and Prognostic Research* 8. [arXiv:2402.18612](https://arxiv.org/abs/2402.18612)
+40. O'Brien & Ishwaran (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
+41. Meinshausen (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35). [link](https://www.jmlr.org/papers/v7/meinshausen06a.html)
+42. Zhang, Zimmerman, Nettleton & Nordman (2019). Random forest prediction intervals. *The American Statistician* 74. [doi:10.1080/00031305.2019.1585288](https://doi.org/10.1080/00031305.2019.1585288)
+43. Wang, Wu & Nettleton (2023). Stability of random forests and coverage of random-forest prediction intervals. *NeurIPS*. [arXiv:2310.18814](https://arxiv.org/abs/2310.18814)
+44. Lu & Hardin (2021). A unified framework for random forest prediction error estimation. *Journal of Machine Learning Research* 22(8). [arXiv:1912.07435](https://arxiv.org/abs/1912.07435)
+45. Kim, Xu & Barber (2020). Predictive inference is free with the jackknife+-after-bootstrap. *NeurIPS*. [arXiv:2002.09025](https://arxiv.org/abs/2002.09025)
+46. Gupta, Kuchibhotla & Ramdas (2022). Nested conformal prediction and quantile out-of-bag ensemble methods. *Pattern Recognition* 127. [doi:10.1016/j.patcog.2021.108496](https://doi.org/10.1016/j.patcog.2021.108496)
+47. Meehinkong & Ponnoprat (2026). coverforest: conformal predictions with random forest in Python. *Neurocomputing* 668. [arXiv:2501.14570](https://arxiv.org/abs/2501.14570)
+48. Wager, Hastie & Efron (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. *Journal of Machine Learning Research* 15. [arXiv:1311.4555](https://arxiv.org/abs/1311.4555)
+49. Mentch & Hooker (2014). Quantifying uncertainty in random forests via confidence intervals and hypothesis tests. *Journal of Machine Learning Research*. [arXiv:1404.6473](https://arxiv.org/abs/1404.6473)
+50. Xu, Zhu & Shao (2024). On variance estimation of random forests with infinite-order U-statistics. *Electronic Journal of Statistics* 18. [doi:10.1214/24-EJS2247](https://doi.org/10.1214/24-EJS2247)
+51. Wager & Athey (2018). Estimation and inference of heterogeneous treatment effects using random forests. *JASA* 113. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
+52. Athey, Tibshirani & Wager (2019). Generalized random forests. *The Annals of Statistics* 47. [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
+53. Nie & Wager (2020). Quasi-oracle estimation of heterogeneous treatment effects. *Biometrika* 108. [doi:10.1093/biomet/asaa076](https://doi.org/10.1093/biomet/asaa076)
+54. Fleischer, Stephens & Yang (2023). Generalized random forests using fixed-point trees. Preprint. [arXiv:2306.11908](https://arxiv.org/abs/2306.11908)
+55. Friedberg, Tibshirani, Athey & Wager (2020). Local linear forests. *Journal of Computational and Graphical Statistics* 30. [doi:10.1080/10618600.2020.1831930](https://doi.org/10.1080/10618600.2020.1831930)
+56. Ćevid, Michel, Näf, Bühlmann & Meinshausen (2022). Distributional random forests. *Journal of Machine Learning Research* 23(333). [arXiv:2005.14458](https://arxiv.org/abs/2005.14458)
+57. Koemen (2026). Distributional split criteria for random forests: extensions, shrinkage, and the robustness of mean splitting. Preprint. [arXiv:2607.23721](https://arxiv.org/abs/2607.23721)
+58. Künzel, Saarinen, Liu & Sekhon (2022). Linear aggregation in tree-based estimators. *Journal of Computational and Graphical Statistics* 31. [doi:10.1080/10618600.2022.2026780](https://doi.org/10.1080/10618600.2022.2026780)
+59. Raymaekers, Rousseeuw, Servotte, Verdonck & Yao (2025). A powerful random forest featuring linear extensions (RaFFLE). Preprint. [arXiv:2502.10185](https://arxiv.org/abs/2502.10185)
+60. Raymaekers, Rousseeuw, Verdonck & Yao (2024). Fast linear model trees by PILOT. *Machine Learning* 113. [doi:10.1007/s10994-024-06590-3](https://doi.org/10.1007/s10994-024-06590-3)
+61. Zhang, Nettleton & Zhu (2017). Regression-enhanced random forests. *JSM Proceedings*. [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
+62. Tomita et al. (2020). Sparse projection oblique randomer forests. *Journal of Machine Learning Research* 21(104). [arXiv:1506.03410](https://arxiv.org/abs/1506.03410)
+63. Menze, Kelm, Splitthoff, Koethe & Hamprecht (2011). On oblique random forests. *ECML PKDD*. [doi:10.1007/978-3-642-23783-6_29](https://doi.org/10.1007/978-3-642-23783-6_29)
+64. Rainforth & Wood (2015). Canonical correlation forests. Preprint. [arXiv:1507.05444](https://arxiv.org/abs/1507.05444)
+65. Blaser & Fryzlewicz (2016). Random rotation ensembles. *Journal of Machine Learning Research* 17(4). [link](https://www.jmlr.org/papers/v17/blaser16a.html)
+66. Ghosal & Hooker (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30. [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345)
+67. Shang, Bannon, Haibe-Kains & Tibshirani (2025). Lassoed forests: random forests with adaptive lasso post-selection. Preprint. [arXiv:2511.06698](https://arxiv.org/abs/2511.06698)
+68. Chen, Yu & Zhang (2023). Optimal weighted random forests. Preprint. [arXiv:2305.10042](https://arxiv.org/abs/2305.10042)
+69. Gaïffas, Merad & Yu (2021). WildWood: a new random forest algorithm. Preprint. [arXiv:2109.08010](https://arxiv.org/abs/2109.08010)
+70. Liu, Luong, Boley & Schmidt (2025). Improving random forests by smoothing. Preprint. [arXiv:2505.06852](https://arxiv.org/abs/2505.06852)
+71. Mendonça dos Santos, Izbicki & Esteves (2025). DiNo and RanBu: lightweight predictions from shallow random forests. Preprint. [arXiv:2510.23624](https://arxiv.org/abs/2510.23624)
+72. Ishwaran, Kogalur, Blackstone & Lauer (2008). Random survival forests. *The Annals of Applied Statistics* 2. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
+73. Ishwaran et al. (2014). Random survival forests for competing risks. *Biostatistics* 15. [doi:10.1093/biostatistics/kxu010](https://doi.org/10.1093/biostatistics/kxu010)
+74. Wright, Dankowski & Ziegler (2017). Unbiased split variable selection for random survival forests using maximally selected rank statistics. *Statistics in Medicine* 36. [doi:10.1002/sim.7212](https://doi.org/10.1002/sim.7212)
+75. Yao, Frydman, Larocque & Simonoff (2022). Ensemble methods for survival function estimation with time-varying covariates. *Statistical Methods in Medical Research* 31. [doi:10.1177/09622802221111549](https://doi.org/10.1177/09622802221111549)
+76. Jaeger et al. (2023). Accelerated and interpretable oblique random survival forests. *Journal of Computational and Graphical Statistics* 33. [doi:10.1080/10618600.2023.2231048](https://doi.org/10.1080/10618600.2023.2231048)
+77. Cui, Kosorok, Sverdrup, Wager & Zhu (2023). Estimating heterogeneous treatment effects with right-censored data via causal survival forests. *JRSS B* 85. [doi:10.1093/jrsssb/qkac001](https://doi.org/10.1093/jrsssb/qkac001)
+78. Segal & Xiao (2011). Multivariate random forests. *WIREs Data Mining and Knowledge Discovery* 1. [doi:10.1002/widm.12](https://doi.org/10.1002/widm.12)
+79. Hornung (2019). Ordinal forests. *Journal of Classification* 37. [doi:10.1007/s00357-018-9302-x](https://doi.org/10.1007/s00357-018-9302-x)
+80. Gnecco, Terefe & Engelke (2024). Extremal random forests. *JASA* 119. [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522)
+81. Hajjem, Bellavance & Larocque (2012). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84. [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
+82. Goehry (2020). Random forests for time-dependent processes. *ESAIM: Probability and Statistics* 24. [doi:10.1051/ps/2020015](https://doi.org/10.1051/ps/2020015)
+83. Saha, Basu & Datta (2021). Random forests for spatially dependent data. *JASA* 118. [doi:10.1080/01621459.2021.1950003](https://doi.org/10.1080/01621459.2021.1950003)
+84. Lee, Davies, Savage, Twabi & Nliwasa (2026). Spatial prediction of environmental processes using random forests: how best to account for spatial dependence? Preprint. [arXiv:2606.18078](https://arxiv.org/abs/2606.18078)
+85. Lakshminarayanan, Roy & Teh (2014). Mondrian forests: efficient online random forests. *NIPS*. [arXiv:1406.2673](https://arxiv.org/abs/1406.2673)
+86. Mourtada, Gaïffas & Scornet (2021). AMF: aggregated Mondrian forests for online learning. *JRSS B* 83. [doi:10.1111/rssb.12425](https://doi.org/10.1111/rssb.12425)
+87. Liu, Ting & Zhou (2008). Isolation forest. *IEEE ICDM*. [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
+88. Watson, Blesch, Kapar & Wright (2023). Adversarial random forests for density estimation and generative modeling. *AISTATS*. [arXiv:2205.09435](https://arxiv.org/abs/2205.09435)
+89. Golchian, Kapar, Watson & Wright (2026). Missing value imputation with adversarial random forests: MissARF. *Statistics in Medicine* 45. [arXiv:2507.15681](https://arxiv.org/abs/2507.15681)
+90. Capitaine, Bigot, Thiébaut & Genuer (2024). Fréchet random forests for metric space valued regression with non Euclidean predictors. *Journal of Machine Learning Research* 25. [arXiv:1906.01741](https://arxiv.org/abs/1906.01741)
+91. Bulté & Sørensen (2023). Medoid splits for efficient random forests in metric spaces. Preprint. [arXiv:2306.17031](https://arxiv.org/abs/2306.17031)
+92. Hornung & Hapfelmeier (2026). Unity forests: improving interaction modelling and interpretability in random forests. Preprint. [arXiv:2601.07003](https://arxiv.org/abs/2601.07003)
+93. Zhou & Feng (2018). Deep forest. *National Science Review* 6. [doi:10.1093/nsr/nwy108](https://doi.org/10.1093/nsr/nwy108)
+94. Swaminathan & Basu (2026). lightRF: accelerating random forests with continuous optimization. Preprint. [arXiv:2612.10101](https://arxiv.org/abs/2612.10101)
+95. Lebeda, Erb, Cebere & Bellet (2026). Lumberjack: better differentially private random forests through heavy hitter detection in trees. Preprint. [arXiv:2605.22756](https://arxiv.org/abs/2605.22756)
+96. Khellaf, Scornet, Bellet & Josse (2026). Principled federated random forests for heterogeneous data. Preprint. [arXiv:2602.03258](https://arxiv.org/abs/2602.03258)
+97. Brophy & Lowd (2021). Machine unlearning for random forests. *ICML*. [arXiv:2009.05567](https://arxiv.org/abs/2009.05567)
+98. Stekhoven & Bühlmann (2011). MissForest: non-parametric missing value imputation for mixed-type data. *Bioinformatics* 28. [doi:10.1093/bioinformatics/btr597](https://doi.org/10.1093/bioinformatics/btr597)
+99. Twala, Jones & Hand (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
+100. Josse, Chen, Prost, Varoquaux & Scornet (2024). On the consistency of supervised learning with missing values. *Statistical Papers* 65. [doi:10.1007/s00362-024-01550-4](https://doi.org/10.1007/s00362-024-01550-4)
+101. Mathlouthi, Larocque & Fredette (2019). Random forests for homogeneous and non-homogeneous Poisson processes with excess zeros. *Statistical Methods in Medical Research* 29. [doi:10.1177/0962280219888741](https://doi.org/10.1177/0962280219888741)
+102. Janitza, Tutz & Boulesteix (2016). Random forest for ordinal responses: prediction and variable selection. *Computational Statistics & Data Analysis* 96. [doi:10.1016/j.csda.2015.10.005](https://doi.org/10.1016/j.csda.2015.10.005)
+103. Buri & Hothorn (2020). Model-based random forests for ordinal regression. *The International Journal of Biostatistics* 16. [doi:10.1515/ijb-2019-0063](https://doi.org/10.1515/ijb-2019-0063)

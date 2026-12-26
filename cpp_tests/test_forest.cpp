@@ -1,3 +1,4 @@
+// The forest itself: threads, predictions of some trees, convergence
 #include "example.h"
 
 #include "catch_amalgamated.hpp"

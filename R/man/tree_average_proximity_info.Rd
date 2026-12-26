@@ -2,26 +2,39 @@
 % Please edit documentation in R/YARF_node_info.R
 \name{tree_average_proximity_info}
 \alias{tree_average_proximity_info}
-\title{Computes information about the "proximity" of observations within the YARF model. Given two datasets,
-information is computed for all pairs of observations. Information is averaged over the trees in the model.}
+\title{Proximity of observations, averaged over the trees}
 \usage{
 tree_average_proximity_info(raw)
 }
 \arguments{
-\item{raw}{The information returned from \code{compute_raw_proximity_info()}.}
+\item{raw}{The result of \code{\link{compute_raw_proximity_info}}}
 }
 \value{
-A list indexed by the row number of \code{X1} whose elements are a list indexed by
-									the row number of \code{X2} whose elements are an array consisting of the following 
-									information: (a) proportion of trees these two observations were in the same node,
-									(b) average node 1/2/shared depth (c) average node 1/2/shared cost (d) average node 
-									1/2/shared parent cost (e) average node 1/2/shared size (f) average depth difference 
-									between node 1/2 and shared
+A list: \code{result[[i]][[j]]} is about row i of \code{X1} and row j of \code{X2}. Each is a list of the averages over the trees of the numbers in \code{raw}, with the same names.
+  \code{same_node} is the proportion of the trees where the two are in the same leaf, the usual proximity of random forests (Shi and Horvath, 2006). The others are the depths, the
+  differences in depth, the sizes, the costs and the costs of the parents.
 }
 \description{
-Computes information about the "proximity" of observations within the YARF model. Given two datasets,
-information is computed for all pairs of observations. Information is averaged over the trees in the model.
+Proximity of observations, averaged over the trees
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+raw = compute_raw_proximity_info(fit, iris[c(1, 51), 2:4], iris[c(5, 53, 101), 2:4],
+  verbose = FALSE)
+average = tree_average_proximity_info(raw)
+average[[1]][[1]]$same_node # rows 1 and 5
+
+# the proximities as a matrix
+t(sapply(average, function(row) sapply(row, function(pair) pair$same_node)))
+
+}
+\references{
+Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. Journal of Computational and Graphical
+  Statistics 15(1), 118-138, \doi{10.1198/106186006X94072}.
+}
+\seealso{
+\code{\link{compute_raw_proximity_info}}
 }
 \author{
-Kapelner
+Adam Kapelner
 }

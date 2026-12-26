@@ -16,6 +16,7 @@ Rcpp::List cpp_custom_function_specs() {
   return result;
 }
 
+// An error if the code cannot be right. required: the function that must be in there, or NULL
 // [[Rcpp::export(rng = false)]]
 void cpp_check_script(std::string code, std::string argument, Rcpp::RObject required) {
   const std::string name = Rf_isNull(required) ? "" : Rcpp::as<std::string>(required);
@@ -24,6 +25,7 @@ void cpp_check_script(std::string code, std::string argument, Rcpp::RObject requ
 
 namespace {
 
+// codes: one for each hook
 std::vector<yarf::CustomScript> scripts_of(const std::vector<std::string>& hooks, const std::vector<std::string>& codes) {
   std::vector<yarf::CustomScript> scripts;
   for (std::size_t i = 0; i < hooks.size(); i++) {
@@ -44,6 +46,7 @@ yarf::Toolchain toolchain_of(const std::string& compiler, const std::vector<std:
 
 }  // namespace
 
+// the C++ source that is compiled for these scripts, and below its key; for the tests
 // [[Rcpp::export(rng = false)]]
 std::string cpp_custom_functions_source(std::vector<std::string> hooks, std::vector<std::string> codes, std::string shared_scripts,
                                         std::string header_hash) {
@@ -56,7 +59,8 @@ std::string cpp_custom_functions_key(std::vector<std::string> hooks, std::vector
   return yarf::custom_functions_key(scripts_of(hooks, codes), shared_scripts, toolchain_of("", depends), header_dir);
 }
 
-// A pointer to the Hooks with these custom functions. show: a function of a text
+// A pointer to the Hooks with these custom functions, which R owns; the functions themselves stay in memory. show: a function of a text. An interrupt of
+// the user ends the wait once the compiler is done.
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_compile_custom_functions(std::vector<std::string> hooks, std::vector<std::string> codes, std::string shared_scripts,
                                         std::string compiler, std::vector<std::string> depends, std::string header_dir,
@@ -77,5 +81,6 @@ SEXP cpp_compile_custom_functions(std::vector<std::string> hooks, std::vector<st
       yarf::compile_custom_functions(scripts_of(hooks, codes), shared_scripts, toolchain_of(compiler, depends), options)));
 }
 
+// for the tests: as in a new session
 // [[Rcpp::export(rng = false)]]
 void cpp_forget_custom_functions() { yarf::forget_custom_functions(); }

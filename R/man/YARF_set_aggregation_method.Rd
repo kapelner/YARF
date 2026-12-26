@@ -2,36 +2,61 @@
 % Please edit documentation in R/YARF_predicts.R
 \name{YARF_set_aggregation_method}
 \alias{YARF_set_aggregation_method}
-\title{Sets the Tree Aggregation Method}
+\title{Set how the predictions of the trees are aggregated}
 \usage{
 YARF_set_aggregation_method(yarf_mod, aggregation_script)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object. It is changed itself, and so are all copies of it, since they share their forest.}
 
-\item{aggregation_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
-                                    into one scalar prediction (see below), or several numbers. With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it
-                                    can also use the observation and its leaves: see \code{\link{YARF_custom_functions}}. 
+\item{aggregation_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that makes one prediction, or several numbers, from those of the trees for one observation.
+  \code{NULL} is for the default again.
 
-                                    double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
-                                        //and yarf provides access to the entire random forest if needed
+  \preformatted{
+  double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { // y_hats has the predictions of the trees
+    ...
+    return double; // the prediction of the forest
+  }
+  }
 
-                                        ...
-
-                                        return double //this is the final predicted value aggregated from all tree predictions
-
-                                    \}}
+  With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it can also use the observation, its leaves and the weights of the training
+  observations for it, as in quantile regression forests (Meinshausen, 2006) and generalized random forests (Athey et al., 2019): see \code{\link{YARF_custom_functions}}.}
 }
 \value{
-The yarf model object (invisibly)
+The model (invisibly)
 }
 \description{
-This function sets custom code to be run when the Forest is making a decision from its many trees. This function should be run
-before you run \code{predict} or \code{YARF_update_with_oob_results} so that your custom aggregation can be employed. This function 
-is optional as the default aggregation method corresponds to (a) the sample average for regression and (b) the modal category 
-for classification. One further note of warning: once this script has been set, it will be retained in the YARF model until 
-this function is run again for this YARF model object with a new aggregation script. Set \code{aggregation_script = NULL} if you
-wish to reset.
+Replaces the average (regression) or the modal class (classification) by a function of your own, for \code{predict()} and for the out-of-bag results. It stays with the model until you
+set another. Renew the out-of-bag results after it with \code{\link{YARF_update_with_oob_results}}.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+predict(fit, iris[1:3, 2:4])
+
+# the median of the trees. JavaScript needs no compiler
+YARF_set_aggregation_method(fit,
+  js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return median(y_hats); }"))
+predict(fit, iris[1:3, 2:4])
+
+# the average again
+YARF_set_aggregation_method(fit, NULL)
+
+\dontrun{
+# the same in C++, which needs a compiler
+YARF_set_aggregation_method(fit,
+  "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return median(y_hats); }")
+}
+
+}
+\references{
+Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. The Annals of Statistics 47(2), 1148-1178,
+  \doi{10.1214/18-AOS1709}.
+
+  Meinshausen, N. (2006). Quantile regression forests. Journal of Machine Learning Research 7(35), 983-999,
+  \url{https://www.jmlr.org/papers/v7/meinshausen06a.html}.
+}
+\seealso{
+\code{\link{predict.YARF}}, and the argument \code{aggregation_script} of \code{\link{YARF}}
 }
 \author{
 Adam Kapelner

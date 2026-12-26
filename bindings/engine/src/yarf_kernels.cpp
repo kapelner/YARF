@@ -1,3 +1,4 @@
+// The innermost loops: see yarf_kernels.h
 #include "yarf_forest.h"
 
 // AVX2 versions need a compiler that can compile single functions for other processors. Not on Windows, where GCC does not
@@ -20,12 +21,14 @@ typedef std::uint64_t Bits __attribute__((vector_size(32)));
 
 const double INF = std::numeric_limits<double>::infinity();
 
-// The bodies are macros of a kind: always inlined, so that each is compiled with the instructions of its caller
+// The bodies are macros of a kind: always inlined, so that each is compiled with the instructions of its caller. This one reads from
+// memory of any alignment.
 template <class Vector, class T>
 YARF_INLINE void load(Vector& to, const T* from) {
   std::memcpy(&to, from, sizeof(Vector));
 }
 
+// Four splits at a time and then the rest one by one; both compute the same
 YARF_INLINE double score_regression_body(const std::uint64_t* keys, const double* sum, int count,
                                          const RegressionSums& s, double* scores) {
   double lowest = INF;
@@ -104,6 +107,7 @@ double score_classification(const std::uint64_t* keys, const double* left_sq, co
   return score_classification_body(keys, left_sq, right_sq, count, first_n, n, scores);
 }
 
+// `at` itself for a leaf
 YARF_INLINE std::uint32_t next_node(const FlatNode* nodes, std::uint32_t at, const double* x) {
   const FlatNode& node = nodes[at];
   const double value = x[node.attribute_and_missing >> 1];

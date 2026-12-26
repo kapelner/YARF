@@ -1,3 +1,4 @@
+// Conversions that several of the files rcpp_*.cpp need. They run on R's main thread only.
 #ifndef YARF_RCPP_CONVERT_H
 #define YARF_RCPP_CONVERT_H
 
@@ -10,6 +11,7 @@
 // ordered (are the levels those of an ordered factor, which the trees take as numbers?).
 namespace yarf_r {
 
+// The forest behind a pointer of R, which R owns and deletes. An error of R if it is gone, as after loading a model from a file
 inline yarf::ForestModel& forest_of(SEXP forest) {
   if (TYPEOF(forest) != EXTPTRSXP || R_ExternalPtrAddr(forest) == nullptr) {
     Rcpp::stop("this forest is not in memory");
@@ -17,7 +19,7 @@ inline yarf::ForestModel& forest_of(SEXP forest) {
   return *static_cast<yarf::ForestModel*>(R_ExternalPtrAddr(forest));
 }
 
-// the engine works with bytes, and R sends UTF-8
+// The engine works with bytes, and R sends UTF-8: here the texts go back marked as such
 inline Rcpp::CharacterVector utf8(const std::vector<std::string>& texts) {
   Rcpp::CharacterVector result(texts.size());
   for (std::size_t i = 0; i < texts.size(); i++) {

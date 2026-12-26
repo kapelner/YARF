@@ -1,3 +1,4 @@
+// ForestModel: threads, rounds of trees, convergence, predictions, queries and saving. See yarf_forest.h.
 #include "yarf_forest.h"
 
 #include "yarf_bytes.h"
@@ -108,6 +109,7 @@ double ForestModel::null_model_cost(const Tree& tree) const {
   return tree.is_a_regression ? weighted_sum_sq_err(ys, *weights) : weighted_gini(ys, *weights);
 }
 
+// throws if a row does not exist or the tree has no sample
 void ForestModel::check_samples(Tree& tree) {
   const std::string name = "tree " + std::to_string(tree.tree_num + 1);
   tree.is_oob.assign(n(), 1);
@@ -129,6 +131,7 @@ ForestModel::~ForestModel() {
   join();
 }
 
+// A tree that prepareTree() has changed starts from the sample that was given, since the hook changes it again
 std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_threads, const Poll& poll) const {
   TrainingData data = forest_.data;
   if (!change.X.empty()) {
@@ -231,6 +234,7 @@ void ForestModel::build(int num_threads) {
   }
 }
 
+// Takes the next tree until there are none, so the threads need not wait for each other. The first error stops them all.
 void ForestModel::run_worker() {
   try {
     const Hooks hooks = this->hooks();
@@ -286,6 +290,7 @@ void ForestModel::stop_all() {
 // --- Rounds: one thread prepares all trees of a round, in order, once all trees before them are done. So what the hook sees does not
 // depend on the number of threads. ---
 
+// Returns true once tree t is prepared. The first thread that sees that the round may begin prepares it, without the lock, while the others wait.
 bool ForestModel::wait_for_round(int t, const Hooks& hooks) {
   const int size = std::max(1, settings_.trees_per_round), round = t / size, first = round * size;
   std::unique_lock<std::mutex> lock(round_mutex_);
@@ -361,6 +366,7 @@ void ForestModel::compute_fitted(int t, const Hooks& hooks) {
   forest_.trees[t]->fitted_values = std::move(fitted);
 }
 
+// If poll() throws, the threads are stopped first
 void ForestModel::wait(const Poll& poll) {
   for (;;) {
     {
@@ -397,7 +403,7 @@ void ForestModel::join() {
   }
 }
 
-// after every change of a tree
+// Makes flat_[t] and counts the leaves; needed after every change of a tree
 void ForestModel::flatten(int t) {
   const double INF = std::numeric_limits<double>::infinity();
   forest_.trees[t]->num_leaves = 0;
@@ -486,6 +492,7 @@ int ForestModel::num_outputs() {
   return num_outputs_of(t, hooks());
 }
 
+// Of tree t. A custom prediction in the leaf is asked for the first row of the training data.
 int ForestModel::num_outputs_of(int t, const Hooks& hooks) const {
   if (hooks.leaf_predict == nullptr) {
     return num_leaf_values_;
@@ -508,6 +515,8 @@ std::vector<double> ForestModel::oob_costs_by_iteration() const {
   return oob_costs_by_iteration_;
 }
 
+// Called by the worker that has completed a tree. The one that gets the lock counts all trees that are completed by then, so the costs have one number for
+// each time, not always for each tree, and with several threads the trees come in any order.
 void ForestModel::tree_completed() {
   if (!settings_.stop_at_convergence && !track_oob_costs_) {
     return;
@@ -586,6 +595,8 @@ void ForestModel::tree_completed() {
     for (std::size_t k = 0; k < oob_rows.size(); k++) {
       const int i = oob_rows[k];
       outputs_of(*leaves[k], rows.data() + k * static_cast<std::size_t>(p()), hooks, oob_num_outputs_, y_hats.data());
+      // the sum of squared deviations from the running mean (Welford 1962, Note on a method for calculating corrected sums of squares and products,
+      // https://doi.org/10.1080/00401706.1962.10490022)
       if (oob_counts_[i] > 0) {
         const double deviation = y_hats[0] - oob_sums_[static_cast<std::size_t>(i) * oob_num_outputs_] / oob_counts_[i];
         oob_sum_sq_[i] += deviation * deviation * oob_counts_[i] / (oob_counts_[i] + 1);
@@ -661,6 +672,7 @@ void ForestModel::oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vec
   }
 }
 
+// Of all trees so far; the rows without an out-of-bag prediction add nothing. MISSING if predictions have several numbers and there is no custom cost.
 double ForestModel::current_oob_cost(const Hooks& hooks) {
   Random rng(static_cast<std::int64_t>(oob_costs_by_iteration_.size()));  // for ties between classes
   const std::vector<double>& weights = forest_.data.weights;
@@ -705,8 +717,8 @@ Convergence ForestModel::convergence() const {
 
 // The trees are independent draws given the data. So the expected squared error of an average of B trees is that of infinitely many
 // plus V / B, where V is the variance between the trees at a row, averaged over the rows. For other forests there is no such formula: how
-// much the error changes if the trees are drawn again from those there are (a bootstrap of trees, Lopes 2019) tells how far it is
-// from its limit.
+// much the error changes if the trees are drawn again from those there are tells how far it is from its limit: a bootstrap of trees (Lopes 2019,
+// Estimating the algorithmic variance of randomized ensembles via the bootstrap, https://doi.org/10.1214/18-AOS1707), here with the out-of-bag error.
 bool ForestModel::needs_resamples(const Hooks& hooks) const {
   return !forest_.data.is_a_regression || hooks.aggregation != nullptr || hooks.oob_cost != nullptr;
 }
@@ -728,7 +740,7 @@ void ForestModel::update_convergence(const Hooks& hooks, int num_seen) {
   convergence_.num_trees_needed = is_missing(needed) ? 0 : static_cast<int>(std::min(needed, 2e9));
 }
 
-// in units of R^2
+// V / B in units of R^2: divided by the variance of the responses. Only rows with two predictions or more have a variance.
 double ForestModel::gap_of_average(int num_seen) const {
   double sum = 0, sum_weights = 0;
   for (int i = 0; i < n(); i++) {
@@ -743,8 +755,9 @@ double ForestModel::gap_of_average(int num_seen) const {
   return sum == 0 ? 0 : sum / sum_weights / num_seen / y_variance_;
 }
 
-// The numbers of times that a tree is in a bootstrap sample of the trees are nearly independent Poisson(1) numbers. So no sample
-// needs to be drawn again when a tree is added.
+// The numbers of times that a tree is in a bootstrap sample of the trees are nearly independent Poisson(1) numbers (Hanley and MacGibbon 2006, Creating
+// non-parametric bootstrap samples using Poisson frequencies, https://doi.org/10.1016/j.cmpb.2006.04.006). So no sample needs to be drawn again when a tree is
+// added. Such a number is how many uniform numbers can be multiplied before the product is at most exp(-1).
 std::vector<int> ForestModel::replicate_weights(int t) const {
   const double exp_minus_1 = 0.36787944117144233;
   Random rng(tree_seeds_[t] ^ 0x5DEECE66DLL);  // not the numbers that made the tree
@@ -759,6 +772,7 @@ std::vector<int> ForestModel::replicate_weights(int t) const {
   return weights;
 }
 
+// adds what a tree predicts for row i to every replicate, as often as the tree is in it
 void ForestModel::add_to_replicates(int i, const std::vector<double>& y_hat, const std::vector<int>& weights) {
   if (std::any_of(y_hat.begin(), y_hat.end(), is_missing)) {
     return;
@@ -955,6 +969,7 @@ void ForestModel::parallel_for(int n, int num_threads, const Poll& poll, const s
   }
 }
 
+// of_row must have at least one tree
 void ForestModel::aggregate(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& result) {
   const int num = static_cast<int>(of_row.trees.size());
   // a column for each number
@@ -1142,6 +1157,7 @@ std::vector<double> ForestModel::predict_out_of_bag(int num_threads, const Poll&
   return predict_rows(forest_.data.X.data(), n(), true, num_threads, poll, num_outputs);
 }
 
+// `out` belongs to the caller
 void ForestModel::predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll,
                                     int num_outputs) {
   const Hooks hooks = this->hooks();
@@ -1269,6 +1285,7 @@ void ForestModel::proximity(const double* X, int n_star, std::vector<std::string
 
 // --- Queries and changes ---
 
+// The nodes below a pruned one stay in Tree::nodes, so that the ids of the others and pointers to them stay as they are
 void ForestModel::prune(int t) {
   const Hooks hooks = this->hooks();
   if (hooks.prune_if == nullptr) {
@@ -1342,7 +1359,7 @@ std::vector<int> ForestModel::attribute_counts(bool by_tree) const {
   return counts;
 }
 
-// the number of trees in which one feature of the pair is split on somewhere below the other
+// The number of trees in which one feature of the pair is split on somewhere below the other. The pair may be the same feature twice.
 std::vector<int> ForestModel::interaction_counts() const {
   std::vector<int> counts(static_cast<std::size_t>(p()) * p(), 0);
   for (int t = 0; t < forest_.num_trees; t++) {
@@ -1386,6 +1403,7 @@ std::string ForestModel::print_at(const Node& node) {
 
 namespace {
 
+// the last four are the version of the format
 const char MAGIC[8] = {'Y', 'A', 'R', 'F', '0', '0', '0', '2'};
 
 }  // namespace
@@ -1454,6 +1472,7 @@ std::vector<unsigned char> ForestModel::serialize() const {
   return std::move(out.bytes);
 }
 
+// Checks whatever is used as an index or as a pointer. The sizes of nodes and the costs are taken as they are.
 void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
   Reader in(bytes, size, "saved forest");
   const Hooks hooks = this->hooks();

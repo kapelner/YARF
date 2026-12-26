@@ -2,17 +2,28 @@
 % Please edit documentation in R/YARF_prints.R
 \name{summary.YARF}
 \alias{summary.YARF}
-\title{Prints a summary of the model to the console}
+\title{Summary of a model}
 \usage{
 \method{summary}{YARF}(object, ...)
 }
 \arguments{
-\item{object}{A YARF model object.}
+\item{object}{The YARF model object}
 
-\item{...}{Other methods passed to summary}
+\item{...}{Not used}
+}
+\value{
+\code{NULL}, invisibly. The function is called for what it prints.
 }
 \description{
-Prints a summary of the model to the console
+Prints the kind of model, the size of its training data, how far its construction is, and its out-of-bag results if they were calculated.
+}
+\examples{
+fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+summary(fit)
+
+}
+\seealso{
+\code{\link{print.YARF}}, \code{\link{YARF_update_with_oob_results}} for the out-of-bag results
 }
 \author{
 Adam Kapelner

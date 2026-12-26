@@ -37,6 +37,7 @@ class PairInfo {
   std::vector<std::unordered_map<int, SEXP>> nodes_;
   std::vector<std::unordered_map<std::uint64_t, SEXP>> pairs_;
 
+  // an object of the class YARFNode, as YARF_node_info.R makes them
   Rcpp::List node_object(int t, const Node& node) {
     SEXP& known = nodes_[t][node.id];
     if (known == nullptr) {
@@ -63,10 +64,12 @@ class PairInfo {
     return known;
   }
 
+  // all that is known about two leaves of tree t, and the last node that the ways to both have in common ("shared")
   SEXP make_pair(int t, int id1, int id2) {
     yarf::Tree& tree = model_.tree(t);
     const Node &a = *tree.nodes.at(id1), &b = *tree.nodes.at(id2);
     const Node *up = &a, *other = &b;
+    // the deeper one goes up until they meet, at the root at the latest
     while (up != other) {
       (up->depth >= other->depth ? up : other) = up->depth >= other->depth ? up->parent : other->parent;
     }
@@ -109,6 +112,7 @@ class PairInfo {
 
 }  // namespace
 
+// For each i a list over j of lists over the trees with the pairs of leaves (see make_pair()).
 // ids1 and ids2: the leaf of each observation (rows) in each tree (columns), NA to leave a tree out. below_diagonal: only the
 // pairs (i, j) with j < i. The lists over the trees end with the last tree that has both observations.
 // [[Rcpp::export(rng = false)]]
@@ -153,7 +157,7 @@ Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatri
   return result;
 }
 
-// the means over the trees of the numbers called `keys`
+// The means over the trees of the numbers called `keys`, for each pair of observations; NaN if no tree has both. raw: of cpp_forest_pairs()
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_average_pairs(Rcpp::List raw, Rcpp::CharacterVector keys) {
   const int num_keys = keys.size();

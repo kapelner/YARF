@@ -2,17 +2,32 @@
 % Please edit documentation in R/YARF_builders.R
 \name{YARF_serialize}
 \alias{YARF_serialize}
-\title{Serializes the model so the user can use \code{save} and \code{save.image}
-to write it to a file that can be then loaded into another and/or future R session.}
+\title{Make a model ready for save() and saveRDS()}
 \usage{
 YARF_serialize(yarf_mod)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object. It is changed itself, so there is nothing to assign.}
+}
+\value{
+\code{NULL}, invisibly
 }
 \description{
-Serializes the model so the user can use \code{save} and \code{save.image}
-to write it to a file that can be then loaded into another and/or future R session.
+The trees are kept in C++, where R cannot save them. This function puts a copy of them into the model, so that \code{save()}, \code{saveRDS()} and \code{save.image()} write them too. With
+\code{serialize = TRUE}, \code{\link{YARF}} does it itself. Without either, a model that is loaded in another session has no trees.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+YARF_serialize(fit)
+file = tempfile(fileext = ".rds")
+saveRDS(fit, file)
+again = readRDS(file)
+identical(predict(again, iris[1:5, 2:4]), predict(fit, iris[1:5, 2:4]))
+unlink(file)
+
+}
+\seealso{
+\code{\link{YARF_export}} writes a file that depends neither on R nor on this function.
 }
 \author{
 Adam Kapelner

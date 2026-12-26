@@ -1,0 +1,111 @@
+# References
+
+The literature, data and software behind YARF, and where each is used. The help pages cite the same works under "References". The literature on methods that YARF does *not* have
+yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citation("YARF")` in R or [CITATION.cff](CITATION.cff).
+
+## Random forests, bagging and trees
+
+- Breiman, L. (1996). Bagging predictors. *Machine Learning* 24(2), 123-140. [doi:10.1007/BF00058655](https://doi.org/10.1007/BF00058655)
+  — `YARFBAG()`
+- Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+  — `YARF()`, `predict()`, out-of-bag results
+- Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). *Classification and Regression Trees*. Wadsworth.
+  [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
+  — the split criteria, `YARFCART()`, `prune_YARF_model()`
+
+## Missing values
+
+- Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.
+  [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
+  — missingness incorporated in attributes: `use_missing_data`
+- Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956.
+  [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
+  — the same
+
+## The number of trees
+
+- Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112.
+  [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
+  — `fit_until_convergence`, `YARF_progress()`, `YARF_convergence()`
+
+## Custom functions
+
+- Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. *The Annals of Statistics* 47(2), 1148-1178.
+  [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
+  — forest weights: `query.weights()` in an `aggregation_script`
+- Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232.
+  [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
+  — the example of boosting with `prepare_tree_script`
+- Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999.
+  [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
+  — the example of quantiles with an `aggregation_script`
+- Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242.
+  [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
+  — honest trees, with `other_indices`
+
+## Importance, tests, proximity and ROC curves
+
+- Fawcett, T. (2006). An introduction to ROC analysis. *Pattern Recognition Letters* 27(8), 861-874.
+  [doi:10.1016/j.patrec.2005.10.010](https://doi.org/10.1016/j.patrec.2005.10.010)
+  — `YARFROC()`, `calcAUC()`
+- Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. *Journal of Statistical Software* 70(4), 1-40.
+  [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
+  — `cov_importance_test()`, `model_fit_test()`, `first_order_interaction_investigator()`
+- Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly drawn.
+  *Statistical Applications in Genetics and Molecular Biology* 9(1), Article 39. [doi:10.2202/1544-6115.1585](https://doi.org/10.2202/1544-6115.1585)
+  — the p-value of `cov_importance_test()`
+- Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138.
+  [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
+  — `compute_raw_proximity_info()`, `tree_average_proximity_info()`
+- Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution. *BMC Bioinformatics* 8, 25.
+  [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25)
+  — the limits of `query_variable_counts()`
+
+## Data in the package
+
+- Cortez, P., Cerdeira, A., Almeida, F., Matos, T. and Reis, J. (2009). Wine Quality. UCI Machine Learning Repository.
+  [doi:10.24432/C56S3T](https://doi.org/10.24432/C56S3T) — `wine.red`, `wine.white`
+- King, R. Qualitative Structure Activity Relationships. UCI Machine Learning Repository. [doi:10.24432/C5TP54](https://doi.org/10.24432/C5TP54) — `triazine`, whose authors ask for references to:
+  - Hirst, J. D., King, R. D. and Sternberg, M. J. E. (1994). Quantitative structure-activity relationships by neural networks and inductive logic programming. II. The inhibition of dihydrofolate
+    reductase by triazines. *Journal of Computer-Aided Molecular Design* 8(4), 421-432. [doi:10.1007/BF00125376](https://doi.org/10.1007/BF00125376)
+  - King, R. D., Hirst, J. D. and Sternberg, M. J. E. (1995). Comparison of artificial intelligence methods for modeling pharmaceutical QSARs. *Applied Artificial Intelligence* 9(2), 213-233.
+    [doi:10.1080/08839519508945474](https://doi.org/10.1080/08839519508945474)
+- Schlimmer, J. (1985). Automobile. UCI Machine Learning Repository. [doi:10.24432/C5B01C](https://doi.org/10.24432/C5B01C) — `automobile`
+
+The data sets that are only used for benchmarks have their sources and terms in [benchmarking/Data/README.md](benchmarking/Data/README.md).
+
+## The engine
+
+The comments of the C++ code also cite Breiman (2001), Breiman et al. (1984), Lopes (2019), Phipson and Smyth (2010) and Twala et al. (2008) from above.
+
+- Blackman, D. and Vigna, S. (2021). Scrambled linear pseudorandom number generators. *ACM Transactions on Mathematical Software* 47(4), 1-32.
+  [doi:10.1145/3460772](https://doi.org/10.1145/3460772)
+  — the random numbers (xoshiro256++), in `YARF.h`
+- Durstenfeld, R. (1964). Algorithm 235: Random permutation. *Communications of the ACM* 7(7), 420.
+  [doi:10.1145/364520.364540](https://doi.org/10.1145/364520.364540)
+  — shuffling, for example to draw the `mtry` features, in `YARF.h`
+- Hanley, J. A. and MacGibbon, B. (2006). Creating non-parametric bootstrap samples using Poisson frequencies. *Computer Methods and Programs in Biomedicine* 83(1), 57-62.
+  [doi:10.1016/j.cmpb.2006.04.006](https://doi.org/10.1016/j.cmpb.2006.04.006)
+  — resampling the trees for `fit_until_convergence`, in `yarf_forest.cpp`
+- Lemire, D. (2019). Fast random integer generation in an interval. *ACM Transactions on Modeling and Computer Simulation* 29(1), 1-12.
+  [doi:10.1145/3230636](https://doi.org/10.1145/3230636)
+  — random integers, in `YARF.h`
+- Liaw, A. and Wiener, M. (2002). Classification and regression by randomForest. *R News* 2(3), 18-22.
+  — the default settings, in `yarf_options.h`
+- NIST (2015). Secure hash standard. FIPS 180-4.
+  [doi:10.6028/NIST.FIPS.180-4](https://doi.org/10.6028/NIST.FIPS.180-4)
+  — the hash under which compiled custom functions are kept, in `yarf_toolchain.h`
+- Steele, G. L., Lea, D. and Flood, C. H. (2014). Fast splittable pseudorandom number generators. *ACM SIGPLAN Notices* 49(10), 453-472.
+  [doi:10.1145/2714064.2660195](https://doi.org/10.1145/2714064.2660195)
+  — seeding (SplitMix64), in `YARF.h`
+- Welford, B. P. (1962). Note on a method for calculating corrected sums of squares and products. *Technometrics* 4(3), 419-420.
+  [doi:10.1080/00401706.1962.10490022](https://doi.org/10.1080/00401706.1962.10490022)
+  — running variances, in `yarf_forest.cpp`
+
+## Software
+
+- QuickJS-ng, <https://github.com/quickjs-ng/quickjs> — the JavaScript engine for `js()`; its licenses are in [R/inst/COPYRIGHTS](R/inst/COPYRIGHTS)
+- Eigen, Rcpp and RcppEigen — linear algebra and the connection of R with C++; ggplot2 — plots. `citation("RcppEigen")` etc. in R give their references
+- Catch2, <https://github.com/catchorg/Catch2> — the tests of the engine
+
+The sources for the choice of algorithms in the engine are in [metadata/audits/engine_audit.md](metadata/audits/engine_audit.md#sources).

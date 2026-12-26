@@ -2,21 +2,30 @@
 % Please edit documentation in R/YARF_oob_and_validation.R
 \name{YARF_update_with_oob_test_results}
 \alias{YARF_update_with_oob_test_results}
-\title{Computes the out-of-bag (OOB) predictions for the test subset of the training data. 
-This function should only be run once. If it run again you risk adapting your model to the 
-test data which will lead to overfitting and hence a biased out-of-sample performance estimate.}
+\title{Out-of-bag results for the test part of the data}
 \usage{
 YARF_update_with_oob_test_results(yarf_mod)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object such that \code{YARF_update_with_oob_validation_results}
-has been run before on a user-determined proportion of OOB samples 
-as data validation.}
+\item{yarf_mod}{The YARF model object, as \code{\link{YARF_update_with_oob_validation_results}} returned it}
+}
+\value{
+The model with the out-of-bag results of the test part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{test_data_revealed = TRUE}
 }
 \description{
-Computes the out-of-bag (OOB) predictions for the test subset of the training data. 
-This function should only be run once. If it run again you risk adapting your model to the 
-test data which will lead to overfitting and hence a biased out-of-sample performance estimate.
+Calculates and prints the out-of-bag results of the observations that were not in the validation part. Run it only once, for the final model. If you
+change the model after it, you adapt it to the test data, and the results are too optimistic. A second time gives a warning.
+}
+\examples{
+set.seed(1)
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+fit = YARF_update_with_oob_validation_results(fit)
+# ... change the model here until its validation results are good, and then once:
+fit = YARF_update_with_oob_test_results(fit)
+
+}
+\seealso{
+\code{\link{YARF_update_with_oob_validation_results}}
 }
 \author{
 Adam Kapelner

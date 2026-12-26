@@ -1,3 +1,4 @@
+// Small data sets and forests for the tests
 #ifndef YARF_TESTS_EXAMPLE_H
 #define YARF_TESTS_EXAMPLE_H
 
@@ -30,7 +31,7 @@ inline yarf::TrainingData example_data(int n, int p, int num_classes = 0, int se
   return data;
 }
 
-// tolerance > 0: stops at convergence
+// Bootstrap samples, mtry = 1 and all else as by default. build: false: only prepared, so that hooks can be set. tolerance > 0: stops at convergence
 inline std::unique_ptr<yarf::ForestModel> example_forest(const yarf::TrainingData& data, int num_trees, int num_threads,
                                                          bool build = true, double tolerance = 0, int seed = 100) {
   yarf::Settings settings;

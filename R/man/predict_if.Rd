@@ -7,7 +7,7 @@
 predict_if(yarf_mod, new_data, predict_if_script)
 }
 \arguments{
-\item{yarf_mod}{A YARF model object.}
+\item{yarf_mod}{The YARF model object}
 
 \item{new_data}{A data frame where each row is an observation you wish to predict for, as in \code{\link{predict.YARF}}.}
 
@@ -41,12 +41,23 @@ The trees that pass are aggregated as in \code{predict}: by the average, the mod
 \code{\link{YARF_set_aggregation_method}}. The model itself does not change.
 }
 \examples{
-\dontrun{
-# only trees where the row lands in a leaf with at least 10 observations
-predict_if(yarf_mod, X_new, "bool predictIf(Node& leaf) { return leaf.nodeSize() >= 10; }")
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 
-# only trees that never split on the first feature
-predict_if(yarf_mod, X_new, "bool predictIf(Node& leaf) { return !leaf.tree->splits_on(0); }")
+# only trees where the row lands in a leaf with at least 10 observations. JavaScript needs no
+# compiler
+predict_if(fit, iris[1:5, 2:4],
+  js("function predictIf(leaf) { return leaf.nodeSize() >= 10; }"))
+
+# only trees that never split on the first feature. There may be none
+small = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, max_leaves = 4, seed = 1,
+  verbose = FALSE)
+predict_if(small, iris[1:5, 2:4],
+  js("function predictIf(leaf) { return !leaf.tree.splits_on(0); }"))
+
+\dontrun{
+# the same in C++, which needs a compiler
+predict_if(fit, iris[1:5, 2:4], "bool predictIf(Node& leaf) { return leaf.nodeSize() >= 10; }")
+predict_if(small, iris[1:5, 2:4], "bool predictIf(Node& leaf) { return !leaf.tree->splits_on(0); }")
 }
 
 }

@@ -1,3 +1,4 @@
+// The source that is made of custom functions, and the checks before it is compiled
 #include "yarf_custom_functions.h"
 
 #include "catch_amalgamated.hpp"

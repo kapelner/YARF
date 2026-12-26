@@ -2,7 +2,7 @@
 % Please edit documentation in R/YARFCART.R
 \name{YARFCART}
 \alias{YARFCART}
-\title{A convenience method to build a CART model via YARF. There are many customizations available.}
+\title{Build one CART tree}
 \usage{
 YARFCART(
   X = NULL,
@@ -46,34 +46,23 @@ YARFCART(
 \arguments{
 \item{X}{The data frame of training data}
 
-\item{y}{The vector of training responses}
+\item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
+are not accepted: turn them into numbers, or into a factor without an order.}
 
-\item{Xy}{The data frame of training data where the last column is responses}
+\item{Xy}{Not supported here, although it is an argument: use \code{X} and \code{y}.}
 
-\item{Xother}{Other data that is used in the training but the RF doesn't split on it}
+\item{Xother}{A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.}
 
-\item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. If this is not
-handled in the custom functions, YARF will crash. Default is \code{FALSE}.}
+\item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. Your custom functions must
+handle it then: the built-in costs and predictions do not, and YARF may crash. Default is \code{FALSE}.}
 
-\item{bootstrap_indices}{A list with keys 1, 2, ..., num_trees where each value is the indices of the training data
-you wish to use for each tree. The default is \code{NULL} indicating the default algorithm 
-of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap default). Needless
-to say indices specified here will not be part of the out-of-bag collection of indices.    You may
-specify more than enough (i.e. more than \code{num_trees}) elements in this list. Only the first
-\code{num_trees} will be used. No warning message will be displayed if you include too many.}
+\item{bootstrap_indices}{A list with one element: the indices of the observations to build the tree from. The default, \code{NULL}, is for each observation once.}
 
-\item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
-you wish to use in some custom way for each tree using a custom function. If not custom function
-is specified which makes use of this, it will be ignored. However, indices specified here will not be part of 
-the out-of-bag collection of indices. If this is not your wish, the elements in the vectors
-specified in this list's values should be a subset of those in the values of \code{bootstrap_indices}.
-The default is \code{NULL} indicating you do not wish to specify any "other" data records.}
+\item{other_indices}{A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. The default is \code{NULL} for none.}
 
-\item{mtry}{The number of variables tried at every split. The default is \code{NULL} which indicates
-the out-of-box RF default which is floor(p / 3) for regression and floor(sqrt(p)) for
-classification. If you want a custom function, leave this NULL and see next parameter.}
+\item{mtry}{Ignored: all features are tried at each split. For fewer, use \code{mtry_script}, or \code{\link{YARF}} with \code{num_trees = 1}.}
 
-\item{nodesize}{The minimum number of observations in a node. YARF will stop splitting at this point.
+\item{nodesize}{The minimum number of observations that a node must have to be split. Its daughters may have fewer.
 If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification 
 will be used.}
 
@@ -148,7 +137,7 @@ will be used.}
 
                                                 ...
 
-                                                return double //assigned as this node's predicted value ("y_hat")
+                                                return double //assigned as this node's predicted value ("y_hat"); or several numbers: std::vector<double> or VectorXd
 
                                               \}}
 
@@ -230,7 +219,7 @@ total weight), and the default out-of-bag costs and errors are weighted. Trees c
 bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.}
 
 \item{missing_direction_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
-                                            (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node has missing values in the feature, and otherwise 
+                                            (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node, its \code{other_indices} included, has missing values in the feature, and otherwise 
                                             once, for the split that is made. Whether the value is missing is still tried as a split of its own.
 
                                               int missingDirection(Node& node, int j, double split_value)\{
@@ -258,10 +247,11 @@ bootstrap samples do not depend on the weights, and neither does the confusion m
 \item{shared_scripts}{C++ code, as a string or a file (see \code{\link{YARF_custom_functions}}), that all your custom functions can use, e.g. helper functions. 
 The default is \code{NULL} for no shared scripts.}
 
-\item{use_missing_data}{Use the "missing-incorporated-in-attributes" strategy to fit data with missingness. The 
-default is \code{TRUE}.}
+\item{use_missing_data}{Use the "missingness incorporated in attributes" strategy to fit data with missingness (see below). The 
+default is \code{TRUE}. With \code{FALSE}, missing values are an error, unless they are replaced.}
 
-\item{replace_missing_data_with_x_j_bar}{Replace missing predictor values with their training-column means before fitting.}
+\item{replace_missing_data_with_x_j_bar}{Replace missing values before fitting: numbers by the mean of their column in the training data, and factors
+by their most frequent level. Characters are left as they are. Default is \code{FALSE}.}
 
 \item{no_missing_data_split_rule}{What rule should be used for missing data seen in testing for nodes that did not 
 see missing data in training? Choices: \code{"RANDOM"} and \code{"CONDITIONAL_ON_QUANTILE"}.
@@ -274,22 +264,22 @@ probability .25 to go right. Note that for either of these options, the randomiz
 happens at training time and thus during prediction the rule will be deterministic. The
 default is \code{"RANDOM"}.}
 
-\item{serialize}{Should the YARF model be saved? The default is \code{FALSE} as this is costly in processing
+\item{serialize}{Should the model be made ready for \code{save()} and \code{saveRDS()} (see \code{\link{YARF_serialize}})? The default is \code{FALSE} as this is costly in processing
 time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \code{TRUE},
 we will automatically serialize after other operations that add data (such as the OOB evaluation).}
 
-\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it. By default, R's random numbers
-give the seed, so \code{set.seed()} works as well.}
+\item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it, for its
+bootstrap sample too. By default, R's random numbers give the seed, so \code{set.seed()} works as well.}
 
 \item{calculate_oob_error}{Should we also calculate the OOB error? Default is \code{TRUE}. Automatically is turned off if
-\code{wait} becomes \code{FALSE}.}
+\code{wait} is \code{FALSE}, also by \code{fit_until_convergence}.}
 
 \item{oob_cost_calculation_script}{This parameter will determine the out-of-bag cost of the RF forest model. Default is \code{NULL}. If
                                             it is \code{NULL}, then the cost will be 1-R^2 for regression models and misclassification error for classification 
                                             models.
 
                                             If non-null, an optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
-                                            value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
+                                            value of the prediction (see below; predictions with several numbers need another signature, see \code{\link{YARF_custom_functions}}). It is likely similar to \code{cost_single_node_calc_script}. It
                                             is recommended to share code between them by writing a function included in the \code{shared_scripts} argument  
                                             which can be referenced when calculating OOB results.
 
@@ -304,22 +294,57 @@ give the seed, so \code{set.seed()} works as well.}
                                             If this script is specified (i.e. the argument is non-\code{NULL}), this will also affect the output of the 
                                             \code{\link{YARF_update_with_oob_results}} function. This script can be reset after the model is built if necessary.}
 
-\item{verbose}{Should we print out messages verbosely during construction? Default is \code{FALSE}.}
+\item{verbose}{Should we print out messages verbosely during construction? Default is \code{TRUE}.}
 
 \item{debug_log}{Should we print out debug messages? Ignored since version 2.0: there is no log any more.}
 }
 \value{
-A list that (a) reiterates all ob the above arguments passed in and (b) \code{pred_type} is the 
-											guess as to modeling type: regression or classification (c) \code{forest} holds the C++ forest
-											(d) \code{y_levels} is the unique values of the response variable (e) \code{model_matrix_training_data}
-											is the data matrix with factor variables converted to dummies that is fed into YARF as the X variables
-											(f) \code{training_data_features} is the names of the features (g) \code{predictors_which_are_factors}
-											is a list of the variables that are factors and (h) \code{n} and \code{p} which are the dimensions of
-											the training data model matrix and (i) various other convenient data and internal data of use to 
-											other functions in this package.
+A list of class \code{YARF}. It has the arguments above under their names, and among others
+  \itemize{
+    \item \code{pred_type}: \code{"regression"} or \code{"classification"}, by the class of \code{y};
+    \item \code{y_levels}: the classes, \code{NULL} for a regression. \code{y} holds their numbers;
+    \item \code{model_matrix_training_data}: the matrix that the trees are built from, where a factor has a column of 0 and 1 for each level;
+    \item \code{training_data_features}: the names of its columns; \code{n} and \code{p}: its dimensions;
+    \item \code{predictors_which_are_factors}: the names of the columns of \code{X} that are factors;
+    \item \code{forest}: the trees, which are kept in C++ and shared by all copies of the model;
+    \item if they were calculated, the out-of-bag results: see \code{\link{YARF_update_with_oob_results}}.
+  }
 }
 \description{
-A convenience method to build a CART model via YARF. There are many customizations available.
+A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
+}
+\details{
+The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, a larger \code{nodesize} or
+\code{\link{prune_YARF_model}} make it smaller. As the tree uses all observations, none is out of bag, and there are no out-of-bag results unless you choose \code{bootstrap_indices}.
+}
+\section{Missing values}{
+
+Values of the features may be missing. With \code{use_missing_data = TRUE}, the default, missingness is incorporated in attributes (Twala et al., 2008; Kapelner and Bleich, 2015): for each split, missing values are tried on both
+sides, and whether the value is missing is tried as a split of its own. So nothing is imputed, and that a value is missing can itself help to predict.
+}
+
+\examples{
+train = seq(1, 150, by = 2)
+tree = YARFCART(iris[train, 1:4], iris$Species[train], max_leaves = 4, verbose = FALSE)
+get_tree_num_nodes_leaves_max_depths(tree)$num_leaves
+table(predicted = predict(tree, iris[-train, 1:4]), actual = iris$Species[-train])
+
+}
+\references{
+Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). Classification and Regression Trees. Wadsworth,
+  \doi{10.1201/9781315139470}.
+
+  Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. Pattern
+  Recognition Letters 29(7), 950-956, \doi{10.1016/j.patrec.2008.01.010}.
+
+  Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. Canadian Journal of
+  Statistics 43(2), 224-239, \doi{10.1002/cjs.11248}.
+
+  Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the
+  American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}.
+}
+\seealso{
+\code{\link{YARF}}, \code{\link{YARFBAG}}, \code{\link{illustrate_trees}}, \code{\link{YARF_custom_functions}}
 }
 \author{
 Adam Kapelner

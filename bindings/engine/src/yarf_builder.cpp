@@ -1,3 +1,14 @@
+// Grows a tree: build_tree(), and the default costs and predictions.
+//
+// Trees are grown as in CART (Breiman, Friedman, Olshen and Stone 1984, Classification and regression trees, https://doi.org/10.1201/9781315139470), with
+// random features tried in each node (Breiman 2001, Random forests, https://doi.org/10.1023/A:1010933404324). Missing values are "incorporated in
+// attributes" (MIA: Twala, Jones and Hand 2008, Good methods for coping with missing data in decision trees,
+// https://doi.org/10.1016/j.patrec.2008.01.010): each split is tried with them on the left and on the right, and so is the split on whether the value is missing.
+//
+// There are three ways to find the split of a node, all with the same result where they overlap:
+// - by scores, if costs, split values and the choice are the default: score() for each feature, then choose()
+// - with nodes, for custom costs or split values: try_with_nodes() makes both daughters for every split
+// - with candidates, if a custom function must see all splits, or with weights: find_candidate()
 #include "yarf_forest.h"
 
 namespace yarf {
@@ -32,6 +43,7 @@ double gini(const std::vector<double>& ys) {
   return sum / (n * n);
 }
 
+// none if there are no values
 std::vector<double> modes_of(const std::vector<double>& values) {
   // classes are small whole numbers: count them
   const int MAX_CLASS = 255;
@@ -195,7 +207,8 @@ struct SortedFeature {
   int position(int i) const { return static_cast<int>(present[i] & 0xFFFFFFFFu); }
 };
 
-// Sorts on the ranks (below num_ranks) in the upper halves of the keys. The lower halves must be ascending.
+// Sorts on the ranks (below num_ranks) in the upper halves of the keys, with a radix sort from the lowest byte of the ranks on. The lower halves must be
+// ascending: they stay so for equal ranks. What is in `buffer` does not matter.
 void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>& buffer, int num_ranks) {
   const std::size_t RADIX_MIN = 64;  // below, comparing is faster than counting
   if (keys.size() < RADIX_MIN) {
@@ -220,12 +233,13 @@ void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>&
   }
 }
 
+// The best split of a node so far
 struct Split {
   double cost = 0;  // to beat
   int attribute = -1;
   double value = MISSING;
-  bool on_missing = false;
-  bool missing_right = false;
+  bool on_missing = false;     // is the rule whether the value is missing?
+  bool missing_right = false;  // do missing values go right?
   int num_left = 0;  // how many of the sorted, present observations go left
   int num_missing = 0;
   double left_cost = 0;
@@ -239,6 +253,8 @@ struct FoundSplit {
   std::unique_ptr<Node> left, right;
 };
 
+// Grows one tree, on one thread. Positions are places in Node::own_indices of the node that is split, rows are those of the training data, and ranks are
+// those of FeatureRanks. The memory of the members is used again for every node.
 class TreeBuilder {
  public:
   TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
@@ -259,6 +275,7 @@ class TreeBuilder {
     }
   }
 
+  // false: stopped
   bool build() {
     tree_.root = adopt(std::unique_ptr<Node>(new Node()));
     tree_.root->tree = &tree_;
@@ -304,6 +321,7 @@ class TreeBuilder {
     }
   };
 
+  // Always carries out the open split with the highest priority, until max_leaves is reached
   bool build_best_first() {
     std::vector<OpenNode> heap;
     const auto may_grow = [this] { return settings_.max_leaves == 0 || tree_.num_leaves < settings_.max_leaves; };
@@ -368,8 +386,8 @@ class TreeBuilder {
   const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
 
-  std::vector<int> all_features_;
-  SortedFeature current_;
+  std::vector<int> all_features_;  // in the order that the last draw left
+  SortedFeature current_;  // the feature being tried
   std::vector<std::uint64_t> sort_buffer_;
   // of the node being split, in its order: the responses (centered, too) or the classes and how many there are of each
   std::vector<double> node_ys_, node_centered_ys_;
@@ -399,11 +417,11 @@ class TreeBuilder {
   };
   std::vector<Contender> contenders_;  // more than num_contenders_, to keep the memory
   int num_contenders_ = 0;
-  double part_sums_[4];
+  double part_sums_[4];  // the sums of the four parts of the sample, see score_regression()
   double lowest_ = 0;  // score in the node
-  double to_beat_ = 0;
+  double to_beat_ = 0;  // the score of the node itself
   double tolerance_ = 0;  // how far the scores can be off
-  int num_classes_ = 0;
+  int num_classes_ = 0;  // with 0 for a missing response
   std::vector<std::int64_t> left_counts_, right_counts_;
   // for custom costs: the daughters being tried, and the best ones so far
   std::unique_ptr<Node> try_left_, try_right_, best_left_, best_right_;
@@ -426,11 +444,12 @@ class TreeBuilder {
   std::vector<double> node_weights_;
   std::vector<int> num_weighted_;
   int num_weighted_missing_ = 0;
-  std::vector<double> class_weights_;
+  std::vector<double> class_weights_;  // the running sums of sum_classification()
   // the custom splits of the node, and for each of its observations, do they go right?
   std::vector<CustomSplit> custom_splits_;
   std::vector<std::vector<char>> custom_sides_;
 
+  // makes a node part of the tree, which owns it from now on
   Node* adopt(std::unique_ptr<Node> node) {
     node->id = static_cast<int>(tree_.nodes.size());
     tree_.nodes.push_back(std::move(node));
@@ -445,6 +464,7 @@ class TreeBuilder {
     return ys;
   }
 
+  // sets Node::node_cost; a custom function may set more
   void compute_cost(Node& node) {
     if (hooks_.cost_single_node != nullptr) {
       call_hook("cost_single_node_calc_script", hooks_.cost_single_node, node, node.node_cost);
@@ -479,12 +499,14 @@ class TreeBuilder {
     return std::any_of(rows.begin(), rows.end(), [this](int row) { return (*weights_)[row] > 0; });
   }
 
+  // the hook for a new node of the tree, which is not called for daughters on trial
   void after_birth(Node& node) {
     if (hooks_.after_node_birth != nullptr) {
       call_hook("after_node_birth_function_script", hooks_.after_node_birth, node);
     }
   }
 
+  // sets Node::y_pred, and Node::y_preds if there is a custom function
   void assign_prediction(Node& node) {
     if (hooks_.node_assign != nullptr) {
       assign_custom_prediction(hooks_, node);
@@ -519,7 +541,7 @@ class TreeBuilder {
     return node.nodeSize() < settings_.nodesize;
   }
 
-  // in random order, so that ties between features are broken at random
+  // From 0, in random order, so that ties between features are broken at random. By default mtry of them without replacement (Breiman 2001)
   std::vector<int> features_to_try(Node& node) {
     if (hooks_.mtry != nullptr) {
       std::vector<int> features;
@@ -561,6 +583,7 @@ class TreeBuilder {
   }
 
   // Looks for the best split and makes the daughters, which do not belong to the tree yet
+  // for all nodes: false if it must be a leaf, no split is better, or the tree is stopped
   bool find_split(Node& node, FoundSplit& found) {
     if (must_be_leaf(node)) {
       return false;
@@ -667,11 +690,13 @@ class TreeBuilder {
     return xs;
   }
 
+  // not for custom splits
   bool goes_right(const Candidate& rule, int row) const {
     const double x = data_.X(row, rule.feature);
     return is_missing(x) ? rule.missing_right : !(rule.on_missing || x <= rule.value);
   }
 
+  // Splits the node for good
   void carry_out(Node& node, FoundSplit& found) {
     node.split_attribute = found.rule.feature;
     node.custom_split = std::move(found.custom);
@@ -796,6 +821,7 @@ class TreeBuilder {
     std::swap(sorted_[num_sorted_++], current_);
   }
 
+  // for current_: fills num_weighted_ and num_weighted_missing_
   void count_weighted(const Node& node) {
     const std::vector<int>& rows = node.own_indices;
     const auto has_weight = [&](int position) { return (*weights_)[rows[position]] > 0 ? 1 : 0; };
@@ -831,6 +857,7 @@ class TreeBuilder {
     return settings_.missing_by_quantile ? tree_.rng.rand() * num >= num_left : drawn;
   }
 
+  // adds the splits of split_candidates_script that have observations on both sides to the candidates
   void list_custom_splits(Node& node) {
     custom_splits_.clear();
     call_hook("split_candidates_script", hooks_.split_candidates, node, custom_splits_);
@@ -882,7 +909,7 @@ class TreeBuilder {
     }
   }
 
-  // unless a daughter would be empty
+  // Lists a split of current_ with its costs, unless a daughter would be empty
   void add_candidate(Node& node, Candidate c, int num_left, bool side_is_settled) {
     const int num_missing = static_cast<int>(current_.missing.size());
     c.num_left = num_left + (c.missing_right ? 0 : num_missing);
@@ -916,7 +943,7 @@ class TreeBuilder {
     sources_.push_back(Source{num_sorted_, num_left, side_is_settled});
   }
 
-  // -1: none
+  // the position in candidates_, -1: none
   int choose_candidate(Node& node) {
     const int num = static_cast<int>(candidates_.size());
     if (hooks_.choose_split != nullptr) {
@@ -959,7 +986,7 @@ class TreeBuilder {
 
   const Node* splitting_ = nullptr;  // whose splits are in candidates_
 
-  // for Candidates, which are used in the library of the custom function
+  // For Candidates, which are used in the library of the custom function: throws nothing. `engine` is the TreeBuilder.
   static bool list_rows_of(const void* engine, int k, bool right, bool other, std::vector<int>& rows) {
     try {
       const TreeBuilder& builder = *static_cast<const TreeBuilder*>(engine);
@@ -1108,7 +1135,7 @@ class TreeBuilder {
     return values;
   }
 
-  // how many of the sorted, present observations go left
+  // how many of the sorted, present observations go left; none if the value is NaN
   int num_at_or_below(int j, double value) const {
     if (is_missing(value)) {
       return 0;
@@ -1120,6 +1147,7 @@ class TreeBuilder {
     return static_cast<int>(above - present.begin());
   }
 
+  // Makes try_left_ and try_right_ daughters of this node, or clears what a cost function has written to them. Their observations are set by the caller.
   void make_trial_daughters(Node& node) {
     if (!try_left_ || try_left_->parent != &node) {
       try_left_ = make_daughter(node);
@@ -1143,6 +1171,7 @@ class TreeBuilder {
     return combine(left.node_cost, right.node_cost, weight_of(left.own_indices), weight_of(right.own_indices));
   }
 
+  // are the responses with a positive weight the same?
   bool all_equal(const Node& node) const {
     const std::vector<int>& rows = node.own_indices;
     if (weights_ != nullptr) {
@@ -1159,6 +1188,7 @@ class TreeBuilder {
     return true;
   }
 
+  // fills current_
   void sort_on(const Node& node, int j) {
     const std::uint32_t* ranks = ranks_.ranks(j);
     const std::vector<int>& rows = node.own_indices;
@@ -1239,6 +1269,7 @@ class TreeBuilder {
     return daughter;
   }
 
+  // Gives the observations to the daughters: the present ones in the order of the feature, then the missing ones
   static void distribute(const Node& node, const SortedFeature& sorted, const Split& split, Node& left, Node& right) {
     const std::vector<int>& rows = node.own_indices;
     left.own_indices.clear();
@@ -1255,7 +1286,7 @@ class TreeBuilder {
     }
   }
 
-  // The split value between two neighbors in the sorted sample
+  // The split value between two neighbors in the sorted sample. It can be rounded to the larger one, and it is NaN between -Inf and Inf.
   double midpoint(const SortedFeature& sorted, int j, int i) const {
     return (ranks_.value(j, sorted.rank(i)) + ranks_.value(j, sorted.rank(i + 1))) / 2;
   }
@@ -1343,6 +1374,8 @@ class TreeBuilder {
     std::swap(contender.sorted, current_);
   }
 
+  // The lowest score of the first `count` splits of current_, which are written to scores_[direction]. direction 0 must come first: it also makes
+  // the running sums. m: the present observations
   double score_regression(int direction, bool missing_right, int m, int num_missing, int count) {
     // Four sums at a time over four parts of the sample. Later the sums of the parts before come on top.
     const int PARTS = 4;
@@ -1391,6 +1424,7 @@ class TreeBuilder {
     return lowest;
   }
 
+  // The same for classes. The squared counts are kept up to date: (c + 1)^2 = c^2 + 2 c + 1
   double score_classification(int direction, bool missing_right, int m, int num_missing, int count) {
     std::int64_t *left = left_counts_.data(), *right = right_counts_.data();
     std::fill(left_counts_.begin(), left_counts_.end(), 0);
@@ -1443,7 +1477,7 @@ class TreeBuilder {
   }
 
   // Computes the splits within rounding of the lowest score from scratch and takes the first with the lowest cost. So the
-  // choice between (nearly) equal splits does not depend on how the scores are rounded.
+  // choice between (nearly) equal splits does not depend on how the scores are rounded. best.cost must be that of the node; nullptr if no split is better.
   const Contender* choose(const Node& node, Split& best) {
     const double n = static_cast<double>(node.own_indices.size());
     const double limit = lowest_ + 2 * tolerance_;
@@ -1525,7 +1559,7 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
            true, left_cost, right_cost);
   }
 
-  // With custom costs or split values: makes both daughters for every split
+  // With custom costs or split values: makes both daughters for every split of current_ and keeps the best ones in best_left_ and best_right_
   void try_with_nodes(Node& node, int j, bool first_direction, Split& best) {
     const int m = current_.size();
     const int num_missing = static_cast<int>(current_.missing.size());

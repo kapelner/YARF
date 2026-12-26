@@ -2,24 +2,34 @@
 % Please edit documentation in R/YARF_queries.R
 \name{query_variable_proportions_across_trees}
 \alias{query_variable_proportions_across_trees}
-\title{Function which queries the YARF model about the proportion of times the variables are used when splitting.
-This is a convenience method which merely normalizes the result of \code{query_variable_counts}.}
+\title{Proportions of the variables in the splits}
 \usage{
 query_variable_proportions_across_trees(yarf_mod, type = "splits")
 }
 \arguments{
-\item{yarf_mod}{The model in which to query}
+\item{yarf_mod}{The YARF model object}
 
-\item{type}{Either "\code{trees}" which computes the proportion of trees where each variable was used one (or more) times
-or "\code{splits}" which computes the proportion of times each variable was used across the whole model.}
+\item{type}{Either \code{"splits"}, the default, which counts the splits on each variable in the whole forest,
+or \code{"trees"}, which counts the trees that split on it at least once.}
 }
 \value{
-A vector with length \code{p}, the number of variables considered in this YARF model, with values between
-					0 and 1.
+A named vector with length \code{p}, the number of features of the model matrix, with values between
+  0 and 1 that add up to 1. For \code{type = "trees"} too, so these are not the proportions of the trees that use a variable.
 }
 \description{
-Function which queries the YARF model about the proportion of times the variables are used when splitting.
-This is a convenience method which merely normalizes the result of \code{query_variable_counts}.
+The result of \code{\link{query_variable_counts}}, divided by its sum.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+sort(query_variable_proportions_across_trees(fit), decreasing = TRUE)
+
+}
+\references{
+Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures:
+  illustrations, sources and a solution. BMC Bioinformatics 8, 25, \doi{10.1186/1471-2105-8-25}.
+}
+\seealso{
+\code{\link{query_variable_counts}}, also for the limits of such counts
 }
 \author{
 Adam Kapelner

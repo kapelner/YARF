@@ -2,19 +2,37 @@
 % Please edit documentation in R/YARF_ROC.R
 \name{calcAUC}
 \alias{calcAUC}
-\title{Calculates the area under the curve}
+\title{Area under a ROC-like curve}
 \usage{
 calcAUC(roc_results, plot = TRUE)
 }
 \arguments{
-\item{roc_results}{The results from the function \code{YARFROC}: the first column is the x-axis and the second the y-axis.}
+\item{roc_results}{The result of \code{\link{YARFROC}}: the first column is the x-axis and the second the y-axis. At least two different values of x are needed.}
 
-\item{plot}{Make a plot of the curve with the area under it shaded in? Default is \code{TRUE}.}
+\item{plot}{Whether to draw the curve, smoothed by \code{\link{loess}}, with the area under it shaded. The default is \code{TRUE}.}
 }
 \value{
-The area under the curve approximated via numerical integration.
+The area under the points (not under the smoothed curve), by Simpson's rule: one number.
 }
 \description{
-The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{YARFROC}. The area is only
-over the values of x that the curve reaches: it is not extended to 0 and 1. Points where one of the rates is undefined are left out.
+The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{\link{YARFROC}}. The area is only
+over the values of x that the curve reaches: it is not extended to 0 and 1. So areas can be compared only if their curves reach about the same
+values of x. Points where one of the rates is undefined are left out.
+}
+\examples{
+# points of a curve can come from anywhere
+points = data.frame(fpr = seq(0, 1, by = 0.1), tpr = sqrt(seq(0, 1, by = 0.1)))
+calcAUC(points, plot = FALSE) # the exact area is 2/3
+calcAUC(points)
+
+}
+\references{
+Fawcett, T. (2006). An introduction to ROC analysis. Pattern Recognition Letters 27(8), 861-874,
+  \doi{10.1016/j.patrec.2005.10.010}.
+}
+\seealso{
+\code{\link{YARFROC}}
+}
+\author{
+Adam Kapelner
 }

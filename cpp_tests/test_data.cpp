@@ -1,3 +1,4 @@
+// Model matrices, new data and imputation
 #include "yarf_data.h"
 
 #include "catch_amalgamated.hpp"

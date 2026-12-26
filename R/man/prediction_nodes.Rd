@@ -2,38 +2,47 @@
 % Please edit documentation in R/YARF_node_info.R
 \name{prediction_nodes}
 \alias{prediction_nodes}
-\title{Returns the leaf nodes that are responsible for predictions for a given dataset.}
+\title{The leaves that make the predictions}
 \usage{
 prediction_nodes(yarf_mod, X = NULL, oob_only = TRUE)
 }
 \arguments{
-\item{yarf_mod}{A YARF model object.}
+\item{yarf_mod}{The YARF model object}
 
-\item{X}{A n* x p data frame where each row is an observation you wish to obtain prediction information. Here,
-p is the same length as the original training data and the column names match the original training data. 
-If a matrix object is passed in, it is automatically cast to a data frame. This may not always give you what
-you want. If \code{NULL} (the default), 
-then this parameter is set to the model's training data.}
+\item{X}{A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. The default, \code{NULL},
+is for the training data of the model.}
 
-\item{oob_only}{If \code{X} is \code{NULL}, setting this to \code{TRUE} (the default) will only return node information
-for trees where each observation is out-of-bag. If \code{X} is not \code{NULL}, this
-parameter has no effect on output.}
+\item{oob_only}{Only for the training data (\code{X = NULL}): \code{TRUE}, the default, returns only the leaves of the trees for which the
+observation is out of bag.}
 }
 \value{
-A list where values are \code{YARFNode} objects for all the prediction nodes (see Details). The first key 
-									indexes the row number in \code{X} and the second, the tree number.
+A list with an element for each row of \code{X}, which is a list with a \code{YARFNode} for each tree (see Details). With \code{oob_only}, the element of a tree
+  whose sample has the observation is \code{NULL}, and the list ends with the last tree for which it is out of bag.
 }
 \description{
-Returns the leaf nodes that are responsible for predictions for a given dataset.
+Returns, for each observation and each tree, the leaf where the observation lands.
 }
 \details{
-A \code{YARFNode} is a list with the \code{tree} number, \code{location} (\code{"P"} for the root, otherwise the way from
-the root such as \code{"LRL"}), \code{depth}, \code{is_leaf}, \code{split_attribute} (the column number in
-\code{model_matrix_training_data}), \code{split_value}, \code{split_on_missing}, \code{send_missing_data_right}, \code{y_pred},
-\code{cost}, \code{parent_cost} and \code{size}. A node with a split of your own (see \code{split_candidates_script} of \code{\link{YARF}}) has \code{NA} as its
+A \code{YARFNode} is a list with the \code{tree} number, the \code{id} of the node in the tree, \code{location} (\code{"P"} for the root, otherwise the way from
+the root such as \code{"LRL"}), \code{depth} (the root has 1), \code{is_leaf}, \code{split_attribute} (the column number in
+\code{model_matrix_training_data}), \code{split_value} (at most this value goes left), \code{split_on_missing}, \code{send_missing_data_right}, \code{y_pred},
+\code{cost}, \code{parent_cost} and \code{size}, the number of observations of the sample of the tree in it. For a classification, \code{y_pred} is the number of the class. A node with a split of your own (see \code{split_candidates_script} of \code{\link{YARF}}) has \code{NA} as its
 \code{split_attribute}, and the numbers of its columns and its values in \code{custom_features} and \code{custom_values}. Also, \code{node$parent}, \code{node$left} and \code{node$right} are the nodes
-around it (\code{NULL} if there is none) and \code{node$indices} the rows of the training data in it.
+around it (\code{NULL} if there is none) and \code{node$indices} the rows of the training data in it. A row that the bootstrap sample has twice is there twice.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+nodes = prediction_nodes(fit, iris[1:2, 2:4])
+leaf = nodes[[1]][[3]] # of the first observation in the third tree
+leaf
+leaf$y_pred
+leaf$parent
+leaf$indices
+
+}
+\seealso{
+\code{\link{proximity_info}} for the way to the leaf, \code{\link{illustrate_trees}}
 }
 \author{
-Kapelner
+Adam Kapelner
 }

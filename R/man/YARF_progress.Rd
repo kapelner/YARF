@@ -2,24 +2,41 @@
 % Please edit documentation in R/YARF_asynchronicity.R
 \name{YARF_progress}
 \alias{YARF_progress}
-\title{Prints out a message reflecting the progress of the YARF model construction}
+\title{Progress of the construction of a model}
 \usage{
 YARF_progress(yarf_mod, console_message = TRUE)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object}
 
-\item{console_message}{Should we print a message to console? Default is \code{TRUE}.}
+\item{console_message}{Whether to print a message to the console. The default is \code{TRUE}.}
 }
 \value{
-A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done}, 
-											\code{time_elapsed_in_min} and \code{time_remaining_estimate}. For a model with \code{fit_until_convergence}
-											also \code{gap}, the estimated distance of its error from that of infinitely many trees, and 
-											\code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
-											a \code{convergence_script}.
+A list (invisibly) with \code{num_trees_completed}, \code{progress} (the proportion of \code{num_trees}), \code{done} (whether all
+  \code{num_trees} are completed), \code{time_elapsed_in_min} and \code{time_remaining_estimate} (\code{NULL} if it is not known). For a model with
+  \code{fit_until_convergence} also \code{gap}, the estimated distance of its error from that of infinitely many trees, and
+  \code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
+  a \code{convergence_script}.
 }
 \description{
-Prints out a message reflecting the progress of the YARF model construction
+Tells how many trees are completed, and about how long the rest will take. This is useful for models that are built in the background, with
+\code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see \code{\link{YARF}}).
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 5000, wait = FALSE, verbose = FALSE)
+Sys.sleep(0.1)
+YARF_progress(fit)
+YARF_stop(fit)
+progress = YARF_progress(fit, console_message = FALSE)
+progress$num_trees_completed
+
+}
+\references{
+Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
+  47(2), 1088-1112, \doi{10.1214/18-AOS1707}. (The gap of a classification or a custom cost.)
+}
+\seealso{
+\code{\link{YARF_convergence}} for a plot, \code{\link{YARF_stop}}
 }
 \author{
 Adam Kapelner

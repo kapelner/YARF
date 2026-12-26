@@ -1,12 +1,14 @@
+// Sums, means and medians as R computes them
 #ifndef YARF_MATH_H
 #define YARF_MATH_H
 
 #include "yarf_forest.h"
 
-// Sums and means as R computes them, so that what used to be computed in R stays the same to the last digit. All leave out
-// missing values.
+// What used to be computed in R stays the same to the last digit: sums are long doubles, and a second pass corrects the rounding of a
+// mean. All leave out missing values.
 namespace yarf {
 
+// the sum of transform(value); 0 if there are no values
 template <class Transform>
 double sum_of(const std::vector<double>& values, Transform transform) {
   long double sum = 0;
@@ -47,6 +49,7 @@ inline double mean_of(const std::vector<double>& values) {
   return static_cast<double>(mean + correction / num);
 }
 
+// MISSING if there are no values
 inline double median_of(std::vector<double> values) {
   values.erase(std::remove_if(values.begin(), values.end(), is_missing), values.end());
   if (values.empty()) {

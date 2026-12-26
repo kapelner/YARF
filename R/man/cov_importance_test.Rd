@@ -2,9 +2,7 @@
 % Please edit documentation in R/YARF_hypothesis_tests.R
 \name{cov_importance_test}
 \alias{cov_importance_test}
-\title{Tests the effect of H0: one, or two, ... or all covariates are not predictive (out of sample) via a permutation test. 
-We permute the covariates column(s) and build YARF models \code{num_permutation_samples} times.
-The p-val is determined by a permutation-like test.}
+\title{Permutation test of the importance of covariates}
 \usage{
 cov_importance_test(
   yarf_mod,
@@ -14,30 +12,55 @@ cov_importance_test(
 )
 }
 \arguments{
-\item{yarf_mod}{The fit model to test against permuted training data.}
+\item{yarf_mod}{The fitted model}
 
-\item{covariates}{The covariates to permute as a vector of indices or names. If multiple covariates
-they are permuted as a single block to not break collinearity. If this parameter is 
-specified as \code{NULL}, we test all the covariates by permuting y instead. 
-Default is \code{NULL}.}
+\item{covariates}{The covariates to permute, as numbers or names of columns of \code{X}. Several are
+permuted together as one block, so that their relation to each other is kept. The default, \code{NULL}, tests
+all covariates by permuting \code{y} instead.}
 
-\item{num_permutation_samples}{How many different YARF models should be built - one for each different
-permutation of the variables tests. The is the resolution of the test. The 
+\item{num_permutation_samples}{How many models to build, each with another permutation. This is the resolution of the test. The
 default is \code{100}.}
 
-\item{plot}{Plot a histogram of the permutation samples with the original sample displayed?
-Default is \code{TRUE}.}
+\item{plot}{Whether to plot a histogram of the results of the permuted models, with the original one as a blue line. The default is \code{TRUE}.}
 }
 \value{
-A list with the following components: \code{permutation_samples_of_error} whose value
-									is a vector with entries being the error values for each permutation sample, 
-									\code{observed_error_estimate} is the error value of the original model built with 
-									unpermuted data and \code{pval} is the estimated significance level of the permutation test.
+A list (invisibly) with \code{permutation_samples_of_error}, a number for each permuted model;
+  \code{observed_error_estimate}, that of the original model; and \code{pval}, the p-value. The numbers are the out-of-bag pseudo-R^2 for a regression (more is
+  better), the misclassification error for a classification, or your own out-of-bag cost.
 }
 \description{
-Tests the effect of H0: one, or two, ... or all covariates are not predictive (out of sample) via a permutation test. 
-We permute the covariates column(s) and build YARF models \code{num_permutation_samples} times.
-The p-val is determined by a permutation-like test.
+Tests the null hypothesis that one, several or all covariates do not help to predict the response out of sample. The columns of the covariates are
+permuted, and the model is built again with the same settings and random numbers, \code{num_permutation_samples} times. If the covariates matter, the original model
+is better than nearly all of these.
+}
+\details{
+The p-value is (1 + b) / (1 + m), where b of the m permuted models are at least as good out of bag as the original one. So it is never 0, and at least
+1 / (1 + m) (Phipson and Smyth, 2010). The package bartMachine has the same tests for Bayesian additive regression trees (Kapelner and Bleich, 2016).
+
+The permutations are drawn with R's random numbers, so \code{set.seed()} makes the test reproducible. The test is not for forests that predict several numbers.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+set.seed(1)
+test = cov_importance_test(fit, "Petal.Length", num_permutation_samples = 20, plot = FALSE)
+test$pval
+
+# two covariates as a block, with the plot
+cov_importance_test(fit, c("Sepal.Width", "Petal.Width"), num_permutation_samples = 20)
+
+# all of them
+cov_importance_test(fit, num_permutation_samples = 20, plot = FALSE)
+
+}
+\references{
+Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly
+  drawn. Statistical Applications in Genetics and Molecular Biology 9(1), Article 39, \doi{10.2202/1544-6115.1585}.
+
+  Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. Journal of
+  Statistical Software 70(4), 1-40, \doi{10.18637/jss.v070.i04}.
+}
+\seealso{
+\code{\link{model_fit_test}}, \code{\link{query_variable_counts}}
 }
 \author{
 Adam Kapelner

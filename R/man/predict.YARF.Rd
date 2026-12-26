@@ -2,28 +2,49 @@
 % Please edit documentation in R/YARF_predicts.R
 \name{predict.YARF}
 \alias{predict.YARF}
-\title{Computes a response prediction for new data observation(s).}
+\title{Predict new observations}
 \usage{
 \method{predict}{YARF}(object, new_data, ...)
 }
 \arguments{
-\item{object}{A YARF model object.}
+\item{object}{The YARF model object}
 
-\item{new_data}{A n* x p matrix where each row is an observation you wish to predict for. Here,
-p is the same length as the original training data.}
+\item{new_data}{A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
+warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
+default; otherwise, rows with missing values are left out, with a message.}
 
-\item{...}{Other methods passed to predict}
+\item{...}{Not used}
 }
 \value{
-The yhat prediction for the \code{new_data} record(s). If the forest predicts several numbers for each record 
-									(see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
+The predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+  (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 }
 \description{
-Predictions are an aggregation from each of the 
-individual trees' predictions based on the function passed into the model creation step. The default 
-aggregation is the sample average for regression and the modal class for classification. You can set
-a custom aggregation method via the \code{YARF_set_aggregation_method} function.
+The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
+}
+\details{
+For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
+predictions \code{y_oob} instead: see \code{\link{YARF_update_with_oob_results}}.
+}
+\examples{
+train = c(1:40, 51:90, 101:140)
+fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 50, seed = 1, verbose = FALSE)
+predicted = predict(fit, iris[-train, 1:4])
+table(predicted, actual = iris$Species[-train])
+
+# missing values are fine
+new = iris[c(1, 51), 1:4]
+new$Petal.Length = NA
+predict(fit, new)
+
+}
+\references{
+Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+}
+\seealso{
+\code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}
 }
 \author{
-Kapelner
+Adam Kapelner
 }

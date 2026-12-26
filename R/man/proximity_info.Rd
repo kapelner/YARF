@@ -2,28 +2,40 @@
 % Please edit documentation in R/YARF_node_info.R
 \name{proximity_info}
 \alias{proximity_info}
-\title{Computes information about the "proximity" of observations within the YARF model. Given two datasets,
-information is computed for all pairs of observation.}
+\title{The ways of observations through the trees}
 \usage{
 proximity_info(yarf_mod, X, prox_single_node_calc_script = NULL)
 }
 \arguments{
-\item{yarf_mod}{A YARF model object.}
+\item{yarf_mod}{The YARF model object}
 
-\item{X}{A n* x p data frame where each row is an observation. If \code{NULL} (the default), 
-then this parameter is set to the model's training data.}
+\item{X}{A data frame with a row for each observation, or \code{NULL} for the training data of the model}
 
 \item{prox_single_node_calc_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the value of
 each node, \code{double proxNodeCost(Node& node)}. The default is \code{NULL} for the cost of the node.}
 }
 \value{
-A list with (a) \code{path}, a matrix with a row per observation and a column per tree of the way to the
-									leaf, e.g. \code{"LRT"} for left, right and terminal, and (b) \code{vals}, for each observation a list
-									over the trees of the values of the nodes on this way.
+A list with \code{path}, a matrix with a row for each observation and a column for each tree of the way to the
+  leaf, e.g. \code{"LRT"} for left, right and terminal, and \code{vals}, for each observation a list
+  over the trees of the values of the nodes on this way.
 }
 \description{
-Computes information about the "proximity" of observations within the YARF model. Given two datasets,
-information is computed for all pairs of observation.
+Returns, for each observation and each tree, the way to its leaf and a value of each node on this way. Proximities of your own can be calculated from these.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+info = proximity_info(fit, iris[1:3, 2:4])
+info$path[, 1:3]
+info$vals[[1]][[1]]
+
+# the sizes of the nodes instead of their costs. JavaScript needs no compiler
+sizes = proximity_info(fit, iris[1:3, 2:4],
+  js("function proxNodeCost(node) { return node.nodeSize(); }"))
+sizes$vals[[1]][[1]]
+
+}
+\seealso{
+\code{\link{compute_raw_proximity_info}} for pairs of observations
 }
 \author{
 Matt Olson

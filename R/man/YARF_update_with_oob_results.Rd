@@ -2,8 +2,7 @@
 % Please edit documentation in R/YARF_oob_and_validation.R
 \name{YARF_update_with_oob_results}
 \alias{YARF_update_with_oob_results}
-\title{Computes the out-of-bag (OOB) predictions for the training data. 
-This gives a good sense of out-of-sample performance in the future.}
+\title{Out-of-bag results}
 \usage{
 YARF_update_with_oob_results(
   yarf_mod,
@@ -12,27 +11,59 @@ YARF_update_with_oob_results(
 )
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object. If it is not completed, the trees that there are are used.}
 
-\item{oob_cost_calculation_script}{An optional custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which calculates the cost of a prediction given the true
-                                            value of the prediction (see below). If is likely similar to \code{cost_single_node_calc_script}. It
-                                            is recommended to share code between them by writing a function included in \code{shared_scripts} which is
-                                            passed into \code{YARF} upon construction and can be referenced when calculating OOB results.
+\item{oob_cost_calculation_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the cost of a prediction. The default, \code{NULL}, is for the usual errors, even if
+  the model was built with a cost of its own. It is likely similar to \code{cost_single_node_calc_script}, and both can share code in the \code{shared_scripts} of
+  \code{\link{YARF}}. For other signatures, e.g. for predictions with several numbers, see \code{\link{YARF_custom_functions}}.
 
-                                              double oobCost(double y_hat, double y)\{ //y_hat is the predicted value and y is the true value (both are of type double)
+  \preformatted{
+  double oobCost(double y_hat, double y) { // the prediction and the true value
+    ...
+    return double; // a larger number is a higher cost
+  }
+  }}
 
-                                                ...
-
-                                                return double //where a larger number indicates a higher cost to the error between y and y_hat.
-
-                                              \}}
-
-\item{indices}{The indices to compute OOB performance. This is generally a private argument
-for use by the validation / test functions.}
+\item{indices}{The observations to use. The default, \code{NULL}, is for all. This is for the functions for validation and test results.}
+}
+\value{
+The model with the results as components, so assign it: \code{fit = YARF_update_with_oob_results(fit)}. They are \code{y_oob}, the predictions (\code{NA} for an observation in the samples of all trees),
+  \code{num_oob_obs_missing}, the number of these \code{NA}s, \code{num_trees_completed}, and
+  \itemize{
+    \item for a regression, \code{residuals}, \code{L1_err_oob} and \code{L2_err_oob} (the sums of the absolute and of the squared errors), \code{mae_oob}, \code{rmse_oob} and \code{pseudo_rsq_oob};
+    \item for a classification, \code{misclassification_error}, \code{classification_accuracy} and \code{confusion_matrix};
+    \item with a cost of your own, \code{y_oob_costs} for each observation, \code{y_oob_total_cost}, \code{y_oob_average_cost} and \code{y_oob_median_cost}.
+  }
 }
 \description{
-Computes the out-of-bag (OOB) predictions for the training data. 
-This gives a good sense of out-of-sample performance in the future.
+Predicts each training observation with only the trees whose sample does not have it, and calculates the errors of these predictions. This tells, without
+other data, about how good the model is for new observations (Breiman, 2001). \code{\link{YARF}} does it already, unless the model is
+built in the background or \code{calculate_oob_error = FALSE}.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, calculate_oob_error = FALSE,
+  verbose = FALSE)
+fit = YARF_update_with_oob_results(fit)
+fit$rmse_oob
+head(fit$y_oob)
+
+# a cost of your own: errors below 0.5 do not matter. JavaScript needs no compiler
+fit = YARF_update_with_oob_results(fit,
+  js("function oobCost(y_hat, y) { return Math.max(Math.abs(y_hat - y) - 0.5, 0); }"))
+fit$y_oob_average_cost
+
+\dontrun{
+# the same in C++, which needs a compiler
+fit = YARF_update_with_oob_results(fit,
+  "double oobCost(double y_hat, double y) { return std::max(std::abs(y_hat - y) - 0.5, 0.0); }")
+}
+
+}
+\references{
+Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+}
+\seealso{
+\code{\link{YARF_all_oob_results_matrix}}, \code{\link{YARF_update_with_oob_validation_results}}
 }
 \author{
 Adam Kapelner

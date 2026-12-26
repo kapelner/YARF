@@ -1,9 +1,17 @@
-#' Prints a summary of the model to the console
-#' 
-#' @param object 					A YARF model object.
-#' @param ... 						Other methods passed to summary
+#' Summary of a model
+#'
+#' Prints the kind of model, the size of its training data, how far its construction is, and its out-of-bag results if they were calculated.
+#'
+#' @param object 		The YARF model object
+#' @param ... 		Not used
 #' @method summary YARF
-#' 
+#' @return 		\code{NULL}, invisibly. The function is called for what it prints.
+#'
+#' @seealso \code{\link{print.YARF}}, \code{\link{YARF_update_with_oob_results}} for the out-of-bag results
+#' @examples
+#' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+#' summary(fit)
+#'
 #' @author Adam Kapelner
 #' @export
 summary.YARF = function(object, ...){	
@@ -71,12 +79,20 @@ summary.YARF = function(object, ...){
 	}
 }
 
-#' Alias for summary.
-#' 
-#' @param x		 					A YARF model object.
-#' @param ... 						Other methods passed to print
+#' Print a model
+#'
+#' Prints the kind of model, the size of its training data, how far its construction is, and its out-of-bag results if they were calculated. The same as \code{\link{summary.YARF}}.
+#'
+#' @param x 		The YARF model object
+#' @param ... 		Not used
 #' @method print YARF
-#' 
+#' @return 		\code{NULL}, invisibly. The function is called for what it prints.
+#'
+#' @seealso \code{\link{summary.YARF}}, \code{\link{YARF_update_with_oob_results}} for the out-of-bag results
+#' @examples
+#' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+#' fit
+#'
 #' @author Adam Kapelner
 #' @export
 print.YARF = function(x, ...){summary(x, ...)}

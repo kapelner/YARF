@@ -2,31 +2,53 @@
 % Please edit documentation in R/YARF_pruning.R
 \name{prune_YARF_model}
 \alias{prune_YARF_model}
-\title{Prunes the trees in a YARF mode. This is an irreversible modification to 
-the tree structure.}
+\title{Prune the trees of a model}
 \usage{
 prune_YARF_model(yarf_mod, prune_if_script, trees_to_prune = NULL)
 }
 \arguments{
-\item{yarf_mod}{The YARF model whose trees are to be pruned.}
+\item{yarf_mod}{The YARF model whose trees are to be pruned}
 
-\item{prune_if_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) (see below) which determines the pruning of 
-                            a node (i.e. deletes the node's children and sets the node to a leaf and 
-                            then sets a y_hat using the assign function).
+\item{prune_if_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether a node is pruned:
 
-                            bool pruneIf(Node& node)\{
+  \preformatted{
+  bool pruneIf(Node& node) {
+    ...
+    return boolean; // true if this node is to be pruned
+  }
+  }}
 
-                                ...
-                                
-                                return boolean //true if this node is to be pruned
-                            \}}
-
-\item{trees_to_prune}{An array of indices which specify which of the trees to prune. The default is \code{NULL}
-which means all of them.}
+\item{trees_to_prune}{The numbers of the trees to prune. The default is \code{NULL}, which means all of them.}
+}
+\value{
+The model, invisibly. The out-of-bag results in it are still those of the full trees: renew them with
+  \code{\link{YARF_update_with_oob_results}}.
 }
 \description{
-Prunes the trees in a YARF mode. This is an irreversible modification to 
-the tree structure.
+Turns every node that passes a test of your own into a leaf: its daughters are deleted, and it predicts as a leaf of the model does. This cannot be undone,
+and it changes \code{yarf_mod} itself and all copies of it, since they share their trees. To keep the full trees, make a new model with \code{\link{yarf_duplicate}} first.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+max(get_tree_num_nodes_leaves_max_depths(fit)$max_depths)
+
+# JavaScript needs no compiler
+prune_YARF_model(fit, js("function pruneIf(node) { return node.depth >= 4; }"))
+max(get_tree_num_nodes_leaves_max_depths(fit)$max_depths)
+fit = YARF_update_with_oob_results(fit)
+
+\dontrun{
+# the same in C++, which needs a compiler
+prune_YARF_model(fit, "bool pruneIf(Node& node) { return node.depth >= 4; }")
+}
+
+}
+\references{
+Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). Classification and Regression Trees. Wadsworth,
+  \doi{10.1201/9781315139470}.
+}
+\seealso{
+\code{\link{get_tree_num_nodes_leaves_max_depths}}, and the arguments \code{nodesize} and \code{max_leaves} of \code{\link{YARF}} for trees that do not grow so large
 }
 \author{
 Adam Kapelner

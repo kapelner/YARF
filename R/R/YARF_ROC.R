@@ -1,38 +1,57 @@
 
 #' ROC and ROC-like curves
-#' 
-#' This generates data with a plot of an ROC curve or an ROC like curve for binary response
-#' 
+#'
+#' Traces the curve of one error rate against another for a two-class response. A forest gives a class and not a score, so there is no
+#' threshold to move. Instead, the proportion of the positive class in the samples of the trees is varied, and one forest is built for each
+#' proportion. New proportions are tried between those that are far apart on the plot. The rates are out of bag.
+#'
+#' The positive class is the first level of \code{y}, so reorder the levels, e.g. with \code{\link{relevel}}, to choose the other one.
+#'
 #' @param X 			The covariate data frame
-#' @param y 			The binary response vector
-#' @param x_axis 		The rate to plot on the x-axis of the ROC like plot as a 3-character case-insensitive string. 
-#' 						The default is "FPR" but it canbe any of the following:
-#' 
-#' 							"tpr" - true positive rate (AKA "sensitivity" or "recall") i.e the number predicted positive among those truly positive
-#' 							"fnr" - false negative rate (AKA "miss rate") i.e the number predicted negative among those truly positive
-#' 							"fpr" - false positive rate (AKA "fall-out") i.e. the number predicted positive among those truly negative
-#' 							"tnr" - true negative rate (AKA "specificity") i.e. the number predicted negative among those truly negative
-#' 							"ppv" - positive predictive value i.e. the number truly positive among those predicted positive 
-#' 							"fdr" - false discovery rate i.e. the number truly negative among those predicted positive
-#' 							"fomr" - false omission rate i.e. the number truly positive among those predicted negative
-#' 							"npv" - negative predictive value i.e. the number truly negative among those predicted negative 
-#' 	
-#' @param y_axis		The rate to plot on the y-axis of the ROC like plot as a 3-character string. 
-#' 						The default is "TPR" but it can be any of those
-#' 						listed in the documentation for the \code{x_axis} parameter. Must be different from \code{x-axis}.
+#' @param y 			The response, a factor with two levels. The first level is the positive class.
+#' @param x_axis 		The rate on the x-axis, as a case-insensitive string. The default is \code{"FPR"}. It can be any of the following proportions:
+#'   \describe{
+#'     \item{\code{"tpr"}}{true positive rate ("sensitivity", "recall"): predicted positive among those truly positive}
+#'     \item{\code{"fnr"}}{false negative rate ("miss rate"): predicted negative among those truly positive}
+#'     \item{\code{"fpr"}}{false positive rate ("fall-out"): predicted positive among those truly negative}
+#'     \item{\code{"tnr"}}{true negative rate ("specificity"): predicted negative among those truly negative}
+#'     \item{\code{"ppv"}}{positive predictive value ("precision"): truly positive among those predicted positive}
+#'     \item{\code{"fdr"}}{false discovery rate: truly negative among those predicted positive}
+#'     \item{\code{"fomr"}}{false omission rate: truly positive among those predicted negative}
+#'     \item{\code{"npv"}}{negative predictive value: truly negative among those predicted negative}
+#'   }
+#' @param y_axis		The rate on the y-axis: any of those of \code{x_axis}. The default is \code{"TPR"}. It must differ from \code{x_axis}, and
+#'   the two may not add up to 1 by definition, as \code{"tpr"} and \code{"fnr"} do.
 #' @param use_prop_data The size of the sample of each tree, as a proportion of the number of observations. The default, 1, is all of it; less is faster.
-#' @param minimum_class_proportion Smallest positive-class proportion considered while tracing the curve.
-#' @param desired_interval Target spacing between adjacent metric values.
-#' @param tolerance Recursion stops when candidate class proportions differ by less than this value.
-#' @param y_axis_fine_resolution Whether to make an additional pass emphasizing resolution on the y-axis.
-#' @param plot Whether to draw intermediate and final ROC-like plots.
-#' @param verbose Whether to print progress information.
-#' @param ...			Additional arguments passed to YARF construction. This cannot include \code{bootstrap_indicies}.
-#' @return 				A data frame containing all
-#' 						models with the percent of first class in \code{levels(y)} for the bootstrap indices to replicate
-#' 						any point on the plot.
-#' 
-#' @author Adam
+#' @param minimum_class_proportion The smallest proportion of either class in the samples. The default is 0.02.
+#' @param desired_interval The largest distance wanted between neighboring points of the curve. The default is 0.05. Less gives more points and takes longer.
+#' @param tolerance 	No proportion is tried between two that differ by less than this. The default is 0.001.
+#' @param y_axis_fine_resolution Whether to look for more points where neighbors are far apart on the y-axis too. The default is \code{FALSE}.
+#' @param plot 		Whether to draw the curve after each step, smoothed by \code{\link{loess}}. The first plots have few points, so \code{loess} gives many
+#'   warnings. The default is \code{TRUE}.
+#' @param verbose 		Whether to print the points after each step. The default is \code{TRUE}.
+#' @param ...			Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices}.
+#' @return 			A data frame with a row for each forest: the rate on the x-axis, the rate on the y-axis (both columns are named after the rate, in lower case),
+#'   and \code{p_pos}, the proportion of the positive class in the samples of its trees. To build the forest of a point again, draw samples with this
+#'   proportion and pass them to \code{\link{YARF}} as \code{bootstrap_indices}.
+#'
+#' @seealso \code{\link{calcAUC}} for the area under the curve
+#' @references Fawcett, T. (2006). An introduction to ROC analysis. Pattern Recognition Letters 27(8), 861-874,
+#'   \doi{10.1016/j.patrec.2005.10.010}.
+#'
+#' @examples
+#' two = droplevels(iris[iris$Species != "setosa", ])
+#' roc = YARFROC(two[, 1:2], two$Species, num_trees = 50, desired_interval = 0.2, seed = 1,
+#'   plot = FALSE, verbose = FALSE)
+#' roc
+#' calcAUC(roc, plot = FALSE)
+#'
+#' # precision against recall
+#' curve = YARFROC(two[, 1:2], two$Species, x_axis = "tpr", y_axis = "ppv", num_trees = 50,
+#'   desired_interval = 0.2, seed = 1, plot = FALSE, verbose = FALSE)
+#' plot(curve$tpr, curve$ppv, xlab = "recall", ylab = "precision")
+#'
+#' @author Adam Kapelner
 #' @export
 YARFROC = function(X, y, 
 		x_axis = "FPR", 
@@ -113,15 +132,27 @@ YARFROC = function(X, y,
 		y_axis_fine_resolution, yarf_mod$forest$settings$seed, on_step, as.integer(get("YARF_NUM_CORES", YARF_globals))))
 }
 
-#' Calculates the area under the curve
+#' Area under a ROC-like curve
 #'
-#' The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{YARFROC}. The area is only
-#' over the values of x that the curve reaches: it is not extended to 0 and 1. Points where one of the rates is undefined are left out.
+#' The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{\link{YARFROC}}. The area is only
+#' over the values of x that the curve reaches: it is not extended to 0 and 1. So areas can be compared only if their curves reach about the same
+#' values of x. Points where one of the rates is undefined are left out.
 #'
-#' @param roc_results 		The results from the function \code{YARFROC}: the first column is the x-axis and the second the y-axis.
-#' @param plot 				Make a plot of the curve with the area under it shaded in? Default is \code{TRUE}.
+#' @param roc_results 	The result of \code{\link{YARFROC}}: the first column is the x-axis and the second the y-axis. At least two different values of x are needed.
+#' @param plot 		Whether to draw the curve, smoothed by \code{\link{loess}}, with the area under it shaded. The default is \code{TRUE}.
+#' @return				The area under the points (not under the smoothed curve), by Simpson's rule: one number.
 #'
-#' @return					The area under the curve approximated via numerical integration.
+#' @seealso \code{\link{YARFROC}}
+#' @references Fawcett, T. (2006). An introduction to ROC analysis. Pattern Recognition Letters 27(8), 861-874,
+#'   \doi{10.1016/j.patrec.2005.10.010}.
+#'
+#' @examples
+#' # points of a curve can come from anywhere
+#' points = data.frame(fpr = seq(0, 1, by = 0.1), tpr = sqrt(seq(0, 1, by = 0.1)))
+#' calcAUC(points, plot = FALSE) # the exact area is 2/3
+#' calcAUC(points)
+#'
+#' @author Adam Kapelner
 #' @export
 calcAUC = function(roc_results, plot = TRUE){
 	assertDataFrame(roc_results, min.cols = 2)

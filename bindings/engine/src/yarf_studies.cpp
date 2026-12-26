@@ -1,3 +1,4 @@
+// Permutation tests, ROC curves and interactions: see yarf_studies.h
 #include "yarf_forest.h"
 
 #include "yarf_math.h"
@@ -79,6 +80,7 @@ double metric(const std::vector<int>& confusion, Metric m) {
 
 namespace {
 
+// The search of roc_search(). It keeps every fit under its proportion, so none is done twice.
 class RocSearch {
  public:
   RocSearch(const ForestModel& model, const RocOptions& options, int num_threads,
@@ -102,6 +104,7 @@ class RocSearch {
     }
   }
 
+  // Halves the distance between the proportions a and b as long as this metric of their fits differs too much
   void refine(double a, double b, double RocPoint::*metric) {
     if (std::abs(a - b) < options_.tolerance) {
       return;
@@ -135,6 +138,7 @@ class RocSearch {
   std::vector<int> positives_, negatives_;
   std::map<double, RocPoint> by_proportion_;
 
+  // the forest for this proportion of the positive class; fitted if it is not known yet
   const RocPoint& fit(double p_pos) {
     const auto known = by_proportion_.find(p_pos);
     if (known != by_proportion_.end()) {

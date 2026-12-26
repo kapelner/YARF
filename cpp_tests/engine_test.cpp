@@ -1,4 +1,5 @@
-// Tests of the engine without R, for sanitizers and compilers that R is not built with. Run by run.sh.
+// Tests of the engine without R, for sanitizers and compilers that R is not built with. Run by run.sh. They are few and need no library; the unit tests
+// are in test_*.cpp.
 #include "yarf_forest.h"
 
 #include <cstdio>
@@ -34,6 +35,7 @@ void first_tree(const double* y_hats, int, int, const double*, int, int, const i
 }
 void below_depth_2(Node& node, bool& result, std::string&) { result = node.depth >= 3; }
 
+// Data with missing values and ties, always the same; not built. until_convergence: with a tolerance that hardly any forest reaches
 std::unique_ptr<ForestModel> make_model(bool regression, bool until_convergence = false) {
   Random rng(7);
   TrainingData data;
@@ -65,6 +67,7 @@ std::unique_ptr<ForestModel> make_model(bool regression, bool until_convergence 
   return std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, bootstrap, {}, seeds, 3));
 }
 
+// NaN equals NaN here
 bool same(const std::vector<double>& a, const std::vector<double>& b) {
   if (a.size() != b.size()) {
     return false;
@@ -122,6 +125,7 @@ void test_kernels() {
   }
 }
 
+// Uses a forest from several threads while it grows, compares it with one thread, saves, damages and prunes it. hooks: with custom functions
 void test_forest(bool regression, bool hooks) {
   std::unique_ptr<ForestModel> model = make_model(regression);
   if (hooks) {
@@ -207,6 +211,7 @@ void test_forest(bool regression, bool hooks) {
   model->predict(X.data(), NEW, 2, NO_POLL);
 }
 
+// a forest that is deleted while it grows, one that may converge and one whose custom function fails
 void test_stopping() {
   for (bool regression : {true, false}) {
     std::unique_ptr<ForestModel> dropped = make_model(regression, true);

@@ -2,24 +2,39 @@
 % Please edit documentation in R/YARF_predicts.R
 \name{YARF_predict_all_trees}
 \alias{YARF_predict_all_trees}
-\title{Computes a response prediction for new data observation(s) for all trees (unaggregated).}
+\title{Predictions of every tree}
 \usage{
 YARF_predict_all_trees(yarf_mod, new_data)
 }
 \arguments{
-\item{yarf_mod}{A YARF model object.}
+\item{yarf_mod}{The YARF model object}
 
-\item{new_data}{A n* x p data frame where each row is an observation you wish to predict for. Here,
-p is the same length as the original training data and \code{new_data} has the same
-column names. If a matrix object is passed in, it is automatically cast to a data frame. 
-This may not always give you what you want.}
+\item{new_data}{A data frame with a row for each observation, and the columns of the training data, as in \code{\link{predict.YARF}}. A matrix is not accepted.}
 }
 \value{
-A matrix of yhat predictions for the \code{new_data} record(s) for all trees 
-									(size n* x num_trees), or an array (n* x num_trees x K) if each tree predicts K > 1 numbers.
+For a regression, a matrix with a row for each observation and a column for each tree, \code{NA} for trees that are not completed. For a classification, a factor of the same predictions
+  without dimensions: first those of the first tree for all observations, then those of the second, and so on, so that
+  \code{matrix(as.character(result), nrow(new_data))} has a column for each tree. If each tree predicts K > 1 numbers, an array (number of observations x num_trees x K).
 }
 \description{
-Computes a response prediction for new data observation(s) for all trees (unaggregated).
+The predictions of the single trees for new observations, before they are aggregated.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+new = iris[c(1, 51, 101), 2:4]
+trees = YARF_predict_all_trees(fit, new)
+dim(trees)
+all.equal(rowMeans(trees), predict(fit, new))
+
+# classification: the proportions of the trees that predict each class
+fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+new = iris[c(1, 71, 120), 1:4]
+votes = matrix(as.character(YARF_predict_all_trees(fit, new)), nrow(new))
+t(apply(votes, 1, function(row) table(factor(row, levels(iris$Species))) / length(row)))
+
+}
+\seealso{
+\code{\link{predict.YARF}}, and \code{\link{YARF_all_oob_results_matrix}} for the training data
 }
 \author{
 Adam Kapelner

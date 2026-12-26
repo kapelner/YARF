@@ -4,7 +4,8 @@
 \alias{automobile}
 \title{Automobile data}
 \format{
-A data frame with 201 rows and 25 variables.
+A data frame with 201 rows and 25 variables. The last, \code{log_price}, is the response. The others describe the insurance risk (\code{symboling},
+  \code{normalized_losses}), the body, the engine and the fuel consumption (\code{city_mpg}, \code{highway_mpg}).
 }
 \source{
 Schlimmer, J. (1985). Automobile. UCI Machine Learning Repository, \doi{10.24432/C5B01C}, licensed under
@@ -12,6 +13,10 @@ Schlimmer, J. (1985). Automobile. UCI Machine Learning Repository, \doi{10.24432
   whose logarithm is \code{log_price}, without the variable \code{make}, and with other names.
 }
 \description{
-A 201-row, 25-variable automobile dataset distributed with YARF for
-examples and demonstrations.
+Specifications and prices of 201 automobiles, for examples. It has factors and numbers, and 49 missing values.
+}
+\examples{
+data(automobile)
+fit = YARF(Xy = automobile, num_trees = 50, seed = 1, verbose = FALSE)
+fit
 }

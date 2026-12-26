@@ -2,22 +2,35 @@
 % Please edit documentation in R/YARF_oob_and_validation.R
 \name{YARF_update_with_oob_validation_results}
 \alias{YARF_update_with_oob_validation_results}
-\title{Computes the out-of-bag (OOB) predictions for the validation subset of the training data. 
-This allows the user to try many different models while still leaving test data for 
-true out-of-sample performance estimation.}
+\title{Out-of-bag results for a validation part of the data}
 \usage{
 YARF_update_with_oob_validation_results(yarf_mod, validation_proportion = 0.8)
 }
 \arguments{
-\item{yarf_mod}{The yarf model object}
+\item{yarf_mod}{The YARF model object}
 
-\item{validation_proportion}{The percentage of the data to use for validation data
-(and the remaining is test data). The default is 80\%.}
+\item{validation_proportion}{The proportion of the observations for validation. The rest is for the test. The default is 0.8, and it must be below 1 if you want test results.}
+}
+\value{
+The model with the out-of-bag results of the validation part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{n_validation}, its number of
+  observations, which \code{\link{YARF_update_with_oob_test_results}} needs.
 }
 \description{
-Computes the out-of-bag (OOB) predictions for the validation subset of the training data. 
-This allows the user to try many different models while still leaving test data for 
-true out-of-sample performance estimation.
+Divides the observations at random into a validation and a test part, and calculates and prints the out-of-bag results of the validation part only. So you can compare many
+models with it, and still get an honest estimate for the one that you choose from \code{\link{YARF_update_with_oob_test_results}}.
+}
+\details{
+The division is drawn when the model is built, with R's random numbers. To compare models on the same validation part, call \code{set.seed()} with the same number before you build each.
+}
+\examples{
+set.seed(1)
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, verbose = FALSE)
+fit = YARF_update_with_oob_validation_results(fit, validation_proportion = 0.7)
+fit$n_validation
+
+}
+\seealso{
+\code{\link{YARF_update_with_oob_test_results}}
 }
 \author{
 Adam Kapelner

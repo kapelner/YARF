@@ -1,3 +1,4 @@
+// The custom functions and their source: see yarf_custom_functions.h
 #include "yarf_forest.h"
 
 #include "yarf_custom_functions.h"
@@ -8,6 +9,7 @@
 namespace yarf {
 
 const std::vector<CustomFunctionSpec>& custom_function_specs() {
+  // hook, argument, function, parameters, body. The parameters must be those of the member of Hooks in YARF.h.
   static const std::vector<CustomFunctionSpec> specs = {
       {"prepare_tree", "prepare_tree_script", "prepareTree",
        "yarf::Tree& tree, yarf::Forest& forest",
@@ -120,7 +122,7 @@ std::size_t skip_spaces(const std::string& code, std::size_t at) {
   return at;
 }
 
-// is there `name (` as a whole word?
+// Is there `name (` as a whole word? Comments and strings count too: this only gives an early message, and the compiler has the last word.
 bool has_function(const std::string& code, const std::string& name) {
   for (std::size_t at = code.find(name); at != std::string::npos; at = code.find(name, at + 1)) {
     const std::size_t next = skip_spaces(code, at + name.size());

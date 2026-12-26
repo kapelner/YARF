@@ -2,9 +2,7 @@
 % Please edit documentation in R/YARF_node_info.R
 \name{compute_raw_proximity_info}
 \alias{compute_raw_proximity_info}
-\title{Computes information about the "proximity" of observations within the YARF model. Given two datasets,
-information is computed for all pairs of observations. Information returned is the prediction nodes (for all trees) 
-for both objects and their common node in the tree structure plus much information about the nodes.}
+\title{Proximity of observations in each tree}
 \usage{
 compute_raw_proximity_info(
   yarf_mod,
@@ -16,38 +14,53 @@ compute_raw_proximity_info(
 )
 }
 \arguments{
-\item{yarf_mod}{A YARF model object.}
+\item{yarf_mod}{The YARF model object}
 
-\item{X1}{A n* x p matrix where each row is an observation. If \code{NULL} (the default), 
-then this parameter is set to the model's training data.}
+\item{X1}{A data frame with a row for each observation. A matrix is not accepted. The default, \code{NULL}, is for the training data of the model.}
 
-\item{X2}{A n x p matrix where each row is an observation. If \code{NULL} (the default), 
-then this parameter is set to the model's training data.}
+\item{X2}{The same for the second observation of each pair}
 
-\item{oob_only_1}{\code{TRUE} (the default) 
-will only return proximity information for trees where each observation is out-of-bag. 
-If \code{X1} is not \code{NULL}, this parameter has no effect on output.}
+\item{oob_only_1}{Only if \code{X1} is \code{NULL}: \code{TRUE}, the default, leaves out the trees whose sample has the first observation.}
 
-\item{oob_only_2}{\code{TRUE} (the default) 
-will only return proximity information for trees where each observation is out-of-bag. 
-If \code{X2} is not \code{NULL}, this parameter has no effect on output.}
+\item{oob_only_2}{Only if \code{X2} is \code{NULL}: \code{TRUE}, the default, leaves out the trees whose sample has the second observation.}
 
-\item{verbose}{Print out periodic messages on progress of the computation of the proximity information.
-The default is \code{TRUE}.}
+\item{verbose}{Whether to print the progress. The default is \code{TRUE}.}
 }
 \value{
-A list indexed by the row number of \code{X1} whose elements are a list indexed by
-									the row number of \code{X2} whose elements are a list indexed by tree number whose
-									elements are a list consisting of the following information: (a) X1 prediction node 
-									(b) X2 prediction node, (c) shared node, (d) locations of all three nodes indicating
-									left/right directions, (e) depth differences to shared node where 0 indicates they
-									are in the same node, (f) parent node's cost for all three (where the parent cost
-									of the root is the null model cost)
+A list: \code{result[[i]][[j]][[t]]} is about row i of \code{X1}, row j of \code{X2} and tree t. If both data sets are the same, only pairs with i < j are calculated.
+  Each is a list with
+  \itemize{
+    \item \code{node1}, \code{node2} and \code{shared_node}: the leaves of both and the last node on the way to both, as \code{YARFNode} objects (see \code{\link{prediction_nodes}});
+    \item \code{same_node}: whether both land in the same leaf;
+    \item \code{node1_location}, \code{node2_location} and \code{shared_node_location}: the ways from the root, such as \code{"LRL"};
+    \item \code{node1_depth}, \code{node2_depth} and \code{shared_node_depth}, and \code{node1_depth_diff} and \code{node2_depth_diff}: the numbers of
+      steps from the shared node to the leaves, 0 in the same leaf;
+    \item \code{node1_cost}, \code{node1_parent_cost} and \code{node1_size}, and the same for \code{node2} and \code{shared_node}: the costs of the nodes and of their parents, and
+      their numbers of observations.
+  }
 }
 \description{
-Computes information about the "proximity" of observations within the YARF model. Given two datasets,
-information is computed for all pairs of observations. Information returned is the prediction nodes (for all trees) 
-for both objects and their common node in the tree structure plus much information about the nodes.
+For all pairs of observations from two data sets, or from one, compares the leaves where the two land in each tree: how far they are from each other in the tree,
+and from the last node that they share. The usual proximity of random forests is the proportion of the trees where the two land in the same leaf
+(Shi and Horvath, 2006), which \code{\link{tree_average_proximity_info}} calculates from this result.
+}
+\details{
+The result has several nodes for each tree and pair, so it is large: use few observations.
+}
+\examples{
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+raw = compute_raw_proximity_info(fit, iris[1:2, 2:4], iris[3:5, 2:4], verbose = FALSE)
+pair = raw[[1]][[2]][[1]] # rows 1 and 4 in the first tree
+pair$same_node
+pair$shared_node
+
+}
+\references{
+Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. Journal of Computational and Graphical
+  Statistics 15(1), 118-138, \doi{10.1198/106186006X94072}.
+}
+\seealso{
+\code{\link{tree_average_proximity_info}}, \code{\link{proximity_info}}
 }
 \author{
 Adam Kapelner

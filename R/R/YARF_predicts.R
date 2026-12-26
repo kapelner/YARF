@@ -1,19 +1,35 @@
-#' Computes a response prediction for new data observation(s). 
-#' 
-#' Predictions are an aggregation from each of the 
-#' individual trees' predictions based on the function passed into the model creation step. The default 
-#' aggregation is the sample average for regression and the modal class for classification. You can set
-#' a custom aggregation method via the \code{YARF_set_aggregation_method} function.
-#' 
-#' @param object 					A YARF model object.
-#' @param new_data 					A n* x p matrix where each row is an observation you wish to predict for. Here,
-#' 									p is the same length as the original training data.
-#' @param ... 						Other methods passed to predict
+#' Predict new observations
+#'
+#' The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+#' An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
+#'
+#' For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
+#' predictions \code{y_oob} instead: see \code{\link{YARF_update_with_oob_results}}.
+#'
+#' @param object 		The YARF model object
+#' @param new_data 	A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
+#'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
+#'   default; otherwise, rows with missing values are left out, with a message.
+#' @param ... 			Not used
 #' @method predict YARF
-#' @return 							The yhat prediction for the \code{new_data} record(s). If the forest predicts several numbers for each record 
-#' 									(see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
-#' 
-#' @author Kapelner
+#' @return 			The predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+#'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
+#'
+#' @seealso \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}
+#' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+#'
+#' @examples
+#' train = c(1:40, 51:90, 101:140)
+#' fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 50, seed = 1, verbose = FALSE)
+#' predicted = predict(fit, iris[-train, 1:4])
+#' table(predicted, actual = iris$Species[-train])
+#'
+#' # missing values are fine
+#' new = iris[c(1, 51), 1:4]
+#' new$Petal.Length = NA
+#' predict(fit, new)
+#'
+#' @author Adam Kapelner
 #' @export
 predict.YARF = function(object, new_data, ...){
 	assertClass(object, "YARF")
@@ -97,7 +113,7 @@ native_predictions = function(object, y_hats){
 #' The trees that pass are aggregated as in \code{predict}: by the average, the modal class, or the method given to 
 #' \code{\link{YARF_set_aggregation_method}}. The model itself does not change.
 #' 
-#' @param yarf_mod 				A YARF model object.
+#' @param yarf_mod 				The YARF model object
 #' @param new_data 				A data frame where each row is an observation you wish to predict for, as in \code{\link{predict.YARF}}.
 #' @param predict_if_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which decides whether a tree
 #' 								takes part in the prediction of the rows that land in this leaf:
@@ -114,12 +130,23 @@ native_predictions = function(object, y_hats){
 #' 
 #' @seealso \code{\link{predict.YARF}}, \code{\link{YARF_predict_all_trees}}
 #' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+#'
+#' # only trees where the row lands in a leaf with at least 10 observations. JavaScript needs no
+#' # compiler
+#' predict_if(fit, iris[1:5, 2:4],
+#'   js("function predictIf(leaf) { return leaf.nodeSize() >= 10; }"))
+#'
+#' # only trees that never split on the first feature. There may be none
+#' small = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, max_leaves = 4, seed = 1,
+#'   verbose = FALSE)
+#' predict_if(small, iris[1:5, 2:4],
+#'   js("function predictIf(leaf) { return !leaf.tree.splits_on(0); }"))
+#'
 #' \dontrun{
-#' # only trees where the row lands in a leaf with at least 10 observations
-#' predict_if(yarf_mod, X_new, "bool predictIf(Node& leaf) { return leaf.nodeSize() >= 10; }")
-#' 
-#' # only trees that never split on the first feature
-#' predict_if(yarf_mod, X_new, "bool predictIf(Node& leaf) { return !leaf.tree->splits_on(0); }")
+#' # the same in C++, which needs a compiler
+#' predict_if(fit, iris[1:5, 2:4], "bool predictIf(Node& leaf) { return leaf.nodeSize() >= 10; }")
+#' predict_if(small, iris[1:5, 2:4], "bool predictIf(Node& leaf) { return !leaf.tree->splits_on(0); }")
 #' }
 #' 
 #' @author Adam Kapelner
@@ -144,16 +171,30 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 	native_predictions(yarf_mod, y_hats)
 }
 
-#' Computes a response prediction for new data observation(s) for all trees (unaggregated). 
-#' 
-#' @param yarf_mod 					A YARF model object.
-#' @param new_data 					A n* x p data frame where each row is an observation you wish to predict for. Here,
-#' 									p is the same length as the original training data and \code{new_data} has the same
-#' 									column names. If a matrix object is passed in, it is automatically cast to a data frame. 
-#' 									This may not always give you what you want. 
-#' @return 							A matrix of yhat predictions for the \code{new_data} record(s) for all trees 
-#' 									(size n* x num_trees), or an array (n* x num_trees x K) if each tree predicts K > 1 numbers.
-#' 
+#' Predictions of every tree
+#'
+#' The predictions of the single trees for new observations, before they are aggregated.
+#'
+#' @param yarf_mod 	The YARF model object
+#' @param new_data 	A data frame with a row for each observation, and the columns of the training data, as in \code{\link{predict.YARF}}. A matrix is not accepted.
+#' @return 			For a regression, a matrix with a row for each observation and a column for each tree, \code{NA} for trees that are not completed. For a classification, a factor of the same predictions
+#'   without dimensions: first those of the first tree for all observations, then those of the second, and so on, so that
+#'   \code{matrix(as.character(result), nrow(new_data))} has a column for each tree. If each tree predicts K > 1 numbers, an array (number of observations x num_trees x K).
+#'
+#' @seealso \code{\link{predict.YARF}}, and \code{\link{YARF_all_oob_results_matrix}} for the training data
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+#' new = iris[c(1, 51, 101), 2:4]
+#' trees = YARF_predict_all_trees(fit, new)
+#' dim(trees)
+#' all.equal(rowMeans(trees), predict(fit, new))
+#'
+#' # classification: the proportions of the trees that predict each class
+#' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+#' new = iris[c(1, 71, 120), 1:4]
+#' votes = matrix(as.character(YARF_predict_all_trees(fit, new)), nrow(new))
+#' t(apply(votes, 1, function(row) table(factor(row, levels(iris$Species))) / length(row)))
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_predict_all_trees = function(yarf_mod, new_data){
@@ -213,30 +254,51 @@ check_output_names = function(yarf_mod){
 	}
 }
 
-#' Sets the Tree Aggregation Method
-#' 
-#' This function sets custom code to be run when the Forest is making a decision from its many trees. This function should be run
-#' before you run \code{predict} or \code{YARF_update_with_oob_results} so that your custom aggregation can be employed. This function 
-#' is optional as the default aggregation method corresponds to (a) the sample average for regression and (b) the modal category 
-#' for classification. One further note of warning: once this script has been set, it will be retained in the YARF model until 
-#' this function is run again for this YARF model object with a new aggregation script. Set \code{aggregation_script = NULL} if you
-#' wish to reset. 
-#' 
-#' @param yarf_mod 					The yarf model object
-#' @param aggregation_script		A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) which aggregates the predictions in the trees for one observations 
-#' 									into one scalar prediction (see below), or several numbers. With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it
-#' 									can also use the observation and its leaves: see \code{\link{YARF_custom_functions}}. 
-#' 
-#' 									double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf)\{ //y_hats has the predictions of the trees
-#' 										//and yarf provides access to the entire random forest if needed
-#' 
-#' 										...
-#' 
-#' 										return double //this is the final predicted value aggregated from all tree predictions
-#' 
-#' 									\}
-#' @return 							The yarf model object (invisibly)
-#' 
+#' Set how the predictions of the trees are aggregated
+#'
+#' Replaces the average (regression) or the modal class (classification) by a function of your own, for \code{predict()} and for the out-of-bag results. It stays with the model until you
+#' set another. Renew the out-of-bag results after it with \code{\link{YARF_update_with_oob_results}}.
+#'
+#' @param yarf_mod 			The YARF model object. It is changed itself, and so are all copies of it, since they share their forest.
+#' @param aggregation_script	A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that makes one prediction, or several numbers, from those of the trees for one observation.
+#'   \code{NULL} is for the default again.
+#'
+#'   \preformatted{
+#'   double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { // y_hats has the predictions of the trees
+#'     ...
+#'     return double; // the prediction of the forest
+#'   }
+#'   }
+#'
+#'   With the arguments \code{(MatrixXd& y_hats, const Query& query, Forest& yarf)}, it can also use the observation, its leaves and the weights of the training
+#'   observations for it, as in quantile regression forests (Meinshausen, 2006) and generalized random forests (Athey et al., 2019): see \code{\link{YARF_custom_functions}}.
+#' @return 					The model (invisibly)
+#'
+#' @seealso \code{\link{predict.YARF}}, and the argument \code{aggregation_script} of \code{\link{YARF}}
+#' @references Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. The Annals of Statistics 47(2), 1148-1178,
+#'   \doi{10.1214/18-AOS1709}.
+#'
+#'   Meinshausen, N. (2006). Quantile regression forests. Journal of Machine Learning Research 7(35), 983-999,
+#'   \url{https://www.jmlr.org/papers/v7/meinshausen06a.html}.
+#'
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+#' predict(fit, iris[1:3, 2:4])
+#'
+#' # the median of the trees. JavaScript needs no compiler
+#' YARF_set_aggregation_method(fit,
+#'   js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return median(y_hats); }"))
+#' predict(fit, iris[1:3, 2:4])
+#'
+#' # the average again
+#' YARF_set_aggregation_method(fit, NULL)
+#'
+#' \dontrun{
+#' # the same in C++, which needs a compiler
+#' YARF_set_aggregation_method(fit,
+#'   "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return median(y_hats); }")
+#' }
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_set_aggregation_method = function(yarf_mod, aggregation_script){

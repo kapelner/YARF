@@ -1,3 +1,4 @@
+// Refits, permutation tests, the ROC search, the area under a curve and interactions
 #include "example.h"
 
 #include "yarf_oob.h"

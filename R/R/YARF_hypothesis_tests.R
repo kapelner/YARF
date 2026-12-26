@@ -1,22 +1,44 @@
-#' Tests the effect of H0: one, or two, ... or all covariates are not predictive (out of sample) via a permutation test. 
-#' We permute the covariates column(s) and build YARF models \code{num_permutation_samples} times.
-#' The p-val is determined by a permutation-like test.
-#'  
-#' @param yarf_mod 					The fit model to test against permuted training data.
-#' @param covariates 				The covariates to permute as a vector of indices or names. If multiple covariates
-#' 									they are permuted as a single block to not break collinearity. If this parameter is 
-#' 									specified as \code{NULL}, we test all the covariates by permuting y instead. 
-#' 									Default is \code{NULL}.
-#' @param num_permutation_samples 	How many different YARF models should be built - one for each different
-#' 									permutation of the variables tests. The is the resolution of the test. The 
-#' 									default is \code{100}.
-#' @param plot 						Plot a histogram of the permutation samples with the original sample displayed?
-#' 									Default is \code{TRUE}.
-#' @return 							A list with the following components: \code{permutation_samples_of_error} whose value
-#' 									is a vector with entries being the error values for each permutation sample, 
-#' 									\code{observed_error_estimate} is the error value of the original model built with 
-#' 									unpermuted data and \code{pval} is the estimated significance level of the permutation test.
-#' 
+#' Permutation test of the importance of covariates
+#'
+#' Tests the null hypothesis that one, several or all covariates do not help to predict the response out of sample. The columns of the covariates are
+#' permuted, and the model is built again with the same settings and random numbers, \code{num_permutation_samples} times. If the covariates matter, the original model
+#' is better than nearly all of these.
+#'
+#' The p-value is (1 + b) / (1 + m), where b of the m permuted models are at least as good out of bag as the original one. So it is never 0, and at least
+#' 1 / (1 + m) (Phipson and Smyth, 2010). The package bartMachine has the same tests for Bayesian additive regression trees (Kapelner and Bleich, 2016).
+#'
+#' The permutations are drawn with R's random numbers, so \code{set.seed()} makes the test reproducible. The test is not for forests that predict several numbers.
+#'
+#' @param yarf_mod 		The fitted model
+#' @param covariates 		The covariates to permute, as numbers or names of columns of \code{X}. Several are
+#'   permuted together as one block, so that their relation to each other is kept. The default, \code{NULL}, tests
+#'   all covariates by permuting \code{y} instead.
+#' @param num_permutation_samples How many models to build, each with another permutation. This is the resolution of the test. The
+#'   default is \code{100}.
+#' @param plot 			Whether to plot a histogram of the results of the permuted models, with the original one as a blue line. The default is \code{TRUE}.
+#' @return 				A list (invisibly) with \code{permutation_samples_of_error}, a number for each permuted model;
+#'   \code{observed_error_estimate}, that of the original model; and \code{pval}, the p-value. The numbers are the out-of-bag pseudo-R^2 for a regression (more is
+#'   better), the misclassification error for a classification, or your own out-of-bag cost.
+#'
+#' @seealso \code{\link{model_fit_test}}, \code{\link{query_variable_counts}}
+#' @references Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly
+#'   drawn. Statistical Applications in Genetics and Molecular Biology 9(1), Article 39, \doi{10.2202/1544-6115.1585}.
+#'
+#'   Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. Journal of
+#'   Statistical Software 70(4), 1-40, \doi{10.18637/jss.v070.i04}.
+#'
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+#' set.seed(1)
+#' test = cov_importance_test(fit, "Petal.Length", num_permutation_samples = 20, plot = FALSE)
+#' test$pval
+#'
+#' # two covariates as a block, with the plot
+#' cov_importance_test(fit, c("Sepal.Width", "Petal.Width"), num_permutation_samples = 20)
+#'
+#' # all of them
+#' cov_importance_test(fit, num_permutation_samples = 20, plot = FALSE)
+#'
 #' @author Adam Kapelner
 #' @export
 cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samples = 100, plot = TRUE){
@@ -70,23 +92,38 @@ feature_columns = function(yarf_mod, covariates){
 	which(cpp_feature_columns(training_columns(yarf_mod)) %in% numbers)
 }
 
-#' Convenience method for testing a model's fit. The strategy is simple: one builds a YARF model from the 
-#' residuals of the model you wish to fit and performs an omnibus test of all covariates against those 
-#' residuals. This effecticely answers the question: "is there out-of-sample predictive information left over after 
-#' this model was fit?" The p-val is determined by a permutation-like test.
-#' 
-#' @param X							The training data frame 
-#' @param y 						The vector of training responses
-#' @param model_fit 				An already-fit model that you wish to test if there
-#' 									is any predictive power left over. This model's class must respond 
-#' 									to the "predict" S3 method. The default is \code{NULL}
-#' 									which indicates the standard linear model (missingness not allowed there).
-#' @param num_permutation_samples 	The resolution of the test. See \link{cov_importance_test}. The 
-#' 									default is \code{100}.
-#' @param plot 						Plot the result as a histogram. Default is \code{TRUE}.
-#' @param ... 						Additional parameters to be passed to \link{YARF}.
-#' @return 							The same as \link{cov_importance_test}.
-#' 
+#' Test of the fit of any regression model
+#'
+#' Builds a YARF model for the residuals of your model, and tests with \code{\link{cov_importance_test}} whether all covariates together predict them. So it answers the question:
+#' is there out-of-sample predictive information left over after this model was fit? A small p-value says yes.
+#'
+#' @param X				The data frame of covariates
+#' @param y 				The vector of numeric responses
+#' @param model_fit 		The fitted model to be tested. \code{predict(model_fit, X)} must give its predictions for \code{X}. The default, \code{NULL},
+#'   is for a linear model with all covariates, which must be numeric and without missing values then.
+#' @param num_permutation_samples The resolution of the test: see \code{\link{cov_importance_test}}. The default is \code{100}.
+#' @param plot 			Whether to plot the result as a histogram. The default is \code{TRUE}.
+#' @param ... 				Additional arguments passed to \code{\link{YARF}}
+#' @return 				The same as \code{\link{cov_importance_test}}
+#'
+#' @seealso \code{\link{cov_importance_test}}
+#' @references Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. Journal of
+#'   Statistical Software 70(4), 1-40, \doi{10.18637/jss.v070.i04}.
+#'
+#' @examples
+#' set.seed(1)
+#' X = data.frame(a = runif(100), b = runif(100))
+#' y = 10 * (X$a - 0.5)^2 + X$b + rnorm(100, sd = 0.1)
+#'
+#' # a line misses the curve in a ...
+#' model_fit_test(X, y, num_permutation_samples = 20, plot = FALSE, num_trees = 50,
+#'   verbose = FALSE)$pval
+#'
+#' # ... which a parabola does not
+#' parabola = lm(y ~ poly(a, 2) + b, data.frame(X, y))
+#' model_fit_test(X, y, parabola, num_permutation_samples = 20, plot = FALSE, num_trees = 50,
+#'   verbose = FALSE)$pval
+#'
 #' @author Adam Kapelner
 #' @export
 model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100, plot = TRUE, ...){
@@ -104,15 +141,25 @@ model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100,
 }
 
 
-#' Duplicates the settings of YARF model. Wait is \code{TRUE}, all verbose logging is turned
-#' off and serializing is turned off as well.
-#' 
-#' @param yarf_mod	The YARF model with settings you wish to duplicate 
-#' @param X 		The training data as a data frame. Default is \code{NULL} indicating the original training data.
-#' @param y 		The training responses as numeric / integer / factor vector. Default is \code{NULL} indicating 
-#' 					the original training responses.
-#' @return A newly fitted YARF model with the original settings and the supplied training data.
-#' 
+#' Build a model again, with the same or other data
+#'
+#' The new model has the settings of the old one, its custom functions, bootstrap samples and \code{seed} included. It is always completed before the function returns, prints
+#' nothing while it is built, and is not serialized.
+#'
+#' @param yarf_mod	The YARF model whose settings are used
+#' @param X 		The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.
+#' @param y 		The responses as a numeric, integer or factor vector. The default, \code{NULL}, is for those of \code{yarf_mod}.
+#'   New data must have as many observations as the old, because the bootstrap samples are kept.
+#' @return 		The new YARF model, with its out-of-bag results
+#'
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 20, seed = 1, verbose = FALSE)
+#' # the same model without the information in the first covariate
+#' X = fit$X
+#' X$Sepal.Width = sample(X$Sepal.Width)
+#' permuted = yarf_duplicate(fit, X = X)
+#' c(original = fit$rmse_oob, permuted = permuted$rmse_oob)
+#'
 #' @author Adam Kapelner
 #' @export
 yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){	

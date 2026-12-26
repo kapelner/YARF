@@ -84,11 +84,11 @@ The code in \code{shared_scripts} can be used by all of them.
     and for each column of the original \code{X} its columns in the matrix (\code{feature_groups}) and its name (\code{feature_group_names}) \cr
   \code{node.tree->tree_num}, \code{node.tree->num_leaves} \tab the number of the tree (from 0), and its leaves so far, with the nodes that are not split yet \cr
   \code{node.tree->other_indices} \tab the \code{other_indices} of this tree (from 0) \cr
-  \code{node.tree->splits_on(j)} \tab does the tree of this node split on feature \code{j} (from 0) anywhere \cr
+  \code{node.tree->splits_on(j)} \tab does the tree of this node split on feature \code{j} (from 0) anywhere. Only for completed trees, as in \code{predictIf()}: while a tree grows, this crashes R \cr
   \code{node.rng()} \tab the random numbers of the tree: \code{rand()}, \code{rand_int(bound)} and \code{shuffle(vector)}
 }
 The functions \code{percentile(vector, p)}, \code{median(vector)} and \code{is_missing(x)} are available too, and all of the C++
-standard library and Eigen after an \code{#include}. All of this is in the file
+standard library and Eigen after an \code{#include}. The first two need a vector without missing values: leave out the NaN of \code{node.node_Xs_by_feature(j)} first. All of this is in the file
 \code{system.file("include", "YARF.h", package = "YARF")}.
 }
 
@@ -172,7 +172,30 @@ only for those in its own. All functions, arguments and members above have the s
 }
 
 \examples{
+# JavaScript needs no compiler: the 10\\%, 50\\% and 90\\% quantiles, from the weights of the training
+# observations for each prediction
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, nodesize = 20, seed = 1,
+  verbose = FALSE)
+YARF_set_aggregation_method(fit, js("
+  function aggregateYhatsIntoOneYhat(y_hats, query, yarf) {
+    const w = query.weights(), y = yarf.data.y;
+    const order = Array.from(y.keys()).sort((i, j) => y[i] - y[j]);
+    return [0.1, 0.5, 0.9].map(p => {
+      let sum = 0;
+      for (const i of order) {
+        sum += w[i];
+        if (sum >= p - 1e-9) return y[i];
+      }
+      return y[order[order.length - 1]];
+    });
+  }"))
+predict(fit, iris[c(1, 51, 101), 2:4])
+
 \dontrun{
+# all of the following is in C++, which needs a compiler
+X = iris[, 2:4]
+y = iris$Sepal.Length
+
 # the sum of absolute errors as the cost, and medians as predictions
 cost = "
 double nodeCost(Node& node) {
@@ -184,9 +207,11 @@ assign = "double assignYhatToNode(Node& node) { return node.y_pred; }"
 YARF(X, y, cost_single_node_calc_script = cost, node_assign_script = assign)
 
 # the same from a text file
-YARF(X, y, cost_single_node_calc_script = "my_custom_cost.cpp", node_assign_script = assign)
+file = tempfile(fileext = ".cpp")
+writeLines(cost, file)
+YARF(X, y, cost_single_node_calc_script = file, node_assign_script = assign)
 
-# gradient boosting for regression: each tree is fitted to the residuals of the sum of those before it
+# gradient boosting for regression: each tree is fitted to the residuals of those before it
 YARF(X, y, num_trees = 100, max_leaves = 8,
   bootstrap_indices = rep(list(1 : nrow(X)), 100),
   prepare_tree_script = "
@@ -196,6 +221,24 @@ YARF(X, y, num_trees = 100, max_leaves = 8,
       tree.y.assign(r.data(), r.data() + r.size());
     }",
   aggregation_script = "
-    double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return 0.1 * y_hats.sum(); }")
+    double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) {
+      return 0.1 * y_hats.sum();
+    }")
 }
+}
+\references{
+Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. The Annals of Statistics 47(2), 1148-1178,
+  \doi{10.1214/18-AOS1709}. (Forest weights, as \code{query.weights()} and \code{query.other_weights()}.)
+
+  Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. The Annals of Statistics 29(5), 1189-1232,
+  \doi{10.1214/aos/1013203451}. (The example of boosting.)
+
+  Meinshausen, N. (2006). Quantile regression forests. Journal of Machine Learning Research 7(35), 983-999,
+  \url{https://www.jmlr.org/papers/v7/meinshausen06a.html}. (The example of quantiles.)
+
+  Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the
+  American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}. (Honest trees, with \code{other_indices}.)
+}
+\seealso{
+\code{\link{js}}, and the vignette "Getting started with YARF" (\code{vignette("getting-started", package = "YARF")}) for honest leaves, linear models in the leaves, oblique splits and boosting
 }

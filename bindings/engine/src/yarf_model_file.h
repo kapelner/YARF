@@ -1,3 +1,4 @@
+// Writes and reads a file with all of a model, for every language
 #ifndef YARF_MODEL_FILE_H
 #define YARF_MODEL_FILE_H
 
@@ -7,7 +8,7 @@
 
 #include <map>
 
-// A file with all of a model, for every language. The format is described in inst/model_file_format.md.
+// The format is described in R/inst/model_file_format.md. Rows are counted from 0, levels and classes from 1.
 namespace yarf {
 
 struct ModelFile {
@@ -27,12 +28,14 @@ struct ModelFile {
   std::vector<unsigned char> trees;              // of ForestModel::serialize()
 };
 
+// The checksum of the file: the hash FNV-1a (Fowler, Noll and Vo) with 64 bits. It finds damage, not changes made on purpose.
 std::uint64_t fnv1a(const unsigned char* bytes, std::size_t size);
 
 std::vector<unsigned char> write_model(const ModelFile& model);
 
-// Throws std::runtime_error if it is no such file or damaged. What it returns is consistent, but `trees` are only checked by
-// ForestModel::deserialize(). Nothing here runs the code in `scripts`: compile it only if the file can be trusted.
+// Throws std::runtime_error if it is no such file or damaged. What it returns is consistent, except that mtry can be larger than the number of
+// features and the hooks of `scripts` need not exist; `trees` are only checked by ForestModel::deserialize().
+// Nothing here runs the code in `scripts`: compile it only if the file can be trusted.
 ModelFile read_model(const unsigned char* bytes, std::size_t size);
 
 }  // namespace yarf

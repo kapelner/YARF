@@ -1,3 +1,4 @@
+// The model file: see yarf_model_file.h. write_model() and read_model() must have the parts in the same order.
 #include "yarf_forest.h"
 
 #include "yarf_bytes.h"
@@ -7,6 +8,7 @@ namespace yarf {
 
 namespace {
 
+// the last character is the version of the format
 const std::string MODEL_MAGIC = "YARFMOD2";
 
 void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
@@ -30,6 +32,7 @@ std::vector<std::string> get_texts(Reader& in) {
   return texts;
 }
 
+// n: the number of values that each must have
 std::vector<DataColumn> get_columns(Reader& in, std::size_t n) {
   std::vector<DataColumn> columns;
   for (std::uint32_t j = in.get<std::uint32_t>(); j > 0; j--) {
@@ -60,6 +63,7 @@ void put_indices(Writer& out, const std::vector<std::vector<int>>& lists) {
   }
 }
 
+// rows of the training data, of which there are n
 std::vector<std::vector<int>> get_indices(Reader& in, std::size_t n) {
   std::vector<std::vector<int>> lists;
   for (std::uint32_t t = in.get<std::uint32_t>(); t > 0; t--) {

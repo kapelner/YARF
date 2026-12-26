@@ -1,3 +1,4 @@
+// Defaults, seeds and samples: see yarf_options.h
 #include "yarf_forest.h"
 
 #include "yarf_options.h"

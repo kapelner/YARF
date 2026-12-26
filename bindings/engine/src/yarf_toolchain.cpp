@@ -1,3 +1,4 @@
+// Compiling, keeping and loading custom functions: see yarf_toolchain.h
 #include "yarf_forest.h"
 #include "yarf_toolchain.h"
 
@@ -113,11 +114,13 @@ std::string quote_argument(const std::string& argument) {
 
 namespace {
 
+// "" if the variable is not set
 std::string environment(const char* name) {
   const char* value = std::getenv(name);
   return value == nullptr ? "" : value;
 }
 
+// "" if the file cannot be read
 std::string content_of(const fs::path& file) {
   std::ifstream in(file, std::ios::binary);
   std::ostringstream content;
@@ -192,6 +195,7 @@ bool load_hooks(const fs::path& file, Hooks& hooks) {
   return true;
 }
 
+// is it one of ours? Nothing else in the directory is ever deleted
 bool is_kept_file(const fs::path& file) {
   const std::string name = file.stem().string();
   return file.extension() == LIBRARY_EXTENSION && name.size() == 64 && name.find_first_not_of("0123456789abcdef") == std::string::npos;
@@ -229,7 +233,7 @@ bool keep_file(const fs::path& built, const fs::path& file) {
   return true;
 }
 
-std::mutex compiled_mutex;
+std::mutex compiled_mutex;  // for compiled_hooks()
 std::map<std::string, Hooks>& compiled_hooks() {
   static std::map<std::string, Hooks> hooks;
   return hooks;
@@ -319,6 +323,8 @@ std::string custom_functions_key(const std::vector<CustomScript>& scripts, const
 
 namespace {
 
+// First looks in memory, then for the file, and only then compiles. The mutex is not held in the meantime: two threads may compile the same code, which
+// is a waste but does no harm.
 Hooks compile_cpp_functions(const std::vector<CustomScript>& scripts, const std::string& shared_scripts, const Toolchain& toolchain,
                             const CompileOptions& options) {
   Hooks hooks;
@@ -361,6 +367,7 @@ Hooks compile_cpp_functions(const std::vector<CustomScript>& scripts, const std:
     throw std::runtime_error("cannot make the directory " + dir.string());
   }
   fs::permissions(dir, fs::perms::owner_all, none);
+  // deletes the temporary directory at the end, also after an exception
   struct Remover {
     fs::path dir;
     bool on = true;

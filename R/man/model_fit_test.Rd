@@ -2,10 +2,7 @@
 % Please edit documentation in R/YARF_hypothesis_tests.R
 \name{model_fit_test}
 \alias{model_fit_test}
-\title{Convenience method for testing a model's fit. The strategy is simple: one builds a YARF model from the 
-residuals of the model you wish to fit and performs an omnibus test of all covariates against those 
-residuals. This effecticely answers the question: "is there out-of-sample predictive information left over after 
-this model was fit?" The p-val is determined by a permutation-like test.}
+\title{Test of the fit of any regression model}
 \usage{
 model_fit_test(
   X,
@@ -17,30 +14,47 @@ model_fit_test(
 )
 }
 \arguments{
-\item{X}{The training data frame}
+\item{X}{The data frame of covariates}
 
-\item{y}{The vector of training responses}
+\item{y}{The vector of numeric responses}
 
-\item{model_fit}{An already-fit model that you wish to test if there
-is any predictive power left over. This model's class must respond 
-to the "predict" S3 method. The default is \code{NULL}
-which indicates the standard linear model (missingness not allowed there).}
+\item{model_fit}{The fitted model to be tested. \code{predict(model_fit, X)} must give its predictions for \code{X}. The default, \code{NULL},
+is for a linear model with all covariates, which must be numeric and without missing values then.}
 
-\item{num_permutation_samples}{The resolution of the test. See \link{cov_importance_test}. The 
-default is \code{100}.}
+\item{num_permutation_samples}{The resolution of the test: see \code{\link{cov_importance_test}}. The default is \code{100}.}
 
-\item{plot}{Plot the result as a histogram. Default is \code{TRUE}.}
+\item{plot}{Whether to plot the result as a histogram. The default is \code{TRUE}.}
 
-\item{...}{Additional parameters to be passed to \link{YARF}.}
+\item{...}{Additional arguments passed to \code{\link{YARF}}}
 }
 \value{
-The same as \link{cov_importance_test}.
+The same as \code{\link{cov_importance_test}}
 }
 \description{
-Convenience method for testing a model's fit. The strategy is simple: one builds a YARF model from the 
-residuals of the model you wish to fit and performs an omnibus test of all covariates against those 
-residuals. This effecticely answers the question: "is there out-of-sample predictive information left over after 
-this model was fit?" The p-val is determined by a permutation-like test.
+Builds a YARF model for the residuals of your model, and tests with \code{\link{cov_importance_test}} whether all covariates together predict them. So it answers the question:
+is there out-of-sample predictive information left over after this model was fit? A small p-value says yes.
+}
+\examples{
+set.seed(1)
+X = data.frame(a = runif(100), b = runif(100))
+y = 10 * (X$a - 0.5)^2 + X$b + rnorm(100, sd = 0.1)
+
+# a line misses the curve in a ...
+model_fit_test(X, y, num_permutation_samples = 20, plot = FALSE, num_trees = 50,
+  verbose = FALSE)$pval
+
+# ... which a parabola does not
+parabola = lm(y ~ poly(a, 2) + b, data.frame(X, y))
+model_fit_test(X, y, parabola, num_permutation_samples = 20, plot = FALSE, num_trees = 50,
+  verbose = FALSE)$pval
+
+}
+\references{
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. Journal of
+  Statistical Software 70(4), 1-40, \doi{10.18637/jss.v070.i04}.
+}
+\seealso{
+\code{\link{cov_importance_test}}
 }
 \author{
 Adam Kapelner

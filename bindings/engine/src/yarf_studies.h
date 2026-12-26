@@ -1,3 +1,4 @@
+// Permutation tests, ROC curves and interactions
 #ifndef YARF_STUDIES_H
 #define YARF_STUDIES_H
 
@@ -10,12 +11,14 @@ namespace yarf {
 struct PermutationTest {
   double observed = MISSING;
   std::vector<double> permuted;
-  // (1 + the number of permuted errors that are at least as good as the observed one) / (1 + their number). MISSING if an error is.
+  // (1 + the number of permuted errors that are at least as good as the observed one) / (1 + their number), so it is never 0 (Phipson and Smyth
+  // 2010, Permutation p-values should never be zero, https://doi.org/10.2202/1544-6115.1585). MISSING if an error is.
   double p_value = MISSING;
 };
 
 // Permutes the rows of these columns of X, all in the same way, or y if there are none, and fits again each time with the same
-// samples and seeds. on_step(i) is called on this thread after permutation i = 0, 1, ...
+// samples and seeds. on_step(i) is called on this thread after permutation i = 0, 1, ... Features are counted from 0. Throws if the predictions have several
+// numbers or a refit fails, and what on_step or poll throws.
 PermutationTest permutation_test(ForestModel& model, int num_classes, bool custom_cost, const std::vector<int>& features,
                                  int num_permutations, std::int64_t seed, int num_threads,
                                  const std::function<void(int)>& on_step, const Poll& poll);
@@ -27,6 +30,7 @@ enum class Metric { TPR, FNR, FPR, TNR, PPV, FDR, FOMR, NPV };
 // confusion: actual x predicted, 2 x 2, column-major. NaN if there is nothing to divide by.
 double metric(const std::vector<int>& confusion, Metric m);
 
+// one forest: its two metrics
 struct RocPoint {
   double x = MISSING, y = MISSING;
   double p_pos = MISSING;  // the proportion of the positive class in the samples of the trees
@@ -37,18 +41,20 @@ struct RocOptions {
   double min_proportion = 0.02;    // the smallest p_pos of either class
   double use_proportion = 1;       // the size of the samples of the trees, as a proportion of the number of observations
   double desired_interval = 0.05;  // between the metrics of neighbors
-  double tolerance = 0.001;        // proportions that differ by less than this are not told apart
+  // Proportions that differ by less than this are not told apart. It must be far above the rounding of a double, or the search may not end.
+  double tolerance = 0.001;
   bool fine_y = false;             // refine along y too
   std::int64_t seed = 0;
 };
 
 // Fits the model for different proportions of the positive class, halving the distance between two proportions as long as their
 // metrics differ by more than the desired interval. The result is in ascending order of x, NaN last. The model needs only be
-// prepared, not built. on_step gets the points so far, after each pair, on this thread.
+// prepared, not built. Throws std::invalid_argument unless the responses have the classes 1 and 2. on_step gets the points so far, after each pair, on this thread.
 std::vector<RocPoint> roc_search(const ForestModel& model, const RocOptions& options, int num_threads,
                                  const std::function<void(const std::vector<RocPoint>&)>& on_step, const Poll& poll);
 
-// The area under the curve through these points, in any order, by Simpson's rule on the linear interpolation. Tied x: the mean of y.
+// The area under the curve through these points, in any order, by Simpson's rule on the linear interpolation. Tied x: the mean of y. Points with a
+// missing number are left out; std::invalid_argument if fewer than two different x remain.
 double simpson_auc(const std::vector<double>& x, const std::vector<double>& y);
 
 struct Interaction {

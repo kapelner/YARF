@@ -2,6 +2,9 @@
 // function (see ?YARF_custom_functions), so it holds everything inline and needs no linking.
 //
 // Custom functions run on worker threads: they must not call R (no Rcpp types, no Rprintf, no R random numbers).
+//
+// Conventions: rows, features and trees are counted from 0, classes from 1. A missing number is NaN. Trees own their nodes and the forest owns its
+// trees, so every pointer here is borrowed: do not delete it, and do not keep it after the call.
 #ifndef YARF_H
 #define YARF_H
 
@@ -28,9 +31,11 @@ using Eigen::VectorXd;
 
 const double MISSING = std::numeric_limits<double>::quiet_NaN();
 
+// NaN, which R's NA is too
 inline bool is_missing(double x) { return std::isnan(x); }
 
-// SplitMix64: a well mixed number for each state, used to make seeds
+// SplitMix64: a well mixed number for each state, used to make seeds. Changes the state. (Steele, Lea and Flood 2014, Fast splittable
+// pseudorandom number generators, https://doi.org/10.1145/2714064.2660195)
 inline std::uint64_t split_mix(std::uint64_t& state) {
   state += 0x9E3779B97F4A7C15ULL;
   std::uint64_t z = state;
@@ -39,7 +44,8 @@ inline std::uint64_t split_mix(std::uint64_t& state) {
   return z ^ (z >> 31);
 }
 
-// The xoshiro256++ generator (Blackman and Vigna, https://prng.di.unimi.it). A seed gives the same numbers on every platform.
+// The xoshiro256++ generator (Blackman and Vigna 2021, Scrambled linear pseudorandom number generators, https://doi.org/10.1145/3460772;
+// https://prng.di.unimi.it). A seed gives the same numbers on every platform. Not safe for several threads at once: every tree has its own.
 class Random {
  public:
   explicit Random(std::int64_t seed = 0) { set_seed(seed); }
@@ -67,7 +73,8 @@ class Random {
   // uniform on [0, 1)
   double rand() { return static_cast<double>(next() >> 11) * 0x1.0p-53; }
 
-  // uniform on 0, ..., bound - 1, without bias (Lemire 2019, https://doi.org/10.1145/3230636)
+  // uniform on 0, ..., bound - 1, without bias (Lemire 2019, Fast random integer generation in an interval, https://doi.org/10.1145/3230636).
+  // Throws std::invalid_argument unless bound > 0.
   int rand_int(int bound) {
     if (bound <= 0) {
       throw std::invalid_argument("rand_int: the bound must be positive");
@@ -83,6 +90,7 @@ class Random {
     return static_cast<int>(product >> 32);
   }
 
+  // All orders are equally likely: the Fisher-Yates shuffle (Durstenfeld 1964, Algorithm 235: Random permutation, https://doi.org/10.1145/364520.364540)
   template <class Container>
   void shuffle(Container& values) {
     for (int i = static_cast<int>(values.size()) - 1; i > 0; i--) {
@@ -96,7 +104,8 @@ class Random {
   static std::uint64_t rotate(std::uint64_t x, int k) { return (x << k) | (x >> (64 - k)); }
 };
 
-// The percentile p in (0, 100] of the values, with the interpolation of Apache Commons Math (position p (n + 1) / 100)
+// The percentile p in (0, 100] of the values, with the interpolation of Apache Commons Math (position p (n + 1) / 100). MISSING if there are no
+// values; std::invalid_argument for another p. Take out missing values first: with a NaN among them the result means nothing.
 inline double percentile(VectorXd values, double p) {
   const int n = static_cast<int>(values.size());
   if (n == 0) {
@@ -122,14 +131,16 @@ inline double percentile(VectorXd values, double p) {
   return *at + (position - below) * (next - *at);
 }
 
+// the middle value, or the mean of the two in the middle; as percentile(), not for missing values
 inline double median(const VectorXd& values) { return percentile(values, 50); }
 
-// What the trees are built from. The matrices are column-major, n rows. Class k of a classification has y = k (1, 2, ...).
+// What the trees are built from. The matrices are column-major, n rows. Class k of a classification has y = k (1, 2, ...). It does not change
+// once the forest is made, so all threads may read it.
 struct TrainingData {
-  int n = 0;
-  int p = 0;
+  int n = 0;  // observations
+  int p = 0;  // features: the columns of X, where a factor has one for each level
   bool is_a_regression = true;
-  MatrixXd X;
+  MatrixXd X;  // n x p
   VectorXd y;
   MatrixXd Xother;  // n x 0 if no Xother was given
   std::vector<std::string> feature_names;
@@ -150,27 +161,31 @@ struct CustomSplit {
 
 struct Node;
 
+// One tree. Until it is completed only the thread that builds it may use it, except that prepareTree() may change it before. After that it is
+// only read, unless it is pruned.
 struct Tree {
   int tree_num = 0;  // 0, 1, ...
   const TrainingData* data = nullptr;
   std::vector<int> bootstrap_indices;  // rows of the training data, from 0
   std::vector<int> other_indices;      // the user's other_indices; empty if there are none
-  std::vector<char> is_oob;            // for each row: out of bag?
+  std::vector<char> is_oob;            // for each row: out of bag, which is in neither of the two above?
   std::vector<double> y;               // the responses of all rows of the training data in this tree; empty: those of the training data
   bool is_a_regression = true;         // are the responses numbers, not classes 1, 2, ...? As in the training data unless changed
   std::vector<double> weights;         // of all rows of the training data in this tree; empty: those of the training data
   Random rng;                          // the tree's own generator: use this one for random custom functions
   Node* root = nullptr;
   int num_leaves = 0;  // so far, while the tree grows: nodes that are not split yet count
-  std::atomic<bool> completed{false};
-  std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes
+  std::atomic<bool> completed{false};        // set last. Other threads may look at the tree only once they have seen it.
+  std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes, each at the position Node::id. Pruning leaves nodes here that are in no tree any more.
 
-  // is there a split that uses feature j (from 0), or whether it is missing?
+  // is there a split that uses feature j (from 0), or whether it is missing? std::out_of_range if there is no such feature. Only for completed trees:
+  // a node that is not split yet has no daughters to go on to.
   bool splits_on(int j) const;
 
   // --- internal ---
   double null_model_cost = 0;         // as that of the training data, for the responses and weights of the tree
   std::vector<double> fitted_values;  // see Forest::fitted()
+  // n numbers: those of the tree, or else of the training data
   const double* responses() const { return y.empty() ? data->y.data() : y.data(); }
   // the weights of all rows of the training data in this tree; nullptr if all count the same
   const std::vector<double>* row_weights() const {
@@ -178,13 +193,15 @@ struct Tree {
   }
 };
 
+// A node of a tree. While costs are compared, it can also be a daughter on trial: its parent points to a node that has no daughters yet, and it is
+// not in Tree::nodes.
 struct Node {
   Tree* tree = nullptr;
   Node* parent = nullptr;  // nullptr at the root
   Node* left = nullptr;    // nullptr at leaves
   Node* right = nullptr;
   int depth = 1;  // the root has depth 1
-  bool is_leaf = false;
+  bool is_leaf = false;  // while the tree grows, false for nodes that are not split yet, too
 
   // The rule of a split node: X[, split_attribute] <= split_value goes left. If split_on_missing, the rule is instead
   // whether the value is missing (there is no split_value then).
@@ -196,11 +213,12 @@ struct Node {
 
   double y_pred = MISSING;     // the prediction; may be set by a custom cost function
   std::vector<double> y_preds;  // all numbers that assignYhatToNode() returned for this leaf; y_pred is the first
-  double node_cost = MISSING;  // set by YARF
+  double node_cost = MISSING;  // set by YARF. By default the sum of squared errors of a regression, or the Gini impurity (a mean) of a classification
   std::map<std::string, std::vector<double>> other_info;  // free for custom functions
 
   // --- the observations in the node ---
 
+  // the number of observations, also of a node that is split
   int nodeSize() const { return size >= 0 ? size : static_cast<int>(own_indices.size()); }
 
   // the rows of the training data, from 0; rows drawn twice by the bootstrap are there twice
@@ -237,10 +255,11 @@ struct Node {
     std::vector<int> gathered;
     return take(of_rows->data(), rows(gathered));
   }
+  // both without the weights
   double y_mean() const { return node_ys().mean(); }
   double y_quantile(double p) const { return percentile(node_ys(), p); }  // p in (0, 100]
 
-  // feature j (from 0) of the observations in the node
+  // feature j (from 0) of the observations in the node; std::out_of_range if there is no such feature
   VectorXd node_Xs_by_feature(int j) const {
     if (j < 0 || j >= tree->data->p) {
       throw std::out_of_range("node_Xs_by_feature: there is no feature " + std::to_string(j));
@@ -293,8 +312,10 @@ struct Node {
   // --- the node in its tree ---
 
   double cost() const { return node_cost; }
+  // of the root: the cost of a node with all rows of the training data
   double parentCost() const { return parent == nullptr ? tree->null_model_cost : parent->node_cost; }
   const TrainingData& data() const { return *tree->data; }
+  // only for the thread that builds the tree
   Random& rng() const { return tree->rng; }
 
   // "P" for the root, otherwise the way from the root, e.g. "LRL"
@@ -313,7 +334,7 @@ struct Node {
   // --- internal ---
   std::vector<int> own_indices;  // released once the node is split: use indices()
   std::vector<int> own_other_indices;  // the same for the other observations
-  int size = -1;                 // set when own_indices is released
+  int size = -1;                 // the number of observations, set when own_indices is released
   int id = -1;                   // position in tree->nodes
 
  private:
@@ -326,6 +347,7 @@ struct Node {
     return gathered;
   }
 
+  // the values of a column in these rows
   static VectorXd take(const double* column, const std::vector<int>& rows) {
     VectorXd values(static_cast<Eigen::Index>(rows.size()));
     for (std::size_t i = 0; i < rows.size(); i++) {
@@ -391,9 +413,10 @@ struct Candidate {
 class Candidates {
  public:
   int size() const { return size_; }
+  // not checked: k must be in 0, ..., size() - 1
   const Candidate& operator[](int k) const { return first_[k]; }
 
-  // the rows of the training data on each side, from 0; made when asked for
+  // the rows of the training data on each side, from 0; made when asked for. std::out_of_range if there is no candidate k
   std::vector<int> left_indices(int k) const { return rows(k, false, false); }
   std::vector<int> right_indices(int k) const { return rows(k, true, false); }
   // those of the other observations of the node
@@ -407,7 +430,7 @@ class Candidates {
       : first_(first), size_(size), engine_(engine), list_rows_(list_rows) {}
 
  private:
-  const Candidate* first_;
+  const Candidate* first_;  // the engine owns them
   int size_;
   const void* engine_;
   ListRows list_rows_;
@@ -424,11 +447,12 @@ class Candidates {
   }
 };
 
-// What aggregateYhatsIntoOneYhat() gets as its last argument. Skip trees that are not completed.
+// The whole forest, as prepareTree(), hasConverged() and aggregateYhatsIntoOneYhat() get it. Skip trees that are not completed: other threads may
+// be building them.
 struct Forest {
   TrainingData data;
   int num_trees = 0;
-  std::vector<std::unique_ptr<Tree>> trees;
+  std::vector<std::unique_ptr<Tree>> trees;  // num_trees of them, from the start
 
   // What tree t (from 0) predicts for all rows of the training data: the k-th number of its predictions. Computed once for each tree,
   // but only if there is a prepareTree(). The tree must be completed.
@@ -463,6 +487,7 @@ struct Query {
   VectorXd other_weights() const { return shares(true); }
 
  private:
+  // the mean over the leaves (that have any) of 1 / (the number of observations in the leaf), for each time that the row is there
   VectorXd shares(bool other) const {
     VectorXd sums = VectorXd::Zero(n);
     int num_leaves = 0;
@@ -508,6 +533,9 @@ struct Hook {
   }
 };
 
+// All custom functions of a forest; nullptr: YARF's own way. The last parameter that can be changed is the result. ?YARF_custom_functions says what each
+// does, and custom_function_specs() which function of the user it calls. A new member changes the memory layout of what compiled functions fill in,
+// which is safe because the contents of this file are a part of the key of the compiled files.
 struct Hooks {
   Hook<Tree&, Forest&> prepare_tree;
   Hook<Node&, std::vector<int>&> mtry;
@@ -520,14 +548,14 @@ struct Hooks {
   Hook<Node&> after_node_birth;
   Hook<Node&, int, double, int&> missing_direction;
   Hook<Node&, std::vector<CustomSplit>&> split_candidates;
-  // rows: num_rows times p numbers, one row after the other; right: for each row, does it go right?
+  // rows: num_rows times p numbers, one row after the other; then p, num_rows, the split; right: for each row, does it go right?
   Hook<const double*, int, int, const CustomSplit&, char*> split_direction;
   Hook<Node&, const Candidates&, int&> choose_split;
   Hook<Node&, const Candidate&, double&> split_priority;
-  Hook<const double*, int, Forest&, bool&> converged;
-  // y_hats: num_used x num_outputs, column-major; trees and leaves: num_used
+  Hook<const double*, int, Forest&, bool&> converged;  // the out-of-bag costs and how many there are
+  // y_hats: num_used x num_outputs, column-major; then both numbers, x, p, the row (-1: new data); trees and leaves: num_used
   Hook<const double*, int, int, const double*, int, int, const int*, const Node* const*, Forest&, std::vector<double>&> aggregation;
-  Hook<const double*, int, double, int, const TrainingData&, double&> oob_cost;
+  Hook<const double*, int, double, int, const TrainingData&, double&> oob_cost;  // y_hat and how many numbers it has, y, the row
   Hook<Node&, bool&> prune_if;
   Hook<Node&, double&> prox_single_node;
   Hook<Node&, std::string&> print_at_split_node;
@@ -539,6 +567,7 @@ struct Hooks {
 template <class>
 inline constexpr bool no_valid_signature = false;
 
+// Runs f() and turns an exception into its text in `error`, which stays empty if all is well
 template <class Function>
 void guard(std::string& error, Function f) noexcept {
   try {
@@ -566,6 +595,7 @@ void copy_result(const Result& from, std::vector<T>& to) {
   }
 }
 
+// throws for a function that takes a single number if predictions have several; signature: what it must be instead
 inline void need_one_number(int num_outputs, const char* signature) {
   if (num_outputs != 1) {
     throw std::invalid_argument("each prediction has " + std::to_string(num_outputs) + " numbers, so the function must be " + signature);

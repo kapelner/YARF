@@ -1,3 +1,10 @@
+// Custom functions in JavaScript: see yarf_javascript.h.
+//
+// From the bottom up: jumping out of a broken QuickJS (survives), the interpreter of a thread (Instance), numbers and objects in both directions
+// (to_js, object_of, to_number etc.), the members of nodes, trees etc. (members), and a function for each hook (js_*).
+//
+// Who owns a JSValue: a function that returns one gives it to the caller, who must release it (Value does); a JSValueConst is only borrowed. An
+// exception of JavaScript becomes the C++ exception Thrown, and no C++ exception may pass through a function of QuickJS.
 #include "yarf_forest.h"
 #include "yarf_javascript.h"
 
@@ -69,10 +76,11 @@ std::string without_mark(const std::string& code) {
 struct Thrown {};
 
 struct Instance;
+// A call of a member: node.y_quantile(50), or reading or setting node.y_pred
 struct Call {
   JSContext* ctx;
   Instance& instance;
-  void* self;
+  void* self;  // the object of the engine
   int argc;
   JSValueConst* argv;
 };
@@ -83,6 +91,7 @@ struct MemberSpec {
   Member run;
 };
 
+// the classes that JavaScript sees, in the order of members(), RUN_MEMBER and CLASS_NAMES
 enum ClassOf { NODE, TREE, FOREST, DATA, CANDIDATES, CANDIDATE, SPLIT, QUERY, RANDOM, NUM_CLASSES };
 
 // An object of the engine in JavaScript. It may be used only during the call that made it: the engine may delete it later.
@@ -91,7 +100,7 @@ struct Handle {
   std::uint64_t call;
 };
 
-const std::vector<MemberSpec>& members(int of);
+const std::vector<MemberSpec>& members(int of);  // of: a ClassOf
 
 std::atomic<int> num_open{0};
 
@@ -106,8 +115,8 @@ struct Instance {
   bool writable = false;
   struct Loaded {
     JSContext* ctx;
-    JSValue function;
-    int num_parameters;
+    JSValue function;    // that of the user
+    int num_parameters;  // of it, which decides what aggregateYhatsIntoOneYhat() and oobCost() get
   };
   std::unordered_map<const Script*, Loaded> loaded;
 
@@ -122,6 +131,7 @@ struct Instance {
   }
   Instance(const Instance&) = delete;
   Instance& operator=(const Instance&) = delete;
+  // Runs the script the first time. std::invalid_argument if that fails
   const Loaded& load(const Script& script);
 };
 
@@ -129,6 +139,7 @@ struct Instance {
 // 80816 and 83562). So close_javascript() does what a destructor would.
 thread_local Instance* instance_of_thread = nullptr;
 
+// that of this thread, made when it is first needed
 Instance& instance() {
   if (instance_of_thread == nullptr) {
     instance_of_thread = new Instance();
@@ -204,6 +215,7 @@ std::string message_of(JSContext* ctx) {
 
 // ---- from C++ to JavaScript ----
 
+// throws if JavaScript has thrown. All functions here that make a JSValue do.
 JSValue checked(JSValue value) {
   if (JS_IsException(value)) {
     throw Thrown();
@@ -211,6 +223,7 @@ JSValue checked(JSValue value) {
   return value;
 }
 
+// a copy of the bytes
 JSValue typed_array(JSContext* ctx, const void* data, std::size_t bytes, JSTypedArrayEnum type) {
   const Value buffer(ctx, JS_NewArrayBufferCopy(ctx, static_cast<const std::uint8_t*>(data), bytes));
   JSValueConst arguments[1] = {buffer.get()};
@@ -225,6 +238,7 @@ JSValue to_js(JSContext* ctx, const std::vector<int>& values) {
   return typed_array(ctx, values.data(), values.size() * sizeof(int), JS_TYPED_ARRAY_INT32);
 }
 JSValue to_js(JSContext* ctx, const std::string& text) { return checked(JS_NewStringLen(ctx, text.data(), text.size())); }
+// an array of element(0), ..., element(n - 1)
 template <class T>
 JSValue to_js_array(JSContext* ctx, std::size_t n, T element) {
   const JSValue array = checked(JS_NewArray(ctx));
@@ -251,6 +265,7 @@ JSValue to_js(JSContext* ctx, const std::vector<std::string>& texts) {
   return to_js_array(ctx, texts.size(), [&](std::size_t i) { return to_js(ctx, texts[i]); });
 }
 
+// An object of the engine for the current call, or null for a null pointer
 JSValue object_of(JSContext* ctx, ClassOf type, const void* object) {
   if (object == nullptr) {
     return JS_NULL;
@@ -263,6 +278,7 @@ JSValue object_of(JSContext* ctx, ClassOf type, const void* object) {
 
 // ---- from JavaScript to C++ ----
 
+// These throw Thrown, or std::invalid_argument for a value of the wrong kind
 double to_number(JSContext* ctx, JSValueConst value) {
   if (JS_IsUndefined(value)) {
     throw std::invalid_argument("a number is needed, not undefined");
@@ -298,6 +314,7 @@ void for_elements(JSContext* ctx, JSValueConst array, F f) {
   }
 }
 
+// an array, or a single number
 std::vector<double> to_numbers(JSContext* ctx, JSValueConst value) {
   std::vector<double> numbers;
   if (JS_GetTypedArrayType(value) == JS_TYPED_ARRAY_FLOAT64) {  // without a call for each number
@@ -344,6 +361,7 @@ bool to_bool(JSContext* ctx, JSValueConst value) {
 
 // ---- the members ----
 
+// undefined if there are not so many
 JSValueConst argument(Call& call, int i) { return i < call.argc ? call.argv[i] : JS_UNDEFINED; }
 int int_argument(Call& call, int i) { return to_int(call.ctx, argument(call, i)); }
 
@@ -351,6 +369,7 @@ template <class T>
 T& self(Call& call) {
   return *static_cast<T*>(call.self);
 }
+// self() for a change of the object: throws unless the tree is being built
 template <class T>
 T& changed(Call& call) {
   if (!call.instance.writable) {
@@ -531,6 +550,7 @@ const std::vector<MemberSpec>& members(int of) {
   return all[of];
 }
 
+// What QuickJS calls for member number `which` of a class
 template <int OF>
 JSValue run_member(JSContext* ctx, JSValueConst self, int argc, JSValueConst* argv, int which) {
   try {
@@ -551,6 +571,7 @@ JSValue run_member(JSContext* ctx, JSValueConst self, int argc, JSValueConst* ar
   }
 }
 
+// called by the garbage collector; the object of the engine stays
 void free_handle(JSRuntime* runtime, JSValueConst value) {
   JSClassID id;
   delete static_cast<Handle*>(JS_GetAnyOpaque(value, &id));
@@ -580,6 +601,7 @@ Instance::Instance() : runtime(JS_NewRuntime()) {
   num_open++;
 }
 
+// Math.random()
 JSValue random_number(JSContext* ctx, JSValueConst, int, JSValueConst*) {
   Random* rng = instance_of(ctx).rng;
   if (rng == nullptr) {
@@ -590,7 +612,7 @@ JSValue random_number(JSContext* ctx, JSValueConst, int, JSValueConst*) {
 
 JSValue fail_inside(JSContext*, JSValueConst, int, JSValueConst*) { yarf_quickjs_abort(); }
 
-// the functions that C++ has too
+// The functions that C++ has too: 0 is_missing(), 1 median(), 2 percentile()
 JSValue general_function(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv, int which) {
   try {
     const JSValueConst first = argc > 0 ? argv[0] : JS_UNDEFINED;
@@ -741,6 +763,7 @@ void of_node(void* script, Node& node, Random* rng, T& result, std::string& erro
   });
 }
 
+// The hooks. Their parameters are those of Hooks in YARF.h, after the context, a Script. Those that build a tree give its random numbers.
 void js_prepare_tree(void* script, Tree& tree, Forest& forest, std::string& error) {
   run_script(script, &tree.rng, error, [&](const Caller& js) {
     js.call({object_of(js.ctx, TREE, &tree), object_of(js.ctx, FOREST, &forest)}, [](JSValueConst) {});

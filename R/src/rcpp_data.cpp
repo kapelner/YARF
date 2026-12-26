@@ -1,4 +1,4 @@
-// The interface to R of yarf_data.h
+// The interface to R of yarf_data.h. `columns` is a list as columns_from() in rcpp_convert.h reads it.
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
@@ -9,6 +9,7 @@ using yarf_r::utf8;
 
 namespace {
 
+// x: column-major, n x features
 Rcpp::NumericMatrix matrix_from(const std::vector<double>& x, int n, const std::vector<yarf::Feature>& features) {
   Rcpp::NumericMatrix M(n, static_cast<int>(features.size()));
   std::copy(x.begin(), x.end(), M.begin());
@@ -22,6 +23,7 @@ Rcpp::NumericMatrix matrix_from(const std::vector<double>& x, int n, const std::
 
 }  // namespace
 
+// the matrix that the trees split on, with the names of the features
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericMatrix cpp_model_matrix(Rcpp::List columns, int n) {
   const yarf::ModelMatrix m = yarf::model_matrix(columns_from(columns), n);
@@ -42,7 +44,7 @@ std::vector<int> cpp_feature_columns(Rcpp::List columns) {
   return result;
 }
 
-// `training`: the columns of the training data; their values are not used
+// The matrix of new data, and what in them was ignored. `training`: the columns of the training data; their values are not used
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_match_new_data(Rcpp::List columns, int n, Rcpp::List training) {
   std::vector<yarf::DataColumn> of_training = columns_from(training);

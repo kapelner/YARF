@@ -13,6 +13,9 @@
 #'   \code{flags} that YARF adds to those of R, the \code{compiler}, and which \code{kernels} (innermost loops) are used on this
 #'   processor.
 #'
+#' @examples
+#' YARF_build_info()$kernels
+#'
 #' @author Adam Kapelner
 #' @export
 YARF_build_info = function(){

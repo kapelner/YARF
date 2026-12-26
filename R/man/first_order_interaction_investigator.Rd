@@ -2,7 +2,7 @@
 % Please edit documentation in R/YARF_queries.R
 \name{first_order_interaction_investigator}
 \alias{first_order_interaction_investigator}
-\title{Investigate First Order Interactions}
+\title{Investigate first-order interactions}
 \usage{
 first_order_interaction_investigator(
   yarf_mod,
@@ -12,25 +12,37 @@ first_order_interaction_investigator(
 )
 }
 \arguments{
-\item{yarf_mod}{The YARF model in which to query}
+\item{yarf_mod}{The YARF model object}
 
-\item{plot}{This controls whether or not the function plots the interaction strengths. If so, it plots 
-in order of strength from highest to lowest. Default is \code{TRUE}.}
+\item{plot}{Whether to plot the counts, from the highest to the lowest. The default is \code{TRUE}.}
 
-\item{only_non_self_interactions}{Should we only show interactions between different variables? Default is \code{FALSE}
-to show interactions of variables with themselves.}
+\item{only_non_self_interactions}{Whether to leave out the pairs of a variable with itself. The default, \code{FALSE}, shows them.}
 
-\item{num_var_plot}{How many first order interactions to plot? All would be p-choose-2 which
-can be large. The default is \code{50}. Use \code{Inf} to plot all p-choose-2.}
+\item{num_var_plot}{How many of the pairs to plot and to return in \code{sorted_counts}. There can be as many as p (p + 1) / 2, or p (p - 1) / 2 without the pairs of a variable with itself.
+The default is \code{50}, and \code{Inf} is for all.}
 }
 \value{
-A list with two components: (1) \code{interaction_counts} is a p x p sized matrix
-							of interaction counts between the variables and (2) \code{sorted_counts} is a vector of
-							the top interactions in order. Returns invisibly.
+A list (invisibly) with \code{interaction_counts}, a p x p matrix of the counts, each pair in its upper triangle only, and \code{sorted_counts}, a named vector of
+  the highest counts in order.
 }
 \description{
-This function investigates all two-way interactions in the forest by measuring how many times splits of one
-variable is nested in splits of another variable.
+Counts the trees in which a split on one variable is somewhere below a split on the other. Pairs that are often nested may interact, but the
+counts are also high for variables that are merely used often. In large trees nearly all pairs are nested somewhere, so shallow trees (see
+\code{max_leaves} and \code{nodesize} of \code{\link{YARF}}) tell more.
+}
+\examples{
+fit = YARF(iris[, 1:4], iris$Species, num_trees = 100, max_leaves = 4, seed = 1, verbose = FALSE)
+pairs = first_order_interaction_investigator(fit, only_non_self_interactions = TRUE)
+pairs$sorted_counts
+pairs$interaction_counts
+
+}
+\references{
+Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. Journal of
+  Statistical Software 70(4), 1-40, \doi{10.18637/jss.v070.i04}. (A similar function for Bayesian additive regression trees.)
+}
+\seealso{
+\code{\link{query_variable_counts}}
 }
 \author{
 Adam Kapelner

@@ -22,48 +22,73 @@ YARFROC(
 \arguments{
 \item{X}{The covariate data frame}
 
-\item{y}{The binary response vector}
+\item{y}{The response, a factor with two levels. The first level is the positive class.}
 
-\item{x_axis}{The rate to plot on the x-axis of the ROC like plot as a 3-character case-insensitive string. 
-                        The default is "FPR" but it canbe any of the following:
+\item{x_axis}{The rate on the x-axis, as a case-insensitive string. The default is \code{"FPR"}. It can be any of the following proportions:
+\describe{
+  \item{\code{"tpr"}}{true positive rate ("sensitivity", "recall"): predicted positive among those truly positive}
+  \item{\code{"fnr"}}{false negative rate ("miss rate"): predicted negative among those truly positive}
+  \item{\code{"fpr"}}{false positive rate ("fall-out"): predicted positive among those truly negative}
+  \item{\code{"tnr"}}{true negative rate ("specificity"): predicted negative among those truly negative}
+  \item{\code{"ppv"}}{positive predictive value ("precision"): truly positive among those predicted positive}
+  \item{\code{"fdr"}}{false discovery rate: truly negative among those predicted positive}
+  \item{\code{"fomr"}}{false omission rate: truly positive among those predicted negative}
+  \item{\code{"npv"}}{negative predictive value: truly negative among those predicted negative}
+}}
 
-                            "tpr" - true positive rate (AKA "sensitivity" or "recall") i.e the number predicted positive among those truly positive
-                            "fnr" - false negative rate (AKA "miss rate") i.e the number predicted negative among those truly positive
-                            "fpr" - false positive rate (AKA "fall-out") i.e. the number predicted positive among those truly negative
-                            "tnr" - true negative rate (AKA "specificity") i.e. the number predicted negative among those truly negative
-                            "ppv" - positive predictive value i.e. the number truly positive among those predicted positive 
-                            "fdr" - false discovery rate i.e. the number truly negative among those predicted positive
-                            "fomr" - false omission rate i.e. the number truly positive among those predicted negative
-                            "npv" - negative predictive value i.e. the number truly negative among those predicted negative}
-
-\item{y_axis}{The rate to plot on the y-axis of the ROC like plot as a 3-character string. 
-The default is "TPR" but it can be any of those
-listed in the documentation for the \code{x_axis} parameter. Must be different from \code{x-axis}.}
+\item{y_axis}{The rate on the y-axis: any of those of \code{x_axis}. The default is \code{"TPR"}. It must differ from \code{x_axis}, and
+the two may not add up to 1 by definition, as \code{"tpr"} and \code{"fnr"} do.}
 
 \item{use_prop_data}{The size of the sample of each tree, as a proportion of the number of observations. The default, 1, is all of it; less is faster.}
 
-\item{minimum_class_proportion}{Smallest positive-class proportion considered while tracing the curve.}
+\item{minimum_class_proportion}{The smallest proportion of either class in the samples. The default is 0.02.}
 
-\item{desired_interval}{Target spacing between adjacent metric values.}
+\item{desired_interval}{The largest distance wanted between neighboring points of the curve. The default is 0.05. Less gives more points and takes longer.}
 
-\item{tolerance}{Recursion stops when candidate class proportions differ by less than this value.}
+\item{tolerance}{No proportion is tried between two that differ by less than this. The default is 0.001.}
 
-\item{y_axis_fine_resolution}{Whether to make an additional pass emphasizing resolution on the y-axis.}
+\item{y_axis_fine_resolution}{Whether to look for more points where neighbors are far apart on the y-axis too. The default is \code{FALSE}.}
 
-\item{plot}{Whether to draw intermediate and final ROC-like plots.}
+\item{plot}{Whether to draw the curve after each step, smoothed by \code{\link{loess}}. The first plots have few points, so \code{loess} gives many
+warnings. The default is \code{TRUE}.}
 
-\item{verbose}{Whether to print progress information.}
+\item{verbose}{Whether to print the points after each step. The default is \code{TRUE}.}
 
-\item{...}{Additional arguments passed to YARF construction. This cannot include \code{bootstrap_indicies}.}
+\item{...}{Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices}.}
 }
 \value{
-A data frame containing all
-						models with the percent of first class in \code{levels(y)} for the bootstrap indices to replicate
-						any point on the plot.
+A data frame with a row for each forest: the rate on the x-axis, the rate on the y-axis (both columns are named after the rate, in lower case),
+  and \code{p_pos}, the proportion of the positive class in the samples of its trees. To build the forest of a point again, draw samples with this
+  proportion and pass them to \code{\link{YARF}} as \code{bootstrap_indices}.
 }
 \description{
-This generates data with a plot of an ROC curve or an ROC like curve for binary response
+Traces the curve of one error rate against another for a two-class response. A forest gives a class and not a score, so there is no
+threshold to move. Instead, the proportion of the positive class in the samples of the trees is varied, and one forest is built for each
+proportion. New proportions are tried between those that are far apart on the plot. The rates are out of bag.
+}
+\details{
+The positive class is the first level of \code{y}, so reorder the levels, e.g. with \code{\link{relevel}}, to choose the other one.
+}
+\examples{
+two = droplevels(iris[iris$Species != "setosa", ])
+roc = YARFROC(two[, 1:2], two$Species, num_trees = 50, desired_interval = 0.2, seed = 1,
+  plot = FALSE, verbose = FALSE)
+roc
+calcAUC(roc, plot = FALSE)
+
+# precision against recall
+curve = YARFROC(two[, 1:2], two$Species, x_axis = "tpr", y_axis = "ppv", num_trees = 50,
+  desired_interval = 0.2, seed = 1, plot = FALSE, verbose = FALSE)
+plot(curve$tpr, curve$ppv, xlab = "recall", ylab = "precision")
+
+}
+\references{
+Fawcett, T. (2006). An introduction to ROC analysis. Pattern Recognition Letters 27(8), 861-874,
+  \doi{10.1016/j.patrec.2005.10.010}.
+}
+\seealso{
+\code{\link{calcAUC}} for the area under the curve
 }
 \author{
-Adam
+Adam Kapelner
 }

@@ -10,6 +10,19 @@ with user-defined splitting and aggregation behavior in C++, missingness incorpo
 in attributes, variable importance, interaction detection, and
 tree inspection.
 }
+\details{
+Start with \code{\link{YARF}}, which builds a forest, and \code{\link{predict.YARF}}. \code{\link{YARF_custom_functions}} describes how to replace the steps of the algorithm. The vignette
+"Getting started with YARF" has longer examples.
+}
+\examples{
+fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+fit
+predict(fit, iris[c(1, 51, 101), 1:4])
+
+}
+\references{
+Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+}
 \seealso{
 Useful links:
 \itemize{

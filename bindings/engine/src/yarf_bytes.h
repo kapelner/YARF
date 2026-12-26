@@ -1,3 +1,4 @@
+// Numbers to bytes and back, for saved forests and model files
 #ifndef YARF_BYTES_H
 #define YARF_BYTES_H
 
@@ -5,7 +6,7 @@
 
 #include <cstring>
 
-// Numbers to bytes and back, the lowest byte first on every machine
+// The lowest byte comes first on every machine. Lists and texts begin with their length in 32 bits, so none may have 2^32 elements or more.
 namespace yarf {
 
 inline bool highest_byte_first() {
@@ -19,6 +20,7 @@ class Writer {
  public:
   std::vector<unsigned char> bytes;
 
+  // T: a type of numbers with a fixed size
   template <class T>
   void put(T value) {
     unsigned char raw[sizeof(T)];
@@ -43,7 +45,8 @@ class Writer {
   }
 };
 
-// Throws where the bytes end too early, before any memory is asked for
+// Throws std::runtime_error where the bytes end too early, before any memory is asked for. The bytes belong to the caller and must stay until
+// the reader is done.
 class Reader {
  public:
   // what: the thing that is read, for the messages: "saved forest"
@@ -88,6 +91,7 @@ class Reader {
     return bytes;
   }
 
+  // the number of bytes that are not read yet
   std::size_t left() const { return left_; }
 
   [[noreturn]] void damaged(const std::string& why) const {
@@ -99,6 +103,7 @@ class Reader {
   std::size_t left_;
   const char* what_;
 
+  // throws unless so many elements are left
   void need(std::uint64_t num, std::size_t size_of_each) const {
     if (left_ / size_of_each < num) {
       damaged("it ends too early");

@@ -62,6 +62,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
   format is in `inst/model_file_format.md`.
+* All help pages have examples that run, nearly all without a compiler, and references. `REFERENCES.md` in the repository lists all of them.
 * Errors in custom functions stop the model with an R error that has their message.
 * Building a model and predicting can be interrupted.
 * `compute_raw_proximity_info()` and `tree_average_proximity_info()` are written in C++, about 50 times faster.
