@@ -15,21 +15,23 @@ Rules for all versions:
 1. In 2.x, the default forest does not change. New methods are off until asked for. Defaults change only in 3.0, and only with evidence from `benchmarking/`.
 2. Each method is compared with a reference implementation (named in the row, if there is one) or with a direct calculation, before it is released.
 3. The default path does not get slower, and no argument is accepted and then ignored.
+4. A new method comes with its plot, where one helps: importance with error bars, calibration curves and vote margins, SHAP overviews and single predictions, the error against each setting that is tuned,
+   intervals against the actual values, survival curves by group and the Brier score over time.
 
 ## PLANNED VERSIONS
 
 | Version | Theme | Needs |
 |---|---|---|
-| [2.1](#21-sampling-splitting-and-shrinkage) | Sampling, splitting and shrinkage | |
-| [2.2](#22-importance-and-explanation) | Importance and explanation | |
+| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting; class probabilities, permutation importance and other things that users expect; plots | |
+| [2.2](#22-importance-explanation-and-regularization) | Importance and explanation; shrinkage, pruning, constraints and tuning; adding trees and calibration | 2.1 (class probabilities, sampling rate, split rules) |
 | [2.3](#23-uncertainty-and-causal-forests) | Uncertainty and probabilities; honest, generalized and causal forests | 2.1 (subsampling) |
 | [2.4](#24-linear-leaves-oblique-splits-and-boosting) | Linear leaves and oblique splits; boosting and weighted trees | |
-| [2.5](#25-other-responses-dependent-data-and-new-kinds-of-forests) | Survival and other responses; dependent data; new kinds of forests | 2.1 (clusters), 2.3 (causal survival forests), 2.4 (oblique survival forests) |
+| [2.5](#25-other-responses-dependent-data-and-new-kinds-of-forests) | Survival and other responses; dependent data; new kinds of forests; sparse data | 2.1 (clusters), 2.3 (causal survival forests), 2.4 (oblique survival forests, boosting for ranking) |
 | [3.0](#30-all-14-languages-with-the-same-results-everywhere) | All 14 languages, with the same results in each and on Linux, macOS and Windows | all of the above |
 
-### 2.1 Sampling, splitting and shrinkage
+### 2.1 Sampling, splitting and what other packages have
 
-Small changes that other packages have and that later versions build on.
+Small changes that other packages have and that later versions build on. Class probabilities and permutation importance come first, as nearly all other packages have them.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -39,21 +41,39 @@ Small changes that other packages have and that later versions build on.
 | **Extremely randomized trees** [6] | Random split values instead of the best ones. Fast, and less variance | `split_vals_script` | `split_rule = "extratrees"`, `num_random_splits` in the engine, without sorting. Compare with ranger | S |
 | **Splits on groups of categories** [7, 8] | Levels are ordered by the response and split as a number, k - 1 splits instead of 2^(k-1) - 1. Now each level is a 0/1 column, so only one level is split off at a time and factors with many levels get more chances in `mtry` | `split_candidates_script`, `feature_groups` | `factors = "ordered"`, with a rule for levels that a node has not seen | M |
 | **More split rules** [9, 10] | Poisson deviance for counts, absolute error for heavy tails, ranks (Wilcoxon) for outliers and mixed scales | Custom cost | `split_rule = "poisson"`, `"absolute"`, `"rank"` in the engine | M |
-| **Hierarchical shrinkage** [11] | Shrinks each leaf towards its ancestors, after fitting, with one penalty. Often improves forests, and costs almost nothing | `node_assign_script` with `node.parent` | `YARF_shrink(mod, lambda)`, `lambda` chosen out of bag. Compare with `ranger::hshrink()` | S |
-| **Adaptive pruning** [12, 13] | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. On 46 data sets it was never much worse than full trees | `prune_YARF_model()` with a script | `prune = "alpha"` in `prune_YARF_model()` | M |
-| **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
-| **Monotone features** [15] | Predictions may only rise, or only fall, in a feature | `choose_split_script`, in part | `monotone = c(age = 1)`. Compare with scikit-learn | M |
-| **Tuning out of bag** [1, 13] | `mtry`, `nodesize`, sampling rate and depth matter more than the number of trees, which should just be large enough [16] | A loop of your own | `YARF_tune()`, on the out-of-bag cost | M |
+| **Limits for depth and leaf size** | The largest depth of a tree, and the smallest number of observations in a leaf. `nodesize` only says which nodes are still split, so leaves can be smaller | `make_node_to_leaf_script`, `choose_split_script` | `max_depth`, `min_leaf_size` in the engine. Compare with ranger and scikit-learn | S |
+| **Feature weights** | Some features are tried more often than others, or at every split | `mtry_script` | `feature_weights`, `always_try`. Compare with ranger | S |
+| **Class weights** | Errors in one class count more than in another | `weights`, by hand | `class_weights`, with `"balanced"` for the inverse of the class sizes. Compare with ranger and scikit-learn | S |
+| **A time limit** | Stops adding trees after so many seconds, and keeps those that there are | `wait = FALSE` and `YARF_stop()` | `max_seconds`. Such a forest cannot be reproduced from its seed alone, so the model tells how many trees it has | S |
+| **Formulas** | `YARF(price ~ ., data = cars)`, as in most R packages | `X` and `y`, or `Xy` | A method for formulas in R, for the choice of columns and transformations. Interactions are left to the trees. Other languages use what is usual there | S |
+| **Class probabilities** | The mean of the class frequencies in the leaves, not only the class with most votes | `node_assign_script` with several numbers | `predict(type = "prob")`, and log and Brier scores out of bag. Trees should not be too deep for probabilities [39] | S |
+| **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `YARF_importance(type = "permutation")`, by groups of features too [23] | M |
 
-### 2.2 Importance and explanation
+#### Plots
+
+Small ones, which need only what a forest has already.
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **All plots of R in ggplot2** | One look for all plots, which can be changed and saved like any other | `YARF_convergence()`, `YARFROC()`, `calcAUC()` and `first_order_interaction_investigator()` use ggplot2. The histogram of the permutation tests and `illustrate_trees()` use R's base graphics | Those two in ggplot2 as well, and each function returns its plot | S |
+| **Richer drawings of trees** | Nodes colored by their prediction, and branches as wide as their share of the observations | `illustrate_trees()` draws rules, sizes and predictions without either | `color_by`, `branch_width` in `illustrate_trees()`. Compare with rpart.plot | S |
+| **The path of one observation** | Its way through a tree, highlighted, with the rule and its own value at each split | `prediction_nodes()`, `proximity_info()` | `observation = ` in `illustrate_trees()`. Compare with dtreeviz | S |
+| **Where a feature is split** | A histogram of its cutoffs over the forest | Walking the nodes | `plot_split_values()`. Compare with LightGBM's `plot_split_value_histogram()` | S |
+| **How early a feature is used** | The distribution over the trees of the depth where it is first split. Important features come early | Walking the nodes | `plot_first_depths()`. Compare with `plot_min_depth_distribution()` of randomForestExplainer | S |
+| **Diagnostics** | Predicted against actual responses, and the residuals, out of bag | `y_oob` and `residuals`, by hand | `plot()` for a regression | S |
+| **The confusion matrix as a picture** | Counts, and shares of the actual classes, out of bag | `confusion_matrix`, as numbers | `plot()` for a classification | S |
+| **Decision boundaries** | What the forest predicts over a grid of two features, with the others fixed, and the data on top | `predict()` on a grid, by hand | `plot_boundaries()`. Compare with scikit-learn's `DecisionBoundaryDisplay` | S |
+
+### 2.2 Importance, explanation and regularization
+
+#### Importance and explanation
 
 YARF counts splits (`query_variable_counts()`) and tests covariates by refitting (`cov_importance_test()`). It has neither of the two importance measures of Breiman's program. Both are known to be flawed,
-so they should come with their corrections.
+so they should come with their corrections. The permutation importance comes in 2.1 already.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
 | **Impurity importance, corrected** [17, 18, 19, 20] | The decrease in impurity favors features with many values and deep trees. Measuring it out of bag, or subtracting that of permuted copies, corrects this | Walking the nodes | `YARF_importance(type = "impurity_oob")`; the raw one only for comparison | S |
-| **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `type = "permutation"`, by groups of features too [23] | M |
 | **Importance under dependence** [24, 25, 26] | Permuting makes the forest extrapolate if features are correlated. Conditional permutation, and Sobol-MDA, which drops a feature by ignoring its splits, avoid that | – | `type = "sobol"` first, then `"conditional"`. Compare with the package sobolMDA | M |
 | **Fast p-values** [27, 28] | Tests without hundreds of refits: from the negative importances, or by exchanging trees between two forests | `cov_importance_test()` refits for each permutation | `method = ` in `cov_importance_test()` | M |
 | **Feature selection** [29, 30] | Boruta compares features with permuted copies; one of the best methods in a comparison on omics data | – | `YARF_select()` | M |
@@ -61,10 +81,33 @@ so they should come with their corrections.
 | **MDI+** [32, 33] | Sees the impurity importance as the R^2 of a regression on the splits, and replaces that by better models; also for single observations | – | `type = "mdi_plus"` | L |
 | **Interactions** [34, 35] | Iterative random forests: refit with features weighted by importance, then find features that often share a path. Interactions without main effects are missed by the usual splits | `first_order_interaction_investigator()` | Paths of any length and their stability | M |
 | **Better proximities** [36] | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction | `proximity_info()` | `type = "gap"` | S |
+| **Outliers and maps from proximities** [21] | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map | `tree_average_proximity_info()`, and `cmdscale()` in R | `YARF_outliers()` and `YARF_map()`, with a fast matrix of proximities in the engine. Compare with `outlier()` and `MDSplot()` of randomForest | S |
 | **Rules** [37] | SIRUS: a short, stable list of rules from the paths that occur most often | `prediction_nodes()` | `YARF_rules()` | M |
 
 Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
 2.2 is final.
+
+#### Regularization, tuning and finished forests
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Monotone features** [15] | Predictions may only rise, or only fall, in a feature | `choose_split_script`, in part | `monotone = c(age = 1)`. Compare with scikit-learn | M |
+| **Interaction constraints** | Only features of the same group may be split below one another | `choose_split_script` | `interaction_constraints`. Compare with LightGBM | M |
+| **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
+| **Hierarchical shrinkage** [11] | Shrinks each leaf towards its ancestors, after fitting, with one penalty. Often improves forests, and costs almost nothing | `node_assign_script` with `node.parent` | `YARF_shrink(mod, lambda)`, `lambda` chosen out of bag. Compare with `ranger::hshrink()` | S |
+| **Adaptive pruning** [12, 13] | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. On 46 data sets it was never much worse than full trees | `prune_YARF_model()` with a script | `prune = "alpha"` in `prune_YARF_model()` | M |
+| **Tuning out of bag** [1, 13] | `mtry`, `nodesize`, sampling rate and depth matter more than the number of trees, which should just be large enough [16] | A loop of your own | `YARF_tune()`, on the out-of-bag cost | M |
+| **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
+| **More trees, and merged forests** | Adds trees to a finished forest, or joins forests that were fitted apart on the same data, say on several computers | – | `YARF_add_trees()`, with the same trees as if all had been fitted at once, and `YARF_merge()` | M |
+| **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `aggregation_script`, after the class probabilities of 2.1 | `YARF_calibrate()`. Compare with scikit-learn | S |
+
+#### Plots
+
+| Method | What it is | Today | What YARF would add | Size |
+|---|---|---|---|---|
+| **Data inside the tree** | A small plot of the responses at each split and in each leaf: against the feature with its cutoff for a regression, as stacked histograms for a classification | – | `show_data = TRUE` in `illustrate_trees()`. Compare with dtreeviz and ggparty | M |
+| **Importance and interactions in one picture** | A heatmap of the features, with their importance on the diagonal and their interactions beside it | `first_order_interaction_investigator()`, for the interactions | `plot_importance_matrix()`. Compare with `viviBartPlot()` of bartMan | S |
+| **Interactive trees** | Trees that can be zoomed, folded and asked about their nodes | – | One HTML file for a tree, which needs neither a server nor the internet. The engine writes it for all languages. Compare with supertree | M |
 
 ### 2.3 Uncertainty and causal forests
 
@@ -72,7 +115,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Class probabilities** | The mean of the class frequencies in the leaves, not only the class with most votes | `node_assign_script` with several numbers | `predict(type = "prob")`, and log and Brier scores out of bag. Trees should not be too deep for probabilities [39] | S |
 | **Threshold for rare classes** [40] | Predicts the rare class if its probability exceeds its share of the data; needs no subsampling | `aggregation_script` | `threshold = "prevalence"` | S |
 | **Quantile regression forests** [41] | All quantiles from the weights of the training observations | `query.weights()`; `variants/quantile_regression` | `predict(type = "quantiles")`. Compare with quantregForest | S |
 | **Out-of-bag prediction intervals** [42, 43] | Quantiles of the out-of-bag errors around the prediction, with proven coverage. Same width everywhere | `y_oob` | `predict(interval = "oob")` | S |
@@ -88,7 +130,7 @@ The hooks for all of this exist. This part adds the statistics and the speed.
 |---|---|---|---|---|
 | **Honest estimation** [51] | One sample chooses the splits, the other estimates the leaves, so that inference is valid | `other_indices` and `node.other_ys()` in `node_assign_script` | `honest = TRUE`: draws the two samples for each tree, and has a rule for leaves without estimation observations | M |
 | **Generalized random forests** [52] | Solves an equation of moments with forest weights, and splits on its gradients | Honest estimation, custom costs, and `query.other_weights()` in `aggregation_script` | The general engine, for example for quantiles, with standard errors. Builds on honest estimation. Compare with grf | L |
-| **Causal forests** [51, 52, 53] | The effect of a treatment as a function of x, after removing the effects of x on treatment and outcome | As above | `YARF_causal()`, the average effect, and a test for heterogeneity. Instruments follow from the same engine | L |
+| **Causal forests** [51, 52, 53] | The effect of a treatment as a function of x, after removing the effects of x on treatment and outcome | As above | `YARF_causal()`, the average effect, and a test for heterogeneity. Instruments follow from the same engine, and so do the split rules of uplift trees, which compare the outcomes of the two arms: compare with YDF | L |
 | **Fixed-point splits** [54] | Splits without the inverse of the gradient, several times faster for many treatments | – | An option of the engine | M |
 | **Local linear forests** [55] | A ridge regression with forest weights at each new x. Better for smooth functions and at the edges | `aggregation_script` with `query.weights()` | `aggregation = "local_linear"` | M |
 | **Distributional forests** [56, 57] | Splits on the whole distribution of one or several responses (MMD). Worth it for several responses; for one number, splits on the mean stay the better default [57] | Custom cost, `query.weights()` | `split_rule = "mmd"`. Compare with drf | M |
@@ -136,6 +178,7 @@ This is the last version with new methods before 3.0.
 | **Counts** [9, 101] | Splits on the Poisson deviance (2.1), and two forests for data with many zeros: one for zero or not, one for the counts above zero | Counts are fitted as numbers, or a custom cost | `y_type = "count"`: the Poisson deviance out of bag, exposures, and the forest for many zeros. Compare with ranger | M |
 | **Ordered classes** [79, 102, 103] | Scores for the classes chosen by the forest, not 1, 2, 3, or trees for ordered responses | `y` as numbers 1, 2, ... or a custom cost; an ordered factor is an error | An ordered factor as `y`, with ranked scores. Compare with the package ordinalForest | M |
 | **Extreme quantiles** [80] | A generalized Pareto distribution fitted with forest weights, beyond the data | `aggregation_script` | `predict(type = "extreme")`, after the quantiles of 2.3 | M |
+| **Ranking** | Orders the items of a query, such as search results, by relevance. The losses compare the items of a query with each other | `prepare_tree_script`, in part | `query = ` for the groups, the NDCG out of bag, with whole queries in or out of bag (the clusters of 2.1), and a ranking loss for the boosting of 2.4. Compare with LightGBM and YDF | L |
 
 #### Dependent data
 
@@ -146,9 +189,9 @@ This is the last version with new methods before 3.0.
 | **Time series** [82] | Samples of blocks of consecutive times | `bootstrap_indices` | `blocks` | S |
 | **Spatial data** [83, 84] | RF-GLS uses the spatial covariance in splits and leaves. In a comparison no method was always best, but spatial basis functions as extra features did well | Extra features by hand | A vignette on basis functions first; RF-GLS only if it is asked for | S, then L |
 
-#### New kinds of forests
+#### New kinds of forests and sparse data
 
-These need another kind of engine.
+These need another kind of engine, or another way to search for splits.
 
 | Method | What it is | What YARF would do | Size |
 |---|---|---|---|
@@ -156,6 +199,7 @@ These need another kind of engine.
 | **Forests without a response** [87, 88, 89] | Isolation forests find outliers. Adversarial random forests estimate densities, make synthetic data and fill in missing values | `YARF_isolation()` first, then adversarial forests | L |
 | **Responses in metric spaces** [90, 91] | Curves, matrices, distributions. Medoids avoid most of the cost | A distance as a custom function | L |
 | **Jointly optimized first splits** [92] | Unity forests choose the first few splits together, and so find interactions without main effects. From January 2026 | Watch, and try if others confirm it | L |
+| **Sparse data** | Text and genetics have thousands of features that are nearly always 0. Now each is sorted and stored in full | Sparse matrices as `X` (`dgCMatrix` in R), of which only the other values are stored and searched for splits, with the same trees as for the full matrix. Compare with LightGBM and ranger | L |
 
 #### Candidates for new defaults
 
@@ -177,6 +221,7 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 | **The 13 packages** | – | All features of the R package under the names that are usual in each language, installed from its usual package manager, with binaries for each system | 13 x M |
 | **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
 | **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
+| **Graphics** | Only R has plots, and draws them itself | The engine draws them for all languages but R, as PNG and SVG files: trees, convergence, ROC curves, interactions, permutation tests, proximity maps and the others of 2.1 to 2.5. It brings its own font, so that a picture is the same on every system. R uses ggplot2 instead. What is drawn, such as the bins of a histogram and the places of the nodes of a tree, is computed in the engine for R too | L |
 | **Documentation** | One master vignette, `bindings/vignette`, with R's code | The code of the 13 others in it. Each build compares its numbers with `r_outputs.txt` | M |
 | **The vignette's title and text** | "YARF: Fully Customizable and Fully Featured Random Forests Software". The text speaks of R only | Update the text for all languages, and change the title to "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages", once all 14 packages exist | S |
 
@@ -203,6 +248,7 @@ results and sets no compiler flags that change numbers. What is left:
 | Bayesian additive regression trees | Another algorithm (MCMC over trees), with packages of its own |
 | Differential privacy, federated learning, exact deletion of observations [95, 96, 97] | Active research with few users of YARF, and each changes how trees are grown and stored |
 | Imputation such as missForest [98] | Removed in 2.0, because the trees handle missing values themselves [99, 100] |
+| Dashboards | They need a web server, and are products of their own. The plots can be used in any of them |
 | Forests with neural networks, attention or language models | Need large dependencies |
 
 ## FINISHED
