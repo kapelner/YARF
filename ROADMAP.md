@@ -12,7 +12,7 @@ Random forests have changed a lot since Breiman (2001). This file lists the impr
 
 Rules for all versions:
 
-1. In 2.x, the default forest does not change. New methods are off until asked for. Defaults change only in 3.0, and only with evidence from `benchmarking/`.
+1. In 2.x, the default forest does not change. New methods are off until asked for. Defaults and the last digits of results change only in 3.0, defaults only with evidence from `benchmarking/`.
 2. Each method is compared with a reference implementation (named in the row, if there is one) or with a direct calculation, before it is released.
 3. The default path does not get slower, and no argument is accepted and then ignored.
 
@@ -22,13 +22,10 @@ Rules for all versions:
 |---|---|---|
 | [2.1](#21-sampling-splitting-and-shrinkage) | Sampling, splitting and shrinkage | |
 | [2.2](#22-importance-and-explanation) | Importance and explanation | |
-| [2.3](#23-uncertainty-and-probabilities) | Uncertainty and probabilities | 2.1 (subsampling) |
-| [2.4](#24-honest-generalized-and-causal-forests) | Honest, generalized and causal forests | 2.1 (subsampling), 2.3 (standard errors) |
-| [2.5](#25-linear-leaves-and-oblique-splits) | Linear leaves and oblique splits | |
-| [2.6](#26-boosting-and-weighted-trees) | Boosting and weighted trees | |
-| [2.7](#27-survival-and-other-responses) | Survival and other responses | 2.4 (causal survival forests), 2.5 (oblique survival forests) |
-| [2.8](#28-dependent-data) | Dependent data | 2.1 (sampling of clusters) |
-| [3.0](#30-new-defaults-and-new-kinds-of-forests) | New defaults and new kinds of forests | all of the above |
+| [2.3](#23-uncertainty-and-causal-forests) | Uncertainty and probabilities; honest, generalized and causal forests | 2.1 (subsampling) |
+| [2.4](#24-linear-leaves-oblique-splits-and-boosting) | Linear leaves and oblique splits; boosting and weighted trees | |
+| [2.5](#25-other-responses-dependent-data-and-new-kinds-of-forests) | Survival and other responses; dependent data; new kinds of forests | 2.1 (clusters), 2.3 (causal survival forests), 2.4 (oblique survival forests) |
+| [3.0](#30-all-14-languages-with-the-same-results-everywhere) | All 14 languages, with the same results in each and on Linux, macOS and Windows | all of the above |
 
 ### 2.1 Sampling, splitting and shrinkage
 
@@ -69,7 +66,9 @@ so they should come with their corrections.
 Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
 2.2 is final.
 
-### 2.3 Uncertainty and probabilities
+### 2.3 Uncertainty and causal forests
+
+#### Uncertainty and probabilities
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -81,9 +80,9 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **Conformal intervals and sets** [45, 46, 47] | Jackknife+-after-bootstrap: from the same forest, coverage at least 1 - 2 alpha without assumptions on the distribution. Also sets of classes | `YARF_all_oob_results_matrix()` | `predict(interval = "conformal")`. Compare with coverforest | M |
 | **Standard errors of the mean** [48, 49, 50] | Infinitesimal jackknife and U-statistics: how much the prediction would differ with other data. Needs subsampling and many trees | `YARF_predict_all_trees()`, `bootstrap_indices` | `predict(se = TRUE)`, with the correction for a finite number of trees, and a warning if there are too few | M |
 
-### 2.4 Honest, generalized and causal forests
+#### Honest, generalized and causal forests
 
-The hooks for all of this exist. The version adds the statistics and the speed.
+The hooks for all of this exist. This part adds the statistics and the speed.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -94,7 +93,9 @@ The hooks for all of this exist. The version adds the statistics and the speed.
 | **Local linear forests** [55] | A ridge regression with forest weights at each new x. Better for smooth functions and at the edges | `aggregation_script` with `query.weights()` | `aggregation = "local_linear"` | M |
 | **Distributional forests** [56, 57] | Splits on the whole distribution of one or several responses (MMD). Worth it for several responses; for one number, splits on the mean stay the better default [57] | Custom cost, `query.weights()` | `split_rule = "mmd"`. Compare with drf | M |
 
-### 2.5 Linear leaves and oblique splits
+### 2.4 Linear leaves, oblique splits and boosting
+
+#### Linear leaves and oblique splits
 
 Where ordinary forests lose most: smooth or linear functions, and borders that are not parallel to an axis.
 
@@ -107,7 +108,7 @@ Where ordinary forests lose most: smooth or linear functions, and borders that a
 | **Supervised oblique splits** [63, 64] | Directions from a ridge regression or from canonical correlations in the node | As above | `split_shape = "ridge"`, `"cca"` | M |
 | **Rotations** [65] | A random rotation of the numeric features for each tree | – | Only if sparse oblique splits turn out not to be enough | S |
 
-### 2.6 Boosting and weighted trees
+#### Boosting and weighted trees
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -117,7 +118,11 @@ Where ordinary forests lose most: smooth or linear functions, and borders that a
 | **Aggregated subtrees** [69] | WildWood: averages all prunings of a tree, weighted by their out-of-bag loss, exactly | – | `subtree_aggregation = TRUE` | M |
 | **Smoothing** [70, 71] | Kernel smoothing of the steps, which helps most for small data. RanBu does it with proximities of shallow trees, and predicts much faster | `aggregation_script` | One of them, after a comparison in `benchmarking/` | M |
 
-### 2.7 Survival and other responses
+### 2.5 Other responses, dependent data and new kinds of forests
+
+This is the last version with new methods before 3.0.
+
+#### Survival and other responses
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -125,14 +130,14 @@ Where ordinary forests lose most: smooth or linear functions, and borders that a
 | **Competing risks** [73] | Cumulative incidence of each cause | As above | Follows from the above | M |
 | **Unbiased survival splits** [74] | Maximally selected rank statistics, which do not favor features with many values | `choose_split_script` | `split_rule = "maxstat"` | S |
 | **Late entry and features that change** [75] | Observations enter late, or their features change over time | – | `Surv(start, stop, event)` | M |
-| **Oblique survival forests** [76] | Linear combinations from Cox regressions in the nodes | Custom splits | With the oblique splits of 2.5. Compare with aorsf | M |
-| **Causal survival forests** [77] | Effects of a treatment on censored times | – | With the causal forests of 2.4 | L |
+| **Oblique survival forests** [76] | Linear combinations from Cox regressions in the nodes | Custom splits | With the oblique splits of 2.4. Compare with aorsf | M |
+| **Causal survival forests** [77] | Effects of a treatment on censored times | – | With the causal forests of 2.3 | L |
 | **Several responses** [78] | One forest for several outcomes, with splits on all of them | `Xother`, custom cost, several numbers for each leaf | A matrix as `y`, for numbers and classes | M |
 | **Counts** [9, 101] | Splits on the Poisson deviance (2.1), and two forests for data with many zeros: one for zero or not, one for the counts above zero | Counts are fitted as numbers, or a custom cost | `y_type = "count"`: the Poisson deviance out of bag, exposures, and the forest for many zeros. Compare with ranger | M |
 | **Ordered classes** [79, 102, 103] | Scores for the classes chosen by the forest, not 1, 2, 3, or trees for ordered responses | `y` as numbers 1, 2, ... or a custom cost; an ordered factor is an error | An ordered factor as `y`, with ranked scores. Compare with the package ordinalForest | M |
 | **Extreme quantiles** [80] | A generalized Pareto distribution fitted with forest weights, beyond the data | `aggregation_script` | `predict(type = "extreme")`, after the quantiles of 2.3 | M |
 
-### 2.8 Dependent data
+#### Dependent data
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -141,17 +146,55 @@ Where ordinary forests lose most: smooth or linear functions, and borders that a
 | **Time series** [82] | Samples of blocks of consecutive times | `bootstrap_indices` | `blocks` | S |
 | **Spatial data** [83, 84] | RF-GLS uses the spatial covariance in splits and leaves. In a comparison no method was always best, but spatial basis functions as extra features did well | Extra features by hand | A vignette on basis functions first; RF-GLS only if it is asked for | S, then L |
 
-### 3.0 New defaults and new kinds of forests
+#### New kinds of forests
 
-Changes that break results, or that need another kind of engine.
+These need another kind of engine.
 
 | Method | What it is | What YARF would do | Size |
 |---|---|---|---|
-| **New defaults** | Candidates: groups of categories, shrinkage, a tuned sampling rate, trees that are less deep for probabilities | Change what wins in `benchmarking/`, and give one argument that restores the 2.x forest | M |
 | **Online forests** [85, 86] | Mondrian forests learn from one observation at a time, with optimal rates of convergence | `YARF_update()` with new observations | L |
 | **Forests without a response** [87, 88, 89] | Isolation forests find outliers. Adversarial random forests estimate densities, make synthetic data and fill in missing values | `YARF_isolation()` first, then adversarial forests | L |
 | **Responses in metric spaces** [90, 91] | Curves, matrices, distributions. Medoids avoid most of the cost | A distance as a custom function | L |
 | **Jointly optimized first splits** [92] | Unity forests choose the first few splits together, and so find interactions without main effects. From January 2026 | Watch, and try if others confirm it | L |
+
+#### Candidates for new defaults
+
+| Method | What it is | What YARF would do | Size |
+|---|---|---|---|
+| **New defaults** | Candidates: groups of categories, shrinkage, a tuned sampling rate, trees that are less deep for probabilities | Compare them in `benchmarking/`, and offer what wins as one argument that is off. 3.0 turns it on, and the same argument then restores the 2.x forest | M |
+
+### 3.0 All 14 languages, with the same results everywhere
+
+No new methods. YARF has a package for each of 14 languages, and the same data, settings and seed give the same forest, bit for bit, in every language and on Linux and other Unix systems, macOS and Windows.
+
+#### The languages
+
+R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, Erlang, Ruby, Swift, MATLAB and Stata.
+
+| Part | Today | What 3.0 needs | Size |
+|---|---|---|---|
+| **An interface for other languages** | The engine in `bindings/engine` is free of R | A stable C interface that all packages share, with one set of argument checks, defaults and error messages | L |
+| **The 13 packages** | – | All features of the R package under the names that are usual in each language, installed from its usual package manager, with binaries for each system | 13 x M |
+| **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
+| **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
+| **Documentation** | One master vignette, `bindings/vignette`, with R's code | The code of the 13 others in it. Each build compares its numbers with `r_outputs.txt` | M |
+
+#### The same results everywhere
+
+**All of this belongs in the shared C++ engine, `bindings/engine`, once for all languages.** A package only checks arguments and converts data: it draws no random numbers, does no arithmetic on results and
+sets no compiler flags that change numbers. So this comes before the 13 packages, which then have the same results without work of their own.
+
+| Part | Today | What the engine needs | Size |
+|---|---|---|---|
+| **Sums** | Already in the engine, but `yarf_math.h` and `yarf_oob.cpp` add up in `long double`, which has 80 bits on Intel Linux but 64 on Apple processors and with Microsoft's compiler | Compensated sums in `double`, which are the same everywhere | M |
+| **Compiler flags** | The flags come from the language: R's own for the engine, and `sourceCpp()` for custom functions. With `-march=native`, a product and a sum may be rounded once instead of twice. This changes the last digits, which can turn a tie between two splits | The engine and its toolchain (`yarf_toolchain.h`) switch this off themselves (`-ffp-contract=off` or the pragma of each compiler) for their own code and for custom functions, whatever flags the language brings. The build stops if a flag such as `-ffast-math` is set. (The AVX2 kernels are not the problem: the forests do not depend on them) | M |
+| **Ties** | Ties between features are broken by the random numbers of the tree | Equal costs are settled by a documented rule, and no result depends on the order in which a standard library sorts equal values | S |
+| **Mathematical functions** | The engine itself uses only `sqrt`, which is the same everywhere. But custom functions, in JavaScript too, get `log`, `exp` and `pow` from the system, and these differ in the last digit | One implementation in the engine, which JavaScript uses for `Math.log()` etc., and which `YARF.h` offers to custom functions in C++. Those that call the system's instead are the one exception, and the help pages say so | M |
+| **Random numbers** | The trees use the engine's xoshiro256++. R draws the split into validation and test, the seeds of the permutation tests, and the seed of a model without one | The engine draws all of them from the `seed` of the model. A language may only supply that seed | S |
+| **Convergence** | The number of trees can depend on the number of cores, as trees are completed in another order | The engine checks its rule, and `hasConverged()`, on the trees in the order of their numbers, and drops those built beyond the last one needed. Stopping by hand remains the exception | M |
+| **Proof** | Tests on each system, without comparing results between them | One set of reference forests, predictions and out-of-bag results. Their checksums must be equal in CI, first for the engine alone (`cpp_tests/`) on Linux (x86-64 and ARM), macOS (Apple and Intel) and Windows, then for every language | M |
+
+3.0 is released when that comparison passes for all 14 languages, without exceptions for a system. These changes move the last digits, and so some trees, of 2.x: another reason to make them together with the new defaults.
 
 ## NOT PLANNED
 

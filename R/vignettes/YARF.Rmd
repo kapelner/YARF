@@ -1,18 +1,25 @@
 ---
-title: "YARF: random forests whose every step is yours to change"
+title: "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages"
 output:
   rmarkdown::html_vignette:
     toc: true
     toc_depth: 3
 vignette: >
-  %\VignetteIndexEntry{YARF: random forests whose every step is yours to change}
+  %\VignetteIndexEntry{YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
 
 <!-- Made from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit that file, not this one. -->
 
-YARF is "Yet Another Random Forests" package. Used as it is, it fits the random forests of Breiman (2001) for regression and classification, in parallel, with missing values handled inside the trees. What sets it apart is that nearly every step of the algorithm can be replaced by a short function of your own, in C++ or in JavaScript: how splits are proposed, scored and chosen, what a leaf predicts, how the trees are combined, what counts as an error, and when to stop. A forest for quantiles, survival times, treatment effects or a cost that only your business has is then twenty lines of code and not a new package.
+YARF is "Yet Another Random Forests" package. It fits the random forests of Breiman (2001) for regression and classification, in parallel, and four things set it apart:
+
+- **Everything can be customized.** Nearly every step of the algorithm can be replaced by a short function of your own, in C++ or in JavaScript: how splits are proposed, scored and chosen, what a leaf predicts, how the trees are combined, what counts as an error, and when to stop. A forest for quantiles, survival times, treatment effects or a cost that only your business has is then a few dozen lines of code and not a new package.
+- **Missing values are information.** Nothing is imputed and no row is dropped. With *missingness incorporated in attributes* (MIA), each split learns where missing values should go, and that a value is missing can itself be a split. New data may have missing values too, even where the training data had none. See [Missing values](#missing-values).
+- **It knows when there are enough trees.** YARF can build trees in the background until the estimated distance to a forest of infinitely many trees is as small as you ask for. You need not guess the number of trees, and can watch, use or stop the forest at any time. See [How many trees?](#how-many-trees)
+- **The ROC curve is yours to choose.** YARF traces the curve of any two of eight error rates against each other, such as precision against recall, by growing forests with different shares of the classes. So you can pick the balance between the two kinds of errors that your problem needs, and get the forest that has it. See [Classification](#classification).
+
+Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
 
 This vignette has three parts:
 
