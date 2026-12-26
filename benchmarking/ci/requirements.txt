@@ -4,4 +4,4 @@ matplotlib
 numpy
 pandas
 scikit-learn>=1.4
-ydf>=0.9
+ydf==0.17.0  # a later version may try as many features as it is asked for: see class YDF in fit.py

@@ -46,12 +46,16 @@ values were chosen by the number of leaves, which the report shows:
 | ranger | `min.node.size` = 5 / 1 (splits *larger* nodes) | exact | bootstrap |
 | randomForestSRC | `nodesize` = 3 / 1 (splits nodes twice as large), `nsplit = 0`, `samptype = "swr"` | exact | bootstrap |
 | scikit-learn | `min_samples_split` = 4 / 2 (counts distinct observations) | exact | bootstrap |
-| YDF | `min_examples` = 6 / 2, `in_split_min_examples_check=False`, `max_depth=-1` | exact | bootstrap |
+| YDF | `num_candidate_attributes` = mtry - 1, `min_examples` = 6 / 2, `in_split_min_examples_check=False`, `max_depth=-1` | exact | bootstrap |
 | LightGBM | `min_data_in_leaf` = 2, 255 bins | histogram | 63.2% without replacement |
 | H2O | `min_rows` = 2, 255 bins | histogram | 63.2% without replacement |
 
-LightGBM and H2O cannot fit the same model, so their rows compare similar, not equal, work. YDF tries only features that can split the node, so its
-classification trees are smaller; it is not a reference of the check.
+LightGBM and H2O cannot fit the same model, so their rows compare similar, not equal, work.
+
+YDF 0.17.0 tries one feature more in each node than it is asked for ([issue 665](https://github.com/google/yggdrasil-decision-forests/issues/665)), so it is
+asked for one less. With the same argument as the others, its RMSE was up to 4% lower only for that reason. So `requirements.txt` has this very version; look at this again before a new one:
+once the error is gone, `mtry - 1` would make it try one feature too few. For classification, YDF splits on the entropy and the others on the Gini impurity, so its
+trees are smaller and its log loss is somewhat lower. It is not a reference of the check.
 
 ## What is measured
 

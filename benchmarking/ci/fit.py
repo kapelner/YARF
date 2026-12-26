@@ -54,16 +54,19 @@ class ScikitLearn:
 
 
 class YDF:
-    """Exact splits. Its mtry counts only features that can split the node, so its classification trees are smaller."""
+    """Exact splits. YDF 0.17.0 tries one feature more than it is asked for (https://github.com/google/yggdrasil-decision-forests/issues/665), so it is asked
+    for one less. Remove this when a version without the error is used. Classification splits on the entropy, not on the Gini impurity as the others."""
 
     def __init__(self):
         import ydf
+        if mtry < 2:
+            raise ValueError("YDF cannot try a single feature: 0 means its default")
         self.version = ydf.__version__
         ydf.verbose(0)
         self.data = {"x": X, "y": y.astype(int) if classification else y}
         self.learner = ydf.RandomForestLearner(
             label="y", task=ydf.Task.CLASSIFICATION if classification else ydf.Task.REGRESSION, num_trees=trees,
-            num_candidate_attributes=mtry, max_depth=-1, min_examples=min_split, in_split_min_examples_check=False,
+            num_candidate_attributes=mtry - 1, max_depth=-1, min_examples=min_split, in_split_min_examples_check=False,
             bootstrap_size_ratio=1.0, sampling_with_replacement=True, discretize_numerical_columns=False,
             compute_oob_performances=False, compute_oob_variable_importances=False, num_threads=threads, random_seed=seed)
 
