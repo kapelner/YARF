@@ -1,12 +1,12 @@
 <!-- only r -->
 ---
-title: "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages"
+title: "YARF: Fully Customizable and Fully Featured Random Forests Software"
 output:
   rmarkdown::html_vignette:
     toc: true
     toc_depth: 3
 vignette: >
-  %\VignetteIndexEntry{YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages}
+  %\VignetteIndexEntry{YARF: Fully Customizable and Fully Featured Random Forests Software}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---

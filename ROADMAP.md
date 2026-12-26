@@ -178,6 +178,7 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 | **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
 | **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
 | **Documentation** | One master vignette, `bindings/vignette`, with R's code | The code of the 13 others in it. Each build compares its numbers with `r_outputs.txt` | M |
+| **The vignette's title and text** | "YARF: Fully Customizable and Fully Featured Random Forests Software". The text speaks of R only | Update the text for all languages, and change the title to "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages", once all 14 packages exist | S |
 
 #### The same results everywhere
 
