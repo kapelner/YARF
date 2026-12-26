@@ -263,9 +263,9 @@ bootstrap samples do not depend on the weights, and neither does the confusion m
 \item{trees_per_round}{Only with a \code{prepare_tree_script}: how many trees are prepared together, when all trees before them are completed. They are built at the same time, on
 several cores, and cannot use each other. The default is \code{NULL} for 1. If the trees do not use earlier ones, \code{num_trees} is fastest.}
 
-\item{convergence_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each completed tree, one call at a time. It needs 
-                                            \code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read completed trees only
-                                            (\code{yarf.trees[t]->completed}). 
+\item{convergence_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
+                                            \code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
+                                            that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
 
                                               bool hasConverged(const VectorXd& oob_costs, Forest& yarf)\{ //the out-of-bag costs, one for each call so far
 
@@ -326,7 +326,7 @@ time and memory. This can only be set to \code{TRUE} if \code{wait = TRUE}. If \
 we will automatically serialize after other operations that add data (such as the OOB evaluation).}
 
 \item{seed}{Set a random seed for reproducibility. Every tree gets random numbers of its own from it, for its
-bootstrap sample too. By default, R's random numbers give the seed, so \code{set.seed()} works as well.}
+bootstrap sample too, and the permutation tests and the validation part of the model come from it as well. By default, R's random numbers give the seed, so \code{set.seed()} works as well.}
 
 \item{wait}{Should R wait until the model is completed? The default is \code{TRUE}. With \code{FALSE}, it is built in the background (see below).}
 
@@ -352,7 +352,8 @@ bootstrap sample too. By default, R's random numbers give the seed, so \code{set
                                             10\% more trees (Lopes, 2019). For large data, a random sample of at least 20,000 observations stands for all.
 
                                             This is only about the number of trees. The uncertainty that comes from having n observations remains, however many trees there are.
-                                            Upon convergence, no more trees are built. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
+                                            Upon convergence, no more trees are built. The forest does not depend on the number of cores: trees beyond the last one needed, which other cores have built
+                                            in the meantime, are left out. \code{\link{YARF_progress}} tells the gap and how many trees are needed.
 
                                             A \code{convergence_script} replaces this rule by your own.
 

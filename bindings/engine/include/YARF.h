@@ -256,7 +256,14 @@ struct Node {
     return take(of_rows->data(), rows(gathered));
   }
   // both without the weights
-  double y_mean() const { return node_ys().mean(); }
+  double y_mean() const {  // not Eigen's mean(), whose order of adding depends on the processor
+    const VectorXd ys = node_ys();
+    double sum = 0;
+    for (Eigen::Index i = 0; i < ys.size(); i++) {
+      sum += ys[i];
+    }
+    return sum / static_cast<double>(ys.size());
+  }
   double y_quantile(double p) const { return percentile(node_ys(), p); }  // p in (0, 100]
 
   // feature j (from 0) of the observations in the node; std::out_of_range if there is no such feature

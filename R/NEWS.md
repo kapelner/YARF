@@ -36,6 +36,14 @@ constant nodes below. Only then were the random numbers and the regression split
   old rule averaged the changes from tree to tree, which cancel each other, so it was met sooner or later whatever the distance. `tolerance` now has units: R^2,
   the misclassification rate, or the custom cost. Its default is 0.001 for a regression and 0.005 for a classification, no longer 0.01 for
   both, and it must be given with a custom cost. `YARF_progress()` tells the distance and how many trees are needed. See `?YARF`.
+* **Results no longer depend on the computer or on the number of cores**, but for the last digit of `log()`, `exp()` and the like in custom functions. For this, some results change:
+    * The split into validation and test and the permutations of `cov_importance_test()` and `model_fit_test()` come from the seed of the model, no longer from R's random numbers.
+      So `set.seed()` before a test has no effect. `cov_importance_test()` has a new argument `seed` for other permutations.
+    * With `fit_until_convergence`, trees are judged in the order of their numbers, and those that other cores have built beyond the last one needed are left out. The number
+      of trees depended on the number of cores and on chance.
+    * The sums of the out-of-bag errors use compensated summation, not `long double`, which has fewer digits on Apple's processors. This can change the last digit.
+    * Custom functions in C++ are compiled without fused multiply-adds and without the vectorization of Eigen, whatever the flags of your compiler. With `-march=native`, they could
+      give other trees than elsewhere. Functions that mostly add up long Eigen vectors take up to 1.5 times as long.
 * `YARFMissForest()` is gone. The trees handle missing values themselves, so it is not needed to fit or predict. To fill in a data set, use the package missForest.
 
 * `benchmark_datasets` no longer has `ankara`, `baseball`, `boston`, `compactiv`, `ozone` and `pole`, whose terms conflict with the
@@ -60,7 +68,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `other_indices` are sent down the trees, so that leaves can be estimated from other observations than those that chose the splits (`node.other_ys()` etc.).
 * An `oob_cost_calculation_script` may read the row and all training data, `Xother` included.
 * `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
-* The vignette "YARF: random forests whose every step is yours to change" (`vignette("YARF")`) goes through all features. It has an example with data for every custom function, in both C++
+* The vignette "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages" (`vignette("YARF")`) goes through all features. It has an example with data for every custom function, in both C++
   and JavaScript, and a simulation that compares split functions.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
   format is in `inst/model_file_format.md`.

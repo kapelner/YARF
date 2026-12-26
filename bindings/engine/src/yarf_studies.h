@@ -17,7 +17,7 @@ struct PermutationTest {
 };
 
 // Permutes the rows of these columns of X, all in the same way, or y if there are none, and fits again each time with the same
-// samples and seeds. on_step(i) is called on this thread after permutation i = 0, 1, ... Features are counted from 0. Throws if the predictions have several
+// samples and seeds. seed: that of the model, or another one for other permutations. on_step(i) is called on this thread after permutation i = 0, 1, ... Features are counted from 0. Throws if the predictions have several
 // numbers or a refit fails, and what on_step or poll throws.
 PermutationTest permutation_test(ForestModel& model, int num_classes, bool custom_cost, const std::vector<int>& features,
                                  int num_permutations, std::int64_t seed, int num_threads,

@@ -7,7 +7,8 @@
 #' The p-value is (1 + b) / (1 + m), where b of the m permuted models are at least as good out of bag as the original one. So it is never 0, and at least
 #' 1 / (1 + m) (Phipson and Smyth, 2010). The package bartMachine has the same tests for Bayesian additive regression trees (Kapelner and Bleich, 2016).
 #'
-#' The permutations are drawn with R's random numbers, so \code{set.seed()} makes the test reproducible. The test is not for forests that predict several numbers.
+#' The permutations are drawn from the seed of the model, so the same test of the same model gives the same result, on every computer. Give another \code{seed} to see how much
+#' the result depends on the permutations. The test is not for forests that predict several numbers.
 #'
 #' @param yarf_mod 		The fitted model
 #' @param covariates 		The covariates to permute, as numbers or names of columns of \code{X}. Several are
@@ -16,6 +17,7 @@
 #' @param num_permutation_samples How many models to build, each with another permutation. This is the resolution of the test. The
 #'   default is \code{100}.
 #' @param plot 			Whether to plot a histogram of the results of the permuted models, with the original one as a blue line. The default is \code{TRUE}.
+#' @param seed 			A number for other permutations. The default, \code{NULL}, is for the seed of the model.
 #' @return 				A list (invisibly) with \code{permutation_samples_of_error}, a number for each permuted model;
 #'   \code{observed_error_estimate}, that of the original model; and \code{pval}, the p-value. The numbers are the out-of-bag pseudo-R^2 for a regression (more is
 #'   better), the misclassification error for a classification, or your own out-of-bag cost.
@@ -29,7 +31,6 @@
 #'
 #' @examples
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
-#' set.seed(1)
 #' test = cov_importance_test(fit, "Petal.Length", num_permutation_samples = 20, plot = FALSE)
 #' test$pval
 #'
@@ -41,10 +42,11 @@
 #'
 #' @author Adam Kapelner
 #' @export
-cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samples = 100, plot = TRUE){
+cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samples = 100, plot = TRUE, seed = NULL){
 	assertClass(yarf_mod, "YARF")
 	assertCount(num_permutation_samples, positive = TRUE)
 	assertLogical(plot)
+	assertNumber(seed, finite = TRUE, null.ok = TRUE)
 	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
 	
 	if (is.null(covariates)){
@@ -60,7 +62,7 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	#the error in the true, unpermuted model is the yardstick for those of the permuted ones
 	custom_cost = !is.null(yarf_mod$oob_cost_calculation_script)
 	test = cpp_permutation_test(forest_pointer(yarf_mod), yarf_mod$num_y_levels, custom_cost, features, as.integer(num_permutation_samples), 
-		floor(runif(1, 0, 2^31)), function(nsim) cat(if (nsim %% 50 == 0) ".\n" else "."), as.integer(get("YARF_NUM_CORES", YARF_globals)))
+		if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed), function(nsim) cat(if (nsim %% 50 == 0) ".\n" else "."), as.integer(get("YARF_NUM_CORES", YARF_globals)))
 	cat("\n")
 	observed_error_estimate = test$observed
 	permutation_samples_of_error = test$permuted

@@ -37,7 +37,8 @@ test_that("results around the trees are those of commit 2ae9c1f, when they were 
 		"oob_cost", "prune_if", "prox_single_node", "print_at_split_node", "print_at_leaf")
 	for (name in c("source_all", "source_one")) expected[[name]] = comparable(expected[[name]])
 	now = r_layer_results(with_compiler = has_compiler() && identical(Sys.getenv("NOT_CRAN"), "true"))
-	for (name in c("source_all", "source_one")) now[[name]] = comparable(now[[name]])
+	#what comes before the first include is newer: the same numbers whatever the flags of the compiler
+	for (name in c("source_all", "source_one")) now[[name]] = comparable(sub("(?s)#if defined\\(__clang__\\).*?(?=#include <YARF.h>)", "", now[[name]], perl = TRUE))
 	#means and sums, which R computed then: their last digits depend on whether the processor has long doubles, as Apple's do not
 	up_to_rounding = c("auc", "impute", "impute_X", "oob", "oob_custom")
 	for (name in names(now)){

@@ -81,6 +81,10 @@ cpp_tree_seeds <- function(seed, num_trees) {
     .Call(`_YARF_cpp_tree_seeds`, seed, num_trees)
 }
 
+cpp_validation_order <- function(n, seed) {
+    .Call(`_YARF_cpp_validation_order`, n, seed)
+}
+
 cpp_bootstrap <- function(n, size, tree_seeds) {
     .Call(`_YARF_cpp_bootstrap`, n, size, tree_seeds)
 }

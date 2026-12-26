@@ -8,7 +8,8 @@ cov_importance_test(
   yarf_mod,
   covariates = NULL,
   num_permutation_samples = 100,
-  plot = TRUE
+  plot = TRUE,
+  seed = NULL
 )
 }
 \arguments{
@@ -22,6 +23,8 @@ all covariates by permuting \code{y} instead.}
 default is \code{100}.}
 
 \item{plot}{Whether to plot a histogram of the results of the permuted models, with the original one as a blue line. The default is \code{TRUE}.}
+
+\item{seed}{A number for other permutations. The default, \code{NULL}, is for the seed of the model.}
 }
 \value{
 A list (invisibly) with \code{permutation_samples_of_error}, a number for each permuted model;
@@ -37,11 +40,11 @@ is better than nearly all of these.
 The p-value is (1 + b) / (1 + m), where b of the m permuted models are at least as good out of bag as the original one. So it is never 0, and at least
 1 / (1 + m) (Phipson and Smyth, 2010). The package bartMachine has the same tests for Bayesian additive regression trees (Kapelner and Bleich, 2016).
 
-The permutations are drawn with R's random numbers, so \code{set.seed()} makes the test reproducible. The test is not for forests that predict several numbers.
+The permutations are drawn from the seed of the model, so the same test of the same model gives the same result, on every computer. Give another \code{seed} to see how much
+the result depends on the permutations. The test is not for forests that predict several numbers.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
-set.seed(1)
 test = cov_importance_test(fit, "Petal.Length", num_permutation_samples = 20, plot = FALSE)
 test$pval
 

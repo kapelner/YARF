@@ -32,6 +32,9 @@ std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& posit
                                                    int num_positive, int num_negative,
                                                    const std::vector<std::int64_t>& tree_seeds);
 
+// The rows 0, ..., n - 1 in random order, from the seed of the model: the first ones are for validation and the rest for the test
+std::vector<int> validation_order(int n, std::int64_t seed);
+
 }  // namespace yarf
 
 #endif

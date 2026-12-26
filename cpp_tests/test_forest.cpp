@@ -4,9 +4,11 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <chrono>
 #include <limits>
 #include <cstring>
 #include <set>
+#include <thread>
 
 namespace {
 // without the time of completion, bytes 14 to 21
@@ -137,6 +139,65 @@ TEST_CASE("a forest has at least 30 trees before it converges, and all if it doe
   const auto constant = until_convergence(data, 100, 1e-9);
   CHECK(constant->progress() == 30);
   CHECK(constant->convergence().gap == 0);
+}
+
+namespace {
+void slow_first_trees(yarf::Node& node, bool&, std::string&) {
+  if (node.parent == nullptr && node.tree->tree_num % 7 == 0) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(3));  // so that later trees are completed before it
+  }
+}
+void after_20_trees(const double*, int num, yarf::Forest&, bool& result, std::string&) { result = num == 20; }
+}  // namespace
+
+TEST_CASE("a forest that converges is the same with any number of threads") {
+  for (int num_classes : {0, 2}) {
+    yarf::TrainingData data = example_data(150, 3, num_classes);
+    for (int i = 0; i < data.n; i += 4) {
+      data.y[i] = num_classes == 0 ? data.y[i] + 1 : 3 - data.y[i];
+    }
+    for (bool own_rule : {false, true}) {
+      const auto build = [&](int num_threads) {
+        auto model = example_forest(data, 3000, 1, false, num_classes == 0 ? 0.004 : 0.02);
+        model->set_hooks([&](yarf::Hooks& hooks) {
+          hooks.make_node_to_leaf = slow_first_trees;
+          if (own_rule) {
+            hooks.converged = after_20_trees;
+          }
+        });
+        model->build(num_threads);
+        model->wait(no_poll);
+        return model;
+      };
+      const auto one = build(1);
+      REQUIRE(one->converged());
+      const int num_trees = one->progress();
+      CHECK((own_rule ? num_trees == 20 : num_trees >= 30));
+      for (int repetition = 0; repetition < 3; repetition++) {
+        const auto many = build(8);
+        CHECK(many->progress() == num_trees);
+        CHECK(trees_of(*many) == trees_of(*one));
+        CHECK(many->oob_costs_by_iteration() == one->oob_costs_by_iteration());
+        CHECK(many->predict(data.X.data(), data.n, 2, no_poll) == one->predict(data.X.data(), data.n, 2, no_poll));
+        CHECK((many->convergence().gap == one->convergence().gap || own_rule));
+      }
+    }
+  }
+}
+
+TEST_CASE("the cost after each tree does not depend on the number of threads either") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto costs = [&](int num_threads) {
+    auto model = example_forest(data, 60, 1, false);
+    model->track_oob_costs(true);
+    model->set_hooks([](yarf::Hooks& hooks) { hooks.make_node_to_leaf = slow_first_trees; });
+    model->build(num_threads);
+    model->wait(no_poll);
+    return model->oob_costs_by_iteration();
+  };
+  const std::vector<double> one = costs(1);
+  CHECK(one.size() == 60);
+  CHECK(costs(8) == one);
 }
 
 TEST_CASE("a forest without out-of-bag observations never converges") {

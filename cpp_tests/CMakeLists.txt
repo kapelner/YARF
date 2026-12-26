@@ -45,6 +45,7 @@ foreach(source ${TESTS})
   get_filename_component(name ${source} NAME_WE)
   add_executable(${name} ${source})
   target_link_libraries(${name} PRIVATE core catch2)
-  target_compile_definitions(${name} PRIVATE YARF_INCLUDE="${YARF_ENGINE}/include" YARF_EIGEN="${YARF_EIGEN}")
+  target_compile_definitions(${name} PRIVATE YARF_INCLUDE="${YARF_ENGINE}/include" YARF_EIGEN="${YARF_EIGEN}"
+    YARF_REFERENCE="${CMAKE_CURRENT_SOURCE_DIR}/reference_checksums.txt")
   add_test(NAME ${name} COMMAND ${name})
 endforeach()

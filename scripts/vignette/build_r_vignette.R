@@ -6,8 +6,7 @@
 #
 #   Rscript scripts/vignette/build_r_vignette.R [part...]
 #
-# It uses the YARF that library(YARF) finds: install the working tree first. C++ is compiled for any computer (-O2 only), as with -march=native the
-# last digits, and so ties between splits, can differ. Install the package with these flags too: R_MAKEVARS_USER=scripts/vignette/Makevars R CMD INSTALL. The parts (<!-- part NAME -->) are run at the same time, each in a session
+# It uses the YARF that library(YARF) finds: install the working tree first. The parts (<!-- part NAME -->) are run at the same time, each in a session
 # of its own, 3 at once with 4 threads each (YARF_VIGNETTE_JOBS changes the 3). With names of parts, only these are run again, and the results of the
 # others are taken from the last time, which are in YARF_VIGNETTE_WORK (default: a directory in TMPDIR), with the compiled custom functions.
 args = commandArgs(trailingOnly = TRUE)
@@ -52,7 +51,6 @@ if (identical(args[1], "--run")){
 	quit(status = 0)
 }
 
-Sys.setenv(R_MAKEVARS_USER = file.path(root, "scripts", "vignette", "Makevars"))
 for (directory in c("figures", "data", "compiled")) dir.create(file.path(work, directory), recursive = TRUE, showWarnings = FALSE)
 lines = readLines(file.path(root, "R", "vignettes", "YARF.Rmd.orig"), encoding = "UTF-8")
 starts = grep("^<!-- part \\w+ -->$", lines)

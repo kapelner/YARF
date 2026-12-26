@@ -1,23 +1,38 @@
-// Sums, means and medians as R computes them
+// Sums, means and medians
 #ifndef YARF_MATH_H
 #define YARF_MATH_H
 
 #include "yarf_forest.h"
 
-// What used to be computed in R stays the same to the last digit: sums are long doubles, and a second pass corrects the rounding of a
-// mean. All leave out missing values.
+// Sums keep their rounding errors and add them at the end, so they are about as exact as with twice the digits. They use doubles only: a long double
+// has 80 bits on Intel processors with GCC but 64 on those of Apple and with Microsoft's compiler, and the results must be the same everywhere. All leave out
+// missing values.
 namespace yarf {
+
+// Neumaier (1974), Rundungsfehleranalyse einiger Verfahren zur Summation endlicher Summen, https://doi.org/10.1002/zamm.19740540106
+class Sum {
+ public:
+  void add(double value) {
+    const double sum = sum_ + value;
+    error_ += std::abs(sum_) >= std::abs(value) ? (sum_ - sum) + value : (value - sum) + sum_;
+    sum_ = sum;
+  }
+  double value() const { return std::isfinite(sum_) ? sum_ + error_ : sum_; }  // the error of an infinite sum is Inf - Inf
+
+ private:
+  double sum_ = 0, error_ = 0;
+};
 
 // the sum of transform(value); 0 if there are no values
 template <class Transform>
 double sum_of(const std::vector<double>& values, Transform transform) {
-  long double sum = 0;
+  Sum sum;
   for (double value : values) {
     if (!is_missing(value)) {
-      sum += transform(value);
+      sum.add(transform(value));
     }
   }
-  return static_cast<double>(sum);
+  return sum.value();
 }
 
 inline double sum_of(const std::vector<double>& values) {
@@ -26,27 +41,18 @@ inline double sum_of(const std::vector<double>& values) {
 
 // MISSING if there are no values
 inline double mean_of(const std::vector<double>& values) {
-  long double sum = 0, correction = 0;
   int num = 0;
   for (double value : values) {
-    if (!is_missing(value)) {
-      sum += value;
-      num++;
-    }
+    num += is_missing(value) ? 0 : 1;
   }
   if (num == 0) {
     return MISSING;
   }
-  const long double mean = sum / num;
-  if (!std::isfinite(static_cast<double>(mean))) {
-    return static_cast<double>(mean);  // the correction would be Inf - Inf
+  const double sum = sum_of(values);
+  if (std::isfinite(sum)) {
+    return sum / num;
   }
-  for (double value : values) {
-    if (!is_missing(value)) {
-      correction += value - mean;
-    }
-  }
-  return static_cast<double>(mean + correction / num);
+  return sum_of(values, [num](double value) { return value / num; });  // for huge numbers, whose sum is too large but not their mean
 }
 
 // MISSING if there are no values

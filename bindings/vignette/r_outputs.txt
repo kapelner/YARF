@@ -74,8 +74,7 @@ get_tree_num_nodes_leaves_max_depths(tree)
 #> $max_depths
 #> [1] 13
 ### Validation and test
-set.seed(1)
-candidate = YARF(X, y, num_trees = 500, mtry = 12, verbose = FALSE)
+candidate = YARF(X, y, num_trees = 500, mtry = 12, seed = 1, verbose = FALSE)
 candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
 #> Validation Results (70% of the data) for...
 #> YARF v2.0.0 for regression
@@ -83,11 +82,11 @@ candidate = YARF_update_with_oob_validation_results(candidate, validation_propor
 #> 500 trees, training data n = 201 and p = 45 
 #> Model construction completed within 0 minutes.
 #> OOB results on all observations:
-#>   R^2: 0.93171 
-#>   RMSE: 0.128 
-#>   MAE: 0.098 
-#>   L2: 2.3 
-#>   L1: 13.81
+#>   R^2: 0.92665 
+#>   RMSE: 0.133 
+#>   MAE: 0.105 
+#>   L2: 2.5 
+#>   L1: 14.82
 candidate = YARF_update_with_oob_test_results(candidate)
 #> FINAL Test Results (29.9% of the data) for...
 #> YARF v2.0.0 for regression
@@ -95,11 +94,11 @@ candidate = YARF_update_with_oob_test_results(candidate)
 #> 500 trees, training data n = 201 and p = 45 
 #> Model construction completed within 0 minutes.
 #> OOB results on all observations:
-#>   R^2: 0.92322 
-#>   RMSE: 0.145 
-#>   MAE: 0.117 
-#>   L2: 1.26 
-#>   L1: 7
+#>   R^2: 0.93607 
+#>   RMSE: 0.128 
+#>   MAE: 0.099 
+#>   L2: 0.99 
+#>   L1: 5.96
 ### Every tree's own prediction
 each = YARF_predict_all_trees(fit, X[1:3, ])
 dim(each)
@@ -207,7 +206,6 @@ pairs$sorted_counts
 #> engine_size x highway_mpg 
 #>                        36
 ### Does a variable matter?
-set.seed(1)
 cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
 #> YARF test for importance of covariate(s): width, horsepower 
 #> ..................................................
@@ -216,9 +214,8 @@ cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100
 ### Is a simpler model enough?
 complete = na.omit(automobile[, c("horsepower", "curb_weight", "width", "log_price")])
 covariates = complete[, 1:3]
-set.seed(1)
 model_fit_test(covariates, complete$log_price, num_permutation_samples = 100, plot = FALSE,
-  num_trees = 100, verbose = FALSE)
+  num_trees = 100, seed = 1, verbose = FALSE)
 #> YARF omnibus test for covariate importance
 #> ..................................................
 #> ..................................................
@@ -299,7 +296,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 500 and p = 10 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.14 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 38.89 
 #>   median cost: 25.758 
@@ -533,8 +530,6 @@ all.equal(predict(in_cpp, X), predict(in_js, X))
 #> [1] TRUE
 ## Enough trees
 library(YARF)
-set_YARF_num_cores(1)                             # one core, so that the number of trees is the same every time
-#> YARF is now making use of one core. Are you sure?
 data(benchmark_datasets)
 wine = subset(wine.red, select = -quality)
 grade = as.numeric(wine.red$quality)
@@ -628,7 +623,7 @@ Table: RMSE
 |squared error (usual)      |  2.51|  1.54|        5.20|
 |squared error, line leaves |  2.51|  1.53|        4.97|
 |line                       |  1.78|  1.43|        4.76|
-|absolute error             |  2.63|  2.01|        4.65|
+|absolute error             |  2.64|  2.01|        4.65|
 table_of("MAE")
 Table: MAE
 |                           | lines| steps| bad records|
@@ -657,5 +652,64 @@ Table: Change of the MAE in percent
 |squared error, line leaves |  +0 ± 0|  -2 ± 1|      -4 ± 2|
 |line                       | -27 ± 2|  -8 ± 3|     -10 ± 3|
 |absolute error             |  +6 ± 2| +36 ± 6|     -11 ± 4|
+# Comparison with other packages
+## The packages compared
+## Design
+## Results
+### Accuracy
+| Data | YARF | ranger | randomForestSRC | scikit-learn | YDF | LightGBM | H2O |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| regression, n = 1,000, p = 10 | 2.070 | 2.062 | 2.092 | 2.058 | 2.063 | 2.135 | 2.083 |
+| regression, n = 1,000, p = 100 | 2.468 | 2.468 | 2.470 | 2.475 | 2.473 | 2.441 | 2.461 |
+| regression, n = 10,000, p = 10 | 1.537 | 1.541 | 1.545 | 1.543 | 1.539 | 1.603 | 1.548 |
+| regression, n = 10,000, p = 100 | 1.797 | 1.794 | 1.795 | 1.792 | 1.793 | 1.789 | 1.794 |
+| regression, n = 100,000, p = 10 | 1.265 | 1.270 | 1.267 | 1.264 | 1.255 | 1.313 | 1.273 |
+| regression, n = 100,000, p = 100 | 1.426 | 1.420 | 1.416 | 1.420 | 1.418 | 1.440 | 1.431 |
+| classification, n = 1,000, p = 10 | 0.151 | 0.148 | 0.149 | 0.149 | 0.150 | 0.153 | 0.152 |
+| classification, n = 1,000, p = 100 | 0.177 | 0.176 | 0.176 | 0.178 | 0.174 | 0.203 | 0.178 |
+| classification, n = 10,000, p = 10 | 0.126 | 0.127 | 0.127 | 0.126 | 0.126 | 0.128 | 0.127 |
+| classification, n = 10,000, p = 100 | 0.141 | 0.142 | 0.144 | 0.141 | 0.144 | 0.164 | 0.142 |
+| classification, n = 100,000, p = 10 | 0.115 | 0.115 | 0.115 | 0.115 | 0.115 | 0.117 | 0.114 |
+| classification, n = 100,000, p = 100 | 0.140 | 0.140 | 0.139 | 0.140 | 0.139 | 0.167 | 0.140 |
+### Speed
+| Package | Time to fit, times that of YARF | Time to predict, times that of YARF | Speedup of fitting with 4 threads |
+|---|---:|---:|---:|
+| YARF | 1 | 1 | 2.8 |
+| ranger | 2.6 (1.3 to 5.1) | 3.5 (2.0 to 6.0) | 2.8 |
+| randomForestSRC | 5.1 (4.0 to 6.9) | 14.3 (5.6 to 49) | 3.0 |
+| scikit-learn | 3.0 (1.9 to 7.5) | 1.6 (1.1 to 2.1) | 2.9 |
+| YDF | 1.6 (1.1 to 2.2) | 6.8 (1.3 to 37) | 2.5 |
+| LightGBM | 17.3 (9.2 to 144) | 2.3 (1.3 to 4.7) | 2.1 |
+| H2O | 25 (7.9 to 65) | 11.0 (6.4 to 16.7) | 1.4 |
+| Data | YARF, 1 thread | YARF, 4 threads | ranger, 4 threads | scikit-learn, 4 threads |
+|---|---:|---:|---:|---:|
+| regression, n = 1,000, p = 10 | 0.32 | 0.11 | 0.18 | 0.48 |
+| regression, n = 1,000, p = 100 | 2.31 | 0.79 | 1.35 | 1.67 |
+| regression, n = 10,000, p = 10 | 2.86 | 0.98 | 2.84 | 2.20 |
+| regression, n = 10,000, p = 100 | 25.9 | 9.05 | 30.2 | 22.9 |
+| regression, n = 100,000, p = 10 | 5.30 | 1.96 | 6.36 | 3.66 |
+| regression, n = 100,000, p = 100 | 33.4 | 12.1 | 61.1 | 30.7 |
+| classification, n = 1,000, p = 10 | 0.18 | 0.07 | 0.09 | 0.49 |
+| classification, n = 1,000, p = 100 | 0.68 | 0.24 | 0.36 | 0.97 |
+| classification, n = 10,000, p = 10 | 3.56 | 1.26 | 3.00 | 3.53 |
+| classification, n = 10,000, p = 100 | 9.06 | 3.24 | 10.0 | 11.2 |
+| classification, n = 100,000, p = 10 | 2.83 | 1.14 | 4.70 | 3.45 |
+| classification, n = 100,000, p = 100 | 12.9 | 5.38 | 23.0 | 15.0 |
+### Memory
+| Data | YARF before | YARF now | ranger | scikit-learn |
+|---|---:|---:|---:|---:|
+| regression, n = 1,000, p = 10 | 97 | **18** | 30 | 34 |
+| regression, n = 1,000, p = 100 | 96 | **19** | 28 | 33 |
+| regression, n = 10,000, p = 10 | 978 | **169** | 313 | 329 |
+| regression, n = 10,000, p = 100 | 953 | **181** | 314 | 311 |
+| regression, n = 100,000, p = 10 | 1,051 | **271** | 382 | 341 |
+| regression, n = 100,000, p = 100 | 1,286 | 446 | 529 | **354** |
+| classification, n = 1,000, p = 10 | 35 | 10 | **10** | 15 |
+| classification, n = 1,000, p = 100 | 37 | 12 | **9** | 15 |
+| classification, n = 10,000, p = 10 | 334 | **84** | 94 | 112 |
+| classification, n = 10,000, p = 100 | 367 | **103** | 115 | 117 |
+| classification, n = 100,000, p = 10 | 342 | 143 | **117** | 122 |
+| classification, n = 100,000, p = 100 | 683 | 322 | 367 | **165** |
+### Limitations
 # Discussion
 # References

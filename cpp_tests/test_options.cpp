@@ -58,3 +58,15 @@ TEST_CASE("a stratified sample has the numbers of positives and negatives asked 
   CHECK_THROWS(yarf::stratified_bootstrap({}, negatives, 1, 2, yarf::tree_seeds(3, 20)));
   CHECK_THROWS(yarf::bootstrap(0, 3, yarf::tree_seeds(3, 20)));
 }
+
+TEST_CASE("the validation order has each row once, and depends on the seed only") {
+  std::vector<int> order = yarf::validation_order(200, 3);
+  CHECK(order == yarf::validation_order(200, 3));
+  CHECK(order != yarf::validation_order(200, 4));
+  CHECK_FALSE(std::is_sorted(order.begin(), order.end()));
+  std::sort(order.begin(), order.end());
+  for (int i = 0; i < 200; i++) {
+    CHECK(order[i] == i);
+  }
+  CHECK(yarf::validation_order(0, 3).empty());
+}

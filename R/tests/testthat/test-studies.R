@@ -49,6 +49,7 @@ test_that("a duplicate has all settings of the model", {
 })
 
 test_that("ROC curves are reproducible, ordered and use the arguments of YARF", {
+	set.seed(2) #a curve over all false positive rates
 	y = factor(ifelse(X_reg$a + rnorm(n, sd = 0.7) > 0, "pos", "neg"), levels = c("pos", "neg"))
 	roc = function(...) quiet(YARFROC(X_reg, y, num_trees = 20, desired_interval = 0.3, plot = FALSE, ...))
 	set.seed(1); a = roc()

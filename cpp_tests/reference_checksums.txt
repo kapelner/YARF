@@ -1,0 +1,15 @@
+ed70c12db0be2686 a ROC curve and its area
+bb440fa561525fee a classification
+15d37693737a4db2 a classification until convergence
+53b54572cc0f7f97 a classification with weights
+d96b74da852c8824 a permutation test
+cc7a8d132986f3dc a regression
+8621816d7c6057d5 a regression until convergence
+00ae448c3a6e731d a regression with few leaves
+6bfbb87a0ccee64d a regression with weights
+a1d8411a32c314f2 absolute errors
+4d7e5e369ec2d2c2 boosting
+88ca4d4d935bc75c counts
+e27c4993e850bfac random numbers
+bfad94368c0c59be samples, seeds and the validation part
+d73dee8f62b07a28 sums and quantiles

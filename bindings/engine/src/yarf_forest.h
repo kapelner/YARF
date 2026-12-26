@@ -10,6 +10,10 @@
 #elif defined(__GNUC__)
 #pragma GCC optimize("fp-contract=off")
 #endif
+// For the same reason, and because it breaks NaN, which stands for missing values
+#ifdef __FAST_MATH__
+#error "YARF cannot be compiled with -ffast-math (or -Ofast)"
+#endif
 
 #include "YARF.h"
 #include "yarf_kernels.h"
@@ -318,8 +322,10 @@ class ForestModel {
   // the out-of-bag cost after each tree
   std::atomic<bool> track_oob_costs_{false};
   mutable std::mutex oob_mutex_;  // for all that follows, but not oob_missed_
-  std::vector<char> oob_seen_;                     // for each tree: is it counted in what follows?
+  // Trees are counted in the order of their numbers, whatever the order in which they are completed: 0, ..., num_oob_seen_ - 1 are in what follows. So
+  // the costs, and at which tree the forest has converged, do not depend on the number of threads.
   int num_oob_seen_ = 0;
+  int num_oob_together_ = 0;  // the first so many trees were completed while nobody tracked the cost, and have only the cost of all of them together
   std::atomic<bool> oob_missed_{false};            // are there trees that were completed while nobody tracked the cost?
   // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sums or
   // how many there are of each class
@@ -352,7 +358,8 @@ class ForestModel {
   double null_model_cost(const Tree& tree) const;  // the default cost of a node with all rows, for the responses and weights of the tree
   void compute_fitted(int t, const Hooks& hooks);
   int num_outputs_of(int t, const Hooks& hooks) const;
-  void tree_completed(int completed_tree);  // the out-of-bag cost and convergence, if they are wanted
+  bool tree_completed(int completed_tree);  // completes it, with the out-of-bag cost and convergence, if they are wanted. False: it is not needed any more
+  bool cost_of_trees_so_far(const Hooks& hooks);
   // the functions from here to cost_of() need oob_mutex_
   double current_oob_cost(const Hooks& hooks);
   void check_that_cost_is_known(const Hooks& hooks);

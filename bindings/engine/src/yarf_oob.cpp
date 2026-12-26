@@ -10,13 +10,13 @@ namespace {
 
 // the sum of the products, without those that are missing
 double weighted_sum(const std::vector<double>& values, const std::vector<double>& weights) {
-  long double sum = 0;
+  Sum sum;
   for (std::size_t i = 0; i < values.size(); i++) {
     if (!is_missing(values[i])) {
-      sum += static_cast<long double>(weights[i]) * values[i];
+      sum.add(weights[i] * values[i]);
     }
   }
-  return static_cast<double>(sum);
+  return sum.value();
 }
 
 // known: which rows have a prediction. All sums are over these rows only, also those of the responses. size: their number, or their total weight
