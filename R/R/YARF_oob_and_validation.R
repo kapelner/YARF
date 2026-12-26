@@ -177,7 +177,7 @@ YARF_update_with_oob_test_results = function(yarf_mod){
 	}
 	test_indices = yarf_mod$validation_test_indices[(n_validation + 1) : n]
 	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, test_indices)
-	cat("FINAL Test Results (", round((n - n_validation - 1) / n * 100, 1), "% of the data) for...\n", sep = "")
+	cat("FINAL Test Results (", round((n - n_validation) / n * 100, 1), "% of the data) for...\n", sep = "")
 	print(yarf_mod)
 	yarf_mod$test_data_revealed = TRUE
 	yarf_mod

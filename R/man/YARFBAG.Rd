@@ -54,9 +54,9 @@ YARFBAG(
 \item{X}{The data frame of training data}
 
 \item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
-are not accepted: turn them into numbers, or into a factor without an order.}
+are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.}
 
-\item{Xy}{Not supported here, although it is an argument: use \code{X} and \code{y}.}
+\item{Xy}{The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}}
 
 \item{Xother}{A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.}
 

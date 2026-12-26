@@ -9,14 +9,13 @@ namespace yarf {
 // How good the out-of-bag predictions are. With weights of the observations, the errors are weighted, except those of single classes and
 // custom costs. What does not belong to the kind of model is empty or MISSING.
 struct OobSummary {
-  int num_missing = 0;        // rows without an out-of-bag prediction; everything below leaves them out, except as said at pseudo_rsq
+  int num_missing = 0;        // rows without an out-of-bag prediction; everything below leaves them out
   int num_outputs = 1;        // how many numbers a prediction has. If there are several, only a custom cost is summarized.
   std::vector<double> y_hat;  // of the rows asked for, a column for each number; NaN: missing
 
   // a regression
   std::vector<double> residuals;
-  // The sums of the absolute and of the squared errors, 1 - l2 / (the total sum of squares), and the roots or means of both sums. The total sum of squares
-  // is over all rows, also those without a prediction, so with few trees pseudo_rsq is too high.
+  // The sums of the absolute and of the squared errors, 1 - l2 / (the total sum of squares of the same rows), and the roots or means of both sums
   double l1 = MISSING, l2 = MISSING, pseudo_rsq = MISSING, rmse = MISSING, mae = MISSING;
 
   // a custom cost

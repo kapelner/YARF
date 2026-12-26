@@ -177,9 +177,9 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 #'
 #' @param yarf_mod 	The YARF model object
 #' @param new_data 	A data frame with a row for each observation, and the columns of the training data, as in \code{\link{predict.YARF}}. A matrix is not accepted.
-#' @return 			For a regression, a matrix with a row for each observation and a column for each tree, \code{NA} for trees that are not completed. For a classification, a factor of the same predictions
-#'   without dimensions: first those of the first tree for all observations, then those of the second, and so on, so that
-#'   \code{matrix(as.character(result), nrow(new_data))} has a column for each tree. If each tree predicts K > 1 numbers, an array (number of observations x num_trees x K).
+#' @return 			A matrix with a row for each observation and a column for each tree, \code{NA} for trees that are not completed. For a classification, it is a factor with the
+#'   dimensions of a matrix and the levels of the response. \code{apply()} and \code{votes[i, ]} work with it, but \code{votes == "a"} loses the dimensions, as
+#'   for any factor: use \code{matrix(as.character(votes), nrow(votes)) == "a"}. If each tree predicts K > 1 numbers, an array (number of observations x num_trees x K).
 #'
 #' @seealso \code{\link{predict.YARF}}, and \code{\link{YARF_all_oob_results_matrix}} for the training data
 #' @examples
@@ -192,8 +192,8 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 #' # classification: the proportions of the trees that predict each class
 #' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
 #' new = iris[c(1, 71, 120), 1:4]
-#' votes = matrix(as.character(YARF_predict_all_trees(fit, new)), nrow(new))
-#' t(apply(votes, 1, function(row) table(factor(row, levels(iris$Species))) / length(row)))
+#' votes = YARF_predict_all_trees(fit, new)
+#' t(apply(votes, 1, function(row) table(factor(row, levels(votes))) / length(row)))
 #'
 #' @author Adam Kapelner
 #' @export
@@ -223,7 +223,9 @@ YARF_predict_all_trees = function(yarf_mod, new_data){
 		return(name_outputs(yarf_mod, y_hats))
 	}
 	if (yarf_mod$pred_type == "classification"){ #convert back to the native factor representation
+		size = dim(y_hats)
 		y_hats = factor(y_hats, labels = yarf_mod$y_levels, levels = 1 : length(yarf_mod$y_levels))
+		dim(y_hats) = size
 	}
 	y_hats
 }

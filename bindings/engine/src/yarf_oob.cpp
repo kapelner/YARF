@@ -19,8 +19,9 @@ double weighted_sum(const std::vector<double>& values, const std::vector<double>
   return static_cast<double>(sum);
 }
 
-// size: the number of predictions that are known, or their total weight
-void summarize_weighted_regression(const std::vector<double>& y, const std::vector<double>& weights, double size, OobSummary& s) {
+// known: which rows have a prediction. All sums are over these rows only, also those of the responses. size: their number, or their total weight
+void summarize_weighted_regression(const std::vector<double>& y, const std::vector<double>& weights, const std::vector<char>& known, double size,
+                                   OobSummary& s) {
   std::vector<double> absolute, squares, around_mean;
   for (std::size_t i = 0; i < y.size(); i++) {
     const double r = y[i] - s.y_hat[i];
@@ -33,8 +34,12 @@ void summarize_weighted_regression(const std::vector<double>& y, const std::vect
   s.rmse = std::sqrt(s.l2 / size);
   s.mae = s.l1 / size;
   if (std::none_of(y.begin(), y.end(), is_missing)) {
-    const double mean = weighted_sum(y, weights) / sum_of(weights);
-    for (double value : y) {
+    std::vector<double> known_y;
+    for (std::size_t i = 0; i < y.size(); i++) {
+      known_y.push_back(known[i] ? y[i] : MISSING);
+    }
+    const double mean = weighted_sum(known_y, weights) / size;
+    for (double value : known_y) {
       around_mean.push_back((value - mean) * (value - mean));
     }
     s.pseudo_rsq = 1 - s.l2 / weighted_sum(around_mean, weights);
@@ -42,7 +47,7 @@ void summarize_weighted_regression(const std::vector<double>& y, const std::vect
 }
 
 // num_known: the number of predictions that are known, as in summarize_classes()
-void summarize_regression(const std::vector<double>& y, int num_known, OobSummary& s) {
+void summarize_regression(const std::vector<double>& y, const std::vector<char>& known, int num_known, OobSummary& s) {
   for (std::size_t i = 0; i < y.size(); i++) {
     s.residuals.push_back(y[i] - s.y_hat[i]);
   }
@@ -51,8 +56,14 @@ void summarize_regression(const std::vector<double>& y, int num_known, OobSummar
   s.rmse = std::sqrt(s.l2 / num_known);
   s.mae = s.l1 / num_known;
   if (std::none_of(y.begin(), y.end(), is_missing)) {
-    const double mean = mean_of(y);
-    s.pseudo_rsq = 1 - s.l2 / sum_of(y, [mean](double value) { return (value - mean) * (value - mean); });
+    std::vector<double> known_y;
+    for (std::size_t i = 0; i < y.size(); i++) {
+      if (known[i]) {
+        known_y.push_back(y[i]);
+      }
+    }
+    const double mean = mean_of(known_y);
+    s.pseudo_rsq = 1 - s.l2 / sum_of(known_y, [mean](double value) { return (value - mean) * (value - mean); });
   }
 }
 
@@ -137,9 +148,9 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
     return s;  // the cost is unknown
   } else if (model.data().is_a_regression) {
     if (weights.empty()) {
-      summarize_regression(y, num_known, s);
+      summarize_regression(y, known, num_known, s);
     } else {
-      summarize_weighted_regression(y, weights, known_weight, s);
+      summarize_weighted_regression(y, weights, known, known_weight, s);
     }
   } else {
     s.num_classes = num_classes;

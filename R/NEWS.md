@@ -82,6 +82,15 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## Bug fixes
 
+* The out-of-bag pseudo-R^2 compares the errors with the total sum of squares of the same observations, those with an out-of-bag prediction, not of all.
+  It was too high for forests with few trees: 0.26 instead of -0.73 for one tree on pure noise. Nothing changes once every observation has been out of bag.
+  The same holds for the costs after each tree, as in `YARF_convergence()`.
+* Features may be infinite. A split between -Inf and Inf predicted the same on both sides, and one between a number and Inf was never made.
+* `YARFBAG()` and `YARFCART()` take `Xy`. It was ignored, so they stopped with an error.
+* `YARFCART()` uses `mtry`, which it ignored. The default is still to try all features.
+* `YARF_predict_all_trees()` returns a matrix for a classification too, a factor with dimensions. They were lost.
+* An ordered factor as `y` gives an error that says what to do instead.
+* `YARF_update_with_oob_test_results()` prints the right percentage of the data. It was one observation too low.
 * A regression node whose responses are all equal is a leaf. Rounding errors could split it before; predictions were the same.
 * `query_variable_counts(type = "trees")` counts trees. It returned at most 2.
 * `max_depths` of `get_tree_num_nodes_leaves_max_depths()` is the depth of the deepest leaf (the root has depth 1), not nearly twice that.

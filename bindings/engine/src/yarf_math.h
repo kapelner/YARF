@@ -60,6 +60,13 @@ inline double median_of(std::vector<double> values) {
   return values.size() % 2 == 1 ? values[half] : mean_of({values[half - 1], values[half]});
 }
 
+// A split value for two neighbors a < b: their mean, or a if the mean is not finite, as between -Inf and Inf (NaN), 0 and Inf (Inf) or two huge numbers.
+// So a is at or below it and b is not, except that the mean of numbers that nearly touch can be rounded to b.
+inline double between(double a, double b) {
+  const double mean = (a + b) / 2;
+  return std::isfinite(mean) ? mean : a;
+}
+
 }  // namespace yarf
 
 #endif

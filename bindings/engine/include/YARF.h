@@ -178,8 +178,8 @@ struct Tree {
   std::atomic<bool> completed{false};        // set last. Other threads may look at the tree only once they have seen it.
   std::vector<std::unique_ptr<Node>> nodes;  // owns the nodes, each at the position Node::id. Pruning leaves nodes here that are in no tree any more.
 
-  // is there a split that uses feature j (from 0), or whether it is missing? std::out_of_range if there is no such feature. Only for completed trees:
-  // a node that is not split yet has no daughters to go on to.
+  // is there a split that uses feature j (from 0), or whether it is missing? std::out_of_range if there is no such feature. While the tree grows,
+  // the splits so far count.
   bool splits_on(int j) const;
 
   // --- internal ---
@@ -380,7 +380,8 @@ inline bool Tree::splits_on(int j) const {
   while (!todo.empty()) {
     const Node* node = todo.back();
     todo.pop_back();
-    if (node->is_leaf) {
+    // no root in prepareTree(), and no daughters where the node is not split yet
+    if (node == nullptr || node->is_leaf || node->left == nullptr) {
       continue;
     }
     if (node->split_attribute == j) {

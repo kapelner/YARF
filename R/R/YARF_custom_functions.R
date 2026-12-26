@@ -75,7 +75,7 @@
 #'     and for each column of the original \code{X} its columns in the matrix (\code{feature_groups}) and its name (\code{feature_group_names}) \cr
 #'   \code{node.tree->tree_num}, \code{node.tree->num_leaves} \tab the number of the tree (from 0), and its leaves so far, with the nodes that are not split yet \cr
 #'   \code{node.tree->other_indices} \tab the \code{other_indices} of this tree (from 0) \cr
-#'   \code{node.tree->splits_on(j)} \tab does the tree of this node split on feature \code{j} (from 0) anywhere. Only for completed trees, as in \code{predictIf()}: while a tree grows, this crashes R \cr
+#'   \code{node.tree->splits_on(j)} \tab does the tree of this node split on feature \code{j} (from 0) anywhere? While the tree grows, the splits so far count \cr
 #'   \code{node.rng()} \tab the random numbers of the tree: \code{rand()}, \code{rand_int(bound)} and \code{shuffle(vector)}
 #' }
 #' The functions \code{percentile(vector, p)}, \code{median(vector)} and \code{is_missing(x)} are available too, and all of the C++

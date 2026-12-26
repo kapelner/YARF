@@ -47,9 +47,9 @@ YARFCART(
 \item{X}{The data frame of training data}
 
 \item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
-are not accepted: turn them into numbers, or into a factor without an order.}
+are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.}
 
-\item{Xy}{Not supported here, although it is an argument: use \code{X} and \code{y}.}
+\item{Xy}{The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}}
 
 \item{Xother}{A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.}
 
@@ -60,7 +60,7 @@ handle it then: the built-in costs and predictions do not, and YARF may crash. D
 
 \item{other_indices}{A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. The default is \code{NULL} for none.}
 
-\item{mtry}{Ignored: all features are tried at each split. For fewer, use \code{mtry_script}, or \code{\link{YARF}} with \code{num_trees = 1}.}
+\item{mtry}{The number of features tried at each split, drawn at random. The default, \code{NULL}, is for all of them, as is \code{"all"}.}
 
 \item{nodesize}{The minimum number of observations that a node must have to be split. Its daughters may have fewer.
 If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification 
@@ -311,7 +311,7 @@ A list of class \code{YARF}. It has the arguments above under their names, and a
   }
 }
 \description{
-A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
+A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split by default. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
 }
 \details{
 The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, a larger \code{nodesize} or

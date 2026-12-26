@@ -113,6 +113,7 @@ struct Instance {
   // other threads may use a finished one at the same time.
   Random* rng = nullptr;
   bool writable = false;
+  int depth = 0;  // how many hooks of this thread are being run, one inside the other
   struct Loaded {
     JSContext* ctx;
     JSValue function;    // that of the user
@@ -133,6 +134,13 @@ struct Instance {
   Instance& operator=(const Instance&) = delete;
   // Runs the script the first time. std::invalid_argument if that fails
   const Loaded& load(const Script& script);
+  // QuickJS measures its stack from where the interpreter was made, but R may call from deeper down. So the measure begins anew with each call from
+  // outside. Hooks inside a hook share its room, as threads do not have more.
+  void measure_stack_from_here() {
+    if (depth == 0) {
+      JS_UpdateStackTop(runtime);
+    }
+  }
 };
 
 // A plain pointer: GCC on Windows may free the thread_local memory of a thread before it runs the destructors of what is in there (GCC bugs
@@ -727,15 +735,18 @@ void run_script(void* context, Random* rng, std::string& error, Body body) noexc
   const bool survived = survives([&]() noexcept {
     try {
       Instance& of_thread = instance();
+      of_thread.measure_stack_from_here();
       const Caller caller{nullptr, of_thread.load(*static_cast<const Script*>(context))};
       struct Frame {
         Instance& of_thread;
         ~Frame() {
+          of_thread.depth--;
           of_thread.call++;
           of_thread.rng = nullptr;
           of_thread.writable = false;
         }
       } frame{of_thread};
+      of_thread.depth++;
       of_thread.rng = rng;
       of_thread.writable = rng != nullptr;
       try {
@@ -916,6 +927,7 @@ void set_javascript_hook(Hooks& hooks, const CustomScript& script, const std::st
   std::string error;
   const bool survived = survives([&]() noexcept {
     try {
+      instance().measure_stack_from_here();
       instance().load(*context);
     } catch (const std::exception& e) {
       error = e.what();

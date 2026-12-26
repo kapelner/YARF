@@ -6,7 +6,7 @@ test_that("every argument reaches the wrappers", {
 	#the wrappers pass on all they have, and yarf_duplicate() all but what it decides itself
 	passed = function(f) names(Find(function(e) is.call(e) && identical(e[[1]], quote(YARF)), all_calls(body(f))))
 	all_calls = function(e) if (is.call(e)) c(list(e), unlist(lapply(as.list(e)[-1], all_calls), recursive = FALSE)) else list()
-	for (f in list(YARFBAG, YARFCART)) expect_setequal(setdiff(names(formals(f)), passed(f)), "Xy")
+	for (f in list(YARFBAG, YARFCART)) expect_length(setdiff(names(formals(f)), passed(f)), 0)
 	expect_setequal(setdiff(args, passed(yarf_duplicate)), "n_max_per_tree") #the samples are given
 	expect_identical(formals(YARF:::prepare_YARF), formals(YARF))
 })

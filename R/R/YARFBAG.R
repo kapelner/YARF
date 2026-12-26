@@ -5,7 +5,6 @@
 #' its other arguments mean the same.
 #'
 #' @inheritParams YARF
-#' @param Xy				Not supported here, although it is an argument: use \code{X} and \code{y}.
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
 #' @inheritSection YARF Building in the background
@@ -83,7 +82,7 @@ YARFBAG = function(
 ){
 	YARF(
 		#data arguments
-		X = X, y = y, Xother = Xother,
+		X = X, y = y, Xy = Xy, Xother = Xother,
 		allow_missingness_in_y = allow_missingness_in_y,
 		#pick the trees		
 		num_trees = num_trees,

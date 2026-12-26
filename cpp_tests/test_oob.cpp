@@ -18,15 +18,18 @@ TEST_CASE("the summary of a regression leaves out rows that are never out of bag
   const auto model = example_forest(data, 2, 1);  // so few trees that some rows are in both samples
   const yarf::OobSummary s = yarf::oob_summary(*model, 0, nullptr, false, 1, no_poll);
   REQUIRE(s.num_missing > 0);
-  double l1 = 0, l2 = 0, total = 0;
+  double l1 = 0, l2 = 0, total = 0, mean = 0;
   int num_missing = 0;
   for (int i = 0; i < 100; i++) {
-    total += (data.y[i] - data.y.mean()) * (data.y[i] - data.y.mean());
+    mean += yarf::is_missing(s.y_hat[i]) ? 0 : data.y[i] / (100 - s.num_missing);
+  }
+  for (int i = 0; i < 100; i++) {
     if (yarf::is_missing(s.y_hat[i])) {
       num_missing++;
       CHECK(yarf::is_missing(s.residuals[i]));
       continue;
     }
+    total += (data.y[i] - mean) * (data.y[i] - mean);
     l1 += std::abs(data.y[i] - s.y_hat[i]);
     l2 += (data.y[i] - s.y_hat[i]) * (data.y[i] - s.y_hat[i]);
   }
@@ -38,6 +41,25 @@ TEST_CASE("the summary of a regression leaves out rows that are never out of bag
   CHECK(s.pseudo_rsq == Approx(1 - l2 / total));
   CHECK(yarf::oob_error(s) == s.pseudo_rsq);
   CHECK(yarf::larger_error_is_better(s));
+}
+
+TEST_CASE("the costs by iteration are those of the rows with a prediction") {
+  for (int num_classes : {0, 3}) {
+    for (bool weighted : {false, true}) {
+      yarf::TrainingData data = example_data(100, 3, num_classes);
+      for (int i = 0; weighted && i < 100; i++) {
+        data.weights.push_back(1 + i % 3);
+      }
+      const auto model = example_forest(data, 1, 1, false, 1e-9);  // an odd number of votes, so without ties
+      model->build(1);
+      model->wait(no_poll);
+      const yarf::OobSummary s = yarf::oob_summary(*model, num_classes, nullptr, false, 1, no_poll);
+      REQUIRE(s.num_missing > 0);
+      const std::vector<double> costs = model->oob_costs_by_iteration();
+      REQUIRE(costs.size() == 1);
+      CHECK(costs[0] == Approx(num_classes == 0 ? 1 - s.pseudo_rsq : s.misclassification));
+    }
+  }
 }
 
 TEST_CASE("a class without observations gives zeros in the confusion matrix") {

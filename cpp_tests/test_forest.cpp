@@ -3,6 +3,7 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <limits>
 #include <cstring>
 #include <set>
 
@@ -69,6 +70,38 @@ TEST_CASE("a tree knows the features that it splits on") {
   CHECK_THROWS(tree.splits_on(3));
   tree.root->is_leaf = true;  // pruned
   CHECK_FALSE((tree.splits_on(0) || tree.splits_on(1) || tree.splits_on(2)));
+}
+
+TEST_CASE("a tree that still grows can be asked for the features that it splits on") {
+  const auto model = example_forest(example_data(100, 3), 1, 1);
+  yarf::Tree& tree = model->tree(0);
+  const int j = tree.root->split_attribute;
+  yarf::Node& daughter = *tree.root->left;
+  REQUIRE_FALSE(daughter.is_leaf);
+  // as a node is before it is split: no leaf, and without daughters
+  tree.root->right->is_leaf = true;
+  daughter.left = daughter.right = nullptr;
+  daughter.split_attribute = -1;
+  for (int k = 0; k < 3; k++) {
+    CHECK(tree.splits_on(k) == (k == j));
+  }
+  tree.root = nullptr;  // as in prepareTree()
+  CHECK_FALSE(tree.splits_on(j));
+}
+
+TEST_CASE("infinite features are split between their neighbors, and predictions go where the training data went") {
+  const double INF = std::numeric_limits<double>::infinity();
+  for (const std::vector<double>& values : std::vector<std::vector<double>>{{-INF, INF}, {-INF, 0}, {0, INF}, {-1.7e308, -1.6e308}, {1.6e308, 1.7e308}}) {
+    yarf::TrainingData data = example_data(100, 1);
+    for (int i = 0; i < 100; i++) {
+      data.X(i, 0) = values[i % 2];
+      data.y[i] = 10 * (i % 2);
+    }
+    const auto model = example_forest(data, 5, 1);
+    const std::vector<double> y_hat = model->predict(values.data(), 2, 1, no_poll);
+    CHECK(y_hat[0] == 0);
+    CHECK(y_hat[1] == 10);
+  }
 }
 
 namespace {

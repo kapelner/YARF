@@ -16,7 +16,7 @@
 #' 
 #' @param X 								The data frame of training data
 #' @param y 								The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
-#' 											are not accepted: turn them into numbers, or into a factor without an order.
+#' 											are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.
 #' @param Xy 								The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}
 #' @param Xother 							A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.
 #' @param allow_missingness_in_y			If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. Your custom functions must
@@ -597,7 +597,12 @@ prepare_YARF = function(
 	){
 		
 	assertDataFrame(X, null.ok = TRUE)
-	assertChoice(class(y), c("numeric", "integer", "factor", "NULL")) # null.ok doesn't work here bc class returns string
+	if (is.ordered(y)){
+		stop("'y' is an ordered factor, whose order YARF cannot use. For a classification without the order, give factor(y, ordered = FALSE); for a regression on the numbers of the levels, as.numeric(y).")
+	}
+	if (!is.null(y) && !(class(y)[1] %in% c("numeric", "integer", "factor"))){
+		stop("'y' must be numeric for a regression or a factor for a classification, not of class ", class(y)[1], ".")
+	}
 	assertDataFrame(Xy, null.ok = TRUE)
 	assertDataFrame(Xother, null.ok = TRUE)
 	assertLogical(allow_missingness_in_y)

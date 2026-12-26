@@ -5,6 +5,14 @@ test_that("results around the trees are those of commit 2ae9c1f, when they were 
 	#a correction: this median counted rows that are never out of bag as rows without a cost
 	custom = expected$oob_custom
 	expected$oob_custom$y_oob_median_cost = median(custom$y_oob_costs[!is.na(custom$y_oob)])
+	#a correction: the pseudo R^2 compared the errors of the rows with a prediction with the total sum of squares of all rows
+	for (part in names(expected$oob)){
+		old = expected$oob[[part]]
+		if (is.null(old$pseudo_rsq_oob)) next
+		known = !is.na(old$y_oob)
+		y = (old$residuals + old$y_oob)[known]
+		expected$oob[[part]]$pseudo_rsq_oob = 1 - old$L2_err_oob / sum((y - mean(y))^2)
+	}
 	#the source now names the version of YARF.h, and includes Rcpp.h only after the hooks
 	comparable = function(source){
 		lines = strsplit(source, "\n", fixed = TRUE)[[1]]

@@ -266,6 +266,40 @@ TEST_CASE("JavaScript: errors") {
   }
 }
 
+namespace {
+// f() with `kilobytes` more of the stack in use
+#if defined(__GNUC__)
+__attribute__((noinline))
+#endif
+void deeper(int kilobytes, const std::function<void()>& f) {
+  volatile char used[1024];
+  used[0] = used[1023] = 1;
+  if (kilobytes > 0) {
+    deeper(kilobytes - 1, f);
+  } else {
+    f();
+  }
+  used[1] = used[0];
+}
+}  // namespace
+
+TEST_CASE("JavaScript: a script has the same room on the stack wherever it is called") {
+  const auto model = build({add("node_assign", "function assignYhatToNode(node) { return node.y_mean(); }")});
+  Node& root = *model->tree(0).root;
+  const Hooks known = js("prune_if", "function pruneIf(node) { return true; }");  // the interpreter of this thread is made here
+  deeper(600, [&] {
+    bool prune = false;
+    std::string error;
+    known.prune_if(root, prune, error);
+    CHECK(error == "");
+    CHECK(prune);
+    CHECK_NOTHROW(js("prune_if", "function pruneIf(node) { return node.depth > 7; }"));  // loaded down here
+    // and there is still an end to it
+    js("prune_if", "function pruneIf(node) { const f = () => f() + 1; return f() > 0; }").prune_if(root, prune, error);
+    CHECK_THAT(error, ContainsSubstring("call stack"));
+  });
+}
+
 TEST_CASE("JavaScript: an error of QuickJS itself is an error of the hook, and the next script works") {
   javascript_can_fail_inside = true;
   const std::string message = "found an error in itself";

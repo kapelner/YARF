@@ -10,6 +10,7 @@
 // - with nodes, for custom costs or split values: try_with_nodes() makes both daughters for every split
 // - with candidates, if a custom function must see all splits, or with weights: find_candidate()
 #include "yarf_forest.h"
+#include "yarf_math.h"
 
 namespace yarf {
 
@@ -187,7 +188,7 @@ void FeatureRanks::compute(const TrainingData& data) {
     for (const std::pair<double, int>& entry : sorted) {
       std::vector<double>& values = feature.values;
       if (values.empty() || values.back() != entry.first) {
-        feature.touching = feature.touching || (!values.empty() && (values.back() + entry.first) / 2 >= entry.first);
+        feature.touching = feature.touching || (!values.empty() && between(values.back(), entry.first) >= entry.first);
         values.push_back(entry.first);
       }
       feature.ranks[entry.second] = static_cast<std::uint32_t>(values.size() - 1);
@@ -1120,7 +1121,7 @@ class TreeBuilder {
       for (int i = 0; i < current_.size(); i++) {
         if ((*weights_)[node.own_indices[current_.position(i)]] > 0) {
           if (last >= 0 && current_.rank(last) != current_.rank(i)) {
-            values.push_back((ranks_.value(j, current_.rank(last)) + ranks_.value(j, current_.rank(i))) / 2);
+            values.push_back(between(ranks_.value(j, current_.rank(last)), ranks_.value(j, current_.rank(i))));
           }
           last = i;
         }
@@ -1286,9 +1287,9 @@ class TreeBuilder {
     }
   }
 
-  // The split value between two neighbors in the sorted sample. It can be rounded to the larger one, and it is NaN between -Inf and Inf.
+  // The split value between two neighbors in the sorted sample. It can be rounded to the larger one.
   double midpoint(const SortedFeature& sorted, int j, int i) const {
-    return (ranks_.value(j, sorted.rank(i)) + ranks_.value(j, sorted.rank(i + 1))) / 2;
+    return between(ranks_.value(j, sorted.rank(i)), ranks_.value(j, sorted.rank(i + 1)));
   }
 
   // How many observations are at or below the midpoint after i: i + 1, unless it is rounded to the next value

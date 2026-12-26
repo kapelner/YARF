@@ -1,13 +1,12 @@
 #' Build one CART tree
 #'
-#' A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
+#' A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split by default. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
 #'
 #' The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, a larger \code{nodesize} or
 #' \code{\link{prune_YARF_model}} make it smaller. As the tree uses all observations, none is out of bag, and there are no out-of-bag results unless you choose \code{bootstrap_indices}.
 #'
 #' @inheritParams YARF
-#' @param Xy				Not supported here, although it is an argument: use \code{X} and \code{y}.
-#' @param mtry				Ignored: all features are tried at each split. For fewer, use \code{mtry_script}, or \code{\link{YARF}} with \code{num_trees = 1}.
+#' @param mtry				The number of features tried at each split, drawn at random. The default, \code{NULL}, is for all of them, as is \code{"all"}.
 #' @param bootstrap_indices A list with one element: the indices of the observations to build the tree from. The default, \code{NULL}, is for each observation once.
 #' @param other_indices	A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. The default is \code{NULL} for none.
 #' @inherit YARF return
@@ -76,18 +75,18 @@ YARFCART = function(
 ){
     if (is.null(bootstrap_indices)) {
 	    bootstrap_indices = list()
-	    bootstrap_indices[[1]] = 1 : nrow(X)
+	    bootstrap_indices[[1]] = seq_len(NROW(if (is.null(X)) Xy else X))
     }
 	YARF(
 			#data arguments
-			X = X, y = y, Xother = Xother,
+			X = X, y = y, Xy = Xy, Xother = Xother,
 			allow_missingness_in_y = allow_missingness_in_y,
 			#pick the trees		
 			num_trees = 1,
 			#customizable bootstrap
 			bootstrap_indices = bootstrap_indices, #if you want to specify data indices for the trees
 			other_indices = other_indices, #other indices you pass to the tree which will NOT be included in the OOB
-			mtry = "all",
+			mtry = if (is.null(mtry)) "all" else mtry,
 			nodesize = nodesize,
 			#all custom scripts/functions
 			mtry_script = mtry_script,

@@ -12,9 +12,9 @@ YARF_predict_all_trees(yarf_mod, new_data)
 \item{new_data}{A data frame with a row for each observation, and the columns of the training data, as in \code{\link{predict.YARF}}. A matrix is not accepted.}
 }
 \value{
-For a regression, a matrix with a row for each observation and a column for each tree, \code{NA} for trees that are not completed. For a classification, a factor of the same predictions
-  without dimensions: first those of the first tree for all observations, then those of the second, and so on, so that
-  \code{matrix(as.character(result), nrow(new_data))} has a column for each tree. If each tree predicts K > 1 numbers, an array (number of observations x num_trees x K).
+A matrix with a row for each observation and a column for each tree, \code{NA} for trees that are not completed. For a classification, it is a factor with the
+  dimensions of a matrix and the levels of the response. \code{apply()} and \code{votes[i, ]} work with it, but \code{votes == "a"} loses the dimensions, as
+  for any factor: use \code{matrix(as.character(votes), nrow(votes)) == "a"}. If each tree predicts K > 1 numbers, an array (number of observations x num_trees x K).
 }
 \description{
 The predictions of the single trees for new observations, before they are aggregated.
@@ -29,8 +29,8 @@ all.equal(rowMeans(trees), predict(fit, new))
 # classification: the proportions of the trees that predict each class
 fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
 new = iris[c(1, 71, 120), 1:4]
-votes = matrix(as.character(YARF_predict_all_trees(fit, new)), nrow(new))
-t(apply(votes, 1, function(row) table(factor(row, levels(iris$Species))) / length(row)))
+votes = YARF_predict_all_trees(fit, new)
+t(apply(votes, 1, function(row) table(factor(row, levels(votes))) / length(row)))
 
 }
 \seealso{

@@ -1,7 +1,7 @@
 # Audit of the C++ code: defects and documentation
 
 Date: 2026-12-25. Scope: the hand-written C++ in `bindings/engine`, `R/src/rcpp_*` and `cpp_tests` (not QuickJS, Catch2 or `RcppExports.cpp`), at commit
-8270630. No behavior was changed: the defects below are open. Line numbers are those of that commit; the comments added since move them.
+8270630. The audit changed no behavior. Defects 1 to 4 were fixed on 2026-12-26, with tests; the others are open. Line numbers are those of that commit; the comments added since move them.
 
 CONFIRMED: reproduced. PLAUSIBLE: found by reading only.
 

@@ -675,14 +675,22 @@ void ForestModel::oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vec
 // Of all trees so far; the rows without an out-of-bag prediction add nothing. MISSING if predictions have several numbers and there is no custom cost.
 double ForestModel::current_oob_cost(const Hooks& hooks) {
   Random rng(static_cast<std::int64_t>(oob_costs_by_iteration_.size()));  // for ties between classes
-  const std::vector<double>& weights = forest_.data.weights;
   double cost = 0;
+  // of the responses with a prediction: their weight, mean and squared distances from it (Welford 1962)
+  double sum_weights = 0, mean = 0, around_mean = 0;
   std::vector<double> predicted;
   for (int i = 0; i < n(); i++) {
     if (oob_counts_[i] == 0) {
       continue;
     }
     const double y = forest_.data.y[i];
+    const double weight = weight_of(forest_.data, i);
+    if (weight > 0) {
+      sum_weights += weight;
+      const double distance = y - mean;
+      mean += distance * weight / sum_weights;
+      around_mean += weight * distance * (y - mean);
+    }
     oob_aggregate(i, hooks, rng, predicted);
     const double y_hat = predicted[0];
     if (hooks.oob_cost != nullptr) {
@@ -696,18 +704,15 @@ double ForestModel::current_oob_cost(const Hooks& hooks) {
       }
       return MISSING;
     } else if (forest_.data.is_a_regression) {
-      cost += (weights.empty() ? 1 : weights[i]) * ((y - y_hat) * (y - y_hat));
+      cost += weight * ((y - y_hat) * (y - y_hat));
     } else {
-      cost += y == y_hat ? 0 : weights.empty() ? 1 : weights[i];
+      cost += y == y_hat ? 0 : weight;
     }
   }
   if (hooks.oob_cost != nullptr) {
     return cost;
   }
-  if (forest_.data.is_a_regression) {
-    return cost / forest_.data.null_model_cost;
-  }
-  return cost / (weights.empty() ? n() : std::accumulate(weights.begin(), weights.end(), 0.0));
+  return cost / (forest_.data.is_a_regression ? around_mean : sum_weights);
 }
 
 Convergence ForestModel::convergence() const {

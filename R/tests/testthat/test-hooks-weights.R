@@ -63,7 +63,7 @@ test_that("costs and predictions are weighted", {
 	expect_equal(mod$L2_err_oob, sum(w[known] * r^2))
 	expect_equal(mod$mae_oob, weighted.mean(abs(r), w[known]))
 	expect_equal(mod$rmse_oob, sqrt(weighted.mean(r^2, w[known])))
-	expect_equal(mod$pseudo_rsq_oob, 1 - sum(w[known] * r^2) / wsse(y_reg, w))
+	expect_equal(mod$pseudo_rsq_oob, 1 - sum(w[known] * r^2) / wsse(y_reg[known], w[known]))
 	known = !is.na(cls$y_oob)
 	expect_equal(cls$misclassification_error, weighted.mean((cls$y_oob != y_cls)[known], w[known]))
 	expect_equal(sum(cls$confusion_matrix[1 : 3, 1 : 3]), sum(known))
@@ -74,8 +74,8 @@ test_that("costs and predictions are weighted", {
 		mod = quiet(YARF_update_with_oob_results(mod))
 		last = tail(YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer), 1)
 		if (is.numeric(y)) expect_equal(last, 1 - mod$pseudo_rsq_oob)
-		#of all observations, also those without a prediction; ties between classes are broken at random, and otherwise here
-		else expect_equal(last, mod$misclassification_error * sum(w[!is.na(mod$y_oob)]) / sum(w), tolerance = 0.2)
+		#ties between classes are broken at random, and otherwise here
+		else expect_equal(last, mod$misclassification_error, tolerance = 0.2)
 	}
 	part = quiet(YARF_update_with_oob_validation_results(fit(X_miss, y_reg, weights = w)))
 	rows = part$validation_test_indices[1 : 120]
