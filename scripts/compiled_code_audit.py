@@ -2,6 +2,7 @@
 """Looks at the machine code of the engine's hot functions for what keeps a loop from being fast.
 
 1. Compiles the engine as the package does (portable flags, -O2) with cpp_tests/bench.cpp, and profiles the fits and predictions below with perf.
+   Only the engine is recorded: the benchmark turns perf off while it makes data and checksums, and the custom function of its case `hook` is left out.
 2. Takes the functions that make up 90% of the samples of each of them.
 3. In the disassembly of these, finds the innermost loops and lists what is in them: calls (of the C library, of the allocator, others), indirect calls, divisions and square roots, and
    whether they work on vectors. GCC's own reasons for loops that it did not vectorize are added.
@@ -15,6 +16,8 @@ import argparse, collections, hashlib, json, os, pathlib, re, shutil, subprocess
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CASES = ["reg5k 6", "reg500 3", "cls5k 6", "miss 6", "wide 2", "predict 2", "hook 2", "converge 4"]
 SHARE = 0.90
+# the custom function of the case `hook`, with the median that it takes: a function of the user, not of the engine
+OF_THE_TEST = re.compile(r"^_ZL4hook|^_ZN4yarf10percentile|introselect")
 
 
 def run(cmd, **kw):
@@ -62,15 +65,26 @@ def short(name):
 def hot_functions(bench, work):
     shares = collections.defaultdict(dict)
     for case in CASES:
-        data = work / "perf.data"
-        run(["perf", "record", "-e", "cpu-clock:u", "-o", str(data), str(bench), *case.split()])
-        text = run(["perf", "report", "-i", str(data), "--stdio", "--no-demangle", "-F", "overhead,sym"])
-        total = 0.0
-        for m in re.finditer(r"^\s+([\d.]+)%\s+\[\.\]\s+(\S+)", text, re.M):
-            if total >= 100 * SHARE:
+        data, ctl, ack = work / "perf.data", work / "ctl", work / "ack"
+        for pipe in (ctl, ack):
+            if not pipe.exists():
+                os.mkfifo(pipe)
+        run(["perf", "record", "-D", "-1", f"--control=fifo:{ctl},{ack}", "-e", "cpu-clock:u", "-o", str(data), str(bench), *case.split()],
+            env={**os.environ, "YARF_PERF_CTL": str(ctl), "YARF_PERF_ACK": str(ack)})
+        text = run(["perf", "report", "-i", str(data), "--stdio", "--no-demangle", "-F", "overhead,dso,sym"])
+        of_case = collections.Counter()
+        for m in re.finditer(r"^\s+([\d.]+)%\s+(\S+)\s+\[\.\]\s+(\S+)", text, re.M):
+            if not OF_THE_TEST.search(m[3]):
+                # code without symbols, as in libc, is one entry for each library
+                of_case[f"{m[2]} (no names)" if m[3].startswith("0x") else m[3]] += float(m[1])
+        if not of_case:
+            sys.exit(f"compiled_code_audit: perf recorded nothing of the engine for {case}")
+        everything, total = sum(of_case.values()), 0.0
+        for symbol, share in of_case.most_common():
+            if total >= SHARE * everything:
                 break
-            shares[m[2]][case] = float(m[1])
-            total += float(m[1])
+            shares[symbol][case] = 100 * share / everything
+            total += share
     return shares
 
 
@@ -149,7 +163,7 @@ def main():
         code = disassembly(bench)
         hashes, rows, details = {}, [], []
         for symbol, cases in sorted(shares.items(), key=lambda kv: -max(kv[1].values())):
-            name = short(subprocess.run(["c++filt", symbol], capture_output=True, text=True).stdout.strip())
+            name = symbol if " " in symbol else short(subprocess.run(["c++filt", symbol], capture_output=True, text=True).stdout.strip())
             version = re.search(r"_(avx2)", symbol)
             name += f" [{version[1]}]" if version and version[1] not in name else ""
             body = code.get(symbol)
@@ -168,7 +182,7 @@ def main():
     gone = sorted(short(subprocess.run(["c++filt", s], capture_output=True, text=True).stdout.strip()) for s in set(before) - set(hashes))
     out = ["# The machine code of the engine's hot functions\n", "Written by `scripts/compiled_code_audit.py` (see its description); do not edit. What to do about the candidates, and what was tried, is in `DECISIONS.md` next to this file.\n",
            f"Compiler: {run(['g++', '--version']).splitlines()[0]}. Fits: `cpp_tests/bench.cpp <case> <repetitions>` for {', '.join(CASES)}.\n",
-           f"\n## Hot functions\n\nTogether they are {SHARE:.0%} of the samples of every fit. New or changed since the last report: " + (", ".join(r[0] for r in rows if r[2] in ("new", "changed")) or "none") + (f". No longer hot: {', '.join(gone)}" if gone else "") + ".\n",
+           f"\n## Hot functions\n\nTogether they are {SHARE:.0%} of the samples of the engine in every case. The benchmark's own work and the custom function of `hook` are not counted. New or changed since the last report: " + (", ".join(r[0] for r in rows if r[2] in ("new", "changed")) or "none") + (f". No longer hot: {', '.join(gone)}" if gone else "") + ".\n",
            "| Function | Largest share | In | Code | Instructions |", "|---|---|---|---|---|"]
     for name, cases, state, size in rows:
         top = max(cases, key=cases.get)
