@@ -40,6 +40,10 @@ struct Kernels {
   // right_sq: these sums for each split; first_n: as in RegressionSums; n: the size of the node
   double (*score_classification)(const std::uint64_t* keys, const double* left_sq, const double* right_sq, int count,
                                  double first_n, double n, double* scores);
+  // With weights, for both: minus the sum over the daughters of (left_top[i] / left_size[i]) and (right_top[i] / right_size[i]). `squares`: the tops are sums,
+  // to be squared. The splits are after the observations 0, ..., count - 1.
+  double (*score_weighted)(const std::uint64_t* keys, const double* left_top, const double* right_top, const double* left_size,
+                           const double* right_size, bool squares, int count, double* scores);
   // the leaves (positions in nodes) of num_rows rows of `width` values each, one row after the other
   void (*locate)(const FlatNode* nodes, const double* rows, std::size_t width, int num_rows, std::uint32_t* leaves);
 };

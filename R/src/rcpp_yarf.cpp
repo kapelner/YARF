@@ -49,7 +49,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights) {
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -71,7 +71,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   if (mtry < 0 || mtry > data.p) {  // 0: only custom splits
     Rcpp::stop("mtry must be in 0, ..., p");
   }
-  if (bootstrap_indices.size() != tree_seeds.size() ||
+  if ((sample_size <= 0 && bootstrap_indices.size() != tree_seeds.size()) ||
       (other_indices.size() > 0 && other_indices.size() != tree_seeds.size())) {
     Rcpp::stop("there must be indices for every tree");
   }
@@ -83,6 +83,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.missing_by_quantile = missing_by_quantile;
   settings.max_leaves = max_leaves;
   settings.trees_per_round = trees_per_round;
+  settings.sample_size = sample_size;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return ForestPtr(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed)));
@@ -158,6 +159,10 @@ void cpp_forest_track_oob_costs(SEXP forest, bool on) { get(forest).track_oob_co
 
 // [[Rcpp::export(rng = false)]]
 std::vector<double> cpp_forest_oob_costs_by_iteration(SEXP forest) { return get(forest).oob_costs_by_iteration(); }
+
+// how many trees the last of these costs is for
+// [[Rcpp::export(rng = false)]]
+int cpp_forest_num_trees_of_last_cost(SEXP forest) { return get(forest).num_trees_of_last_cost(); }
 
 // a matrix with a column for each number of a prediction
 // [[Rcpp::export(rng = false)]]

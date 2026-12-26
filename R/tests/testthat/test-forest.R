@@ -315,3 +315,69 @@ test_that("nearly equal split values and tied classes are handled", {
 	p = as.integer(predict(mod, X_reg))
 	expect_true(all(p == votes[, 1] | p == votes[, 2]))
 })
+
+test_that("samples are drawn when they are needed, and are the same whenever", {
+	stored = function(mod) .subset2(mod, "bootstrap_indices")
+	mod = fit(X_miss, y_reg, serialize = TRUE)
+	expect_null(stored(mod))
+	expect_identical(mod$bootstrap_indices, YARF:::cpp_bootstrap(n, n, mod$forest$settings$tree_seeds))
+	expect_identical(mod[["bootstrap_indices"]], mod$bootstrap_indices)
+	expect_null(mod$no_such_component)
+	given = fit(X_miss, y_reg, bootstrap_indices = mod$bootstrap_indices)
+	expect_identical(stored(given), mod$bootstrap_indices)
+	expect_identical(all_trees(given), all_trees(mod))
+	expect_identical(given$y_oob, mod$y_oob)
+	#the root has the observations of the sample
+	expect_equal(sort(YARF:::cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(mod$bootstrap_indices[[4]]))
+	rds = tempfile(); file = tempfile()
+	saveRDS(mod, rds)
+	back = readRDS(rds)
+	expect_identical(back$bootstrap_indices, mod$bootstrap_indices)
+	expect_identical(quiet(YARF_update_with_oob_results(back))$y_oob, mod$y_oob)
+	YARF_export(mod, file)
+	expect_identical(YARF_import(file)$bootstrap_indices, mod$bootstrap_indices)
+})
+
+test_that("a model that converges does not hold samples for trees that it did not build", {
+	mod = until_convergence(X_reg, y_reg, num_trees = NULL, tolerance = 0.01)
+	expect_lt(status_of(mod)$num_trees_completed, 1000)
+	expect_lt(as.numeric(utils::object.size(unclass(mod))), 1e6)
+	expect_length(mod$bootstrap_indices, 10000)
+})
+
+test_that("a duplicate has the samples of the model, with and without a seed", {
+	for (seed in list(4, NULL)){
+		mod = fit(X_reg, y_reg, seed = seed, n_max_per_tree = 40)
+		copy = quiet(yarf_duplicate(mod))
+		expect_identical(copy$bootstrap_indices, mod$bootstrap_indices)
+		if (!is.null(seed)) expect_identical(all_trees(copy), all_trees(mod))
+	}
+})
+
+test_that("with a custom aggregation the error after each tree is only computed for those who want it", {
+	skip_if_no_compiler()
+	costs = function(mod) YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
+	mean_script = "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return y_hats.mean(); }"
+	mod = until_convergence(X_reg, y_reg, num_trees = 300, tolerance = 0.02, aggregation_script = mean_script)
+	expect_length(costs(mod), 0)
+	B = status_of(mod)$num_trees_completed
+	expect_true(status_of(mod)$converged)
+	#the rule of a script sees them all
+	never = "bool hasConverged(const VectorXd& oob_costs, Forest& yarf) { return false; }"
+	scripted = until_convergence(X_reg, y_reg, num_trees = B, aggregation_script = mean_script, convergence_script = never)
+	expect_equal(costs(scripted), costs(until_convergence(X_reg, y_reg, num_trees = B, tolerance = 1e-12)))
+	expect_identical(predict(scripted, X_reg), predict(mod, X_reg))
+	#a complete model has no errors to plot, unless there were costs all along
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	expect_output(shown <- YARF_convergence(mod), "no errors to plot")
+	expect_length(shown$num_trees, 0)
+	shown = quiet(YARF_convergence(scripted))
+	expect_identical(shown$num_trees, seq_len(B))
+	expect_identical(shown$oob_cost_by_iteration, costs(scripted))
+	#several numbers need a cost, as before
+	two = "std::vector<double> aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf) { return {y_hats.col(0).mean(), 1}; }"
+	mod = fit(X_reg, y_reg, num_trees = 200, fit_until_convergence = TRUE, aggregation_script = two)
+	expect_error(YARF:::cpp_forest_wait(mod$forest$pointer), "2 numbers.*oob_cost_calculation_script")
+	expect_identical(status_of(mod)$num_trees_completed, 1L)
+})

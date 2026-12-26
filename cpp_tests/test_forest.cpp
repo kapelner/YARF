@@ -1,5 +1,6 @@
 // The forest itself: threads, predictions of some trees, convergence
 #include "example.h"
+#include "yarf_options.h"
 
 #include "catch_amalgamated.hpp"
 
@@ -175,4 +176,124 @@ TEST_CASE("rows with weight 0 do not count for the gap, and equal weights change
     data.y[5] = num_classes == 0 ? 1e6 : 3 - data.y[5];
     CHECK(until_convergence(data, 60, 1e-9)->convergence().gap == Catch::Approx(without));
   }
+}
+
+namespace {
+// samples: whether they are given; otherwise the forest draws them when it needs them
+std::unique_ptr<yarf::ForestModel> with_samples(const yarf::TrainingData& data, int num_trees, bool given, int num_threads,
+                                                const std::function<void(yarf::Hooks&)>& set_hooks = [](yarf::Hooks&) {}, double tolerance = 0) {
+  const std::vector<std::int64_t> seeds = yarf::tree_seeds(3, num_trees);
+  yarf::Settings settings;
+  settings.nodesize = 5;
+  settings.sample_size = given ? 0 : 80;
+  settings.stop_at_convergence = tolerance > 0;
+  settings.tolerance = tolerance;
+  std::unique_ptr<yarf::ForestModel> model(new yarf::ForestModel(
+      data, settings, given ? yarf::bootstrap(data.n, 80, seeds) : std::vector<std::vector<int>>(), {}, seeds, 1));
+  model->set_hooks(set_hooks);
+  model->build(num_threads);
+  model->wait(no_poll);
+  return model;
+}
+
+std::atomic<int> num_drawn{0};
+void count_samples(const double*, int num, yarf::Forest& forest, bool& result, std::string&) {
+  num_drawn = 0;
+  for (const auto& tree : forest.trees) {
+    num_drawn += tree->bootstrap_indices.empty() ? 0 : 1;
+  }
+  result = num == 7;
+}
+void add_row_0(yarf::Tree& tree, yarf::Forest&, std::string&) { tree.bootstrap_indices.push_back(0); }
+
+yarf::ForestModel* tracked = nullptr;
+void track_some(yarf::Tree& tree, yarf::Forest&, std::string&) {
+  if (tree.tree_num == 5 || tree.tree_num == 10) {
+    tracked->track_oob_costs(tree.tree_num == 10);
+  }
+}
+}  // namespace
+
+TEST_CASE("samples that are drawn when they are needed give the same forest as given ones") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto given = with_samples(data, 40, true, 1);
+  CHECK(given->num_trees() == 40);
+  for (int num_threads : {1, 4}) {
+    const auto drawn = with_samples(data, 40, false, num_threads);
+    CHECK(drawn->num_trees() == 40);
+    CHECK(trees_of(*drawn) == trees_of(*given));
+    CHECK(drawn->predict_out_of_bag(1, no_poll) == given->predict_out_of_bag(1, no_poll));
+    // refits: the same samples, also if only the seeds of the trees change
+    yarf::Refit change;
+    CHECK(trees_of(*drawn->refit(change, num_threads, no_poll)) == trees_of(*given));
+    change.tree_seeds = yarf::tree_seeds(99, 40);
+    CHECK(trees_of(*drawn->refit(change, num_threads, no_poll)) == trees_of(*given->refit(change, num_threads, no_poll)));
+    // saved and read into a model that has not drawn anything yet
+    yarf::Settings settings;
+    settings.nodesize = 5;
+    settings.sample_size = 80;
+    yarf::ForestModel back(data, settings, {}, {}, yarf::tree_seeds(3, 40), 1);
+    const std::vector<unsigned char> bytes = drawn->serialize();
+    back.deserialize(bytes.data(), bytes.size());
+    CHECK(back.predict_out_of_bag(1, no_poll) == given->predict_out_of_bag(1, no_poll));
+    CHECK(back.tree(7).bootstrap_indices == given->tree(7).bootstrap_indices);
+  }
+  // a hook that changes the samples gets them
+  const auto change_them = [](yarf::Hooks& hooks) { hooks.prepare_tree = add_row_0; };
+  const auto changed = with_samples(data, 10, false, 2, change_them);
+  CHECK(trees_of(*changed) == trees_of(*with_samples(data, 10, true, 2, change_them)));
+  CHECK(trees_of(*changed->refit(yarf::Refit(), 2, no_poll)) == trees_of(*changed));
+}
+
+TEST_CASE("no samples are drawn for trees that are not built") {
+  const auto model = with_samples(example_data(100, 3), 5000, false, 1, [](yarf::Hooks& hooks) { hooks.converged = count_samples; }, 1);
+  CHECK(model->progress() == 7);
+  CHECK(num_drawn == 7);
+}
+
+TEST_CASE("trees that are completed while nobody tracks the cost are taken in later") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto costs = [&](void (*hook)(yarf::Tree&, yarf::Forest&, std::string&)) {
+    const auto model = example_forest(data, 20, 1, false);
+    tracked = model.get();
+    model->track_oob_costs(true);
+    model->set_hooks([&](yarf::Hooks& hooks) { hooks.prepare_tree = hook; });
+    model->build(1);
+    model->wait(no_poll);
+    return model->oob_costs_by_iteration();
+  };
+  const std::vector<double> all = costs(nullptr), some = costs(track_some);
+  CHECK(all.size() == 20);
+  REQUIRE(some.size() == 15);  // 0 to 4, then 5 to 10 at once, then the rest
+  CHECK(some[4] == all[4]);
+  CHECK(some[5] == Catch::Approx(all[10]));
+  CHECK(some.back() == Catch::Approx(all.back()));
+}
+
+TEST_CASE("the costs of a custom aggregation begin when somebody asks for them, and are the same then") {
+  const yarf::TrainingData data = example_data(100, 3);
+  const auto build = [&](void (*prepare)(yarf::Tree&, yarf::Forest&, std::string&), bool track) {
+    auto model = example_forest(data, 40, 1, false, 1e-9);
+    tracked = model.get();
+    model->track_oob_costs(track);
+    model->set_hooks([&](yarf::Hooks& hooks) {
+      hooks.prepare_tree = prepare;
+      hooks.aggregation = average;
+    });
+    model->build(1);
+    model->wait(no_poll);
+    return model;
+  };
+  const auto untracked = build(nullptr, false), all = build(nullptr, true);
+  const auto some = build([](yarf::Tree& tree, yarf::Forest&, std::string&) { tracked->track_oob_costs(tree.tree_num >= 25); }, false);
+  CHECK(untracked->oob_costs_by_iteration().empty());
+  CHECK(untracked->num_trees_of_last_cost() == 0);
+  const std::vector<double> costs = all->oob_costs_by_iteration(), last = some->oob_costs_by_iteration();
+  REQUIRE(costs.size() == 40);
+  CHECK(all->num_trees_of_last_cost() == 40);
+  REQUIRE(last.size() == 15);  // trees 26 to 40
+  CHECK(some->num_trees_of_last_cost() == 40);
+  CHECK(last == std::vector<double>(costs.end() - 15, costs.end()));
+  CHECK(untracked->convergence().gap == all->convergence().gap);
+  CHECK(untracked->convergence().num_trees_needed == all->convergence().num_trees_needed);
 }

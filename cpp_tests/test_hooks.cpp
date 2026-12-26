@@ -429,3 +429,86 @@ TEST_CASE("a refit keeps every setting, the weights and the other observations")
   CHECK(again->data().weights == data.weights);
   CHECK(again->num_outputs() == 3);
 }
+
+namespace {
+// A random data set with weights: many ties or none, missing values, neighbors whose midpoint is one of them, weights of 0 and of very different sizes
+struct WeightedCase {
+  yarf::TrainingData data;
+  yarf::Settings settings;
+  std::vector<std::vector<int>> samples, others;
+  std::vector<std::int64_t> seeds;
+};
+WeightedCase random_case(int seed) {
+  yarf::Random rng(seed);
+  WeightedCase c;
+  const int n = 10 + rng.rand_int(150), p = 1 + rng.rand_int(4), num_classes = rng.rand_int(3) == 0 ? 0 : rng.rand_int(4);
+  c.data = example_data(n, p, num_classes < 2 ? 0 : num_classes, seed + 1);
+  const int levels = rng.rand_int(3) == 0 ? 0 : 2 + rng.rand_int(12), kind = rng.rand_int(5);
+  const double missing = rng.rand_int(2) == 0 ? 0 : 0.3 * rng.rand();
+  const double zeros = rng.rand_int(2) == 0 ? 0 : 0.6 * rng.rand();
+  for (int j = 0; j < p; j++) {
+    const bool close = rng.rand_int(6) == 0;
+    for (int i = 0; i < n; i++) {
+      double& x = c.data.X(i, j);
+      if (close) {
+        x = 1 + rng.rand_int(5) * std::numeric_limits<double>::epsilon();
+      } else if (levels > 0) {
+        x = std::floor(x * levels);
+      }
+      if (rng.rand() < missing) {
+        x = yarf::MISSING;
+      }
+    }
+  }
+  for (int i = 0; i < n; i++) {
+    if (c.data.is_a_regression && kind % 2 == 0) {
+      c.data.y[i] = std::floor(3 * c.data.y[i]);  // equal costs are common
+    }
+    const double u = rng.rand();
+    c.data.weights.push_back(i > 0 && rng.rand() < zeros ? 0
+                             : kind == 0                 ? 1
+                             : kind == 1                 ? 1 + rng.rand_int(4)
+                             : kind == 2                 ? std::pow(10.0, 16 * u - 8)
+                                                         : u + 1e-3);
+  }
+  c.settings.mtry = 1 + rng.rand_int(p);
+  c.settings.nodesize = 1 + rng.rand_int(6);
+  c.settings.max_leaves = rng.rand_int(3) == 0 ? 2 + rng.rand_int(10) : 0;
+  c.settings.missing_by_quantile = rng.rand_int(3) == 0;
+  const bool with_others = rng.rand_int(3) == 0;
+  for (int t = 0; t < 3; t++) {
+    c.samples.emplace_back(1, 0);  // row 0 has a positive weight
+    for (int i = 1; i < n; i++) {
+      c.samples.back().push_back(rng.rand_int(n));
+    }
+    if (with_others) {
+      c.others.emplace_back();
+      for (int i = 0; i < n / 2; i++) {
+        c.others.back().push_back(rng.rand_int(n));
+      }
+    }
+    c.seeds.push_back(seed * 10 + t);
+  }
+  return c;
+}
+std::vector<unsigned char> trees_of_case(const WeightedCase& c, bool slow) {
+  yarf::ForestModel model(c.data, c.settings, c.samples, c.others, c.seeds, 1);
+  if (slow) {  // it leaves every side undecided, but for it all splits are listed, each with its cost: the slow way
+    model.set_hooks([](yarf::Hooks& hooks) { hooks.missing_direction = undecided; });
+  }
+  model.build(1);
+  model.wait(no_poll);
+  std::vector<unsigned char> bytes = model.serialize();
+  std::fill(bytes.begin() + 14, bytes.begin() + 22, 0);  // the time of completion
+  return bytes;
+}
+}  // namespace
+
+TEST_CASE("the fast search with weights makes the same trees as listing all splits") {
+  for (int seed = 0; seed < 1000; seed++) {
+    const WeightedCase c = random_case(seed);
+    CAPTURE(seed, c.data.n, c.data.p, c.data.is_a_regression, c.settings.max_leaves, c.settings.missing_by_quantile, c.others.size());
+    const bool same = trees_of_case(c, false) == trees_of_case(c, true);
+    REQUIRE(same);
+  }
+}

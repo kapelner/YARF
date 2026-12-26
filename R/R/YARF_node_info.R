@@ -91,19 +91,36 @@ get_nodes_matrix = function(X, yarf_mod, only_oob = FALSE){
 		}
 		table = cpp_tree_nodes(forest_pointer(yarf_mod), t - 1L)
 		leaves = unique(ids[known, t])
-		nodes[known, t] = lapply(leaves, function(id) new_YARFNode(yarf_mod$forest, t, table, id))[match(ids[known, t], leaves)]
+		nodes[known, t] = new_YARFNodes(yarf_mod$forest, t, table, leaves)[match(ids[known, t], leaves)]
 	}
 	nodes
 }
 
 ##private: node `id` of tree t (from 1); `table` is the result of cpp_tree_nodes()
 new_YARFNode = function(forest, t, table, id){
-	if (is.na(id)){
-		return(NULL)
-	}
-	row = match(id, table$id)
-	fields = setdiff(names(table), c("parent", "left", "right", if (is.null(table$custom_features[[row]])) c("custom_features", "custom_values")))
-	structure(c(list(tree = t), lapply(table[fields], function(column) column[[row]])), class = "YARFNode", forest = forest)
+	if (is.na(id)) NULL else new_YARFNodes(forest, t, table, id)[[1]]
+}
+
+##private: a list with a node for each of the `ids`
+new_YARFNodes = function(forest, t, table, ids){
+	rows = match(ids, table$id)
+	split_fields = c("custom_features", "custom_values") #only of nodes with a custom split
+	fields = setdiff(names(table), c("parent", "left", "right", split_fields))
+	#the values of all fields one after the other, those of a field together
+	values = do.call(c, lapply(table[fields], function(column) as.list(unclass(column)[rows])))
+	at = length(rows) * (seq_along(fields) - 1L)
+	custom = !vapply(unclass(table$custom_features)[rows], is.null, logical(1))
+	tree = list(t)
+	lapply(seq_along(rows), function(k){
+		node = c(tree, values[at + k])
+		names(node) = c("tree", fields)
+		if (custom[k]){
+			node[split_fields] = lapply(table[split_fields], function(column) column[[rows[k]]])
+		}
+		attr(node, "class") = "YARFNode"
+		attr(node, "forest") = forest
+		node
+	})
 }
 
 #' @export

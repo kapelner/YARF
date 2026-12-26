@@ -376,7 +376,7 @@ new_forest_pointer = function(yarf_mod){
 		X = X, y = as.numeric(yarf_mod$y), Xother = Xother,
 		feature_names = as.character(yarf_mod$training_data_features), other_data_names = as.character(colnames(Xother)),
 		feature_columns = cpp_feature_columns(training), feature_group_names = vapply(training, `[[`, character(1), "name"),
-		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
+		bootstrap_indices = if (samples_are_drawn(yarf_mod)) list() else yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
 		other_indices = if (is.null(yarf_mod$other_indices)) list() else yarf_mod$other_indices[1 : yarf_mod$num_trees],
 		tree_seeds = settings$tree_seeds, seed = settings$seed,
 		is_a_regression = yarf_mod$pred_type == "regression", mtry = settings$mtry, nodesize = settings$nodesize,
@@ -384,7 +384,8 @@ new_forest_pointer = function(yarf_mod){
 		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
-		weights = as.numeric(yarf_mod$weights)
+		weights = as.numeric(yarf_mod$weights),
+		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L
 	)
 	scripts = Filter(Negate(is.null), yarf_mod$forest$scripts)
 	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compile_custom_functions(scripts, yarf_mod$shared_scripts))

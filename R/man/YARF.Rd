@@ -270,7 +270,7 @@ bootstrap samples do not depend on the weights, and neither does the confusion m
 \item{trees_per_round}{Only with a \code{prepare_tree_script}: how many trees are prepared together, when all trees before them are completed. They are built at the same time, on
 several cores, and cannot use each other. The default is \code{NULL} for 1. If the trees do not use earlier ones, \code{num_trees} is fastest.}
 
-\item{convergence_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called after each tree, but on several cores one call can be for several trees that were completed at the same time. It needs 
+\item{convergence_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each completed tree, one call at a time. It needs 
                                             \code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read completed trees only
                                             (\code{yarf.trees[t]->completed}). 
 

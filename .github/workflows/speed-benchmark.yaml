@@ -9,7 +9,7 @@
 #     each operation per commit. Stored numbers from other runs are never used, since runners differ by more than
 #     the regressions worth catching.
 #   - Workloads (scripts/speed/run_bench.R): fits and predictions of regressions (large, many ties, missing values, many features)
-#     and a classification, on simulated data, with one core and fixed seeds. Only calls of the package are timed.
+#     a classification, and a forest built until convergence with samples that YARF draws, on simulated data, with one core and fixed seeds. Only calls of the package are timed.
 #   - Verdict (scripts/speed/compare.R): change of the median, flagged only when significant (one-sided Wilcoxon rank-sum,
 #     p < 0.05). A slowdown above YARF_SPEED_WARN_PCT (15%) is a warning annotation and the run stays green; above
 #     YARF_SPEED_FAIL_PCT (30%) the run fails. Runner noise on medians is a few percent even with alternation, so

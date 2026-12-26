@@ -63,3 +63,35 @@ test_that("the build describes itself", {
 	expect_true(info$kernels %in% c("avx2", "portable"))
 	expect_type(info$portable, "logical")
 })
+
+test_that("nodes made together are those made one by one", {
+	#how a node was made before: field by field from its row of the table
+	one_by_one = function(mod, t, id){
+		table = YARF:::cpp_tree_nodes(mod$forest$pointer, t - 1L)
+		row = match(id, table$id)
+		fields = setdiff(names(table), c("parent", "left", "right", if (is.null(table$custom_features[[row]])) c("custom_features", "custom_values")))
+		structure(c(list(tree = t), lapply(table[fields], function(column) column[[row]])), class = "YARFNode", forest = mod$forest)
+	}
+	expect_same = function(mod, X = X_reg[1 : 30, ]){
+		ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, YARF:::pre_process_new_data(X, mod), FALSE, 1L)
+		nodes = prediction_nodes(mod, X)
+		for (i in 1 : nrow(X)) for (t in 1 : mod$num_trees) expect_identical(nodes[[i]][[t]], one_by_one(mod, t, ids[i, t]))
+		#inner nodes too, up to the root
+		node = nodes[[1]][[1]]
+		while (!is.null(node$parent)){
+			node = node$parent
+			expect_identical(node, one_by_one(mod, 1L, node$id))
+			expect_identical(node$left, one_by_one(mod, 1L, node$left$id))
+		}
+		oob = prediction_nodes(mod)
+		ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, TRUE, 1L)
+		for (i in 1 : 20) for (t in seq_along(oob[[i]])) expect_identical(oob[[i]][[t]], if (ids[i, t] >= 0) one_by_one(mod, t, ids[i, t]))
+	}
+	expect_same(fit(X_miss, y_reg, num_trees = 4))
+	expect_same(fit(X_reg, y_cls, num_trees = 4))
+	skip_if_no_compiler()
+	expect_same(fit(X_reg, y_reg, num_trees = 4, node_assign_script = "std::vector<double> assignYhatToNode(Node& node) { return {node.y_mean(), 1}; }"))
+	expect_same(fit(X_reg, y_reg, num_trees = 4, max_leaves = 6,
+		split_candidates_script = "std::vector<CustomSplit> trySplits(Node& node) { return {CustomSplit{{0, 1}, {1, 1, double(node.depth) / 3}}}; }",
+		split_direction_script = "bool goesRight(const VectorXd& x, const CustomSplit& split) { return x[0] + x[1] > split.values[2]; }"))
+})
