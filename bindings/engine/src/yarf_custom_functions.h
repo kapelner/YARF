@@ -6,7 +6,7 @@
 // Custom functions: from the code of the user to one C++ source with a hook (see Hooks in YARF.h) for each of them. yarf_toolchain.h
 // compiles it.
 //
-// A new hook needs a member of Hooks, a row in custom_function_specs(), a name in copy_hook() and an argument in R.
+// A new hook needs a member of Hooks, a row in custom_function_specs(), a name in YARF_ALL_HOOKS and an argument in R.
 namespace yarf {
 
 struct CustomFunctionSpec {
@@ -22,6 +22,9 @@ const CustomFunctionSpec& custom_function_spec(const std::string& hook);
 
 // to.<hook> = from.<hook>
 void copy_hook(Hooks& to, const Hooks& from, const std::string& hook);
+
+// is there any custom function?
+bool any_hook(const Hooks& hooks);
 
 struct CustomScript {
   std::string hook;

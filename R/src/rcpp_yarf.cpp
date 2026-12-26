@@ -336,19 +336,10 @@ Rcpp::List cpp_forest_tree_sizes(SEXP forest) {
     if (!model.completed(t)) {
       continue;
     }
-    num_nodes[t] = num_leaves[t] = max_depths[t] = 0;
-    std::vector<const Node*> todo(1, model.tree(t).root);
-    while (!todo.empty()) {
-      const Node& node = *todo.back();
-      todo.pop_back();
-      num_nodes[t]++;
-      num_leaves[t] += node.is_leaf ? 1 : 0;
-      max_depths[t] = std::max(static_cast<int>(max_depths[t]), node.depth);
-      if (!node.is_leaf) {
-        todo.push_back(node.left);
-        todo.push_back(node.right);
-      }
-    }
+    const ForestModel::TreeShape shape = model.shape_of(t);
+    num_nodes[t] = shape.num_nodes;
+    num_leaves[t] = shape.num_leaves;
+    max_depths[t] = shape.max_depth;
   }
   return Rcpp::List::create(Rcpp::_["num_nodes"] = num_nodes, Rcpp::_["num_leaves"] = num_leaves,
                             Rcpp::_["max_depths"] = max_depths);

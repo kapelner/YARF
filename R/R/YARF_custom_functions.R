@@ -321,7 +321,13 @@ new_forest_pointer = function(yarf_mod){
 	settings = yarf_mod$forest$settings
 	Xother = if (is.null(yarf_mod$Xother)) matrix(0, yarf_mod$n, 0) else data.matrix(yarf_mod$Xother)
 	X = yarf_mod$model_matrix_training_data
-	storage.mode(X) = storage.mode(Xother) = "double"
+	#not if it is one already: R then makes a wrapper that is copied as soon as C++ looks at the numbers
+	if (!is.double(X)){
+		storage.mode(X) = "double"
+	}
+	if (!is.double(Xother)){
+		storage.mode(Xother) = "double"
+	}
 	training = training_columns(yarf_mod)
 	pointer = cpp_forest_new(
 		X = X, y = as.numeric(yarf_mod$y), Xother = Xother,
