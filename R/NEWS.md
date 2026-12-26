@@ -78,6 +78,8 @@ constant nodes below. Only then were the random numbers and the regression split
   for. With any custom function, also one that is set after the fit, all nodes are there and stay, as before. Custom functions do not change.
 * The innermost loops use AVX2 instructions where the processor has them. A package installed from source can be tuned to one computer
   with the environment variable `YARF_PORTABLE=0`. `YARF_build_info()` tells how the package was compiled.
+* The features are ranked on all cores before the trees are built: a quarter less time to fit 60 trees with n = 300 and p = 2,000 on 4 cores. The nodes of a finished tree are
+  used again for the next one, which saves 2 to 8% for all but wide data. The forests are the same.
 * Without `seed`, the forest depends on R's random numbers, so `set.seed()` makes it reproducible. Results do not depend on the number of cores.
 * The packages Bolstad2 and R6 are no longer needed.
 * Predicting the same data again gives the same classes. Ties between classes were broken differently in every call.

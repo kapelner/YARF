@@ -523,3 +523,26 @@ TEST_CASE("a tree is the same whether or not it is made of the nodes of finished
     }
   }
 }
+
+TEST_CASE("features are ranked in the same way on any number of threads") {
+  yarf::TrainingData data = example_data(600, 101);  // enough numbers for several threads
+  for (int i = 0; i < data.n; i++) {
+    data.X(i, 3) = std::floor(5 * data.X(i, 3));
+    data.X(i, 4) = i % 3 == 0 ? yarf::MISSING : data.X(i, 4);
+    data.X(i, 5) = yarf::MISSING;
+  }
+  yarf::FeatureRanks one, many;
+  one.compute(data);
+  many.compute(data, 7);
+  for (int j = 0; j < data.p; j++) {
+    CHECK(std::equal(one.ranks(j), one.ranks(j) + data.n, many.ranks(j)));
+    CHECK(one.num_values(j) == many.num_values(j));
+    CHECK(one.has_missing(j) == many.has_missing(j));
+  }
+  // and rightly
+  CHECK(one.num_values(3) == 5);
+  CHECK(one.num_values(5) == 0);
+  for (int i = 0; i < data.n; i++) {
+    CHECK(one.ranks(3)[i] == static_cast<std::uint32_t>(data.X(i, 3)));
+  }
+}

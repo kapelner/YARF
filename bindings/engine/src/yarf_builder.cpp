@@ -172,31 +172,38 @@ void check_weights(const std::vector<double>& weights, int n, const std::string&
   }
 }
 
-void FeatureRanks::compute(const TrainingData& data) {
+void FeatureRanks::compute(const TrainingData& data, int num_threads) {
   features_.resize(data.p);
-  std::vector<std::pair<double, int>> sorted;
-  std::vector<double> values;  // of the feature: sorted and distinct
-  for (int j = 0; j < data.p; j++) {
-    Feature& feature = features_[j];
-    feature.ranks.assign(data.n, MISSING_RANK);
-    values.clear();
-    sorted.clear();
-    for (int i = 0; i < data.n; i++) {
-      if (!is_missing(data.X(i, j))) {
-        sorted.push_back(std::make_pair(data.X(i, j), i));
-      }
-    }
-    feature.missing = sorted.size() < static_cast<std::size_t>(data.n);
-    std::sort(sorted.begin(), sorted.end());
-    for (const std::pair<double, int>& entry : sorted) {
-      if (values.empty() || values.back() != entry.first) {
-        feature.touching = feature.touching || (!values.empty() && between(values.back(), entry.first) >= entry.first);
-        values.push_back(entry.first);
-      }
-      feature.ranks[entry.second] = static_cast<std::uint32_t>(values.size() - 1);
-    }
-    feature.num_values = static_cast<int>(values.size());
+  // some features at a time, so that the memory to sort them is allocated once for all of these
+  const int at_a_time = 16, num_parts = (data.p + at_a_time - 1) / at_a_time;
+  if (static_cast<double>(data.n) * data.p < 50000) {
+    num_threads = 1;  // starting threads would take longer
   }
+  ForestModel::parallel_for(num_parts, num_threads, [] {}, [&](int part) {
+    std::vector<std::pair<double, int>> sorted;
+    std::vector<double> values;  // of the feature: sorted and distinct
+    for (int j = part * at_a_time; j < std::min(data.p, (part + 1) * at_a_time); j++) {
+      Feature& feature = features_[j];
+      feature.ranks.assign(data.n, MISSING_RANK);
+      values.clear();
+      sorted.clear();
+      for (int i = 0; i < data.n; i++) {
+        if (!is_missing(data.X(i, j))) {
+          sorted.push_back(std::make_pair(data.X(i, j), i));
+        }
+      }
+      feature.missing = sorted.size() < static_cast<std::size_t>(data.n);
+      std::sort(sorted.begin(), sorted.end());
+      for (const std::pair<double, int>& entry : sorted) {
+        if (values.empty() || values.back() != entry.first) {
+          feature.touching = feature.touching || (!values.empty() && between(values.back(), entry.first) >= entry.first);
+          values.push_back(entry.first);
+        }
+        feature.ranks[entry.second] = static_cast<std::uint32_t>(values.size() - 1);
+      }
+      feature.num_values = static_cast<int>(values.size());
+    }
+  });
 }
 
 namespace {

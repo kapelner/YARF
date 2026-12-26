@@ -47,7 +47,7 @@ class FeatureRanks {
   static constexpr std::uint32_t MISSING_RANK = 0xFFFFFFFFu;
 
   // must be done before a tree is built; then it is only read, by all threads
-  void compute(const TrainingData& data);
+  void compute(const TrainingData& data, int num_threads = 1);
   bool empty() const { return features_.empty(); }
   // of feature j for each row, from 0; MISSING_RANK where the value is missing
   const std::uint32_t* ranks(int j) const { return features_[j].ranks.data(); }

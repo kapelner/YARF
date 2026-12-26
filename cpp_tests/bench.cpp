@@ -1,4 +1,4 @@
-// bench <case> <reps>: prints seconds (minimum over reps) and a checksum of all trees and predictions. A change that only makes the engine faster must keep
+// bench <case> <reps> [<threads>, by default 1]: prints seconds (minimum over reps) and a checksum of all trees and predictions. A change that only makes the engine faster must keep
 // the checksum: see metadata/audits/engine_audit.md. Used by scripts/compiled_code_audit.py. The time is that of building, for `predict` that of predicting.
 // For perf record --control=fifo:ctl,ack the environment variables YARF_PERF_CTL and YARF_PERF_ACK name the two pipes. Then only the engine is recorded, not the making of
 // the data and the checksum.
@@ -24,7 +24,7 @@ static void record(bool on){
   char line[16];if(!std::fgets(line,sizeof line,ack))std::abort();
 }
 int main(int argc,char**argv){
-  std::string w=argv[1];int reps=std::atoi(argv[2]);
+  std::string w=argv[1];int reps=std::atoi(argv[2]);const int threads=argc>3?std::atoi(argv[3]):1;
   Case c;
   if(w=="reg5k") c={5000,10,12,3,5,0,0,0,0};
   else if(w=="reg500") c={500,13,300,4,5,0,0,40,0};
@@ -43,7 +43,7 @@ int main(int argc,char**argv){
     std::vector<std::vector<int>> boot(c.trees);std::vector<std::int64_t> seeds;for(auto&b:boot){for(int i=0;i<c.n;i++)b.push_back(g.rand_int(c.n));seeds.push_back(g.rand_int(1<<30));}
     Settings s;s.mtry=c.mtry;s.nodesize=c.nodesize;if(w=="converge"){s.stop_at_convergence=true;s.sample_size=c.n;boot.clear();}
     record(true);std::unique_ptr<ForestModel> model(new ForestModel(std::move(d),s,std::move(boot),{},seeds,5));ForestModel& m=*model;if(w=="hook")m.set_hooks([](Hooks&h){h.cost_single_node=&hook;});
-    auto t0=std::chrono::steady_clock::now();m.build(1);m.wait(poll);auto t1=std::chrono::steady_clock::now();record(false);
+    auto t0=std::chrono::steady_clock::now();m.build(threads);m.wait(poll);auto t1=std::chrono::steady_clock::now();record(false);
     if(c.npred){std::vector<double>X((std::size_t)c.npred*c.p);for(auto&x:X)x=g.rand();record(true);t0=std::chrono::steady_clock::now();auto y=m.predict(X.data(),c.npred,1,poll);t1=std::chrono::steady_clock::now();record(false);mix(y.data(),y.size()*8);}
     best=std::min(best,std::chrono::duration<double>(t1-t0).count());
     record(true);auto oob=m.predict_out_of_bag(1,poll);record(false);mix(oob.data(),oob.size()*8);

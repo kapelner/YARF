@@ -251,7 +251,7 @@ void ForestModel::build(int num_threads) {
     throw std::logic_error("the forest was built already");
   }
   if (ranks_.empty()) {
-    ranks_.compute(forest_.data);
+    ranks_.compute(forest_.data, num_threads);
   }
   num_threads = std::max(1, std::min(num_threads, forest_.num_trees));
   num_running_ = num_threads;
