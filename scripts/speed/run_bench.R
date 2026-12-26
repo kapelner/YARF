@@ -24,17 +24,26 @@ workloads <- list(
 	ties = c(simulate(500, 13, levels = 20), num_trees = 300),
 	missing = c(simulate(5000, 10, missing = 0.1), num_trees = 30),
 	wide = c(simulate(300, 1000), num_trees = 60),
-	classification = list(X = large$X, y = factor(cut(large$y, 3, labels = FALSE)), num_trees = 40)
+	classification = list(X = large$X, y = factor(cut(large$y, 3, labels = FALSE)), num_trees = 40),
+	# as users call it: YARF draws the samples itself, and may build up to 10,000 trees but stops at far fewer
+	convergence = c(simulate(300, 10), num_trees = NA)
 )
 timings <- NULL
 for (rep in seq_len(as.integer(opts$reps))) {
 	for (name in names(workloads)) {
 		w <- workloads[[name]]
-		bootstrap <- lapply(seq_len(w$num_trees), function(t) (seq_len(nrow(w$X)) * (2 * t + 1)) %% nrow(w$X) + 1)
+		converge <- is.na(w$num_trees)
+		bootstrap <- if (!converge) lapply(seq_len(w$num_trees), function(t) (seq_len(nrow(w$X)) * (2 * t + 1)) %% nrow(w$X) + 1)
 		fit <- NULL
 		seconds <- c(
-			fit = system.time(invisible(capture.output(fit <- YARF(w$X, w$y, num_trees = w$num_trees, bootstrap_indices = bootstrap, seed = 1,
-				calculate_oob_error = FALSE, verbose = FALSE))))[["elapsed"]],
+			fit = system.time({
+				invisible(capture.output(fit <- if (converge) {
+					YARF(w$X, w$y, fit_until_convergence = TRUE, seed = 1, verbose = FALSE)
+				} else {
+					YARF(w$X, w$y, num_trees = w$num_trees, bootstrap_indices = bootstrap, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+				}))
+				if (converge) YARF:::cpp_forest_wait(YARF:::forest_pointer(fit))
+			})[["elapsed"]],
 			predict = system.time(for (k in 1:3) predict(fit, w$X))[["elapsed"]]
 		)
 		timings <- rbind(timings, data.frame(label = opts$label, round = opts$round, rep = rep, workload = name, op = names(seconds), seconds = seconds))

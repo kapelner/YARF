@@ -97,6 +97,47 @@ YARF_INLINE double score_classification_body(const std::uint64_t* keys, const do
   return lowest;
 }
 
+template <bool squares>
+YARF_INLINE double score_weighted_body(const std::uint64_t* keys, const double* left_top, const double* right_top,
+                                       const double* left_size, const double* right_size, int count, double* scores) {
+  double lowest = INF;
+  int i = 0;
+  if (count >= 4) {
+    Doubles low = {INF, INF, INF, INF};
+    const Doubles inf = low;
+    for (; i + 4 <= count; i += 4) {
+      Doubles left, right, n_left, n_right, score;
+      Bits key, next_key;
+      load(left, left_top + i);
+      load(right, right_top + i);
+      load(n_left, left_size + i);
+      load(n_right, right_size + i);
+      load(key, keys + i);
+      load(next_key, keys + i + 1);
+      score = squares ? -(left * left / n_left + right * right / n_right) : -(left / n_left + right / n_right);
+      score = ((key ^ next_key) >> 32) == 0 ? inf : score;
+      low = score < low ? score : low;
+      std::memcpy(scores + i, &score, sizeof(score));
+    }
+    for (int k = 0; k < 4; k++) {
+      lowest = low[k] < lowest ? low[k] : lowest;
+    }
+  }
+  for (; i < count; i++) {
+    const double left = left_top[i], right = right_top[i];
+    const double score = squares ? -(left * left / left_size[i] + right * right / right_size[i]) : -(left / left_size[i] + right / right_size[i]);
+    scores[i] = ((keys[i] ^ keys[i + 1]) >> 32) == 0 ? INF : score;
+    lowest = scores[i] < lowest ? scores[i] : lowest;
+  }
+  return lowest;
+}
+
+double score_weighted(const std::uint64_t* keys, const double* left_top, const double* right_top, const double* left_size,
+                      const double* right_size, bool squares, int count, double* scores) {
+  return squares ? score_weighted_body<true>(keys, left_top, right_top, left_size, right_size, count, scores)
+                 : score_weighted_body<false>(keys, left_top, right_top, left_size, right_size, count, scores);
+}
+
 double score_regression(const std::uint64_t* keys, const double* sum, int count, const RegressionSums& s,
                         double* scores) {
   return score_regression_body(keys, sum, count, s, scores);
@@ -162,18 +203,25 @@ __attribute__((target("avx2"))) double score_classification_avx2(const std::uint
   return score_classification_body(keys, left_sq, right_sq, count, first_n, n, scores);
 }
 
+__attribute__((target("avx2"))) double score_weighted_avx2(const std::uint64_t* keys, const double* left_top, const double* right_top,
+                                                           const double* left_size, const double* right_size, bool squares, int count,
+                                                           double* scores) {
+  return squares ? score_weighted_body<true>(keys, left_top, right_top, left_size, right_size, count, scores)
+                 : score_weighted_body<false>(keys, left_top, right_top, left_size, right_size, count, scores);
+}
+
 #endif
 
 }  // namespace
 
 const Kernels& portable_kernels() {
-  static const Kernels portable = {"portable", score_regression, score_classification, locate};
+  static const Kernels portable = {"portable", score_regression, score_classification, score_weighted, locate};
   return portable;
 }
 
 const Kernels& kernels() {
 #ifdef YARF_AVX2
-  static const Kernels avx2 = {"avx2", score_regression_avx2, score_classification_avx2, locate};
+  static const Kernels avx2 = {"avx2", score_regression_avx2, score_classification_avx2, score_weighted_avx2, locate};
   static const bool has_avx2 = __builtin_cpu_supports("avx2");
   if (has_avx2) {
     return avx2;

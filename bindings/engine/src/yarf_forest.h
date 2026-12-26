@@ -33,6 +33,8 @@ struct Settings {
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
   bool missing_by_quantile = false;
   int max_leaves = 0;  // of a tree; 0: no limit
+  // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
+  int sample_size = 0;
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
@@ -193,8 +195,10 @@ class ForestModel {
 
   // Computes the out-of-bag cost after each tree, also without stopping at convergence
   void track_oob_costs(bool on) { track_oob_costs_ = on; }
-  // In units of 1 - R^2, of the misclassification rate or of the custom cost (a sum). Trees that were completed at the same time can share one number.
+  // The cost after each tree, in units of 1 - R^2, of the misclassification rate or of the custom cost (a sum). With a custom aggregation it begins with the
+  // first tree that is completed after track_oob_costs(true), unless a hook decides about convergence.
   std::vector<double> oob_costs_by_iteration() const;
+  int num_trees_of_last_cost() const;  // how many trees the last of them is for
 
   int n() const { return forest_.data.n; }
   int p() const { return forest_.data.p; }
@@ -287,8 +291,10 @@ class ForestModel {
 
   // the out-of-bag cost after each tree
   std::atomic<bool> track_oob_costs_{false};
-  mutable std::mutex oob_mutex_;  // for all that follows
+  mutable std::mutex oob_mutex_;  // for all that follows, but not oob_missed_
   std::vector<char> oob_seen_;                     // for each tree: is it counted in what follows?
+  int num_oob_seen_ = 0;
+  std::atomic<bool> oob_missed_{false};            // are there trees that were completed while nobody tracked the cost?
   // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sums or
   // how many there are of each class
   std::vector<TreesOfRow> oob_trees_;
@@ -297,6 +303,7 @@ class ForestModel {
   int oob_num_outputs_ = 1;
   std::vector<std::vector<int>> oob_votes_;  // for each row, by class
   std::vector<double> oob_costs_by_iteration_;
+  int num_trees_of_last_cost_ = 0;  // 0: not known, in a forest from a file
   // for the gap. A forest that is not a plain average gets resamples of its trees. Replicate 0 is the forest itself.
   double y_variance_ = 0;                        // with the weights of the observations
   std::vector<double> oob_sum_sq_;               // for each row: the squared deviations of its predictions from their mean
@@ -312,13 +319,15 @@ class ForestModel {
   bool wait_for_round(int t, const Hooks& hooks);  // false: stopped
   void prepare_tree(Tree& tree, const Hooks& hooks);  // calls the hook and checks what it has set
   void tree_done();                                // counts a tree of the round
-  void check_samples(Tree& tree);  // and set is_oob
+  void draw_sample(Tree& tree) const;    // if it has none yet
+  void check_samples(Tree& tree) const;  // and set is_oob
   double null_model_cost(const Tree& tree) const;  // the default cost of a node with all rows, for the responses and weights of the tree
   void compute_fitted(int t, const Hooks& hooks);
   int num_outputs_of(int t, const Hooks& hooks) const;
-  void tree_completed();  // the out-of-bag cost and convergence, if they are wanted
+  void tree_completed(int completed_tree);  // the out-of-bag cost and convergence, if they are wanted
   // the functions from here to cost_of() need oob_mutex_
   double current_oob_cost(const Hooks& hooks);
+  void check_that_cost_is_known(const Hooks& hooks);
   // the out-of-bag prediction of row i from the trees so far
   void oob_aggregate(int i, const Hooks& hooks, Random& rng, std::vector<double>& y_hat);
   bool needs_resamples(const Hooks& hooks) const;

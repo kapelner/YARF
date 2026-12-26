@@ -73,8 +73,8 @@ cpp_rank_interactions <- function(counts, p, without_self) {
     .Call(`_YARF_cpp_rank_interactions`, counts, p, without_self)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
@@ -115,6 +115,10 @@ cpp_forest_track_oob_costs <- function(forest, on) {
 
 cpp_forest_oob_costs_by_iteration <- function(forest) {
     .Call(`_YARF_cpp_forest_oob_costs_by_iteration`, forest)
+}
+
+cpp_forest_num_trees_of_last_cost <- function(forest) {
+    .Call(`_YARF_cpp_forest_num_trees_of_last_cost`, forest)
 }
 
 cpp_forest_predict <- function(forest, X, num_cores) {

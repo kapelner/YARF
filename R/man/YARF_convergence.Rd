@@ -17,7 +17,7 @@ closely. The default is \code{50}, and \code{NULL} is for no second plot.}
 }
 \value{
 A list (invisibly) with \code{oob_cost_by_iteration}, the out-of-bag errors that are known (see Details): 1 - R^2 for a regression, the
-  misclassification rate for a classification, or your own cost.
+  misclassification rate for a classification, or your own cost. \code{num_trees} is the number of trees of each.
 }
 \description{
 Draws the out-of-bag error after each tree. While the model is built in the background, the plot and a message of its progress are renewed until it
@@ -26,6 +26,10 @@ is completed, converged or stopped, or until you interrupt the function.
 \details{
 The errors after each tree are only known for a model with \code{fit_until_convergence = TRUE} (see \code{\link{YARF}}), and for the trees of other models that are
 completed while this function runs. So for another model that is completed already, there is nothing to plot.
+
+With a custom aggregation, the error after each tree takes time, as your function is called for every observation again. So then it is only computed
+while this function runs, and the plot begins with the first tree that is completed after you call it. Call it soon after \code{\link{YARF}} with
+\code{wait = FALSE} to see (nearly) all trees. A \code{convergence_script} needs the errors of all trees, so with one the plot has all.
 
 The console is locked while the function runs. For a model without \code{fit_until_convergence}, following the errors slows down the construction, since the out-of-bag error is
 then calculated after each tree. This ends when the function returns.

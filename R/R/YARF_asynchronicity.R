@@ -106,6 +106,10 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 #' The errors after each tree are only known for a model with \code{fit_until_convergence = TRUE} (see \code{\link{YARF}}), and for the trees of other models that are
 #' completed while this function runs. So for another model that is completed already, there is nothing to plot.
 #'
+#' With a custom aggregation, the error after each tree takes time, as your function is called for every observation again. So then it is only computed
+#' while this function runs, and the plot begins with the first tree that is completed after you call it. Call it soon after \code{\link{YARF}} with
+#' \code{wait = FALSE} to see (nearly) all trees. A \code{convergence_script} needs the errors of all trees, so with one the plot has all.
+#'
 #' The console is locked while the function runs. For a model without \code{fit_until_convergence}, following the errors slows down the construction, since the out-of-bag error is
 #' then calculated after each tree. This ends when the function returns.
 #'
@@ -115,7 +119,7 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 #' @param trail_pts				A second plot next to the first shows only this many of the last trees, once there are more than that. This tells the convergence more
 #'   closely. The default is \code{50}, and \code{NULL} is for no second plot.
 #' @return 						A list (invisibly) with \code{oob_cost_by_iteration}, the out-of-bag errors that are known (see Details): 1 - R^2 for a regression, the
-#'   misclassification rate for a classification, or your own cost.
+#'   misclassification rate for a classification, or your own cost. \code{num_trees} is the number of trees of each.
 #'
 #' @seealso \code{\link{YARF_progress}}, and the argument \code{fit_until_convergence} of \code{\link{YARF}}
 #' @references Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
@@ -150,26 +154,31 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		#first get the iteration data
 		oob_costs_by_iteration = cpp_forest_oob_costs_by_iteration(pointer)
 		t = length(oob_costs_by_iteration)
+		num_trees = cpp_forest_num_trees_of_last_cost(pointer) - t + seq_len(t) #with a custom aggregation the first one may be for more than one tree
 #		cat("t", t, "trail_pts", trail_pts, "oob_costs_by_iteration", oob_costs_by_iteration, "\n")
 		
 		#now plot it if the user wishes
 		if (t > 0){
 
 			
-			long_range_plot = ggplot(data.frame(x = 1 : t, y = oob_costs_by_iteration), aes(x = 1 : t, y = oob_costs_by_iteration)) +
-					geom_point() + geom_line() + xlab("# periods") + ylab(ylab)
+			long_range_plot = ggplot(data.frame(x = num_trees, y = oob_costs_by_iteration), aes(x = .data[["x"]], y = .data[["y"]])) +
+					geom_point() + geom_line() + xlab("# trees") + ylab(ylab)
 			
 			if (!is.null(trail_pts) && t > trail_pts){
-				short_range_plot = ggplot(data.frame(x = (t - trail_pts) : t, y = oob_costs_by_iteration[(t - trail_pts) : t]), aes(x = (t - trail_pts) : t, y = oob_costs_by_iteration[(t - trail_pts) : t])) +
-						geom_point() + geom_line() + xlab("# periods") + ylab(ylab)
+				short_range_plot = ggplot(data.frame(x = num_trees, y = oob_costs_by_iteration)[(t - trail_pts) : t, ], aes(x = .data[["x"]], y = .data[["y"]])) +
+						geom_point() + geom_line() + xlab("# trees") + ylab(ylab)
 				grid.arrange(long_range_plot, short_range_plot, ncol = 2)
 			} else {
 				print(long_range_plot)				
 			}
 
 		}
+		status = cpp_forest_status(pointer)
+		if (t == 0 && !status$building){
+			cat("There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n")
+		}
 		#now ditch if the model is done, converged or halted by the user
-		if (cpp_forest_status(pointer)$stopped){
+		if (status$stopped){
 			break
 		}
 		progress = YARF_progress(yarf_mod)
@@ -182,7 +191,7 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		#otherwise take a break and then do it again
 		Sys.sleep(time_delay_in_seconds)
 	}
-	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration))
+	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration, num_trees = num_trees))
 }
 
 #' Halt the construction of a model
