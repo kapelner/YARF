@@ -94,20 +94,32 @@ const CustomFunctionSpec& custom_function_spec(const std::string& hook) {
   throw std::invalid_argument("there is no custom function called " + hook);
 }
 
+// all hooks
+#define YARF_ALL_HOOKS(HOOK) \
+  HOOK(prepare_tree) HOOK(mtry) HOOK(split_vals) HOOK(make_node_to_leaf) HOOK(cost_single_node) HOOK(cost_both_children) \
+  HOOK(node_assign) HOOK(leaf_predict) HOOK(after_node_birth) HOOK(missing_direction) HOOK(split_candidates) HOOK(split_direction) \
+  HOOK(choose_split) HOOK(split_priority) HOOK(converged) HOOK(aggregation) HOOK(oob_cost) HOOK(prune_if) HOOK(prox_single_node) \
+  HOOK(print_at_split_node) HOOK(print_at_leaf) HOOK(predict_if)
+
 void copy_hook(Hooks& to, const Hooks& from, const std::string& hook) {
 #define YARF_COPY(name)   \
   if (hook == #name) {    \
     to.name = from.name;  \
     return;               \
   }
-  YARF_COPY(prepare_tree) YARF_COPY(mtry) YARF_COPY(split_vals) YARF_COPY(make_node_to_leaf)
-  YARF_COPY(cost_single_node) YARF_COPY(cost_both_children) YARF_COPY(node_assign) YARF_COPY(leaf_predict)
-  YARF_COPY(after_node_birth) YARF_COPY(missing_direction) YARF_COPY(split_candidates) YARF_COPY(split_direction)
-  YARF_COPY(choose_split) YARF_COPY(split_priority) YARF_COPY(converged) YARF_COPY(aggregation) YARF_COPY(oob_cost)
-  YARF_COPY(prune_if) YARF_COPY(prox_single_node) YARF_COPY(print_at_split_node) YARF_COPY(print_at_leaf)
-  YARF_COPY(predict_if)
+  YARF_ALL_HOOKS(YARF_COPY)
 #undef YARF_COPY
   throw std::invalid_argument("there is no custom function called " + hook);
+}
+
+#define YARF_COUNT(name) +1
+static_assert(sizeof(Hooks) == (0 YARF_ALL_HOOKS(YARF_COUNT)) * sizeof(Hook<Node&>), "YARF_ALL_HOOKS must have every member of Hooks");
+#undef YARF_COUNT
+
+bool any_hook(const Hooks& hooks) {
+#define YARF_IS_SET(name) hooks.name != nullptr ||
+  return YARF_ALL_HOOKS(YARF_IS_SET) false;
+#undef YARF_IS_SET
 }
 
 namespace {

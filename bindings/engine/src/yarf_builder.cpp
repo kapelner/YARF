@@ -175,10 +175,11 @@ void check_weights(const std::vector<double>& weights, int n, const std::string&
 void FeatureRanks::compute(const TrainingData& data) {
   features_.resize(data.p);
   std::vector<std::pair<double, int>> sorted;
+  std::vector<double> values;  // of the feature: sorted and distinct
   for (int j = 0; j < data.p; j++) {
     Feature& feature = features_[j];
     feature.ranks.assign(data.n, MISSING_RANK);
-    feature.values.clear();
+    values.clear();
     sorted.clear();
     for (int i = 0; i < data.n; i++) {
       if (!is_missing(data.X(i, j))) {
@@ -188,13 +189,13 @@ void FeatureRanks::compute(const TrainingData& data) {
     feature.missing = sorted.size() < static_cast<std::size_t>(data.n);
     std::sort(sorted.begin(), sorted.end());
     for (const std::pair<double, int>& entry : sorted) {
-      std::vector<double>& values = feature.values;
       if (values.empty() || values.back() != entry.first) {
         feature.touching = feature.touching || (!values.empty() && between(values.back(), entry.first) >= entry.first);
         values.push_back(entry.first);
       }
       feature.ranks[entry.second] = static_cast<std::uint32_t>(values.size() - 1);
     }
+    feature.num_values = static_cast<int>(values.size());
   }
 }
 
@@ -391,6 +392,7 @@ class TreeBuilder {
 
   std::vector<int> all_features_;  // in the order that the last draw left
   SortedFeature current_;  // the feature being tried
+  const int* sorted_rows_ = nullptr;  // the observations of the node that the positions in a SortedFeature refer to
   std::vector<std::uint64_t> sort_buffer_;
   // of the node being split, in its order: the responses (centered, too) or the classes and how many there are of each
   std::vector<double> node_ys_, node_centered_ys_;
@@ -1146,7 +1148,7 @@ class TreeBuilder {
       for (int i = 0; i < current_.size(); i++) {
         if ((*weights_)[node.own_indices[current_.position(i)]] > 0) {
           if (last >= 0 && current_.rank(last) != current_.rank(i)) {
-            values.push_back(between(ranks_.value(j, current_.rank(last)), ranks_.value(j, current_.rank(i))));
+            values.push_back(between(value_at(current_, j, last), value_at(current_, j, i)));
           }
           last = i;
         }
@@ -1168,7 +1170,7 @@ class TreeBuilder {
     }
     const std::vector<std::uint64_t>& present = current_.present;
     const auto above = std::upper_bound(present.begin(), present.end(), value, [&](double v, std::uint64_t key) {
-      return v < ranks_.value(j, static_cast<std::uint32_t>(key >> 32));
+      return v < value_of(key, j);
     });
     return static_cast<int>(above - present.begin());
   }
@@ -1218,6 +1220,7 @@ class TreeBuilder {
   void sort_on(const Node& node, int j) {
     const std::uint32_t* ranks = ranks_.ranks(j);
     const std::vector<int>& rows = node.own_indices;
+    sorted_rows_ = rows.data();
     current_.present.resize(rows.size());
     current_.missing.clear();
     std::size_t num_present = 0;
@@ -1324,16 +1327,21 @@ class TreeBuilder {
     }
   }
 
+  // the i-th smallest value of feature j in the node that was sorted last
+  double value_at(const SortedFeature& sorted, int j, int i) const { return data_.X(sorted_rows_[sorted.position(i)], j); }
+  // the value of feature j that belongs to a key of the sorted sample: a rank and a position
+  double value_of(std::uint64_t key, int j) const { return data_.X(sorted_rows_[key & 0xFFFFFFFFu], j); }
+
   // The split value between two neighbors in the sorted sample. It can be rounded to the larger one.
   double midpoint(const SortedFeature& sorted, int j, int i) const {
-    return between(ranks_.value(j, sorted.rank(i)), ranks_.value(j, sorted.rank(i + 1)));
+    return between(value_at(sorted, j, i), value_at(sorted, j, i + 1));
   }
 
   // How many observations are at or below the midpoint after i: i + 1, unless it is rounded to the next value
   int num_at_or_below_midpoint(int j, int i) const {
     const double value = midpoint(current_, j, i);
     int num = i + 1;
-    while (num < current_.size() && ranks_.value(j, current_.rank(num)) <= value) {
+    while (num < current_.size() && value_at(current_, j, num) <= value) {
       num++;
     }
     return num;
@@ -1532,9 +1540,9 @@ class TreeBuilder {
       return;
     }
     const auto rank = [keys](int i) { return static_cast<std::uint32_t>(keys[i] >> 32); };
-    const auto value_after = [&](int i) { return between(ranks_.value(j, rank(i)), ranks_.value(j, rank(i + 1))); };
+    const auto value_after = [&](int i) { return between(value_of(keys[i], j), value_of(keys[i + 1], j)); };
     if (ranks_.has_touching_values(j)) {
-      lowest = correct_touching_with_weights(j, first_direction, rank, value_after, m, num_directions);
+      lowest = correct_touching_with_weights(keys, j, first_direction, rank, value_after, m, num_directions);
       if (!(lowest - tolerance_ < to_beat_)) {
         return;  // perhaps there is no split at all, and all scores are infinite
       }
@@ -1679,7 +1687,7 @@ class TreeBuilder {
 
   // as correct_touching()
   template <class Rank, class Value>
-  double correct_touching_with_weights(int j, bool first_direction, const Rank& rank, const Value& value_after, int m, int num_directions) {
+  double correct_touching_with_weights(const std::uint64_t* keys, int j, bool first_direction, const Rank& rank, const Value& value_after, int m, int num_directions) {
     const double INF = std::numeric_limits<double>::infinity();
     double lowest = INF;
     for (int i = 0; i + 1 < m; i++) {
@@ -1688,7 +1696,7 @@ class TreeBuilder {
       }
       const double value = value_after(i);
       int num_left = i + 1;
-      while (num_left < m && ranks_.value(j, rank(num_left)) <= value) {
+      while (num_left < m && value_of(keys[num_left], j) <= value) {
         num_left++;
       }
       for (int direction = 0; direction < num_directions; direction++) {

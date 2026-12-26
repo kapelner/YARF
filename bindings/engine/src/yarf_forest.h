@@ -22,6 +22,8 @@
 // Nothing in the files yarf_* may use R: this code runs on worker threads. Only rcpp_*.cpp of the R package do.
 namespace yarf {
 
+class Writer;  // yarf_bytes.h
+
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
 
@@ -49,8 +51,7 @@ class FeatureRanks {
   bool empty() const { return features_.empty(); }
   // of feature j for each row, from 0; MISSING_RANK where the value is missing
   const std::uint32_t* ranks(int j) const { return features_[j].ranks.data(); }
-  double value(int j, std::uint32_t rank) const { return features_[j].values[rank]; }
-  int num_values(int j) const { return static_cast<int>(features_[j].values.size()); }
+  int num_values(int j) const { return features_[j].num_values; }
   bool has_missing(int j) const { return features_[j].missing; }
   // are there neighbors so close that their midpoint is rounded to the larger one?
   bool has_touching_values(int j) const { return features_[j].touching; }
@@ -58,7 +59,7 @@ class FeatureRanks {
  private:
   struct Feature {
     std::vector<std::uint32_t> ranks;  // for each row
-    std::vector<double> values;        // sorted and distinct
+    int num_values = 0;                // distinct ones
     bool missing = false;
     bool touching = false;
   };
@@ -205,6 +206,13 @@ class ForestModel {
   int num_trees() const { return forest_.num_trees; }
   const TrainingData& data() const { return forest_.data; }
   Tree& tree(int t);  // throws unless t is a completed tree
+  struct TreeShape {
+    int num_nodes = 0, num_leaves = 0, max_depth = 0;
+  };
+  TreeShape shape_of(int t) const;  // of a completed tree
+  bool has_nodes(int t) const { return !dropped_[t]; }  // or only their compact form
+  // calls f(root of tree t) without keeping the nodes in memory if they are not there
+  void with_nodes(int t, const std::function<void(Node&)>& f) const;
   bool completed(int t) const { return forest_.trees[t]->completed.load(std::memory_order_acquire); }
 
   // How many numbers a tree predicts for an observation: those of the first completed tree, 1 if there is none
@@ -245,11 +253,14 @@ class ForestModel {
   static void parallel_for(int n, int num_threads, const Poll& poll, const std::function<void(int)>& f);
 
  private:
-  // A tree for predictions, made by flatten(). Its pointers are to nodes of the tree.
+  // A tree for predictions, made by flatten(). For a tree without Node objects it has all that is known.
   struct FlatTree {
-    std::vector<FlatNode> nodes;  // the root is first. Empty if the tree has custom splits: it must be walked node by node.
-    std::vector<double> y_preds;  // Node::y_pred of each; only used at leaves
-    std::vector<const Node*> nodes_of;
+    std::vector<FlatNode> nodes;  // in the order of Tree::nodes. Empty if the tree has custom splits: it must be walked node by node.
+    std::vector<double> y_preds;  // Node::y_pred of each
+    // The rest of what is known of the nodes, while the tree has no Node objects: see drop_nodes()
+    std::vector<double> costs;
+    std::vector<std::uint32_t> sizes;  // the highest bit: Node::split_on_missing
+    std::vector<int> rows;             // the observations, leaf by leaf from left to right
   };
   // the trees that predict an observation
   struct TreesOfRow {
@@ -262,6 +273,10 @@ class ForestModel {
   Settings settings_;
   FeatureRanks ranks_;
   std::vector<FlatTree> flat_;  // for each tree, set before it is completed
+  // Does the tree have no Node objects now? They are made again for whoever asks for them. A mutex for each tree.
+  std::unique_ptr<std::atomic<bool>[]> dropped_;
+  std::unique_ptr<std::mutex[]> node_mutexes_;
+  std::atomic<bool> keep_nodes_{false};  // there is, or was, a custom function
   Hooks hooks_;  // use a copy: hooks()
   const std::int64_t seed_;
   const std::vector<std::int64_t> tree_seeds_;
@@ -339,6 +354,10 @@ class ForestModel {
   double cost_of(const std::vector<double>& y_hat, int i, const Hooks& hooks) const;
   void join();
   void flatten(int t);  // throws if its leaves have another number of values than those before
+  void drop_nodes(int t);  // unless they have something that flat_ has not, or there is a custom function
+  bool write_flat(int t, Writer& out) const;
+  std::vector<std::unique_ptr<Node>> make_nodes(int t) const;
+  void restore_nodes(int t) const;  // for good
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each
   void locate(int t, const double* rows, int num_rows, std::uint32_t* leaves) const;
   void leaves_of(int t, const double* rows, int num_rows, const Hooks& hooks, std::vector<const Node*>& leaves) const;

@@ -330,3 +330,132 @@ TEST_CASE("the costs of a custom aggregation begin when somebody asks for them, 
   CHECK(untracked->convergence().gap == all->convergence().gap);
   CHECK(untracked->convergence().num_trees_needed == all->convergence().num_trees_needed);
 }
+
+// --- Finished trees are compact, unless there is a custom function ---
+
+namespace {
+
+void does_nothing(yarf::Node&, std::string&) {}
+void prints(yarf::Node& node, std::string& text, std::string&) { text = std::to_string(node.nodeSize()); }
+
+int num_compact(const yarf::ForestModel& model) {
+  int num = 0;
+  for (int t = 0; t < model.num_trees(); t++) {
+    num += model.has_nodes(t) ? 0 : 1;
+  }
+  return num;
+}
+
+yarf::TrainingData data_with_missing(int num_classes) {
+  yarf::TrainingData data = example_data(200, 3, num_classes);
+  for (int i = 0; i < data.n; i += 4) {
+    data.X(i, i % 3) = yarf::MISSING;
+  }
+  return data;
+}
+
+// everything that a custom function can read of a node
+void check_same(const yarf::Node& a, const yarf::Node& b) {
+  const auto same = [](double x, double y) { return x == y || (yarf::is_missing(x) && yarf::is_missing(y)); };
+  const auto id_of = [](const yarf::Node* node) { return node == nullptr ? -1 : node->id; };
+  CHECK(a.id == b.id);
+  CHECK(id_of(a.parent) == id_of(b.parent));
+  CHECK(id_of(a.left) == id_of(b.left));
+  CHECK(id_of(a.right) == id_of(b.right));
+  CHECK(a.depth == b.depth);
+  CHECK(a.is_leaf == b.is_leaf);
+  CHECK(a.split_attribute == b.split_attribute);
+  CHECK(same(a.split_value, b.split_value));
+  CHECK(a.split_on_missing == b.split_on_missing);
+  CHECK(a.send_missing_data_right == b.send_missing_data_right);
+  CHECK(same(a.y_pred, b.y_pred));
+  CHECK(same(a.node_cost, b.node_cost));
+  CHECK(a.nodeSize() == b.nodeSize());
+  CHECK(a.indices() == b.indices());
+  CHECK(a.y_preds == b.y_preds);
+  CHECK(a.other_info == b.other_info);
+}
+
+}  // namespace
+
+TEST_CASE("without custom functions trees are compact, and look the same to all who ask") {
+  for (int num_classes : {0, 3}) {
+    const yarf::TrainingData data = data_with_missing(num_classes);
+    const auto compact = example_forest(data, 12, 3);
+    auto full = example_forest(data, 12, 3, false);
+    full->set_hooks([](yarf::Hooks& hooks) { hooks.after_node_birth = &does_nothing; });
+    full->build(3);
+    full->wait(no_poll);
+    CHECK(num_compact(*compact) == 12);
+    CHECK(num_compact(*full) == 0);
+    std::vector<unsigned char> compact_bytes = compact->serialize(), full_bytes = full->serialize();
+    for (std::vector<unsigned char>* bytes : {&compact_bytes, &full_bytes}) {
+      bytes->erase(bytes->begin() + 14, bytes->begin() + 22);  // when the forest was completed
+    }
+    CHECK((compact_bytes == full_bytes));
+    CHECK(compact->attribute_counts(true) == full->attribute_counts(true));
+    CHECK(compact->attribute_counts(false) == full->attribute_counts(false));
+    CHECK(compact->interaction_counts() == full->interaction_counts());
+    for (int t = 0; t < 12; t++) {
+      const auto a = compact->shape_of(t), b = full->shape_of(t);
+      CHECK(a.num_nodes == b.num_nodes);
+      CHECK(a.num_leaves == b.num_leaves);
+      CHECK(a.max_depth == b.max_depth);
+    }
+    CHECK(num_compact(*compact) == 12);  // none of this needed the nodes for good
+    for (int t = 0; t < 12; t++) {
+      const yarf::Tree &a = compact->tree(t), &b = full->tree(t);
+      REQUIRE(a.nodes.size() == b.nodes.size());
+      for (std::size_t i = 0; i < a.nodes.size(); i++) {
+        check_same(*a.nodes[i], *b.nodes[i]);
+        CHECK(a.nodes[i]->tree == &a);
+      }
+    }
+  }
+}
+
+TEST_CASE("a custom function that is set after the fit finds all nodes, which then stay") {
+  const auto model = example_forest(data_with_missing(0), 8, 2);
+  const std::vector<unsigned char> before = model->serialize();
+  REQUIRE(num_compact(*model) == 8);
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.print_at_leaf = &prints; });
+  CHECK(num_compact(*model) == 0);
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.print_at_leaf = nullptr; });
+  CHECK(num_compact(*model) == 0);  // somebody may still have a pointer to a node
+  CHECK((model->serialize() == before));
+}
+
+TEST_CASE("refits and loaded forests follow the same rule") {
+  const yarf::TrainingData data = data_with_missing(0);
+  for (bool custom : {false, true}) {
+    auto model = example_forest(data, 6, 2, false);
+    if (custom) {
+      model->set_hooks([](yarf::Hooks& hooks) { hooks.after_node_birth = &does_nothing; });
+    }
+    model->build(2);
+    model->wait(no_poll);
+    CHECK(num_compact(*model->refit({}, 2, no_poll)) == (custom ? 0 : 6));
+    auto loaded = example_forest(data, 6, 2, false);
+    if (custom) {
+      loaded->set_hooks([](yarf::Hooks& hooks) { hooks.after_node_birth = &does_nothing; });
+    }
+    const std::vector<unsigned char> bytes = model->serialize();
+    loaded->deserialize(bytes.data(), bytes.size());
+    CHECK(num_compact(*loaded) == (custom ? 0 : 6));
+    CHECK((loaded->serialize() == bytes));
+    CHECK(loaded->predict(data.X.data(), data.n, 2, no_poll) == model->predict(data.X.data(), data.n, 2, no_poll));
+  }
+}
+
+TEST_CASE("a custom function that is set while the trees are built finds the nodes of all of them") {
+  const yarf::TrainingData data = data_with_missing(0);
+  for (int repeat = 0; repeat < 20; repeat++) {
+    auto model = example_forest(data, 60, 4, false);
+    model->build(4);
+    std::thread reader([&] { model->progress(); });
+    model->set_hooks([](yarf::Hooks& hooks) { hooks.print_at_leaf = &prints; });
+    reader.join();
+    model->wait(no_poll);
+    CHECK(num_compact(*model) == 0);
+  }
+}

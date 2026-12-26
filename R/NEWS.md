@@ -72,6 +72,8 @@ constant nodes below. Only then were the random numbers and the regression split
   `convergence_script`. So the plot of `YARF_convergence()` begins where you call it then. It also returns the numbers of trees, `num_trees`.
 * `prediction_nodes()` makes all nodes of a tree at once, which is several times faster.
 * `compute_raw_proximity_info()` and `tree_average_proximity_info()` are written in C++, about 50 times faster.
+* Fitting without custom functions needs much less memory: finished trees are kept in a compact form, and their nodes are made again when they are asked
+  for. With any custom function, also one that is set after the fit, all nodes are there and stay, as before. Custom functions do not change.
 * The innermost loops use AVX2 instructions where the processor has them. A package installed from source can be tuned to one computer
   with the environment variable `YARF_PORTABLE=0`. `YARF_build_info()` tells how the package was compiled.
 * Without `seed`, the forest depends on R's random numbers, so `set.seed()` makes it reproducible. Results do not depend on the number of cores.
