@@ -21,11 +21,12 @@ YARF is "Yet Another Random Forests" package. It fits the random forests of Brei
 
 Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
 
-This vignette has three parts:
+This vignette has four parts:
 
 - **Using YARF** fits, checks, explains and saves forests for real data, without any code of your own.
 - **Functions of your own** goes through every step that can be replaced. Each example is a small data problem, with the function in both C++ and JavaScript.
 - **A bakeoff of split functions** is a simulation that asks when another split function pays off, by RMSE and MAE.
+- **Comparison with other packages** sets the accuracy, speed and memory of the usual forest next to those of six other implementations.
 
 The engine of YARF is one C++ library that does not depend on the language that calls it, and custom functions are given to it as text. So the functions in this vignette work unchanged from every language that YARF has a package for. This is the vignette for {{lang}}.
 
@@ -1001,6 +1002,124 @@ What the bakeoff says:
 
 This is one kind of problem at one sample size. The code above is all that it takes to run the bakeoff for yours: put in your own data and your own split function.
 
+# Comparison with other packages
+
+<!-- part comparison -->
+
+Freedom is worth little if the usual forest suffers for it. So the repository has a [benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/ci) that compares YARF without custom functions with six other implementations: does it predict as well, how long does it take and how much memory does it need?
+
+## The packages compared
+
+Three packages fit the same model as YARF, with exact splits and bootstrap samples:
+
+- [ranger](https://cran.r-project.org/package=ranger) (Wright and Ziegler 2017) is a fast implementation in C++ for R.
+- [randomForestSRC](https://cran.r-project.org/package=randomForestSRC) (Ishwaran et al. 2008) covers survival times and many other responses.
+- [scikit-learn](https://scikit-learn.org) (Pedregosa et al. 2011) is the usual choice in Python.
+
+They are the references for the accuracy. Three more do similar, but not the same, work:
+
+- [YDF](https://ydf.readthedocs.io) (Guillame-Bert et al. 2023), by Google, also has exact splits, but for a classification it uses the entropy instead of the Gini impurity.
+- [LightGBM](https://lightgbm.readthedocs.io) (Ke et al. 2017) is made for boosting and has a mode for random forests.
+- [H2O](https://h2o.ai) runs on Java and is made for clusters of computers.
+
+The last two put the values of each feature into 255 bins, and draw 63.2% of the observations without replacement for each tree.
+
+## Design
+
+- **Data.** The function of Friedman (1991) of 5 uniform features, with noise of variance 1. The other features have no effect. For the classification, one of two classes is drawn with a probability that grows with the same function. The sample sizes are 1,000, 10,000 and 100,000, with 10 or 100 features. Each forest predicts 10,000 new observations.
+- **Settings.** All packages have the same number of trees: 500, but 50 for 100,000 observations. They try the same number of features at each split, a third of them for the regression and the square root for the classification. The trees are not limited in depth, and the smallest nodes were matched by the number of leaves. Out-of-bag errors and importances are turned off.
+- **Measurements.** Each fit runs in a new process, three times each with 1, 2 and 4 threads, and the numbers are medians. The time to fit starts when the data are in the form that the package wants. The memory is the peak during the fit minus what was in use before it, so the data that are given to the package do not count, but its own copies do.
+- **Versions.** The numbers are from [the run of December 26, 2026](https://github.com/kapelner/YARF/actions/runs/51984547774) on GitHub's Linux machines, with YARF 2.0.0 (commit `3fa5cd1`), ranger 0.18.0, randomForestSRC 3.10.0, scikit-learn 1.10.0, YDF 0.17.0, LightGBM 4.7.0 and H2O 3.46.0.12.
+
+## Results
+
+### Accuracy
+
+**YARF predicts as well as the packages that fit the same model.** Compared with the mean error of ranger, randomForestSRC and scikit-learn on the same data, its error is between 1.2% lower and 0.3% higher. The benchmark fails if this difference is ever more than 5%. The error is the RMSE for the regression, where even the true function has one of 1 because of the noise, and the share of wrong classes for the classification:
+
+| Data | YARF | ranger | randomForestSRC | scikit-learn | YDF | LightGBM | H2O |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| regression, n = 1,000, p = 10 | 2.070 | 2.062 | 2.092 | 2.058 | 2.063 | 2.135 | 2.083 |
+| regression, n = 1,000, p = 100 | 2.468 | 2.468 | 2.470 | 2.475 | 2.473 | 2.441 | 2.461 |
+| regression, n = 10,000, p = 10 | 1.537 | 1.541 | 1.545 | 1.543 | 1.539 | 1.603 | 1.548 |
+| regression, n = 10,000, p = 100 | 1.797 | 1.794 | 1.795 | 1.792 | 1.793 | 1.789 | 1.794 |
+| regression, n = 100,000, p = 10 | 1.265 | 1.270 | 1.267 | 1.264 | 1.255 | 1.313 | 1.273 |
+| regression, n = 100,000, p = 100 | 1.426 | 1.420 | 1.416 | 1.420 | 1.418 | 1.440 | 1.431 |
+| classification, n = 1,000, p = 10 | 0.151 | 0.148 | 0.149 | 0.149 | 0.150 | 0.153 | 0.152 |
+| classification, n = 1,000, p = 100 | 0.177 | 0.176 | 0.176 | 0.178 | 0.174 | 0.203 | 0.178 |
+| classification, n = 10,000, p = 10 | 0.126 | 0.127 | 0.127 | 0.126 | 0.126 | 0.128 | 0.127 |
+| classification, n = 10,000, p = 100 | 0.141 | 0.142 | 0.144 | 0.141 | 0.144 | 0.164 | 0.142 |
+| classification, n = 100,000, p = 10 | 0.115 | 0.115 | 0.115 | 0.115 | 0.115 | 0.117 | 0.114 |
+| classification, n = 100,000, p = 100 | 0.140 | 0.140 | 0.139 | 0.140 | 0.139 | 0.167 | 0.140 |
+
+YDF and H2O are as accurate as well. LightGBM has larger errors for the classification, by up to 19%. For one data set, YDF failed to predict in two of three repetitions, as its trees were too large.
+
+### Speed
+
+**YARF was the fastest to fit and to predict on all 12 data sets with 4 threads.** The table has geometric means over the data sets, with the smallest and the largest ratio in parentheses:
+
+| Package | Time to fit, times that of YARF | Time to predict, times that of YARF | Speedup of fitting with 4 threads |
+|---|---:|---:|---:|
+| YARF | 1 | 1 | 2.8 |
+| ranger | 2.6 (1.3 to 5.1) | 3.5 (2.0 to 6.0) | 2.8 |
+| randomForestSRC | 5.1 (4.0 to 6.9) | 14.3 (5.6 to 49) | 3.0 |
+| scikit-learn | 3.0 (1.9 to 7.5) | 1.6 (1.1 to 2.1) | 2.9 |
+| YDF | 1.6 (1.1 to 2.2) | 6.8 (1.3 to 37) | 2.5 |
+| LightGBM | 17.3 (9.2 to 144) | 2.3 (1.3 to 4.7) | 2.1 |
+| H2O | 25 (7.9 to 65) | 11.0 (6.4 to 16.7) | 1.4 |
+
+The closest is YDF. With 1 thread it took 8% less time than YARF for one data set, the regression with 1,000 observations and 100 features. scikit-learn took 26% less time to predict for one, also with 1 thread.
+
+**Four threads fit a forest nearly three times as fast as one,** as for the other packages with exact splits. Two threads are nearly twice as fast. The machines have 4 virtual processors, which share the parts of fewer real ones, so four times is out of reach there. These are the seconds to fit:
+
+| Data | YARF, 1 thread | YARF, 4 threads | ranger, 4 threads | scikit-learn, 4 threads |
+|---|---:|---:|---:|---:|
+| regression, n = 1,000, p = 10 | 0.32 | 0.11 | 0.18 | 0.48 |
+| regression, n = 1,000, p = 100 | 2.31 | 0.79 | 1.35 | 1.67 |
+| regression, n = 10,000, p = 10 | 2.86 | 0.98 | 2.84 | 2.20 |
+| regression, n = 10,000, p = 100 | 25.9 | 9.05 | 30.2 | 22.9 |
+| regression, n = 100,000, p = 10 | 5.30 | 1.96 | 6.36 | 3.66 |
+| regression, n = 100,000, p = 100 | 33.4 | 12.1 | 61.1 | 30.7 |
+| classification, n = 1,000, p = 10 | 0.18 | 0.07 | 0.09 | 0.49 |
+| classification, n = 1,000, p = 100 | 0.68 | 0.24 | 0.36 | 0.97 |
+| classification, n = 10,000, p = 10 | 3.56 | 1.26 | 3.00 | 3.53 |
+| classification, n = 10,000, p = 100 | 9.06 | 3.24 | 10.0 | 11.2 |
+| classification, n = 100,000, p = 10 | 2.83 | 1.14 | 4.70 | 3.45 |
+| classification, n = 100,000, p = 100 | 12.9 | 5.38 | 23.0 | 15.0 |
+
+### Memory
+
+**YARF needs about as much memory as ranger and scikit-learn, and often less.** On average over the data sets, ranger needs 22% more than YARF and scikit-learn 24% more. YARF needs the least of all seven packages on 7 of the 12 data sets. This is the memory to fit in MB, with 4 threads and the lowest of the three packages in bold:
+
+| Data | YARF before | YARF now | ranger | scikit-learn |
+|---|---:|---:|---:|---:|
+| regression, n = 1,000, p = 10 | 97 | **18** | 30 | 34 |
+| regression, n = 1,000, p = 100 | 96 | **19** | 28 | 33 |
+| regression, n = 10,000, p = 10 | 978 | **169** | 313 | 329 |
+| regression, n = 10,000, p = 100 | 953 | **181** | 314 | 311 |
+| regression, n = 100,000, p = 10 | 1,051 | **271** | 382 | 341 |
+| regression, n = 100,000, p = 100 | 1,286 | 446 | 529 | **354** |
+| classification, n = 1,000, p = 10 | 35 | 10 | **10** | 15 |
+| classification, n = 1,000, p = 100 | 37 | 12 | **9** | 15 |
+| classification, n = 10,000, p = 10 | 334 | **84** | 94 | 112 |
+| classification, n = 10,000, p = 100 | 367 | **103** | 115 | 117 |
+| classification, n = 100,000, p = 10 | 342 | 143 | **117** | 122 |
+| classification, n = 100,000, p = 100 | 683 | 322 | 367 | **165** |
+
+"Before" is the development version of the day before (commit `5750818`), which kept every node of every tree as an object of its own. Now a finished tree is stored in a compact form, which takes about a quarter of the memory on average. The forests are the same: all errors above are identical to those of that version.
+
+**Custom functions change this.** They can look at any node of any tree, and may keep something of their own there. So a forest with a custom function keeps all its nodes as they are, and needs as much memory as before. For a regression with 10,000 observations and 10 features, measured apart from the benchmark on another computer, a fit took 950 MB instead of 170 MB once a function in JavaScript computed the means of the leaves. If memory is short, fewer trees help, or larger leaves (`nodesize`).
+
+### Limitations
+
+- The data are simulated, from one function with independent features. On real data the packages can differ more, in accuracy and in speed.
+- GitHub's machines are shared, and the data sets ran on different processors. So the ratios within a data set can be compared, but not the seconds of different data sets.
+- YARF is not the best everywhere. For the classification with 100,000 observations and 100 features, it needs twice as much memory as scikit-learn.
+- LightGBM and H2O are not made for such deep trees. Their times here say little about the work that they are usually used for.
+- The memory above is only what fitting adds. Together with R or Python, the package and the data, the peak of YARF is on average about that of scikit-learn, and 19% below that of ranger.
+
+The benchmark can be run on your own computer: see its [README](https://github.com/kapelner/YARF/blob/master/benchmarking/ci/README.md).
+
 # Discussion
 
 Everything here is the same algorithm with some steps exchanged. That is the idea of YARF: when a problem does not fit the usual forest, change the step that does not fit and keep the rest, with its out-of-bag errors, missing values, parallel trees, tests and drawings. The files of all functions of this vignette are in the folder [`bindings/vignette/custom`](https://github.com/kapelner/YARF/tree/master/bindings/vignette/custom) of the repository, as starting points for your own.
@@ -1012,10 +1131,14 @@ Everything here is the same algorithm with some steps exchanged. That is the ide
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
+- Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
+- Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
+- Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
+- Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
