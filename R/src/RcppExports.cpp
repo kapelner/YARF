@@ -150,6 +150,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_yarf_nodes
+Rcpp::List cpp_yarf_nodes(SEXP forest_pointer, SEXP forest, int t, Rcpp::IntegerVector ids);
+RcppExport SEXP _YARF_cpp_yarf_nodes(SEXP forest_pointerSEXP, SEXP forestSEXP, SEXP tSEXP, SEXP idsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest_pointer(forest_pointerSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type t(tSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type ids(idsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_yarf_nodes(forest_pointer, forest, t, ids));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_pairs
 Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatrix ids1, Rcpp::IntegerMatrix ids2, bool below_diagonal, bool verbose);
 RcppExport SEXP _YARF_cpp_forest_pairs(SEXP forest_pointerSEXP, SEXP forestSEXP, SEXP ids1SEXP, SEXP ids2SEXP, SEXP below_diagonalSEXP, SEXP verboseSEXP) {
@@ -629,6 +642,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
+    {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},

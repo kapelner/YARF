@@ -49,6 +49,10 @@ cpp_read_model <- function(bytes) {
     .Call(`_YARF_cpp_read_model`, bytes)
 }
 
+cpp_yarf_nodes <- function(forest_pointer, forest, t, ids) {
+    .Call(`_YARF_cpp_yarf_nodes`, forest_pointer, forest, t, ids)
+}
+
 cpp_forest_pairs <- function(forest_pointer, forest, ids1, ids2, below_diagonal, verbose) {
     .Call(`_YARF_cpp_forest_pairs`, forest_pointer, forest, ids1, ids2, below_diagonal, verbose)
 }
