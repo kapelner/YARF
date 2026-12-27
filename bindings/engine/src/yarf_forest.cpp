@@ -748,8 +748,10 @@ bool ForestModel::complete(int t) {
 // their numbers: a tree waits until all before it are completed.
 bool ForestModel::tree_completed(int completed_tree) {
   if (!settings_.stop_at_convergence && !track_oob_costs_) {
+    int missed = num_missed_;
+    while (missed <= completed_tree && !num_missed_.compare_exchange_weak(missed, completed_tree + 1)) {
+    }
     forest_.trees[completed_tree]->completed.store(true, std::memory_order_release);
-    oob_missed_ = true;
     return true;
   }
   const Hooks hooks = this->hooks();
@@ -830,10 +832,9 @@ std::vector<double> ForestModel::oob_features(const std::vector<int>& oob_rows) 
 
 // Counts all trees whose turn it is
 void ForestModel::count_trees(const Hooks& hooks) {
-  if (oob_missed_.exchange(false)) {
-    for (int t = num_oob_seen_; t < std::min<int>(next_tree_, forest_.num_trees); t++) {
-      num_oob_together_ = completed(t) ? t + 1 : num_oob_together_;
-    }
+  const int missed = num_missed_.exchange(0);
+  if (missed > 0) {  // not up to the last completed tree, which depends on the threads
+    num_oob_together_ = std::max(num_oob_together_, std::min(missed + 1, limit_));
   }
   const bool keep_all = hooks.aggregation != nullptr;
   const bool replicate = settings_.stop_at_convergence && hooks.converged == nullptr && !keep_all && needs_resamples(hooks);

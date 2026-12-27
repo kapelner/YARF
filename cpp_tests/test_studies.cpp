@@ -254,6 +254,20 @@ TEST_CASE("a forest that is built in steps is the same as one built at once") {
   CHECK(predictions(*rest) == predictions(*at_once));
 }
 
+TEST_CASE("where a forest that is built in steps converges does not depend on the number of threads") {
+  const yarf::TrainingData data = data_to_tune();
+  for (int repetition = 0; repetition < 30; repetition++) {
+    const auto model = example_forest(data, 2000, 1, false);
+    model->build(4, 100);
+    model->wait(no_poll);
+    model->stop_at_convergence(true, 1);  // it has converged long ago, which the next tree tells
+    model->build(4);
+    model->wait(no_poll);
+    CHECK(model->converged());
+    CHECK(model->progress() == 101);
+  }
+}
+
 TEST_CASE("a refit can have only the first trees") {
   const yarf::TrainingData data = data_to_tune();
   yarf::Refit change;

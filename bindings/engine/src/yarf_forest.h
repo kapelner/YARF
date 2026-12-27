@@ -348,12 +348,13 @@ class ForestModel {
   std::vector<std::unique_ptr<OobOfTree>> oob_of_trees_;  // for each tree. The one of a completed tree belongs to who has oob_mutex_.
   std::mutex completion_mutex_;                           // so that no tree is completed once the forest has converged
   std::atomic<int> num_waiting_{0};                       // the trees that somebody has to count, see tree_completed()
-  mutable std::mutex oob_mutex_;  // for all that follows, but not oob_missed_
+  mutable std::mutex oob_mutex_;  // for all that follows, but not num_missed_
   // Trees are counted in the order of their numbers, whatever the order in which they are completed: 0, ..., num_oob_seen_ - 1 are in what follows. So
   // the costs, and at which tree the forest has converged, do not depend on the number of threads.
   int num_oob_seen_ = 0;
-  int num_oob_together_ = 0;  // the first so many trees were completed while nobody tracked the cost, and have only the cost of all of them together
-  std::atomic<bool> oob_missed_{false};            // are there trees that were completed while nobody tracked the cost?
+  // The first so many trees have only the cost of all of them together: those up to the last one that was completed while nobody tracked the cost, and the next one
+  int num_oob_together_ = 0;
+  std::atomic<int> num_missed_{0};  // 1 + the number of the last tree that was completed while nobody tracked the cost, if count_trees() has not seen it yet; or 0
   // the out-of-bag predictions so far of each row: all of them for a custom aggregation, otherwise their number and sums or
   // how many there are of each class
   std::vector<TreesOfRow> oob_trees_;
