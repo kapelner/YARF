@@ -151,6 +151,47 @@ regression the leaves were most of it.
 | Approximate splits (histograms; MABSplit, https://neurips.cc/virtual/2022/poster/52925) | As before: YARF's splits are exact |
 | A custom aggregation until convergence, which still takes 3 to 10 times as long as a plain forest | Its function is called for 51 resamples of every observation. Fewer of these would change when a forest stops |
 
+## Rejected on 2026-12-27: picking a node out of the sorted order of a node above it
+
+The idea: a node above that was sorted on the same feature has the observations of this node in the right order, so filter that list instead of sorting again. Splits stay exact. A
+prototype of about 200 lines gave identical trees in all comparisons below, but **real data get slower**, so nothing of it is in the engine.
+
+How it worked: each observation of the sample has a number, and an array has its place, so that being in the node and the position there take one comparison. For each feature one array of
+ranks and numbers was partitioned while the tree grew depth first, at most 16 MB for each thread. Features with ties need another step: YARF adds up equal values in the order of the node, on which the
+rounding of the exact costs and the order in the daughters depend, and the list has them in the order of the node above. The rows that the bootstrap draws more than once need no such step.
+
+**What an ideal choice between both would save** (sizes counted on real trees, costs measured: 2 to 3 cycles for each observation of the list above, 26 to 32 for each to sort small nodes and 14 to 20 for large
+ones; without moving the numbers, keeping lists and ties):
+
+| mtry | n | p | Sorting, share of the engine | Would save of the engine |
+|---|---|---|---|---|
+| Default, regression (p / 3) | 500 to 50,000 | 10 to 2,000 | 25 to 55% | 11 to 25% |
+| Default, 3 classes (sqrt(p)) | 500 to 50,000 | 10 | 20 to 40% | 8 to 17% |
+| Default, 3 classes | 500 and 5,000 | 2,000 | 27 and 6% | 2 and 1% |
+| All features (bagging) | 500 to 50,000 | 10 and 100 | 36 to 47% | 21 to 33% |
+
+**What the prototype did**, user cycles of the engine or, with threads, time, new / old (95% interval):
+
+| Forest | 1 thread | 8 threads |
+|---|---|---|
+| Defaults: `reg5k`, `reg500`, `converge` | 1.017 (0.980 to 1.055), 1.024 (1.003 to 1.046), 0.995 (0.966 to 1.024) | |
+| Bagging, simulated without ties, regression, p = 10, n = 500 | 0.782 (0.774 to 0.791) | 0.786 (0.754 to 0.819) |
+| n = 10,000 | 0.767 (0.757 to 0.778) | 0.800 (0.784 to 0.817) |
+| n = 50,000 | 0.782 (0.772 to 0.793) | 0.846 (0.835 to 0.857) |
+| n = 50,000, 3 classes | 0.820 (0.818 to 0.822) | 0.872 (0.839 to 0.907) |
+| Bagging, simulated, n = 2,000, half of the features with 2,000, 200, 40 or 2 values | 0.849, 0.866, 0.914, 0.945 | |
+| Bagging, real: wine.white, n = 4,898 | **1.266** (1.198 to 1.339) | 1.177 (0.945 to 1.465) |
+| wine.red, n = 1,599 | **1.150** (1.061 to 1.247) | 1.026 (0.904 to 1.164) |
+| musk, n = 476 | **1.624** (1.520 to 1.735) | **1.725** (1.641 to 1.813) |
+| automobile, ionosphere, german_credit | **1.132, 1.189, 1.062** | **1.266, 1.310, 1.202** |
+| triazine, breast_cancer, transfusion | 1.046, 1.042, 1.079 (intervals contain 1) | 1.087, 1.106, **1.131** |
+
+Why: measurements are rounded. Of 15 real data sets here, 13 have no feature without ties. Then the ties have to be put in order again, for features with uneven values often long runs of them. A version for
+features without ties only would be used for next to no real data. At the defaults the last list is on average three times as long as the node, and moving the numbers and keeping the lists cost what is saved.
+
+What could change this: not depending on the order of equal values, which changes the rounding and so some trees, or lists in the order of the node for ties too. Simulated data without ties must not be
+the only test of a change of the sorting: try the data sets of the package.
+
 ## Sources
 
 - Wright and Ziegler (2017), ranger, https://doi.org/10.18637/jss.v077.i01
