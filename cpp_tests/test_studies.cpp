@@ -2,9 +2,12 @@
 #include "example.h"
 
 #include "yarf_oob.h"
+#include "yarf_options.h"
 #include "yarf_studies.h"
 
 #include "catch_amalgamated.hpp"
+
+#include <set>
 
 namespace {
 void first_tree_only(const double* y_hats, int, int, const double*, int, int, const int*, const yarf::Node* const*, yarf::Forest&,
@@ -371,4 +374,171 @@ TEST_CASE("tuning uses custom functions, and refuses what it cannot compare") {
   CHECK_THROWS(yarf::tune(in_bag, small_grid(), 1, ignore, no_poll));
   struct Interrupted {};
   CHECK_THROWS_AS(yarf::tune(*model, small_grid(), 1, [](int trees, int) { if (trees == 10) throw Interrupted(); }, no_poll), Interrupted);
+}
+
+namespace {
+// like example_forest(), but its samples are drawn
+std::unique_ptr<yarf::ForestModel> drawing_forest(const yarf::TrainingData& data, int num_trees, int sample_size = 0, int max_leaves = 0) {
+  yarf::Settings settings;
+  settings.nodesize = data.is_a_regression ? 5 : 1;
+  settings.sample_size = sample_size > 0 ? sample_size : data.n;
+  settings.max_leaves = max_leaves;
+  return std::unique_ptr<yarf::ForestModel>(new yarf::ForestModel(data, settings, {}, {}, yarf::tree_seeds(7, num_trees), 1));
+}
+
+yarf::TuneOptions sizes_and_leaves(int n) {
+  yarf::TuneOptions options;
+  for (int size : {n, n / 5, n / 2, 2 * n}) {
+    for (int leaves : {0, 4, 12}) {
+      options.grid.push_back({2, 5, size, leaves});
+    }
+  }
+  options.first_trees = 5;
+  options.last_trees = 20;
+  options.seed = 3;
+  return options;
+}
+
+// the trees that predict a row out of bag, on average over the rows
+double mean_oob_trees(yarf::ForestModel& model, int num_trees) {
+  double sum = 0;
+  for (int t = 0; t < num_trees; t++) {
+    const std::vector<char> is_oob(model.tree(t).is_oob.begin(), model.tree(t).is_oob.end());
+    sum += static_cast<double>(std::count(is_oob.begin(), is_oob.end(), 1)) / model.n();
+  }
+  return sum;
+}
+}  // namespace
+
+TEST_CASE("a refit can have samples of another size and other limits of the leaves") {
+  const yarf::TrainingData data = data_to_tune();
+  yarf::Refit change;
+  change.sample_size = 60;
+  change.max_leaves = 6;
+  const auto refit = drawing_forest(data, 30)->refit(change, 2, no_poll);
+  const auto usual = drawing_forest(data, 30, 60, 6);
+  usual->build(1);
+  usual->wait(no_poll);
+  CHECK(predictions(*refit) == predictions(*usual));
+  CHECK(refit->tree(0).bootstrap_indices.size() == 60);
+  CHECK(refit->shape_of(0).num_leaves <= 6);
+  change = yarf::Refit();
+  change.max_leaves = 0;
+  CHECK(usual->refit(change, 1, no_poll)->shape_of(0).num_leaves > 6);
+  CHECK(usual->refit(change, 1, no_poll)->tree(0).bootstrap_indices.size() == 60);
+}
+
+TEST_CASE("the share of trees for which a row is out of bag") {
+  CHECK(yarf::oob_share(1000, 1000) == Catch::Approx(std::exp(-1)).epsilon(0.001));
+  CHECK(yarf::oob_share(1000, 2000) == Catch::Approx(std::exp(-2)).epsilon(0.002));
+  CHECK(yarf::oob_share(10, 0) == 1);
+}
+
+TEST_CASE("tuning the size of the samples compares out-of-bag forests of the same size") {
+  for (int num_classes : {0, 3}) {
+    const yarf::TrainingData data = data_to_tune(num_classes);
+    const auto model = drawing_forest(data, 60);
+    const yarf::TuneOptions options = sizes_and_leaves(data.n);
+    const yarf::Tuning tuning = yarf::tune(*model, options, 1, ignore, no_poll);
+    for (const yarf::TuneCandidate& c : tuning.candidates) {
+      CHECK(c.round >= 1);
+      if (c.round == 1) {  // all of them should have 5 * 37% trees out of bag
+        CHECK(c.num_trees == (c.settings.sample_size == 300 ? 14 : c.settings.sample_size == 150 ? 5 : c.settings.sample_size == 75 ? 3 : 2));
+      }
+      yarf::Refit change;
+      change.sample_size = c.settings.sample_size;
+      change.max_leaves = c.settings.max_leaves;
+      change.num_trees = c.num_trees;
+      const auto usual = model->refit(change, 2, no_poll);
+      const yarf::OobSummary s = yarf::oob_summary(*usual, num_classes, nullptr, false, 1, no_poll);
+      CHECK(c.error == Catch::Approx(num_classes == 0 ? s.rmse * s.rmse : s.misclassification));
+      if (c.round > 1) {
+        const double wanted = 5 * std::pow(2, c.round - 1) * yarf::oob_share(150, 150);
+        CHECK(std::abs(mean_oob_trees(*usual, c.num_trees) / wanted - 1) < 0.2);
+      }
+    }
+    // the forest is that of a usual fit
+    const yarf::TuneSettings best = tuning.candidates[tuning.best].settings;
+    const auto usual = drawing_forest(data, 60, best.sample_size, best.max_leaves);
+    yarf::Refit change;
+    change.mtry = 2;
+    CHECK(predictions(*tuning.model) == predictions(*usual->refit(change, 1, no_poll)));
+    // neither threads nor memory matter
+    const std::size_t usual_memory = yarf::max_tuning_memory;
+    for (std::size_t memory : {usual_memory, std::size_t(0)}) {
+      yarf::max_tuning_memory = memory;
+      const yarf::Tuning again = yarf::tune(*model, options, 4, ignore, no_poll);
+      CHECK((again.best == tuning.best && again.error == tuning.error && again.optimism == tuning.optimism));
+    }
+    yarf::max_tuning_memory = usual_memory;
+  }
+}
+
+TEST_CASE("samples of the same size have equally many trees") {
+  const auto model = drawing_forest(data_to_tune(), 60, 90);
+  yarf::TuneOptions options = sizes_and_leaves(150);
+  for (yarf::TuneSettings& settings : options.grid) {
+    settings.sample_size = 0;  // as in the model
+  }
+  options.grid.resize(3);
+  const yarf::Tuning tuning = yarf::tune(*model, options, 1, ignore, no_poll);
+  CHECK(tuning.candidates[tuning.best].num_trees == 20);
+  CHECK(tuning.model->tree(0).bootstrap_indices.size() == 90);
+}
+
+TEST_CASE("the race has fewer trees if there are not enough for large samples") {
+  const auto model = drawing_forest(data_to_tune(), 30);
+  yarf::TuneOptions options;
+  options.grid = {{2, 5, 150, 0}, {2, 5, 300, 0}};
+  options.first_trees = 5;
+  options.last_trees = 20;
+  std::vector<int> steps;
+  const yarf::Tuning tuning = yarf::tune(*model, options, 1, [&](int trees, int) { steps.push_back(trees); }, no_poll);
+  CHECK(steps == std::vector<int>{5, 10, 11, 30});  // 11 * 2.7 = 30
+  CHECK(tuning.candidates[0].num_trees == 11);
+  CHECK(tuning.candidates[1].num_trees == 30);
+  options.grid[1].sample_size = 450;  // 5% of 30 trees are too few
+  CHECK_THROWS_WITH(yarf::tune(*model, options, 1, ignore, no_poll), Catch::Matchers::ContainsSubstring("too few to judge"));
+}
+
+TEST_CASE("the size of samples that are given or changed cannot be tuned") {
+  yarf::TuneOptions options;
+  options.grid = {{2, 5, 0, 0}, {2, 5, 75, 0}};
+  CHECK_THROWS_WITH(yarf::tune(*example_forest(data_to_tune(), 30, 1, false), options, 1, ignore, no_poll), Catch::Matchers::ContainsSubstring("are given"));
+  const auto model = drawing_forest(data_to_tune(), 30);
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.prepare_tree = [](yarf::Tree& tree, yarf::Forest&, std::string&) { tree.bootstrap_indices.resize(50); }; });
+  CHECK_THROWS_WITH(yarf::tune(*model, options, 1, ignore, no_poll), Catch::Matchers::ContainsSubstring("changes the samples"));
+  // but a hook that changes other things is fine
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.prepare_tree = [](yarf::Tree& tree, yarf::Forest&, std::string&) { tree.weights.assign(150, 1); }; });
+  CHECK_NOTHROW(yarf::tune(*model, options, 1, ignore, no_poll));
+}
+
+TEST_CASE("the combinations are all or a random part, and the default is the first") {
+  yarf::TuneValues values;
+  values.mtrys = {3, 1, 5};
+  values.nodesizes = {5, 1};
+  values.usual = {1, 1, 0, -1};
+  const auto text = [](const std::vector<yarf::TuneSettings>& all) {
+    std::vector<std::vector<int>> result;
+    for (const yarf::TuneSettings& s : all) {
+      result.push_back({s.mtry, s.nodesize, s.sample_size, s.max_leaves});
+    }
+    return result;
+  };
+  CHECK(text(yarf::combinations_to_try(values, 100, 1)) ==
+        std::vector<std::vector<int>>{{1, 1, 0, -1}, {3, 5, 0, -1}, {1, 5, 0, -1}, {5, 5, 0, -1}, {3, 1, 0, -1}, {5, 1, 0, -1}});
+  values.sample_sizes = {100, 50, 200};
+  values.max_leaves = {0, 8, 16, 32};
+  values.usual = {1, 1, 100, 0};
+  const auto some = text(yarf::combinations_to_try(values, 20, 1));
+  CHECK(some.size() == 20);
+  CHECK(some[0] == std::vector<int>{1, 1, 100, 0});
+  CHECK(std::set<std::vector<int>>(some.begin(), some.end()).size() == 20);
+  CHECK(some == text(yarf::combinations_to_try(values, 20, 1)));
+  CHECK(some != text(yarf::combinations_to_try(values, 20, 2)));
+  CHECK(yarf::combinations_to_try(values, 72, 1).size() == 72);
+  values.usual.mtry = 4;  // not among them
+  CHECK(yarf::combinations_to_try(values, 20, 1).size() == 20);
+  values.mtrys.clear();
+  CHECK_THROWS(yarf::combinations_to_try(values, 20, 1));
 }

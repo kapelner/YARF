@@ -17,7 +17,6 @@ invisible(utils::capture.output(set_YARF_num_cores(1)))
 fractions = c(0.2, 0.3, 0.5, 0.7, 1, 1.5, 2)
 NUM_TREES = 500
 
-most_votes = function(votes) names(which.max(table(votes))) #of equally many, the first
 one = function(name, rep){
 	set.seed(1000 * rep + match(name, names(others)))
 	train = others[[name]](300)
@@ -27,21 +26,20 @@ one = function(name, rep){
 	do.call(rbind, lapply(fractions, function(fraction){
 		mod = YARF(train$X, train$y, num_trees = NUM_TREES, n_max_per_tree = round(fraction * 300), seed = rep, verbose = FALSE)
 		y_hat = predict(mod, test$X)
-		oob = YARF_predict_all_trees(mod, train$X) #n x trees
+		oob = matrix(as.numeric(YARF_predict_all_trees(mod, train$X)), length(y)) #n x trees; classes as numbers
 		for (t in seq_len(NUM_TREES)) oob[unique(mod$bootstrap_indices[[t]]), t] = NA
-		if (!regression) oob[] = match(oob, levels(train$y))
 		error = function(trees){ #out of bag, of the first trees
 			mean(vapply(seq_along(y), function(i){
 				votes = oob[i, seq_len(trees)]
 				votes = votes[!is.na(votes)]
 				if (length(votes) == 0) return(NA_real_)
 				if (regression) return((mean(votes) - y[i])^2)
-				counts = tabulate(as.integer(votes), nlevels(train$y))
+				counts = tabulate(votes, nlevels(train$y))
 				as.numeric(counts[y[i]] < max(counts)) + (counts[y[i]] == max(counts)) * (1 - 1 / sum(counts == max(counts))) #ties: in expectation
 			}, 1), na.rm = TRUE)
 		}
 		products = function(trees){
-			r = matrix(as.numeric(oob[, seq_len(trees)]), length(y)) - y
+			r = oob[, seq_len(trees)] - y
 			k = rowSums(!is.na(r))
 			mean(((rowSums(r, na.rm = TRUE)^2 - rowSums(r^2, na.rm = TRUE)) / (k * (k - 1)))[k > 1])
 		}
