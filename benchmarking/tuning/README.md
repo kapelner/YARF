@@ -30,6 +30,63 @@ The report also has the calibration: the out-of-bag error of a forest minus its 
 only 37% of the trees predict an observation. That of a tuned forest is lower, as it was chosen for it (+0.7% and 0.0 with two settings), and `corrected_error` takes this back: +1.7% and +0.9. So it is on the cautious
 side, for classifications more than needed. With the number of trees tuned too, it is about the same.
 
+## More settings: `sample_fraction` and `max_leaves`
+
+`YARF_tune()` can also tune the size of the samples of the trees and their largest number of leaves. Neither is a default. The rules below were chosen on the simulated data of
+`simulations.R`, not on the data sets above, which then judged them once.
+
+### Comparing samples of different sizes
+
+A tree has not seen an observation with a probability of about exp(-`sample_fraction`): 61% at 0.5, 37% at 1 and 14% at 2. So with equally many trees, the out-of-bag error is that of a forest which is the
+smaller, the larger the samples. `YARF_tune()` therefore gives each forest of the race as many trees as make these forests equally large: when a `sample_fraction` of 1 has 25 trees, 0.5 has 15 and 2 has 68.
+`fairness.R` compares the out-of-bag errors of 7 values from 0.2 to 2 with the errors of the forests of 500 trees on 20,000 new observations. 24 repetitions of 8 data sets with n = 300, on 2026-12-28:
+
+| task | trees at `sample_fraction` 1 | rule | bias at 0.2 | 0.5 | 1.5 | 2 | regret |
+|---|---|---|---|---|---|---|---|
+| regression | 25 | equally many trees | -14.8 | -10.4 | +14.9 | +36.6 | 12.7 |
+| | | **as in `YARF_tune()`** | -6.2 | -3.1 | +0.8 | +2.0 | 2.7 |
+| | 100 | equally many trees | -4.2 | -3.4 | +3.3 | +10.0 | 3.8 |
+| | | **as in `YARF_tune()`** | -1.4 | -1.3 | -0.4 | -0.7 | 1.0 |
+| | 183 | equally many trees | -2.5 | -1.8 | +1.9 | +5.1 | 1.9 |
+| | | **as in `YARF_tune()`** | -0.9 | -0.8 | -0.1 | +0.1 | 0.6 |
+| classification | 25 | equally many trees | -1.8 | -3.2 | +5.9 | +10.9 | 1.7 |
+| | | **as in `YARF_tune()`** | +10.5 | +2.9 | -1.5 | -3.3 | 3.4 |
+| | 100 | equally many trees | -0.3 | -0.9 | +2.2 | +4.7 | 1.4 |
+| | | **as in `YARF_tune()`** | +4.4 | +0.2 | -0.4 | -0.9 | 1.9 |
+| | 183 | equally many trees | +0.7 | -1.0 | +1.5 | +4.0 | 1.6 |
+| | | **as in `YARF_tune()`** | +3.6 | +1.4 | -0.2 | -0.2 | 2.0 |
+
+*Bias*: by how many % the error of a value, relative to that of 1, is off. *Regret*: by how many % the true error of the value with the lowest out-of-bag error is higher than the lowest true error. 183 is what 500 trees
+allow when 2 is among the values. All mean squared errors or misclassification rates.
+
+* For large samples, the rule removes the bias in both tasks. For regressions, it makes the choice much better.
+* For classifications, small samples look somewhat worse than they are. This is no matter of who is out of bag: a small forest of such trees is indeed worse, as they differ more from each other, and a vote needs more of
+  them. All small forests of a race have this, whatever is tuned, and it falls as they grow. With equally many trees, small samples have more trees out of bag, which happens to make up for it, and small samples were the best
+  ones on these three data sets. So that rule chose slightly better there: by 0.4% to 0.5% of the misclassification rate in the last two rounds.
+* For regressions, the error of infinitely many trees can be estimated without bias, from the products of the residuals of different out-of-bag trees. That is noisier, and its regret is not lower from 50 trees on (0.9 with 183
+  trees). It does not exist for votes, custom aggregations or custom costs, so there is one rule for all.
+
+### Which combinations
+
+All combinations of four settings are about 1,000. `search.R` compares ways to try fewer. 20 repetitions of the same 8 data sets with n = 300; the time is that of the processor.
+
+| tried | RMSE, against the default | time / default | misclassification rate, against the default | time / default |
+|---|---|---|---|---|
+| only `mtry` and `nodesize` | -24.06% | 7 | -0.08 points | 7 |
+| these first, then the other two | -24.90% | 15 | -0.25 | 14 |
+| 30 random combinations | -23.94% | 7 | -0.41 | 7 |
+| **60 random combinations** | -25.19% | 12 | -0.47 | 14 |
+| 120 random combinations | -25.68% | 23 | -0.57 | 26 |
+| 240 random combinations | -25.96% | 46 | -0.57 | 52 |
+| all | -26.18% | 131 | -0.49 | 160 |
+
+The standard errors are 0.3% to 0.6% and 0.1 points. 60 random combinations are better than two stages, in no more time, and get most of what all combinations get in a tenth of the time. `num_combinations` changes the 60.
+The gains are large because of these data: on four of the five regressions, a larger `mtry` than the default is much better.
+
+### Is it worth it?
+
+@@TABLE@@
+
 ## The check
 
 The run fails if, over all data sets of a task, either kind of tuned forests is worse than the default by more than 1% of the RMSE or 0.5 percentage points, with a one-sided confidence of 99%. Time and
@@ -45,3 +102,6 @@ Rscript summarize.R --out report fits.csv
 ```
 
 `--data "Friedman;sonar"` chooses data sets. Every fit has a process of its own. Its memory is the peak during the fit minus what was in use before, so the data and R do not count.
+
+`--forests "default,two,three,fraction,leaves,five"` adds forests for which `sample_fraction`, `max_leaves` or both are tuned too. The workflow does not, as this takes three times as long, and the check does not
+look at them. `fairness.R` and `search.R` are only for the choices described above, and take about 15 and 80 minutes with some processors.
