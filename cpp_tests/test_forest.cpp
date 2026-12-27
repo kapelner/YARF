@@ -607,3 +607,131 @@ TEST_CASE("features are ranked in the same way on any number of threads") {
     CHECK(one.ranks(3)[i] == static_cast<std::uint32_t>(data.X(i, 3)));
   }
 }
+
+// --- Without custom functions, a thread that has completed a tree does not wait for its turn: another one counts it ---
+
+TEST_CASE("trees are counted once each and in order, whoever counts them") {
+  for (int num_classes : {0, 2, 4}) {
+    yarf::TrainingData data = example_data(num_classes == 4 ? 400 : 60, 3, num_classes);
+    for (int i = 0; i < data.n; i += 3) {
+      data.y[i] = num_classes == 0 ? data.y[i] + 1 : 1 + (static_cast<int>(data.y[i]) + i) % num_classes;  // noise
+    }
+    for (bool weighted : {false, true}) {
+      for (int i = 0; weighted && i < data.n; i++) {
+        data.weights.push_back(i % 5);
+      }
+      for (double tolerance : {1e-9, num_classes == 0 ? 0.003 : 0.03}) {
+        const auto one = example_forest(data, 700, 1, true, tolerance);
+        CHECK(one->converged() == (tolerance > 1e-9));
+        CHECK(one->oob_costs_by_iteration().size() == static_cast<std::size_t>(one->progress()));
+        for (int num_threads : {2, 8, 8, 8}) {
+          const auto many = example_forest(data, 700, num_threads, true, tolerance);
+          CHECK(many->progress() == one->progress());
+          CHECK(many->oob_costs_by_iteration() == one->oob_costs_by_iteration());
+          CHECK(many->convergence().gap == one->convergence().gap);
+          CHECK(many->convergence().num_trees_needed == one->convergence().num_trees_needed);
+          CHECK(trees_of(*many) == trees_of(*one));
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("the cost can be tracked and not tracked in turns while many threads build") {
+  const yarf::TrainingData data = example_data(80, 3, 2);
+  const int num_trees = 1500;
+  const auto reference = example_forest(data, num_trees, 1, false);
+  reference->track_oob_costs(true);
+  reference->build(1);
+  reference->wait(no_poll);
+  const std::vector<double> costs = reference->oob_costs_by_iteration();
+  REQUIRE(costs.size() == static_cast<std::size_t>(num_trees));
+  int num_to_the_end = 0;
+  for (int repetition = 0; repetition < 30; repetition++) {
+    const auto model = example_forest(data, num_trees, 1, false);
+    model->build(6);
+    for (int k = 0; k < 41 && model->is_building(); k++) {
+      model->track_oob_costs(k % 2 == 0);  // on at last
+      std::this_thread::sleep_for(std::chrono::microseconds(50 * (repetition % 5)));
+    }
+    model->wait(no_poll);
+    CHECK(model->progress() == num_trees);
+    const int num = model->num_trees_of_last_cost();
+    if (num > 0) {
+      CHECK(model->oob_costs_by_iteration().size() <= static_cast<std::size_t>(num));
+      CHECK(model->oob_costs_by_iteration().back() == costs[num - 1]);  // so all trees before are in it, once each
+    }
+    num_to_the_end += num == num_trees ? 1 : 0;
+  }
+  CHECK(num_to_the_end > 0);
+}
+
+namespace {
+std::atomic<int> num_at_once{0};
+std::atomic<bool> at_the_same_time{false};
+void alone(const double*, int num, yarf::Forest&, bool& result, std::string&) {
+  at_the_same_time = at_the_same_time || num_at_once.fetch_add(1) != 0;
+  std::this_thread::yield();
+  num_at_once--;
+  result = num == 150;
+}
+void alone_too(yarf::Tree&, yarf::Forest&, std::string&) {
+  at_the_same_time = at_the_same_time || num_at_once.fetch_add(1) != 0;
+  std::this_thread::yield();
+  num_at_once--;
+}
+void fails_at_40(const double*, int num, yarf::Forest&, bool&, std::string& error) { error = num == 40 ? "as expected" : ""; }
+}  // namespace
+
+TEST_CASE("custom functions about convergence and rounds are still called one at a time") {
+  const yarf::TrainingData data = example_data(60, 2);
+  for (int repetition = 0; repetition < 10; repetition++) {
+    const auto model = example_forest(data, 400, 1, false, 1e-9);
+    model->set_hooks([](yarf::Hooks& hooks) {
+      hooks.converged = alone;
+      hooks.prepare_tree = alone_too;
+    });
+    model->build(8);
+    model->wait(no_poll);
+    CHECK(model->progress() == 150);
+  }
+  CHECK_FALSE(at_the_same_time);
+}
+
+TEST_CASE("building ends well when it is stopped, fails or gets custom functions while trees wait to be counted") {
+  yarf::TrainingData data = example_data(60, 2, 2);
+  for (int i = 0; i < data.n; i += 3) {
+    data.y[i] = 3 - data.y[i];  // noise, or it converges
+  }
+  const auto reference = example_forest(data, 2000, 1, true, 1e-9);
+  REQUIRE(reference->progress() == 2000);
+  for (int repetition = 0; repetition < 24; repetition++) {
+    const auto model = example_forest(data, 2000, 1, false, 1e-9);
+    if (repetition % 4 == 0) {
+      model->set_hooks([](yarf::Hooks& hooks) { hooks.converged = fails_at_40; });
+    }
+    model->build(8);
+    std::this_thread::sleep_for(std::chrono::microseconds(200 * (repetition / 4)));
+    if (repetition % 4 == 0) {
+      CHECK_THROWS(model->wait(no_poll));
+      CHECK(model->oob_costs_by_iteration().size() >= 40);  // another thread may count until the first one has stopped all
+      continue;
+    }
+    if (repetition % 4 == 1) {
+      model->stop_building();
+    } else if (repetition % 4 == 2) {
+      model->set_hooks([](yarf::Hooks& hooks) { hooks.print_at_leaf = prints; });  // from now on threads wait
+    }  // 3: let it be, or drop it while it builds
+    if (repetition == 23) {
+      continue;
+    }
+    model->wait(no_poll);
+    const std::vector<double> all = reference->oob_costs_by_iteration(), costs = model->oob_costs_by_iteration();
+    REQUIRE(costs.size() <= static_cast<std::size_t>(model->progress()));
+    CHECK(std::equal(costs.begin(), costs.end(), all.begin()));
+    if (repetition % 4 != 1) {
+      CHECK(costs.size() == 2000);
+      CHECK(model->convergence().gap == reference->convergence().gap);
+    }
+  }
+}

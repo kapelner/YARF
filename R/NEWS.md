@@ -86,6 +86,8 @@ constant nodes below. Only then were the random numbers and the regression split
   for. With any custom function, also one that is set after the fit, all nodes are there and stay, as before. Custom functions do not change.
 * The innermost loops use AVX2 instructions where the processor has them. A package installed from source can be tuned to one computer
   with the environment variable `YARF_PORTABLE=0`. `YARF_build_info()` tells how the package was compiled.
+* `fit_until_convergence` uses many cores better, as no core waits for its turn to count a tree: half the time for a classification with n = 300 on 8 threads, and 6 to 12% less on one thread. Nodes with
+  few observations are sorted faster, which saves 3 to 11% of the time of most forests. The forests are the same.
 * `prediction_nodes()` is about 2 to 7 times faster, `compute_raw_proximity_info()` 2 times and `tree_average_proximity_info()` 3 times.
 * `first_order_interaction_investigator()` counts the pairs of features about 3 to 25 times faster.
 * The features are ranked on all cores before the trees are built: a quarter less time to fit 60 trees with n = 300 and p = 2,000 on 4 cores. The nodes of a finished tree are
