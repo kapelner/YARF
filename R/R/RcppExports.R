@@ -153,6 +153,14 @@ cpp_forest_oob_summary <- function(forest, num_classes, rows, custom_cost, num_c
     .Call(`_YARF_cpp_forest_oob_summary`, forest, num_classes, rows, custom_cost, num_cores)
 }
 
+cpp_forest_probabilities <- function(forest, X, num_classes, only_if, num_cores) {
+    .Call(`_YARF_cpp_forest_probabilities`, forest, X, num_classes, only_if, num_cores)
+}
+
+cpp_forest_oob_probabilities <- function(forest, num_classes, rows, num_cores) {
+    .Call(`_YARF_cpp_forest_oob_probabilities`, forest, num_classes, rows, num_cores)
+}
+
 cpp_forest_predict_all_trees <- function(forest, X, only_oob, num_cores) {
     .Call(`_YARF_cpp_forest_predict_all_trees`, forest, X, only_oob, num_cores)
 }

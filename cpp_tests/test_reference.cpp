@@ -216,6 +216,18 @@ TEST_CASE("forests without custom functions") {
   check_forest("a classification with weights", classes);
 }
 
+TEST_CASE("class probabilities") {
+  Example classes;
+  classes.num_classes = 3;
+  for (bool weighted : {false, true}) {
+    classes.weighted = weighted;
+    const auto model = build(classes, 2);
+    const ProbabilitySummary s = oob_probabilities(*model, 3, nullptr, 2, no_poll);
+    check(weighted ? "class probabilities with weights" : "class probabilities",
+          Checksum().add(model->class_probabilities(model->data().X.data(), model->n(), 3, 2, no_poll)).add(s.probabilities).add(s.log_score).add(s.brier_score));
+  }
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;

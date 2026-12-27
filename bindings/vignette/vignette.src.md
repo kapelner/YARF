@@ -470,6 +470,29 @@ data.frame(votes_for_above = rowMeans(matrix(as.character(votes), nrow(votes)) =
 ```
 <!-- end only -->
 
+Probabilities say more: how likely is it that a home goes above? Each tree gives the shares of both classes in the leaf of the home, and the forest averages them. A leaf with a single home can only say 0 or 1, so larger leaves are often better for this. The Brier score, the mean squared distance of the probabilities from what happened, tells whether they are. It is out of bag, like all errors, and lower is better.
+
+<!-- only r -->
+```{r probabilities}
+small_leaves = YARF(X, homes$above, num_trees = 500, mtry = "all", nodesize = 1, seed = 1, verbose = FALSE)
+large_leaves = YARF(X, homes$above, num_trees = 500, mtry = "all", nodesize = 20, seed = 1, verbose = FALSE)
+round(predict(large_leaves, new[some, ], type = "prob"), 2)
+
+scores = function(model) {
+  model = YARF_update_with_oob_results(model, probabilities = TRUE)
+  c(brier = model$brier_score_oob, log = model$log_score_oob, called_impossible = model$num_zero_prob_oob)
+}
+round(rbind(small_leaves = scores(small_leaves), large_leaves = scores(large_leaves)), 3)
+
+# how far are the probabilities from the truth of our simulation?
+truth = plogis((new$size / new$rooms - 32) / 2)
+distance = function(model) sqrt(mean((predict(model, new, type = "prob")[, "above"] - truth)^2))
+round(c(small_leaves = distance(small_leaves), large_leaves = distance(large_leaves)), 3)
+```
+<!-- end only -->
+
+The large leaves win. The log score punishes the most confident mistakes hardest: it is infinite for a home that went above after the forest had called that impossible. So YARF counts a probability of 0 as a tiny number, and tells how many there were.
+
 ## Understanding a forest
 <!-- part understanding -->
 

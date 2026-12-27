@@ -4,7 +4,7 @@
 \alias{predict_if}
 \title{Predicts with only the trees that pass a test}
 \usage{
-predict_if(yarf_mod, new_data, predict_if_script)
+predict_if(yarf_mod, new_data, predict_if_script, type = "response")
 }
 \arguments{
 \item{yarf_mod}{The YARF model object}
@@ -20,6 +20,8 @@ predict_if(yarf_mod, new_data, predict_if_script)
 
                                     return boolean //true if this tree is to be used
                                 \}}
+
+\item{type}{\code{"response"} for the predictions, or \code{"prob"} for the probabilities of the classes, as in \code{\link{predict.YARF}}}
 }
 \value{
 The predictions for the \code{new_data} record(s). They are \code{NA}, with a warning, for rows without any tree that passes.

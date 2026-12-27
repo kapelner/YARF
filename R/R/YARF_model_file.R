@@ -43,7 +43,7 @@ YARF_export = function(yarf_mod, file){
 		if (is.ordered(x)) "ordered" else if (is.factor(x)) "factor" else if (is.character(x)) "character" else if (is.logical(x)) "logical" else if (is.integer(x)) "integer" else "double"
 	}, character(1))
 	options = list(X_types = types(yarf_mod$X), Xother_types = if (!is.null(yarf_mod$Xother)) types(yarf_mod$Xother), 
-		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob))
+		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob), has_oob_probabilities = !is.null(yarf_mod$prob_oob))
 	options[model_file_options] = yarf_mod[model_file_options]
 	options = Filter(Negate(is.null), options)
 	
@@ -149,7 +149,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	if (isTRUE(options$has_oob_results)){
 		serialize = yarf_mod$serialize
 		yarf_mod$serialize = FALSE #its bytes are there already
-		yarf_mod = YARF_update_with_oob_results(yarf_mod, scripts$oob_cost)
+		yarf_mod = YARF_update_with_oob_results(yarf_mod, scripts$oob_cost, probabilities = isTRUE(options$has_oob_probabilities))
 		yarf_mod["serialize"] = list(serialize)
 	}
 	yarf_mod

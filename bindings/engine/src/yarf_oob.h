@@ -35,6 +35,24 @@ struct OobSummary {
 OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
                        const Poll& poll);
 
+// The class probabilities of the rows and how good they are. A row that no tree predicts out of bag, or without a response, is left out of the scores.
+// With weights of the observations, the means are weighted.
+struct ProbabilitySummary {
+  std::vector<double> probabilities;  // of the rows asked for, a column for each class; NaN: missing
+  int num_missing = 0;                // rows without a prediction
+  // The mean of -log(p), where p is the probability of the actual class (Good 1952, Rational decisions, https://doi.org/10.1111/j.2517-6161.1952.tb00104.x). It is
+  // infinite if one p is 0, which a forest often says of a rare case. So a p below LOWEST_PROBABILITY counts as that.
+  double log_score = MISSING;
+  int num_impossible = 0;  // the rows whose class had the probability 0
+  // The mean over the rows of the sum over the classes of the squared difference between the probability and 1 for the actual class or 0 for the others, so
+  // between 0 and 2 (Brier 1950, Verification of forecasts expressed in terms of probability, https://doi.org/10.1175/1520-0493(1950)078<0001:VOFEIT>2.0.CO;2)
+  double brier_score = MISSING;
+};
+constexpr double LOWEST_PROBABILITY = 0x1p-52;  // 2.2e-16, as in scikit-learn's log_loss(): it counts as 36.04
+
+// rows: as for oob_summary()
+ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const std::vector<int>* rows, int num_threads, const Poll& poll);
+
 // The number that stands for the whole summary: the average custom cost, the pseudo R^2 or the misclassification rate. Throws if the
 // predictions have several numbers.
 double oob_error(const OobSummary& s);

@@ -4,12 +4,18 @@
 \alias{YARF_update_with_oob_validation_results}
 \title{Out-of-bag results for a validation part of the data}
 \usage{
-YARF_update_with_oob_validation_results(yarf_mod, validation_proportion = 0.8)
+YARF_update_with_oob_validation_results(
+  yarf_mod,
+  validation_proportion = 0.8,
+  probabilities = FALSE
+)
 }
 \arguments{
 \item{yarf_mod}{The YARF model object}
 
 \item{validation_proportion}{The proportion of the observations for validation. The rest is for the test. The default is 0.8, and it must be below 1 if you want test results.}
+
+\item{probabilities}{Whether to calculate class probabilities and their scores too, as in \code{\link{YARF_update_with_oob_results}}}
 }
 \value{
 The model with the out-of-bag results of the validation part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{n_validation}, its number of

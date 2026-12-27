@@ -6,17 +6,34 @@
 #' For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
 #' predictions \code{y_oob} instead: see \code{\link{YARF_update_with_oob_results}}.
 #'
+#' @section Class probabilities:
+#' With \code{type = "prob"}, a classification gives the probability of each class: the share of the class among the training observations in the leaf of a new observation, averaged over
+#' the trees (Malley et al., 2012). If the model has \code{weights}, they count in these shares. The class with the highest probability is not always the prediction of \code{type = "response"}, for which each
+#' tree has one vote.
+#'
+#' The probabilities are often better if the leaves are not too small: with \code{nodesize = 1}, the default for a classification, most leaves have one class only, and the probabilities are then little more
+#' than the shares of the votes. Try a \code{nodesize} of 10 or more, and compare the log scores or Brier scores of \code{\link{YARF_update_with_oob_results}} with \code{probabilities = TRUE}, which also gives the
+#' out-of-bag probabilities.
+#'
+#' They depend on the trees, their observations and responses only. So a \code{node_assign_script}, a \code{leaf_predict_script} and a custom aggregation, which replace the predictions of
+#' the leaves or of the forest, play no role, and there is a warning if the model has one. Such a function can give probabilities of its own with \code{type = "response"}. Observations in \code{other_indices} do not count.
+#' With \code{\link{predict_if}}, only the trees that pass its test are averaged.
+#'
 #' @param object 		The YARF model object
 #' @param new_data 	A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 #'   default; otherwise, rows with missing values are left out, with a message.
+#' @param type 		\code{"response"} for the predictions, or \code{"prob"} for the probabilities of the classes of a classification (see below)
 #' @param ... 			Not used
 #' @method predict YARF
-#' @return 			The predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+#' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
 #' @seealso \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+#'
+#'   Malley, J. D., Kruppa, J., Dasgupta, A., Malley, K. G. and Ziegler, A. (2012). Probability machines: consistent probability estimation using
+#'   nonparametric learning machines. Methods of Information in Medicine 51(1), 74-81, \doi{10.3414/ME00-01-0052}.
 #'
 #' @examples
 #' train = c(1:40, 51:90, 101:140)
@@ -29,22 +46,51 @@
 #' new$Petal.Length = NA
 #' predict(fit, new)
 #'
+#' # the probabilities of the classes, from larger leaves
+#' fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 50, nodesize = 10, seed = 1,
+#'   verbose = FALSE)
+#' predict(fit, iris[c(71, 107, 120), 1:4], type = "prob")
+#'
 #' @author Adam Kapelner
 #' @export
-predict.YARF = function(object, new_data, ...){
+predict.YARF = function(object, new_data, type = "response", ...){
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
+	assertChoice(type, c("response", "prob"))
+	if (type == "prob"){
+		check_probabilities(object)
+	}
 	
 	new_data = prepare_new_data(object, new_data)
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
+	if (type == "prob"){
+		return(name_classes(object, cpp_forest_probabilities(forest_pointer(object), new_data, object$num_y_levels, FALSE, num_cores)))
+	}
 	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
 	native_predictions(object, y_hats)
 	
-	###needs type = raw and type = prob
-	
 	###needs impurity measures of var importance
+}
+
+##private: can the model give class probabilities? A warning if it has custom functions that do not matter for them
+check_probabilities = function(yarf_mod){
+	if (yarf_mod$pred_type != "classification"){
+		stop("Only a classification has class probabilities, and this model is a regression.", call. = FALSE)
+	}
+	scripts = yarf_mod$forest$scripts
+	unused = custom_function_specs()[intersect(c("node_assign", "leaf_predict", "aggregation"), names(Filter(Negate(is.null), scripts)))]
+	if (length(unused) > 0){
+		warning("The probabilities are the shares of the classes in the leaves. They do not use your ", paste(vapply(unused, `[[`, character(1), "arg"), collapse = " and "), ".", call. = FALSE)
+	}
+}
+
+##private: probabilities with the names of the classes
+name_classes = function(yarf_mod, probabilities){
+	probabilities[is.nan(probabilities)] = NA
+	dimnames(probabilities) = list(NULL, yarf_mod$y_levels)
+	probabilities
 }
 
 ##private: new data as the matrix of the features that the trees know
@@ -125,6 +171,7 @@ native_predictions = function(object, y_hats){
 #' 									return boolean //true if this tree is to be used
 #' 								\}
 #' 
+#' @param type 					\code{"response"} for the predictions, or \code{"prob"} for the probabilities of the classes, as in \code{\link{predict.YARF}}
 #' @return 						The predictions for the \code{new_data} record(s). They are \code{NA}, with a warning, for rows without any tree that passes.
 #' 								If the forest predicts several numbers for each record, a matrix as from \code{\link{predict.YARF}}.
 #' 
@@ -151,10 +198,14 @@ native_predictions = function(object, y_hats){
 #' 
 #' @author Adam Kapelner
 #' @export
-predict_if = function(yarf_mod, new_data, predict_if_script){
+predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 	assertClass(yarf_mod, "YARF")
 	assertDataFrame(new_data)
 	assertCharacter(predict_if_script)
+	assertChoice(type, c("response", "prob"))
+	if (type == "prob"){
+		check_probabilities(yarf_mod)
+	}
 	
 	new_data = prepare_new_data(yarf_mod, new_data)
 	
@@ -162,13 +213,18 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 	on.exit(set_custom_functions(yarf_mod, list(predict_if = NULL)))
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	y_hats = cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores) #a matrix
+	#a matrix
+	y_hats = if (type == "prob"){
+		cpp_forest_probabilities(forest_pointer(yarf_mod), new_data, yarf_mod$num_y_levels, TRUE, num_cores)
+	} else {
+		cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores)
+	}
 	y_hats[is.nan(y_hats)] = NA
 	none = rowSums(is.na(y_hats)) == ncol(y_hats)
 	if (any(none)){
 		warning("No tree passed the test for ", sum(none), " of ", length(none), " rows: their predictions are NA.", call. = FALSE)
 	}
-	native_predictions(yarf_mod, y_hats)
+	if (type == "prob") name_classes(yarf_mod, y_hats) else native_predictions(yarf_mod, y_hats)
 }
 
 #' Predictions of every tree

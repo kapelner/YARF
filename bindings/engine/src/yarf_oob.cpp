@@ -168,6 +168,49 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
   return s;
 }
 
+ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const std::vector<int>* rows, int num_threads, const Poll& poll) {
+  const TrainingData& data = model.data();
+  const std::vector<double> all = model.class_probabilities_out_of_bag(num_classes, num_threads, poll);
+  std::vector<int> every;
+  if (rows == nullptr) {
+    for (int i = 0; i < data.n; i++) {
+      every.push_back(i);
+    }
+    rows = &every;
+  }
+  const std::size_t num = rows->size(), n = static_cast<std::size_t>(data.n);
+  ProbabilitySummary s;
+  s.probabilities.resize(num * static_cast<std::size_t>(num_classes));
+  Sum log_scores, brier_scores, sum_weights;
+  for (std::size_t i = 0; i < num; i++) {
+    const int row = (*rows)[i];
+    if (row < 0 || row >= data.n) {
+      throw std::out_of_range("there is no observation " + std::to_string(row + 1));
+    }
+    const double y = data.y[row], weight = data.weights.empty() ? 1 : data.weights[row];
+    double distance = 0, p = MISSING;
+    for (int k = 0; k < num_classes; k++) {
+      const double of_class = all[static_cast<std::size_t>(k) * n + row], hit = y == k + 1 ? 1 : 0;
+      s.probabilities[static_cast<std::size_t>(k) * num + i] = of_class;
+      distance += (of_class - hit) * (of_class - hit);
+      p = hit > 0 ? of_class : p;
+    }
+    s.num_missing += is_missing(distance) ? 1 : 0;
+    if (is_missing(distance) || is_missing(y)) {
+      continue;
+    }
+    s.num_impossible += p == 0 ? 1 : 0;
+    log_scores.add(-weight * natural_log(std::max(p, LOWEST_PROBABILITY)));
+    brier_scores.add(weight * distance);
+    sum_weights.add(weight);
+  }
+  if (sum_weights.value() > 0) {
+    s.log_score = log_scores.value() / sum_weights.value();
+    s.brier_score = brier_scores.value() / sum_weights.value();
+  }
+  return s;
+}
+
 double oob_error(const OobSummary& s) {
   if (s.num_outputs > 1) {
     throw std::invalid_argument("this needs one prediction for each observation, but the model predicts " + std::to_string(s.num_outputs) + " numbers");

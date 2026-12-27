@@ -481,6 +481,33 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_forest_probabilities
+Rcpp::NumericMatrix cpp_forest_probabilities(SEXP forest, Rcpp::NumericMatrix X, int num_classes, bool only_if, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_probabilities(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP only_ifSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< bool >::type only_if(only_ifSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_probabilities(forest, X, num_classes, only_if, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_forest_oob_probabilities
+Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_oob_probabilities(SEXP forestSEXP, SEXP num_classesSEXP, SEXP rowsSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::IntegerVector> >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_oob_probabilities(forest, num_classes, rows, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_predict_all_trees
 Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores);
 RcppExport SEXP _YARF_cpp_forest_predict_all_trees(SEXP forestSEXP, SEXP XSEXP, SEXP only_oobSEXP, SEXP num_coresSEXP) {
@@ -697,6 +724,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_num_outputs", (DL_FUNC) &_YARF_cpp_forest_num_outputs, 1},
     {"_YARF_cpp_forest_predict_if", (DL_FUNC) &_YARF_cpp_forest_predict_if, 3},
     {"_YARF_cpp_forest_oob_summary", (DL_FUNC) &_YARF_cpp_forest_oob_summary, 5},
+    {"_YARF_cpp_forest_probabilities", (DL_FUNC) &_YARF_cpp_forest_probabilities, 5},
+    {"_YARF_cpp_forest_oob_probabilities", (DL_FUNC) &_YARF_cpp_forest_oob_probabilities, 4},
     {"_YARF_cpp_forest_predict_all_trees", (DL_FUNC) &_YARF_cpp_forest_predict_all_trees, 4},
     {"_YARF_cpp_forest_node_ids", (DL_FUNC) &_YARF_cpp_forest_node_ids, 4},
     {"_YARF_cpp_tree_nodes", (DL_FUNC) &_YARF_cpp_tree_nodes, 2},

@@ -317,6 +317,32 @@ data.frame(votes_for_above = rowMeans(matrix(as.character(votes), nrow(votes)) =
 #> 4           0.032 above
 #> 5           0.090 above
 #> 6           0.602 above
+small_leaves = YARF(X, homes$above, num_trees = 500, mtry = "all", nodesize = 1, seed = 1, verbose = FALSE)
+large_leaves = YARF(X, homes$above, num_trees = 500, mtry = "all", nodesize = 20, seed = 1, verbose = FALSE)
+round(predict(large_leaves, new[some, ], type = "prob"), 2)
+#>      above below
+#> [1,]  0.01  0.99
+#> [2,]  0.07  0.93
+#> [3,]  0.03  0.97
+#> [4,]  0.02  0.98
+#> [5,]  0.00  1.00
+#> [6,]  0.63  0.37
+
+scores = function(model) {
+  model = YARF_update_with_oob_results(model, probabilities = TRUE)
+  c(brier = model$brier_score_oob, log = model$log_score_oob, called_impossible = model$num_zero_prob_oob)
+}
+round(rbind(small_leaves = scores(small_leaves), large_leaves = scores(large_leaves)), 3)
+#>              brier   log called_impossible
+#> small_leaves 0.136 0.369                 4
+#> large_leaves 0.129 0.268                 1
+
+# how far are the probabilities from the truth of our simulation?
+truth = plogis((new$size / new$rooms - 32) / 2)
+distance = function(model) sqrt(mean((predict(model, new, type = "prob")[, "above"] - truth)^2))
+round(c(small_leaves = distance(small_leaves), large_leaves = distance(large_leaves)), 3)
+#> small_leaves large_leaves 
+#>        0.095        0.083
 ## Understanding a forest
 ### Which variables does it use?
 fit = YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE)

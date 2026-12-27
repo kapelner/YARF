@@ -250,6 +250,13 @@ class ForestModel {
   // only with the trees where the leaf of the row passes hooks.predict_if; NaN if there are none
   std::vector<double> predict_if(const double* X, int n_star, int num_threads, const Poll& poll, int* num_outputs = nullptr);
   std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll, int* num_outputs = nullptr);
+  // The probabilities of the classes 1, ..., num_classes of a classification: a column for each, n_star rows. The mean over the trees of the shares of the classes in the
+  // leaf of the row, with the weights of the observations if there are any (Malley et al. 2012, Probability machines,
+  // https://doi.org/10.3414/ME00-01-0052). Custom predictions of leaves and custom aggregations play no role. NaN where no tree predicts the row, as above. Throws if the
+  // trees are not for these classes.
+  std::vector<double> class_probabilities(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
+  std::vector<double> class_probabilities_if(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);  // as predict_if()
+  std::vector<double> class_probabilities_out_of_bag(int num_classes, int num_threads, const Poll& poll);
   // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
@@ -415,6 +422,10 @@ class ForestModel {
   void aggregate(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& result);
   // passes: for each tree whether each of its nodes (by id) may predict; empty: the tree is not used. nullptr: all may.
   typedef std::vector<std::vector<char>> Passes;
+  Passes passes_of(const double* X, int n_star, int num_threads, const Poll& poll);  // of hooks.predict_if
+  std::vector<double> class_shares(int t, int num_classes) const;
+  std::vector<double> probabilities_of_rows(const double* X, int num_rows, bool only_oob, int num_classes, int num_threads, const Poll& poll,
+                                            const Passes* passes = nullptr);
   std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll, int* num_outputs,
                                    const Passes* passes = nullptr);
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,

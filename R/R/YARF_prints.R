@@ -73,6 +73,11 @@ summary.YARF = function(object, ...){
 				print(object$confusion_matrix)
 				cat("    Accuracy: ", round(object$classification_accuracy * 100, 3), "%\n", sep = "")
 			}			
+			if (!is.null(object$prob_oob)){
+				cat("  class probabilities:\n")
+				cat("    log score:", round(object$log_score_oob, 5), if (object$num_zero_prob_oob > 0) paste0("(", object$num_zero_prob_oob, " with probability 0)"), "\n")
+				cat("    Brier score:", round(object$brier_score_oob, 5), "\n")
+			}
 		}
 	} else {
 		cat("Run the 'YARF_update_with_oob_results' function to get out of sample\nperformance estimates using the out of bag predictions.\n")

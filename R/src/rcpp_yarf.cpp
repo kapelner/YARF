@@ -215,6 +215,30 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
       Rcpp::_["use_errors"] = s.use_errors, Rcpp::_["misclassification"] = s.misclassification);
 }
 
+// The probabilities of the classes 1, ..., num_classes, a column for each. only_if: only with the trees that pass the custom function predict_if
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericMatrix cpp_forest_probabilities(SEXP forest, Rcpp::NumericMatrix X, int num_classes, bool only_if, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  const std::vector<double> p = only_if ? model.class_probabilities_if(X.begin(), X.nrow(), num_classes, num_cores, poll)
+                                        : model.class_probabilities(X.begin(), X.nrow(), num_classes, num_cores, poll);
+  return Rcpp::NumericMatrix(X.nrow(), num_classes, p.begin());
+}
+
+// Out of bag, with their scores: see yarf::ProbabilitySummary. `rows` (from 1): only these rows, or NULL
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores) {
+  std::vector<int> from_0;
+  if (rows.isNotNull()) {
+    for (int row : Rcpp::IntegerVector(rows)) {
+      from_0.push_back(row - 1);
+    }
+  }
+  const yarf::ProbabilitySummary s = yarf::oob_probabilities(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, num_cores, poll);
+  return Rcpp::List::create(Rcpp::_["probabilities"] = Rcpp::NumericMatrix(static_cast<int>(s.probabilities.size()) / num_classes, num_classes, s.probabilities.begin()),
+                            Rcpp::_["log_score"] = s.log_score, Rcpp::_["brier_score"] = s.brier_score, Rcpp::_["num_impossible"] = s.num_impossible);
+}
+
 // NaN for trees that are not completed and, if only_oob, where an observation is not out of bag
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericVector cpp_forest_predict_all_trees(SEXP forest, Rcpp::NumericMatrix X, bool only_oob, int num_cores) {

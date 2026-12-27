@@ -24,8 +24,8 @@ Rules for all versions:
 
 | Version | Theme | Needs |
 |---|---|---|
-| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting; class probabilities, permutation importance and other things that users expect; plots | |
-| [2.2](#22-importance-explanation-and-regularization) | Importance and explanation; shrinkage, pruning, constraints and tuning; adding trees and calibration | 2.1 (class probabilities, sampling rate, split rules) |
+| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting; permutation importance and other things that users expect; plots | |
+| [2.2](#22-importance-explanation-and-regularization) | Importance and explanation; shrinkage, pruning, constraints and tuning; adding trees and calibration | 2.1 (sampling rate, split rules) |
 | [2.3](#23-uncertainty-and-causal-forests) | Uncertainty and probabilities; honest, generalized and causal forests | 2.1 (subsampling) |
 | [2.4](#24-linear-leaves-oblique-splits-and-boosting) | Linear leaves and oblique splits; boosting and weighted trees | |
 | [2.5](#25-other-responses-dependent-data-and-new-kinds-of-forests) | Survival and other responses; dependent data; new kinds of forests; sparse data | 2.1 (clusters), 2.3 (causal survival forests), 2.4 (oblique survival forests, boosting for ranking) |
@@ -33,7 +33,7 @@ Rules for all versions:
 
 ### 2.1 Sampling, splitting and what other packages have
 
-Small changes that other packages have and that later versions build on. Class probabilities and permutation importance come first, as nearly all other packages have them.
+Small changes that other packages have and that later versions build on. Permutation importance comes first, as nearly all other packages have it.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -48,7 +48,6 @@ Small changes that other packages have and that later versions build on. Class p
 | **Class weights** | Errors in one class count more than in another | `weights`, by hand | `class_weights`, with `"balanced"` for the inverse of the class sizes. Compare with ranger and scikit-learn | S |
 | **A time limit** | Stops adding trees after so many seconds, and keeps those that there are | `wait = FALSE` and `YARF_stop()` | `max_seconds`. Such a forest cannot be reproduced from its seed alone, so the model tells how many trees it has | S |
 | **Formulas** | `YARF(price ~ ., data = cars)`, as in most R packages | `X` and `y`, or `Xy` | A method for formulas in R, for the choice of columns and transformations. Interactions are left to the trees. Other languages use what is usual there | S |
-| **Class probabilities** | The mean of the class frequencies in the leaves, not only the class with most votes | `node_assign_script` with several numbers | `predict(type = "prob")`, and log and Brier scores out of bag. Trees should not be too deep for probabilities [39] | S |
 | **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `YARF_importance(type = "permutation")`, by groups of features too [23] | M |
 
 #### Plots
@@ -101,7 +100,7 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize` and the number of trees. The sampling rate and the depth of the trees matter too | A loop of your own | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | S |
 | **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
 | **More trees, and merged forests** | Adds trees to a finished forest, or joins forests that were fitted apart on the same data, say on several computers | – | `YARF_add_trees()`, with the same trees as if all had been fitted at once, and `YARF_merge()` | M |
-| **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `aggregation_script`, after the class probabilities of 2.1 | `YARF_calibrate()`. Compare with scikit-learn | S |
+| **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `predict(type = "prob")` without a correction | `YARF_calibrate()`. Compare with scikit-learn | S |
 
 #### Plots
 
@@ -275,6 +274,7 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **The same results everywhere** | Compensated sums in `double`; no fused multiply-adds, also in custom functions; all random numbers from the engine and the seed of the model; convergence judged in the order of the trees | One forest for a seed, bit for bit, whatever the system, the compiler, its flags and the number of cores. `cpp_tests/test_reference.cpp` compares checksums |
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 | **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
+| **Class probabilities** [39] | `predict(type = "prob")`; `YARF_update_with_oob_results(probabilities = TRUE)` for log and Brier scores out of bag | The mean of the class frequencies in the leaves, weighted by the observations, not only the class with most votes. As good as those of ranger, see `benchmarking/reference_packages.R`. Trees should not be too deep for them |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods

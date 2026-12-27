@@ -1,8 +1,3 @@
-round_trip = function(mod, ...){
-	file = tempfile(fileext = ".yarf")
-	expect_silent(YARF_export(mod, file))
-	YARF_import(file, ...)
-}
 X_types = data.frame(num = X_miss$a, int = as.integer(X_reg$c), log = X_reg$b > 0.5, fac = factor(rep(c("u", "\u00e9", "w y"), n / 3)),
 	ord = factor(rep(c("lo", "hi"), n / 2), levels = c("lo", "hi"), ordered = TRUE), chr = rep(c("p", "q", NA), n / 3), stringsAsFactors = FALSE)
 

@@ -53,6 +53,9 @@ constant nodes below. Only then were the random numbers and the regression split
 
 * `YARF_tune()` tunes any of `mtry`, `nodesize` and the number of trees by out-of-bag errors, without cross-validation, and returns the best forest. Combinations with a high error drop
   out early, and the error of the best one is also given corrected for the choice. `benchmarking/tuning` compares it with the default forest.
+* `predict(type = "prob")` and `predict_if(type = "prob")` give the probabilities of the classes: the shares of the classes in the leaves, averaged over the trees and weighted if the
+  model has `weights`. `YARF_update_with_oob_results(probabilities = TRUE)` gives them out of bag, with their log score and Brier score. The log score counts a probability of 0 as 2.2e-16.
+  `benchmarking/reference_packages.R` compares them with `ranger(probability = TRUE)`.
 * `YARF_wait()` waits for a model that is built in the background, and returns it with its out-of-bag results, as if `YARF()` had waited. Interrupting it does not halt the model.
 * `YARF_stop()` has an argument `verbose`: with `FALSE` it prints no message.
 * `predict_if()` predicts with only the trees that pass a test of your own in C++, for example those where the row lands in a leaf with at least 10

@@ -4,10 +4,15 @@
 \alias{YARF_update_with_oob_test_results}
 \title{Out-of-bag results for the test part of the data}
 \usage{
-YARF_update_with_oob_test_results(yarf_mod)
+YARF_update_with_oob_test_results(
+  yarf_mod,
+  probabilities = !is.null(yarf_mod$prob_oob)
+)
 }
 \arguments{
 \item{yarf_mod}{The YARF model object, as \code{\link{YARF_update_with_oob_validation_results}} returned it}
+
+\item{probabilities}{Whether to calculate class probabilities and their scores too. The default is to do as for the validation part.}
 }
 \value{
 The model with the out-of-bag results of the test part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{test_data_revealed = TRUE}
