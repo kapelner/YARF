@@ -6,6 +6,7 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 using Catch::Matchers::ContainsSubstring;
@@ -35,6 +36,10 @@ yarf::ModelFile example_file() {
   m.settings.missing_by_quantile = true;
   m.settings.max_leaves = 9;
   m.settings.trees_per_round = 4;
+  m.settings.max_depth = 6;
+  m.settings.min_leaf_size = 3;
+  m.settings.feature_weights = {1, 0, 2.5, 2.5};
+  m.settings.always_try = {1, 3};
   m.weights.assign(30, 0.5);
   m.seed = -5;
   m.tree_seeds = {1, (std::int64_t{1} << 53) - 1};
@@ -62,7 +67,7 @@ std::vector<unsigned char> with_checksum(std::vector<unsigned char> bytes) {
 TEST_CASE("a model file gives back what was written") {
   const yarf::ModelFile m = example_file();
   const std::vector<unsigned char> bytes = yarf::write_model(m);
-  CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "YARFMOD2");
+  CHECK(std::string(bytes.begin(), bytes.begin() + 8) == "YARFMOD3");
   const yarf::ModelFile back = yarf::read_model(bytes.data(), bytes.size());
   CHECK(yarf::write_model(back) == bytes);
   REQUIRE(back.X.size() == 3);
@@ -76,6 +81,10 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.settings.missing_by_quantile);
   CHECK(back.settings.max_leaves == 9);
   CHECK(back.settings.trees_per_round == 4);
+  CHECK(back.settings.max_depth == 6);
+  CHECK(back.settings.min_leaf_size == 3);
+  CHECK(back.settings.feature_weights == m.settings.feature_weights);
+  CHECK(back.settings.always_try == m.settings.always_try);
   CHECK(back.weights == m.weights);
   CHECK(back.seed == -5);
   CHECK(back.tree_seeds == m.tree_seeds);
@@ -84,6 +93,41 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.r_options == m.r_options);
   CHECK(back.output_names == m.output_names);
   CHECK(back.trees == m.trees);
+}
+
+TEST_CASE("files of version 2, which had fewer settings, are still read") {
+  yarf::ModelFile m = example_file();
+  m.y_levels = {"a", "b"};
+  for (double& y : m.y) {
+    y = 1;
+  }
+  m.settings.max_depth = 0;
+  m.settings.min_leaf_size = 1;
+  m.settings.feature_weights.clear();
+  m.settings.always_try.clear();
+  const std::vector<unsigned char> now = yarf::write_model(m);
+  // the new settings are two numbers and three empty lists of 4 bytes each, before the weights, which are 30 doubles
+  yarf::Writer added, weights;
+  added.put<std::int32_t>(0);
+  added.put<std::int32_t>(1);
+  for (int k = 0; k < 3; k++) {
+    added.put<std::uint32_t>(0);
+  }
+  weights.put_all(m.weights);
+  added.bytes.insert(added.bytes.end(), weights.bytes.begin(), weights.bytes.end());
+  std::vector<unsigned char> before = now;
+  const auto at = std::search(before.begin(), before.end(), added.bytes.begin(), added.bytes.end());
+  REQUIRE(at != before.end());
+  before.erase(at, at + 20);
+  before[7] = '2';
+  before = with_checksum(before);
+  const yarf::ModelFile back = yarf::read_model(before.data(), before.size());
+  CHECK(back.settings.max_depth == 0);
+  CHECK(back.settings.min_leaf_size == 1);
+  CHECK(yarf::write_model(back) == now);
+  m.class_weights = {1, 2};
+  const std::vector<unsigned char> weighted = yarf::write_model(m);
+  CHECK(yarf::read_model(weighted.data(), weighted.size()).class_weights == m.class_weights);
 }
 
 TEST_CASE("numbers are written with the lowest byte first") {
@@ -123,7 +167,9 @@ TEST_CASE("a file with a right checksum and wrong content does no harm") {
            +[](yarf::ModelFile& m) { m.bootstrap_indices.pop_back(); }, +[](yarf::ModelFile& m) { m.other_indices = {{1}}; },
            +[](yarf::ModelFile& m) { m.settings.mtry = 0; }, +[](yarf::ModelFile& m) { m.y_levels = {"a"}; },
            +[](yarf::ModelFile& m) { m.X.clear(); }, +[](yarf::ModelFile& m) { m.weights.pop_back(); },
-           +[](yarf::ModelFile& m) { m.weights[3] = -1; }, +[](yarf::ModelFile& m) { m.settings.max_leaves = -1; }}) {
+           +[](yarf::ModelFile& m) { m.weights[3] = -1; }, +[](yarf::ModelFile& m) { m.settings.max_leaves = -1; },
+           +[](yarf::ModelFile& m) { m.settings.max_depth = -1; }, +[](yarf::ModelFile& m) { m.settings.min_leaf_size = 0; },
+           +[](yarf::ModelFile& m) { m.class_weights = {1}; }}) {
     yarf::ModelFile m = example_file();
     damage(m);
     const std::vector<unsigned char> wrong = yarf::write_model(m);

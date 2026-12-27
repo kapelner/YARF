@@ -28,7 +28,12 @@ YARFCART(
   choose_split_script = NULL,
   split_priority_script = NULL,
   max_leaves = NULL,
+  max_depth = NULL,
+  min_leaf_size = NULL,
   weights = NULL,
+  class_weights = NULL,
+  feature_weights = NULL,
+  always_try = NULL,
   missing_direction_script = NULL,
   aggregation_script = NULL,
   shared_scripts = NULL,
@@ -214,9 +219,28 @@ will be used.}
 \item{max_leaves}{The largest number of leaves of a tree. The splits that lower the cost of the tree most are made first, or those with the highest priority if there is
 a \code{split_priority_script}. The default is \code{NULL} for no limit.}
 
+\item{max_depth}{The largest depth of a tree. The root has depth 1, as in \code{\link{get_tree_num_nodes_leaves_max_depths}}, so \code{max_depth = 2} allows one split, and an observation passes
+at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \code{max_depth} of scikit-learn count these splits, so theirs is one lower.) The default is \code{NULL} for no limit.}
+
+\item{min_leaf_size}{The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
+tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
+\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
+
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
 bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.}
+
+\item{class_weights}{For a classification, how much each class counts when the trees are grown: positive numbers with the names of the levels, such as \code{c(sick = 5)}; levels that are left out have 1.
+\code{"balanced"} gives each class the same total weight: the number of observations, divided by the number of classes and by the number in the class (with \code{weights}, their totals
+instead of numbers). An observation counts with the weight of its class times its own of \code{weights}, in the costs of splits and in the votes of the leaves. The out-of-bag errors and class
+probabilities do \emph{not} count the classes differently, so models with different \code{class_weights} can be compared; an \code{oob_cost_calculation_script} can. The default is
+\code{NULL} for equal weights.}
+
+\item{feature_weights}{How likely each column of \code{X} is to be among the \code{mtry} features that are tried in a node: a number of at least 0 for each column, or numbers with the names of some of the columns; the
+others have 1. The features are drawn one after the other, each with a probability proportional to its weight. One with weight 0 is never tried. A factor has one weight, which each
+of its levels gets, since \code{mtry} counts them as features: so equal weights are the same as none. The default is \code{NULL} for equal weights.}
+
+\item{always_try}{The names or numbers of columns of \code{X} that are tried in every node, besides the \code{mtry} others that are drawn. Of a factor, all levels are tried. The default is \code{NULL} for none.}
 
 \item{missing_direction_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
                                             (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node, its \code{other_indices} included, has missing values in the feature, and otherwise 
@@ -314,7 +338,7 @@ A list of class \code{YARF}. It has the arguments above under their names, and a
 A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split by default. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
 }
 \details{
-The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, a larger \code{nodesize} or
+The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, \code{max_depth}, \code{min_leaf_size}, a larger \code{nodesize} or
 \code{\link{prune_YARF_model}} make it smaller. As the tree uses all observations, none is out of bag, and there are no out-of-bag results unless you choose \code{bootstrap_indices}.
 }
 \section{Missing values}{

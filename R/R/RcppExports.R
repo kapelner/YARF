@@ -93,8 +93,8 @@ cpp_values_to_try <- function(n, p, is_a_regression) {
     .Call(`_YARF_cpp_values_to_try`, n, p, is_a_regression)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
@@ -111,6 +111,10 @@ cpp_bootstrap <- function(n, size, tree_seeds) {
 
 cpp_defaults <- function(p, is_a_regression) {
     .Call(`_YARF_cpp_defaults`, p, is_a_regression)
+}
+
+cpp_balanced_class_weights <- function(y, num_classes, weights) {
+    .Call(`_YARF_cpp_balanced_class_weights`, y, num_classes, weights)
 }
 
 cpp_forest_set_hooks <- function(forest, names, compiled) {

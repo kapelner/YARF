@@ -115,6 +115,7 @@ struct Example {
   int num_classes = 0;
   int num_trees = 40;
   bool weighted = false;
+  std::vector<double> class_weights;
   std::function<void(Settings&)> set = [](Settings&) {};
   std::vector<std::pair<std::string, std::string>> scripts;  // hooks in JavaScript
 };
@@ -127,6 +128,7 @@ std::unique_ptr<ForestModel> build(const Example& example, int num_threads) {
       data.weights.push_back(rng.rand() / 3);
     }
   }
+  data.class_weights = example.class_weights;
   Settings settings;
   settings.mtry = 2;
   settings.nodesize = default_nodesize(data.is_a_regression);
@@ -215,6 +217,21 @@ TEST_CASE("forests without custom functions") {
   check_forest("a classification", classes);
   classes.weighted = true;
   check_forest("a classification with weights", classes);
+}
+
+TEST_CASE("forests with limits and with weights of classes and features") {
+  Example limited;
+  limited.set = [](Settings& settings) {
+    settings.max_depth = 6;
+    settings.min_leaf_size = 4;
+    settings.feature_weights = {1, 0.1, 3, 1, 1};
+    settings.always_try = {3};
+  };
+  check_forest("a regression with limits and feature weights", limited);
+  limited.num_classes = 3;
+  limited.weighted = true;
+  limited.class_weights = {1, 1.0 / 3, 7};
+  check_forest("a classification with limits and class weights", limited);
 }
 
 TEST_CASE("class probabilities") {

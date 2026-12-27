@@ -39,14 +39,15 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
 }  // namespace
 
 // A forest without trees. feature_columns: for each column of X the column of the original data it comes from (from 1). other_indices: an empty list if
-// there are none. The seeds are whole numbers below 2^53, as R has no larger integers.
+// there are none. always_try: columns of X from 0. The seeds are whole numbers below 2^53, as R has no larger integers.
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
                     std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size) {
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size,
+                    int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -57,6 +58,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   data.feature_names = feature_names;
   data.other_data_names = other_data_names;
   data.weights = weights;
+  data.class_weights = class_weights;
   for (int& column : feature_columns) {
     column--;
   }
@@ -81,6 +83,10 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.max_leaves = max_leaves;
   settings.trees_per_round = trees_per_round;
   settings.sample_size = sample_size;
+  settings.max_depth = max_depth;
+  settings.min_leaf_size = min_leaf_size;
+  settings.feature_weights = feature_weights;
+  settings.always_try = always_try;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed))));
@@ -112,6 +118,12 @@ Rcpp::List cpp_defaults(int p, bool is_a_regression) {
   return Rcpp::List::create(Rcpp::_["mtry"] = yarf::default_mtry(p, is_a_regression),
                             Rcpp::_["nodesize"] = yarf::default_nodesize(is_a_regression),
                             Rcpp::_["num_trees"] = yarf::DEFAULT_NUM_TREES, Rcpp::_["max_trees"] = yarf::MAX_TREES);
+}
+
+// the weights of the classes 1, ..., num_classes that make all of them count the same. weights: of the observations, or none
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_balanced_class_weights(std::vector<double> y, int num_classes, std::vector<double> weights) {
+  return yarf::balanced_class_weights(y, num_classes, weights);
 }
 
 // Replaces the custom functions with these names by those of cpp_compile_custom_functions(); NULL removes them

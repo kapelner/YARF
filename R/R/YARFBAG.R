@@ -5,6 +5,9 @@
 #' its other arguments mean the same.
 #'
 #' @inheritParams YARF
+#' @param feature_weights	A number for each column of \code{X}, or numbers with the names of some of them, as in \code{\link{YARF}}. As all features are tried at each split, only a weight of 0 has an effect: the column is
+#'   never tried. The default is \code{NULL} for none.
+#' @param always_try		Has no effect here, which a warning says, as all features are always tried
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
 #' @inheritSection YARF Building in the background
@@ -58,7 +61,12 @@ YARFBAG = function(
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
+		max_depth = NULL,
+		min_leaf_size = NULL,
 		weights = NULL,
+		class_weights = NULL,
+		feature_weights = NULL,
+		always_try = NULL,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,
@@ -107,7 +115,12 @@ YARFBAG = function(
 		choose_split_script = choose_split_script,
 		split_priority_script = split_priority_script,
 		max_leaves = max_leaves,
+		max_depth = max_depth,
+		min_leaf_size = min_leaf_size,
 		weights = weights,
+		class_weights = class_weights,
+		feature_weights = feature_weights,
+		always_try = always_try,
 		prepare_tree_script = prepare_tree_script,
 		trees_per_round = trees_per_round,
 		convergence_script = convergence_script,

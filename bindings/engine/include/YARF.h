@@ -149,6 +149,9 @@ struct TrainingData {
   std::vector<std::vector<int>> feature_groups;
   std::vector<std::string> feature_group_names;
   std::vector<double> weights;  // of the observations; empty: all count the same
+  // Of the classes 1, 2, ...; empty: all count the same. The trees are grown with the product of both weights, but the out-of-bag errors have only the first.
+  std::vector<double> class_weights;
+  std::vector<double> growing_weights;  // of the observations: this product; empty without class_weights
   double null_model_cost = 0;   // the default cost of a node with all observations
 };
 
@@ -171,7 +174,8 @@ struct Tree {
   std::vector<char> is_oob;            // for each row: out of bag, which is in neither of the two above?
   std::vector<double> y;               // the responses of all rows of the training data in this tree; empty: those of the training data
   bool is_a_regression = true;         // are the responses numbers, not classes 1, 2, ...? As in the training data unless changed
-  std::vector<double> weights;         // of all rows of the training data in this tree; empty: those of the training data
+  // Of all rows of the training data in this tree; empty: those of the training data. If there are class weights, they are multiplied by them once prepareTree() has set them.
+  std::vector<double> weights;
   Random rng;                          // the tree's own generator: use this one for random custom functions
   Node* root = nullptr;
   int num_leaves = 0;  // so far, while the tree grows: nodes that are not split yet count
@@ -189,7 +193,7 @@ struct Tree {
   const double* responses() const { return y.empty() ? data->y.data() : y.data(); }
   // the weights of all rows of the training data in this tree; nullptr if all count the same
   const std::vector<double>* row_weights() const {
-    return !weights.empty() ? &weights : !data->weights.empty() ? &data->weights : nullptr;
+    return !weights.empty() ? &weights : !data->growing_weights.empty() ? &data->growing_weights : !data->weights.empty() ? &data->weights : nullptr;
   }
 };
 
@@ -246,7 +250,7 @@ struct Node {
     std::vector<int> gathered;
     return take(tree->responses(), rows(gathered));
   }
-  // the weights of the observations, in the order of node_ys(); 1 if there are none
+  // the weights of the observations, times those of their classes, in the order of node_ys(); 1 if there are none
   VectorXd weights() const {
     const std::vector<double>* of_rows = tree->row_weights();
     if (of_rows == nullptr) {

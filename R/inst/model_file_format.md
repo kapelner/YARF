@@ -7,7 +7,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 
 | Part | Type |
 |---|---|
-| `YARFMOD2` | 8 bytes |
+| `YARFMOD3` | 8 bytes |
 | response: a number, or the number of the class | list of `f64`; its length is n |
 | names of the classes; none for a regression | list of text |
 | columns of `X` | list of column, at least one |
@@ -17,6 +17,11 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | does the side for missing values, where a node has none, depend on the share of the observations on each side? | `u8` |
 | the most leaves of a tree; 0: no limit | `i32` |
 | trees of a round, if a custom function `prepare_tree` prepares them; otherwise 1 | `i32` |
+| the largest depth of a tree, whose root has the depth 1; 0: no limit | `i32` |
+| the fewest observations in a leaf that a split makes | `i32` |
+| weight of each feature of the matrix when features are drawn; none if not used | list of `f64` |
+| features of the matrix that are tried in every node | list of `i32` |
+| weight of each class; none if not used | list of `f64` |
 | weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
@@ -28,6 +33,8 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | options that only the R package needs: name and value | list of (text, text) |
 | trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
+
+Files that begin with `YARFMOD2` do not have the five rows from the largest depth to the weight of each class: there were no such settings. They can still be read.
 
 A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
 its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.

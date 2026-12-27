@@ -110,9 +110,11 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
-#>       forest      bagging eight_leaves 
-#>       42.219       38.024       71.595
+size_and_area = YARF(X, homes$price, num_trees = 500, always_try = c("size", "area"), seed = 1, verbose = FALSE)
+no_photos = YARF(X, homes$price, num_trees = 500, feature_weights = c(photos = 0), min_leaf_size = 3, max_depth = 12, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, size_and_area = size_and_area$rmse_oob, no_photos = no_photos$rmse_oob)
+#>        forest       bagging  eight_leaves size_and_area     no_photos 
+#>        42.219        38.024        71.595        37.591        41.852
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
@@ -292,6 +294,18 @@ fit_balanced$confusion_matrix
 #> actual above         175.000          50.000        0.222
 #> actual below          82.000         693.000        0.106
 #> use errors             0.319           0.067        0.132
+weighted = YARF(X, homes$above, num_trees = 500, class_weights = c(above = 4), min_leaf_size = 5, seed = 1, verbose = FALSE)
+weighted$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         172.000           53.00        0.236
+#> actual below          76.000          699.00        0.098
+#> use errors             0.306            0.07        0.129
+even = YARF(X, homes$above, num_trees = 500, class_weights = "balanced", min_leaf_size = 5, seed = 1, verbose = FALSE)
+even$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         169.000          56.000        0.249
+#> actual below          60.000         715.000        0.077
+#> use errors             0.262           0.073        0.116
 roc = YARFROC(X, homes$above, num_trees = 200, desired_interval = 0.1, seed = 1, plot = FALSE, verbose = FALSE)
 roc[seq(1, nrow(roc), length.out = 5), ]
 #>          fpr     tpr   p_pos

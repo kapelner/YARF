@@ -280,6 +280,7 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
       data.weights.push_back(all.weights[rows[i]]);
     }
   }
+  data.class_weights = all.class_weights;
   data.feature_names = all.feature_names;
   data.other_data_names = all.other_data_names;
   data.feature_groups = all.feature_groups;

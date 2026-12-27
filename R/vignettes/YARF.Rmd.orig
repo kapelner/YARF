@@ -172,9 +172,10 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 ### Settings
 
 - `num_trees` is the number of trees, `mtry` the number of features tried at each node (`"all"` for all of them), and `nodesize` the smallest node that is still split.
-- `max_leaves` limits the size of the trees. The splits that help most are made first.
+- `max_leaves` limits the size of the trees. The splits that help most are made first. `max_depth` limits their depth, where the root has depth 1, and `min_leaf_size` is the smallest number of observations in a leaf.
+- `feature_weights` say how likely each feature is to be among the `mtry` that are tried, and the features in `always_try` are tried at every node besides them.
 - `n_max_per_tree` draws fewer observations for each tree, and `bootstrap_indices` gives the samples of all trees yourself.
-- `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
+- `weights` are the weights of the observations in costs, predictions and out-of-bag errors. `class_weights` are for a classification: see [below](#classification).
 - `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. Without it, `set.seed()` works too.
 
 Data can also come as one table whose last column is the response, the argument `Xy`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
@@ -185,13 +186,15 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
+size_and_area = YARF(X, homes$price, num_trees = 500, always_try = c("size", "area"), seed = 1, verbose = FALSE)
+no_photos = YARF(X, homes$price, num_trees = 500, feature_weights = c(photos = 0), min_leaf_size = 3, max_depth = 12, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, size_and_area = size_and_area$rmse_oob, no_photos = no_photos$rmse_oob)
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
 ```
 
-Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
+Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. To try the size and the area at every node, besides those that are drawn, does as well. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
 
 ### Validation and test
 
@@ -405,6 +408,15 @@ balanced = lapply(1:500, function(t) c(sample(which(homes$above == "above"), 200
   sample(which(homes$above == "below"), 200, replace = TRUE)))
 fit_balanced = YARF(X, homes$above, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
 fit_balanced$confusion_matrix
+```
+
+Weights of the classes do much the same without another sample: a home that goes above counts four times here, and `"balanced"` gives both classes the same weight in total. This works best if the leaves are not too small, as in a leaf with one class only, weights change nothing. The out-of-bag errors do not have these weights, so they can be compared with those above.
+
+```{r class-weights}
+weighted = YARF(X, homes$above, num_trees = 500, class_weights = c(above = 4), min_leaf_size = 5, seed = 1, verbose = FALSE)
+weighted$confusion_matrix
+even = YARF(X, homes$above, num_trees = 500, class_weights = "balanced", min_leaf_size = 5, seed = 1, verbose = FALSE)
+even$confusion_matrix
 ```
 
 `YARFROC()` does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and `calcAUC()` gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.9 has an area of at most 0.9. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).

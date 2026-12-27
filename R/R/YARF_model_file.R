@@ -43,7 +43,8 @@ YARF_export = function(yarf_mod, file){
 		if (is.ordered(x)) "ordered" else if (is.factor(x)) "factor" else if (is.character(x)) "character" else if (is.logical(x)) "logical" else if (is.integer(x)) "integer" else "double"
 	}, character(1))
 	options = list(X_types = types(yarf_mod$X), Xother_types = if (!is.null(yarf_mod$Xother)) types(yarf_mod$Xother), 
-		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob), has_oob_probabilities = !is.null(yarf_mod$prob_oob))
+		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob), has_oob_probabilities = !is.null(yarf_mod$prob_oob),
+		balanced_classes = identical(yarf_mod$class_weights, "balanced"))
 	options[model_file_options] = yarf_mod[model_file_options]
 	options = Filter(Negate(is.null), options)
 	
@@ -62,6 +63,8 @@ YARF_export = function(yarf_mod, file){
 		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
+		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth, min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
+		feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try), class_weights = as.numeric(settings$class_weights),
 		weights = as.numeric(yarf_mod$weights),
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
@@ -134,12 +137,19 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod["output_names"] = list(if (length(model$output_names) > 0) model$output_names)
 	yarf_mod["trees_per_round"] = list(if ("prepare_tree" %in% model$hooks) model$trees_per_round)
 	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
+	yarf_mod["max_depth"] = list(if (model$max_depth > 0) model$max_depth)
+	yarf_mod["min_leaf_size"] = list(if (model$min_leaf_size > 1) model$min_leaf_size)
+	#those that were given: for each class and column of X
+	yarf_mod["class_weights"] = list(if (isTRUE(options$balanced_classes)) "balanced" else if (length(model$class_weights) > 0) stats::setNames(model$class_weights, model$y_levels))
+	first_features = match(seq_along(X), cpp_feature_columns(yarf_mod$training_columns)) #of each column; NA if it has none
+	yarf_mod["feature_weights"] = list(if (length(model$feature_weights) > 0) stats::setNames(model$feature_weights[first_features], names(X)))
+	yarf_mod["always_try"] = list(if (length(model$always_try) > 0) names(X)[first_features %in% (model$always_try + 1)])
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance
 	
 	yarf_mod$forest = new.env(parent = emptyenv())
 	yarf_mod$forest$scripts = scripts
-	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed")]
+	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed", "class_weights", "feature_weights", "always_try")]
 	yarf_mod$forest$bytes = model$trees #so the model can also be saved by saveRDS()
 	class(yarf_mod) = "YARF"
 	pointer = new_forest_pointer(yarf_mod)

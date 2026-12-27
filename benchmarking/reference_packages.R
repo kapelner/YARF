@@ -97,3 +97,38 @@ if (wanted("standard_errors")){
 		}
 	}
 }
+
+if (wanted("settings")){
+	cat("\nLimits and weights: errors for new data, of YARF without and with a setting, and of ranger with the same one\n")
+	compare = function(title, data, arguments, of_ranger, error, nodesize, share = 0.03){
+		results = t(sapply(1 : reps, function(r){
+			set.seed(r)
+			d = data(3000)
+			train = 1 : 1000
+			mine = function(...) predict(yarf(d$X[train, ], d$y[train], num_trees = 300, mtry = 3, nodesize = nodesize, seed = r, calculate_oob_error = FALSE, ...), d$X[-train, ])
+			theirs = predict(do.call(ranger::ranger, c(list(y = d$y[train], x = d$X[train, ], num.trees = 300, mtry = 3, min.node.size = nodesize, seed = r, num.threads = 4), of_ranger)), d$X[-train, ])$predictions
+			c(without = error(d$y[-train], mine()), YARF = error(d$y[-train], do.call(mine, arguments)), ranger = error(d$y[-train], theirs))
+		}))
+		cat("\n", title, "\n", sep = "")
+		table_of(results)
+		about_equal(results, "ranger", "YARF", share)
+	}
+	regression = function(n){
+		X = as.data.frame(matrix(runif(n * 8), n))
+		list(X = X, y = 10 * sin(pi * X$V1 * X$V2) + 20 * (X$V3 - 0.5)^2 + 10 * X$V4 + 5 * X$V5 + rnorm(n))
+	}
+	rare = function(n){
+		X = as.data.frame(matrix(runif(n * 8), n))
+		list(X = X, y = factor(ifelse(runif(n) < plogis(8 * X$V1 + 6 * X$V2 - 10), "rare", "usual")))
+	}
+	rmse = function(y, y_hat) sqrt(mean((y - y_hat)^2))
+	missed = function(y, y_hat) mean(y_hat[y == "rare"] != "rare")
+	compare("RMSE with at most 3 splits on a way: max_depth = 4, max.depth = 3", regression, list(max_depth = 4), list(max.depth = 3), rmse, 5)
+	compare("RMSE with at least 20 observations in a leaf: min_leaf_size, min.bucket", regression, list(min_leaf_size = 20), list(min.bucket = 20), rmse, 5)
+	compare("RMSE when the features that matter are drawn 5 times as often: feature_weights, split.select.weights", regression, list(feature_weights = rep(c(5, 1), c(5, 3))),
+		list(split.select.weights = rep(c(1, 0.2), c(5, 3))), rmse, 5)
+	compare("RMSE when two features are always tried: always_try, always.split.variables", regression, list(always_try = c("V4", "V1")), list(always.split.variables = c("V4", "V1")), rmse, 5)
+	#ranger has the weights in the sums of the squared class counts but not in the sizes of the daughters, so its splits differ. YARF weighs both, as CART and scikit-learn do
+	compare("Share of the rare class that is missed, when it weighs 10 times as much and leaves are not small: class_weights, class.weights", rare,
+		list(class_weights = c(rare = 10), min_leaf_size = 10), list(class.weights = c(10, 1), min.bucket = 10), missed, 1, share = 0.25)
+}

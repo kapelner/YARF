@@ -77,15 +77,20 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
                          std::int64_t seed)
     : settings_(settings), seed_(seed), tree_seeds_(tree_seeds) {
   forest_.data = std::move(data);
+  check_settings();
   const bool given = settings_.sample_size <= 0;
   forest_.num_trees = static_cast<int>(given ? bootstrap_indices.size() : tree_seeds_.size());
   const TrainingData& d = forest_.data;
   std::vector<double> ys(d.y.data(), d.y.data() + d.y.size());
-  if (d.weights.empty()) {
+  if (!d.weights.empty()) {
+    check_weights(d.weights, d.n, "the weights");
+  }
+  set_growing_weights();
+  const std::vector<double>& weights = d.class_weights.empty() ? d.weights : d.growing_weights;
+  if (weights.empty()) {
     forest_.data.null_model_cost = d.is_a_regression ? sum_sq_err(ys) : gini(ys);
   } else {
-    check_weights(d.weights, d.n, "the weights");
-    forest_.data.null_model_cost = d.is_a_regression ? weighted_sum_sq_err(ys, d.weights) : weighted_gini(ys, d.weights);
+    forest_.data.null_model_cost = d.is_a_regression ? weighted_sum_sq_err(ys, weights) : weighted_gini(ys, weights);
   }
   for (int t = 0; t < forest_.num_trees; t++) {
     std::unique_ptr<Tree> tree(new Tree());
@@ -111,6 +116,53 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
     dropped_[t] = false;
   }
   node_mutexes_.reset(new std::mutex[forest_.num_trees]);
+}
+
+void ForestModel::check_settings() const {
+  const std::size_t p = static_cast<std::size_t>(this->p());
+  if (settings_.max_depth < 0 || settings_.min_leaf_size < 1) {
+    throw std::invalid_argument("max_depth must not be negative, and min_leaf_size at least 1");
+  }
+  const std::vector<int>& always = settings_.always_try;
+  for (std::size_t k = 0; k < always.size(); k++) {
+    if (always[k] < 0 || static_cast<std::size_t>(always[k]) >= p || (k > 0 && always[k] <= always[k - 1])) {
+      throw std::invalid_argument("the features that are always tried must exist and be in ascending order");
+    }
+  }
+  const std::vector<double>& weights = settings_.feature_weights;
+  if (!weights.empty()) {
+    if (weights.size() != p || !std::all_of(weights.begin(), weights.end(), [](double weight) { return std::isfinite(weight) && weight >= 0; })) {
+      throw std::invalid_argument("the feature weights must be a finite number for each feature, and not negative");
+    }
+    if (always.empty() && std::none_of(weights.begin(), weights.end(), [](double weight) { return weight > 0; })) {
+      throw std::invalid_argument("the feature weights must not all be 0");
+    }
+  }
+}
+
+double ForestModel::class_weight_of(int row) const {
+  const TrainingData& d = forest_.data;
+  return is_missing(d.y[row]) ? 1 : d.class_weights[static_cast<std::size_t>(d.y[row]) - 1];
+}
+
+// from the weights of the observations and of the classes
+void ForestModel::set_growing_weights() {
+  TrainingData& d = forest_.data;
+  d.growing_weights.clear();
+  if (d.class_weights.empty()) {
+    return;
+  }
+  const double num_classes = static_cast<double>(d.class_weights.size());
+  if (d.is_a_regression || !std::all_of(d.class_weights.begin(), d.class_weights.end(), [](double weight) { return std::isfinite(weight) && weight > 0; })) {
+    throw std::invalid_argument("class weights are for a classification, and must be finite and positive");
+  }
+  if (std::any_of(d.y.data(), d.y.data() + d.n, [num_classes](double y) { return !is_missing(y) && !(y >= 1 && y <= num_classes); })) {
+    throw std::invalid_argument("there must be a class weight for each class");
+  }
+  for (int i = 0; i < d.n; i++) {
+    d.growing_weights.push_back(weight_of(d, i) * class_weight_of(i));
+  }
+  check_weights(d.growing_weights, d.n, "the weights of the observations times those of their classes");
 }
 
 double ForestModel::null_model_cost(const Tree& tree) const {
@@ -265,6 +317,9 @@ void ForestModel::build(int num_threads, int num_trees) {
   if ((hooks_.split_candidates == nullptr) != (hooks_.split_direction == nullptr)) {
     throw std::invalid_argument("split_candidates_script and split_direction_script are needed together");
   }
+  if (hooks_.mtry != nullptr && !(settings_.feature_weights.empty() && settings_.always_try.empty())) {
+    throw std::invalid_argument("an mtry_script chooses all features that are tried, so feature weights and features that are always tried have no effect");
+  }
   if (!threads_.empty()) {
     if (is_building() || stop_ || limit_ >= forest_.num_trees) {
       throw std::logic_error("the forest was built already");
@@ -413,6 +468,9 @@ void ForestModel::prepare_tree(Tree& tree, const Hooks& hooks) {
     const std::string of_tree = " of tree " + std::to_string(tree.tree_num + 1);
     if (!tree.weights.empty()) {
       check_weights(tree.weights, n(), "the weights" + of_tree);
+      for (int i = 0; !forest_.data.class_weights.empty() && i < n(); i++) {
+        tree.weights[i] *= class_weight_of(i);
+      }
     }
     if (!tree.y.empty() && tree.y.size() != static_cast<std::size_t>(n())) {
       throw std::invalid_argument("the responses" + of_tree + " must be a number for each row of the training data");
@@ -1620,11 +1678,12 @@ std::vector<double> ForestModel::predict_if(const double* X, int n_star, int num
 // --- Class probabilities ---
 
 // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, NaN if none of its responses is known. They are not kept with the tree,
-// as they follow from its observations, which it has in any case. A leaf whose weights are all 0 counts its observations, as its prediction does.
+// as they follow from its observations, which it has in any case. Class weights do not count: they move the predictions towards a class on purpose, and would make its probability wrong. A leaf whose weights are all 0 counts its observations, as its prediction does.
 std::vector<double> ForestModel::class_shares(int t, int num_classes) const {
   const Tree& tree = *forest_.trees[t];
   const double* y = tree.responses();
-  const std::vector<double>* weights = tree.row_weights();
+  const std::vector<double>* weights = !tree.weights.empty() ? &tree.weights : !forest_.data.weights.empty() ? &forest_.data.weights : nullptr;
+  const bool has_class_weights = !tree.weights.empty() && !forest_.data.class_weights.empty();  // those of the tree have them as a factor
   const std::size_t K = static_cast<std::size_t>(num_classes);
   std::vector<double> shares(flat_[t].y_preds.size() * K, 0);
   const auto add_leaf = [&](std::size_t id, const int* begin, const int* end) {
@@ -1636,7 +1695,7 @@ std::vector<double> ForestModel::class_shares(int t, int num_classes) const {
       }
       for (const int* row = begin; row != end; row++) {
         if (!is_missing(y[*row])) {
-          const double weight = weighted ? (*weights)[*row] : 1;
+          const double weight = !weighted ? 1 : has_class_weights ? (*weights)[*row] / class_weight_of(*row) : (*weights)[*row];
           of_leaf[static_cast<std::size_t>(y[*row]) - 1] += weight;
           total += weight;
         }

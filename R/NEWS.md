@@ -58,6 +58,10 @@ constant nodes below. Only then were the random numbers and the regression split
   `benchmarking/reference_packages.R` compares them with `ranger(probability = TRUE)`.
 * `YARF_importance()` tells how much the out-of-bag error rises when a variable, or a group of variables, is permuted. It works with every cost and aggregation of your own, and
   gives standard errors from subsamples if you ask for them. `benchmarking/reference_packages.R` compares it with ranger and randomForest.
+* `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
+* `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
+* `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.
+* Model files have these settings, so their format has a new version. Files of the version before can still be read.
 * `YARF_wait()` waits for a model that is built in the background, and returns it with its out-of-bag results, as if `YARF()` had waited. Interrupting it does not halt the model.
 * `YARF_stop()` has an argument `verbose`: with `FALSE` it prints no message.
 * `predict_if()` predicts with only the trees that pass a test of your own in C++, for example those where the row lands in a leaf with at least 10
