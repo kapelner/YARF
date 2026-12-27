@@ -270,6 +270,32 @@ void test_sampling() {
   }
 }
 
+// a forest whose time is over while several threads build it, with and without waiting for convergence
+void test_time_limit() {
+  for (bool until_convergence : {false, true}) {
+    Settings settings;
+    settings.mtry = 2;
+    settings.sample_size = N;
+    settings.max_seconds = 0.02;
+    settings.stop_at_convergence = until_convergence;
+    settings.tolerance = 1e-9;
+    std::vector<std::int64_t> seeds(100000);
+    for (std::size_t t = 0; t < seeds.size(); t++) {
+      seeds[t] = static_cast<std::int64_t>(t);
+    }
+    ForestModel model(make_model(true)->data(), settings, {}, {}, seeds, 3);
+    model.build(4);
+    while (model.is_building()) {
+      model.progress();
+      model.out_of_time();
+    }
+    model.wait(NO_POLL);
+    const int k = model.progress();
+    CHECK(model.out_of_time() && model.stopped() && k >= 1 && k < model.num_trees());
+    CHECK(model.completed(k - 1) && !model.completed(k));
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -282,5 +308,6 @@ int main() {
   }
   test_stopping();
   test_sampling();
+  test_time_limit();
   std::printf("all tests of the engine passed (kernels: %s)\n", kernels().name);
 }

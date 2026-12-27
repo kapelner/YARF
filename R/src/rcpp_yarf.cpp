@@ -61,7 +61,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling) {
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -95,6 +95,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.missing_by_quantile = missing_by_quantile;
   settings.max_leaves = max_leaves;
   settings.trees_per_round = trees_per_round;
+  settings.max_seconds = max_seconds;
   set_sampling(settings, sample_size, sampling);
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
@@ -173,7 +174,7 @@ Rcpp::List cpp_forest_status(SEXP forest) {
   const bool building = model.is_building();
   const yarf::Convergence convergence = model.convergence();
   return Rcpp::List::create(Rcpp::_["building"] = building, Rcpp::_["num_trees_completed"] = model.progress(),
-                            Rcpp::_["stopped"] = model.stopped(), Rcpp::_["converged"] = model.converged(),
+                            Rcpp::_["stopped"] = model.stopped(), Rcpp::_["converged"] = model.converged(), Rcpp::_["out_of_time"] = model.out_of_time(),
                             Rcpp::_["completion_time"] = model.completion_time_ms() / 1000,
                             Rcpp::_["error"] = model.error(),
                             Rcpp::_["gap"] = yarf::is_missing(convergence.gap) ? NA_REAL : convergence.gap,

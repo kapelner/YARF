@@ -21,6 +21,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | drawn with replacement? are the classes the strata? | `u8`, `u8` |
 | observations drawn from each stratum; none if there are no strata, or if they get their shares | list of `i32` |
 | strata; clusters: a factor without missing values each, or none | list of column, list of column |
+| the most seconds for building it; 0: no limit | `f64` |
 | weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
@@ -37,7 +38,7 @@ A column is its name (text), whether it is a factor (`u8`), its levels (list of 
 its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.
 
 How the samples were drawn is only needed to draw others: the samples themselves are in the file. Only the clusters matter without that, as they are in or out of bag together.
-The format `YARFMOD2` of YARF 2.0 is the same without the four rows from "observations in the sample of a tree" to "strata; clusters". YARF still reads it.
+The format `YARFMOD2` of YARF 2.0 is the same without the five rows from "observations in the sample of a tree" to "the most seconds". YARF still reads it.
 
 The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors, then for each factor a dummy for each level.
 

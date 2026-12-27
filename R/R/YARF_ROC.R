@@ -112,6 +112,10 @@ YARFROC = function(X, y,
 		stop("YARFROC() draws the samples of the trees itself: '", given[1], "' cannot be given.")
 	}
 	
+	if ("max_seconds" %in% ...names()){
+		stop("YARFROC() compares forests with equally many trees, so 'max_seconds' cannot be given.")
+	}
+	
 	#the engine fits this model for each proportion of the first class
 	yarf_mod = prepare_YARF(X, y, verbose = FALSE, ...)
 	as_results = function(points) stats::setNames(as.data.frame(points), c(x_axis, y_axis, "p_pos"))

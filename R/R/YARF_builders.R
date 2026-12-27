@@ -33,7 +33,11 @@
 #' 											to \code{TRUE}). In the latter case, this parameter functions as the maximum number of trees
 #' 											that can be created and thus, it is recommended that this number is very large, hence the default
 #' 											of 10,000.
-#'  
+#' @param max_seconds						The most time for building the trees. After so many seconds no more trees are begun, but those that have begun are completed, and there is at least one, so it can take
+#' 											longer by the time of a tree. The model then has fewer than \code{num_trees} trees, and \code{num_trees_completed} tells how many. How many there are depends on the
+#' 											computer and what else it does: this is the only setting whose result does not follow from \code{seed}. They are the first trees of the seed, though, so
+#' 											\code{num_trees = num_trees_completed} with the same \code{seed} and without \code{max_seconds} gives the same forest again. The time for the out-of-bag results comes on top. The default is
+#' 											\code{NULL} for no limit.
 #' @param bootstrap_indices 				A list with keys 1, 2, ..., num_trees where each value is the indices of the training data
 #' 											you wish to use for each tree. The default is \code{NULL} indicating the default algorithm 
 #' 											of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap default). The
@@ -431,6 +435,13 @@
 #' YARF_progress(fit)
 #' YARF_stop(fit) # in case it is not converged yet
 #'
+#' # as many trees as are possible in half a second, and the same forest again
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 1e5, max_seconds = 0.5, seed = 1,
+#'   verbose = FALSE)
+#' again = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = fit$num_trees_completed, seed = 1,
+#'   verbose = FALSE)
+#' identical(fit$y_oob, again$y_oob)
+#'
 #' # absolute errors and medians. JavaScript needs no compiler
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 10, seed = 1, verbose = FALSE,
 #'   cost_single_node_calc_script = js("
@@ -460,6 +471,7 @@ YARF = function(
 		allow_missingness_in_y = FALSE,
 		#pick the trees		
 		num_trees = NULL,
+		max_seconds = NULL,
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
@@ -515,6 +527,7 @@ YARF = function(
 		Xother = Xother,
 		allow_missingness_in_y = allow_missingness_in_y,
 		num_trees = num_trees,
+		max_seconds = max_seconds,
 		bootstrap_indices = bootstrap_indices,
 		n_max_per_tree = n_max_per_tree,
 		replace = replace,
@@ -573,6 +586,7 @@ YARF = function(
 	
 	if (yarf_mod$wait){
 		check_output_names(yarf_mod)
+		yarf_mod = note_out_of_time(yarf_mod, verbose)
 	}
 	
 	#Let's serialize the object if the user wishes
@@ -592,6 +606,18 @@ YARF = function(
 	yarf_mod
 }
 
+##private: with a time limit, a model that is not being built any more tells how many trees it has, also without out-of-bag results
+note_out_of_time = function(yarf_mod, verbose){
+	if (!is.null(yarf_mod$max_seconds)){
+		status = cpp_forest_status(forest_pointer(yarf_mod))
+		yarf_mod$num_trees_completed = status$num_trees_completed
+		if (verbose && status$out_of_time){
+			YARF_progress(yarf_mod)
+		}
+	}
+	yarf_mod
+}
+
 ##private: checks the arguments of YARF() and makes the model, all but the trees. The arguments and defaults are those of YARF().
 prepare_YARF = function(
 		#data arguments
@@ -599,6 +625,7 @@ prepare_YARF = function(
 		allow_missingness_in_y = FALSE,
 		#pick the trees		
 		num_trees = NULL,
+		max_seconds = NULL,
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
@@ -659,6 +686,7 @@ prepare_YARF = function(
 	assertDataFrame(Xother, null.ok = TRUE)
 	assertLogical(allow_missingness_in_y)
 	assertCount(num_trees, positive = TRUE, null.ok = TRUE)
+	assertNumber(max_seconds, lower = .Machine$double.xmin, finite = TRUE, null.ok = TRUE)
 	assertList(bootstrap_indices, null.ok = TRUE)
 	assertCount(n_max_per_tree, positive = TRUE, null.ok = TRUE)
 	assertFlag(replace)
@@ -970,6 +998,7 @@ prepare_YARF = function(
 		Xother = Xother,
 		allow_missingness_in_y = allow_missingness_in_y,		
 		num_trees = num_trees,
+		max_seconds = max_seconds,
 		bootstrap_indices = bootstrap_indices,
 		replace = replace,
 		sample_fraction = sample_fraction,

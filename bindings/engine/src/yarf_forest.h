@@ -18,6 +18,7 @@
 #include "YARF.h"
 #include "yarf_kernels.h"
 
+#include <chrono>
 #include <condition_variable>
 #include <functional>
 #include <mutex>
@@ -48,6 +49,9 @@ struct Settings {
   bool stratify_by_class = false;  // the strata are the classes instead. A refit for other responses then has other samples.
   std::vector<int> stratum_sizes;  // how many rows of each stratum, or class 1, 2, ...; empty: their shares of sample_size
   std::vector<int> clusters;       // for each row its cluster 0, 1, ...; empty: none. The rows of a cluster are in or out of bag together.
+  // > 0: no tree is begun later than so many seconds after build(), but the first one always is. Trees that have begun are completed. If they were given up, slow trees,
+  // which are the large ones, would be missing more often than others. So the forest has the first trees of its seeds, as many as there was time for.
+  double max_seconds = 0;
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
@@ -221,6 +225,7 @@ class ForestModel {
   int progress() const;       // the number of completed trees
   bool stopped() const { return stop_; }
   bool converged() const { return converged_; }
+  bool out_of_time() const { return out_of_time_; }  // did it end by max_seconds, with fewer trees than num_trees()? Then it is also stopped()
   Convergence convergence() const;
   // when the last thread ended, in milliseconds since 1970; 0: not yet
   double completion_time_ms() const { return completion_time_ms_; }
@@ -335,6 +340,8 @@ class ForestModel {
   int limit_ = 0;  // the threads build the trees before this one. Changes only while there are no threads.
   std::atomic<bool> stop_{false};
   std::atomic<bool> converged_{false};
+  std::atomic<bool> out_of_time_{false};
+  std::chrono::steady_clock::time_point deadline_;  // of max_seconds. Set before the threads start.
   std::atomic<double> completion_time_ms_{0};
   std::string error_;
   std::atomic<int> num_leaf_values_{0};  // how many numbers assignYhatToNode() gives; 0: not known yet
@@ -378,6 +385,7 @@ class ForestModel {
 
   Hooks hooks() const;  // a copy
   void run_worker();    // what each thread does. Throws nothing.
+  int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);
   void stop_all();                                 // the threads stop as soon as they notice
   bool wait_for_round(int t, const Hooks& hooks);  // false: stopped

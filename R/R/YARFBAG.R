@@ -38,6 +38,7 @@ YARFBAG = function(
 		allow_missingness_in_y = FALSE,
 		#pick the trees
 		num_trees = NULL,
+		max_seconds = NULL,
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
@@ -91,6 +92,7 @@ YARFBAG = function(
 		allow_missingness_in_y = allow_missingness_in_y,
 		#pick the trees		
 		num_trees = num_trees,
+		max_seconds = max_seconds,
 		#customizable bootstrap
 		bootstrap_indices = bootstrap_indices, #if you want to specify data indices for the trees
 		n_max_per_tree = n_max_per_tree,

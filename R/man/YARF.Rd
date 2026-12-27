@@ -11,6 +11,7 @@ YARF(
   Xother = NULL,
   allow_missingness_in_y = FALSE,
   num_trees = NULL,
+  max_seconds = NULL,
   bootstrap_indices = NULL,
   n_max_per_tree = NULL,
   replace = TRUE,
@@ -80,6 +81,12 @@ to converge automatically (by setting the \code{fit_until_convergence} parameter
 to \code{TRUE}). In the latter case, this parameter functions as the maximum number of trees
 that can be created and thus, it is recommended that this number is very large, hence the default
 of 10,000.}
+
+\item{max_seconds}{The most time for building the trees. After so many seconds no more trees are begun, but those that have begun are completed, and there is at least one, so it can take
+longer by the time of a tree. The model then has fewer than \code{num_trees} trees, and \code{num_trees_completed} tells how many. How many there are depends on the
+computer and what else it does: this is the only setting whose result does not follow from \code{seed}. They are the first trees of the seed, though, so
+\code{num_trees = num_trees_completed} with the same \code{seed} and without \code{max_seconds} gives the same forest again. The time for the out-of-bag results comes on top. The default is
+\code{NULL} for no limit.}
 
 \item{bootstrap_indices}{A list with keys 1, 2, ..., num_trees where each value is the indices of the training data
 you wish to use for each tree. The default is \code{NULL} indicating the default algorithm 
@@ -493,6 +500,13 @@ fit = YARF(iris[, 2:4], iris$Sepal.Length, fit_until_convergence = TRUE, toleran
 Sys.sleep(1)
 YARF_progress(fit)
 YARF_stop(fit) # in case it is not converged yet
+
+# as many trees as are possible in half a second, and the same forest again
+fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 1e5, max_seconds = 0.5, seed = 1,
+  verbose = FALSE)
+again = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = fit$num_trees_completed, seed = 1,
+  verbose = FALSE)
+identical(fit$y_oob, again$y_oob)
 
 # absolute errors and medians. JavaScript needs no compiler
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 10, seed = 1, verbose = FALSE,

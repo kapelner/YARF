@@ -184,12 +184,20 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
     }
     std::copy(change.y.begin(), change.y.end(), data.y.data());
   }
-  const std::size_t all = forest_.trees.size(), num_trees = change.num_trees > 0 ? std::min<std::size_t>(change.num_trees, all) : all;
+  const std::size_t all = forest_.trees.size();
+  std::size_t num_trees = change.num_trees > 0 ? std::min<std::size_t>(change.num_trees, all) : all;
   std::vector<std::int64_t> seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
   std::vector<std::vector<int>> samples = change.bootstrap_indices, others;
   Settings settings = settings_;
   settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
   settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
+  if (settings.max_seconds > 0) {  // the errors of forests can be compared only if they have equally many trees
+    if (progress() == 0) {
+      throw std::invalid_argument("refit: a forest with a time limit must be built first");
+    }
+    settings.max_seconds = 0;
+    num_trees = out_of_time_ ? std::min<std::size_t>(num_trees, progress()) : num_trees;
+  }
   if (settings.mtry > p()) {
     throw std::invalid_argument("refit: mtry must be at most the number of features");
   }
@@ -295,6 +303,11 @@ void ForestModel::build(int num_threads, int num_trees) {
     threads_.clear();
     next_tree_ = limit_;
   }
+  if (settings_.max_seconds > 0) {
+    const double most = 1e9;  // some 30 years: more might not fit into the clock
+    deadline_ = std::chrono::steady_clock::now() +
+                std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(std::min(settings_.max_seconds, most)));
+  }
   limit_ = num_trees > 0 ? std::max(limit_, std::min(num_trees, forest_.num_trees)) : forest_.num_trees;
   if (ranks_.empty()) {
     ranks_.compute(forest_.data, num_threads);
@@ -325,13 +338,22 @@ void ForestModel::stop_at_convergence(bool stop, double tolerance) {
   settings_.tolerance = tolerance;
 }
 
+// The time is looked at before a tree is taken, and each tree that is taken is built. So the trees that there are in the end are the first ones.
+int ForestModel::take_tree() {
+  if (settings_.max_seconds > 0 && next_tree_ > 0 && next_tree_ < limit_ && std::chrono::steady_clock::now() >= deadline_) {
+    out_of_time_ = true;
+    return limit_;
+  }
+  return next_tree_++;
+}
+
 // Takes the next tree until there are none, so the threads need not wait for each other. The first error stops them all.
 void ForestModel::run_worker() {
   try {
     const Hooks hooks = this->hooks();
     const bool in_rounds = hooks.prepare_tree != nullptr;
     SpareNodes spare;
-    for (int t = next_tree_++; t < limit_ && !stop_; t = next_tree_++) {
+    for (int t = take_tree(); t < limit_ && !stop_; t = take_tree()) {
       if (in_rounds && !wait_for_round(t, hooks)) {
         break;
       }
@@ -372,6 +394,11 @@ void ForestModel::run_worker() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (num_running_ == 1) {
     completion_time_ms_ = now_ms();
+    // not if another thread has taken the last tree just in time, if the forest has converged or if somebody has stopped it
+    out_of_time_ = out_of_time_ && next_tree_ < limit_ && !stop_;
+    if (out_of_time_) {
+      stop_ = true;
+    }
     if (limit_ >= forest_.num_trees || stop_) {
       ranks_ = FeatureRanks();  // only needed to build trees
     }
@@ -2058,7 +2085,7 @@ std::vector<unsigned char> ForestModel::serialize() const {
     out.put(c);
   }
   out.put<std::int32_t>(forest_.num_trees);
-  out.put<std::uint8_t>(stop_);
+  out.put<std::uint8_t>(out_of_time_ ? 3 : stop_ ? 1 : 0);
   out.put<std::uint8_t>(converged_);
   out.put<double>(completion_time_ms_);
   {
@@ -2128,7 +2155,9 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
   if (in.get<std::int32_t>() != forest_.num_trees) {
     throw std::runtime_error("the saved forest does not belong to this model");
   }
-  stop_ = in.get<std::uint8_t>() != 0;
+  const std::uint8_t how_it_ended = in.get<std::uint8_t>();
+  stop_ = how_it_ended != 0;
+  out_of_time_ = how_it_ended == 3;
   converged_ = in.get<std::uint8_t>() != 0;
   completion_time_ms_ = in.get<double>();
   oob_costs_by_iteration_ = in.get_all<double>();

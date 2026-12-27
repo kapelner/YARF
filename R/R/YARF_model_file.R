@@ -63,6 +63,7 @@ YARF_export = function(yarf_mod, file){
 		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
+		max_seconds = if (is.null(yarf_mod$max_seconds)) 0 else yarf_mod$max_seconds,
 		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L,
 		replace = sampling$replace, stratify_by_class = sampling$by_class, stratum_sizes = sampling$stratum_sizes,
 		strata = data_columns(Filter(Negate(is.null), list(strata = yarf_mod$strata))),
@@ -144,6 +145,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod["weights"] = list(if (length(model$weights) > 0) model$weights)
 	yarf_mod["output_names"] = list(if (length(model$output_names) > 0) model$output_names)
 	yarf_mod["trees_per_round"] = list(if ("prepare_tree" %in% model$hooks) model$trees_per_round)
+	yarf_mod["max_seconds"] = list(if (model$max_seconds > 0) model$max_seconds)
 	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance

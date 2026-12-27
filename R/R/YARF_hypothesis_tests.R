@@ -168,7 +168,7 @@ model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100,
 #' Build a model again, with the same or other data
 #'
 #' The new model has the settings of the old one, its custom functions, bootstrap samples and \code{seed} included. It is always completed before the function returns, prints
-#' nothing while it is built, and is not serialized.
+#' nothing while it is built, and is not serialized. If the old one has fewer trees because of \code{max_seconds}, the new one has as many, and no time limit.
 #'
 #' @param yarf_mod	The YARF model whose settings are used
 #' @param X 		The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.
@@ -198,12 +198,19 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
 		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
 	}
+	num_trees = yarf_mod$num_trees
+	if (!is.null(yarf_mod$max_seconds)){
+		cpp_forest_wait(forest_pointer(yarf_mod))
+		status = cpp_forest_status(forest_pointer(yarf_mod))
+		num_trees = if (status$out_of_time) status$num_trees_completed else num_trees
+	}
 	#with the same seed the same samples are drawn again
 	draw = samples_are_drawn(yarf_mod) && !is.null(yarf_mod$seed) && nrow(X) == yarf_mod$n
 	copy = YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
-		num_trees = yarf_mod$num_trees,
+		num_trees = num_trees,
+		max_seconds = NULL, #the copy has as many trees as the model, however long they take
 		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
 		n_max_per_tree = if (draw && is.null(yarf_mod$sample_sizes) && is.null(yarf_mod$sample_fraction)) yarf_mod$forest$settings$sample_size,
 		replace = !draw || sampling_of(yarf_mod)$replace,

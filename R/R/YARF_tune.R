@@ -84,6 +84,9 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	if (length(decided) > 0){
 		stop("YARF_tune() decides '", decided[1], "' itself. To tune the number of trees, add \"num_trees\" to 'tune'.")
 	}
+	if (!is.null(others$max_seconds)){
+		stop("YARF_tune() compares forests with equally many trees, so 'max_seconds' cannot be given.")
+	}
 	for (replaced in list(c("mtry", "mtry_script"), c("nodesize", "make_node_to_leaf_script"))){
 		if (replaced[1] %in% tune && !is.null(others[[replaced[2]]])){
 			stop("'", replaced[2], "' replaces '", replaced[1], "', which cannot be tuned then. Leave it out of 'tune'.")
