@@ -36,7 +36,7 @@ Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles
   47(2), 1088-1112, \doi{10.1214/18-AOS1707}. (The gap of a classification or a custom cost.)
 }
 \seealso{
-\code{\link{YARF_convergence}} for a plot, \code{\link{YARF_stop}}
+\code{\link{YARF_convergence}} for a plot, \code{\link{YARF_stop}}, \code{\link{YARF_wait}}
 }
 \author{
 Adam Kapelner

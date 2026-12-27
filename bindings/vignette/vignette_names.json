@@ -5,6 +5,7 @@
   "bag": "`YARFBAG()`",
   "build_info": "`YARF_build_info()`",
   "cart": "`YARFCART()`",
+  "convergence": "`YARF_convergence()`",
   "export": "`YARF_export()`",
   "fit_test": "`model_fit_test()`",
   "illustrate": "`illustrate_trees()`",
@@ -12,10 +13,15 @@
   "js_mark": "`js(...)`",
   "no_wait": "`wait = FALSE`",
   "nodes": "`prediction_nodes()`",
+  "predict": "`predict()`",
+  "progress": "`YARF_progress()`",
   "roc": "`YARFROC()`",
   "set_aggregation": "`YARF_set_aggregation_method()`",
   "set_cores": "`set_YARF_num_cores()`",
+  "stop": "`YARF_stop()`",
   "tune": "`YARF_tune()`",
-  "until_convergence": "`fit_until_convergence = TRUE`"
+  "until_convergence": "`fit_until_convergence = TRUE`",
+  "update_oob": "`YARF_update_with_oob_results()`",
+  "wait_for": "`YARF_wait()`"
  }
 }
