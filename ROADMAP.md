@@ -77,8 +77,6 @@ so they should come with their corrections. The permutation importance comes in 
 | **SHAP values** [31] | How much each feature moved one prediction, exact for trees | – | `predict(type = "shap")`, in the engine | L |
 | **MDI+** [32, 33] | Sees the impurity importance as the R^2 of a regression on the splits, and replaces that by better models; also for single observations | – | `type = "mdi_plus"` | L |
 | **Interactions** [34, 35] | Iterative random forests: refit with features weighted by importance, then find features that often share a path. Interactions without main effects are missed by the usual splits | `first_order_interaction_investigator()` | Paths of any length and their stability | M |
-| **Better proximities** [36] | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction | `proximity_info()` | `type = "gap"` | S |
-| **Outliers and maps from proximities** [21] | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map | `tree_average_proximity_info()`, and `cmdscale()` in R | `YARF_outliers()` and `YARF_map()`, with a fast matrix of proximities in the engine. Compare with `outlier()` and `MDSplot()` of randomForest | S |
 | **Rules** [37] | SIRUS: a short, stable list of rules from the paths that occur most often | `prediction_nodes()` | `YARF_rules()` | M |
 
 Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
@@ -275,6 +273,8 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Samples of whole clusters** [5] | `clusters` | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic |
 | **A time limit** | `max_seconds` | Stops adding trees after so many seconds, and keeps those that there are. How many there are cannot be told from the seed, so the model tells it, and `num_trees` with this number gives the same forest |
 | **Formulas** | `YARF(price ~ ., data = cars)` | Choosing and transforming columns, as in most R packages. Interactions are left to the trees. Other languages will use what is usual there |
+| **Better proximities** [36] | `YARF_proximity(type = "gap")`, and the usual ones | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction |
+| **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods

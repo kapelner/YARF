@@ -51,6 +51,8 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
+  responses is exactly the out-of-bag prediction. `YARF_outliers()` finds observations that are far from their class, and `YARF_map()` gives each observation a place, such that those that are alike to the forest are close.
 * The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:
     * `replace = FALSE` draws without replacement, and `sample_fraction` sets the size of the samples as a share of n, which may be above 1 with replacement.
     * `strata` and `sample_sizes` draw so many observations of each group. `sample_sizes = "balanced"` gives each tree as many of a rare class as of the others.

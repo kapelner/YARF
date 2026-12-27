@@ -61,6 +61,18 @@ cpp_average_pairs <- function(raw, keys) {
     .Call(`_YARF_cpp_average_pairs`, raw, keys)
 }
 
+cpp_proximities <- function(forest, type, X1, rows1, X2, num_cores) {
+    .Call(`_YARF_cpp_proximities`, forest, type, X1, rows1, X2, num_cores)
+}
+
+cpp_outlier_scores <- function(forest, type, num_cores) {
+    .Call(`_YARF_cpp_outlier_scores`, forest, type, num_cores)
+}
+
+cpp_proximity_map <- function(forest, num_dimensions, seed, num_cores) {
+    .Call(`_YARF_cpp_proximity_map`, forest, num_dimensions, seed, num_cores)
+}
+
 cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores) {
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }

@@ -189,6 +189,46 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_proximities
+Rcpp::NumericMatrix cpp_proximities(SEXP forest, std::string type, SEXP X1, Rcpp::IntegerVector rows1, SEXP X2, int num_cores);
+RcppExport SEXP _YARF_cpp_proximities(SEXP forestSEXP, SEXP typeSEXP, SEXP X1SEXP, SEXP rows1SEXP, SEXP X2SEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rows1(rows1SEXP);
+    Rcpp::traits::input_parameter< SEXP >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_proximities(forest, type, X1, rows1, X2, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_outlier_scores
+std::vector<double> cpp_outlier_scores(SEXP forest, std::string type, int num_cores);
+RcppExport SEXP _YARF_cpp_outlier_scores(SEXP forestSEXP, SEXP typeSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_outlier_scores(forest, type, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_proximity_map
+Rcpp::List cpp_proximity_map(SEXP forest, int num_dimensions, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_proximity_map(SEXP forestSEXP, SEXP num_dimensionsSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_dimensions(num_dimensionsSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_proximity_map(forest, num_dimensions, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_permutation_test
 Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, std::vector<int> features, int num_permutations, double seed, Rcpp::Function on_step, int num_cores);
 RcppExport SEXP _YARF_cpp_permutation_test(SEXP forestSEXP, SEXP num_classesSEXP, SEXP custom_costSEXP, SEXP featuresSEXP, SEXP num_permutationsSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
@@ -678,6 +718,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
+    {"_YARF_cpp_proximities", (DL_FUNC) &_YARF_cpp_proximities, 6},
+    {"_YARF_cpp_outlier_scores", (DL_FUNC) &_YARF_cpp_outlier_scores, 3},
+    {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
