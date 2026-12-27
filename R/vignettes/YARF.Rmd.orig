@@ -173,11 +173,13 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 
 - `num_trees` is the number of trees, `mtry` the number of features tried at each node (`"all"` for all of them), and `nodesize` the smallest node that is still split.
 - `max_leaves` limits the size of the trees. The splits that help most are made first.
-- `n_max_per_tree` draws fewer observations for each tree, and `bootstrap_indices` gives the samples of all trees yourself.
+- `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself.
+- `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
+- `max_seconds` ends the building after some time, with the trees that there are.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
 - `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. Without it, `set.seed()` works too.
 
-Data can also come as one table whose last column is the response, the argument `Xy`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
+Data can also come as one table whose last column is the response, the argument `Xy`, or with a formula, which can also transform columns, as in `log(price) ~ size + I(size / rooms)`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
 
 ```{r special}
 prices = cbind(X, price = homes$price)
@@ -185,13 +187,14 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
+no_photos = YARF(price ~ . - photos, data = prices, num_trees = 500, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, no_photos = no_photos$rmse_oob)
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
 ```
 
-Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
+Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. The photos do not matter, but leaving them out does not help either: with 11 instead of 12 columns, the default tries 3 instead of 4 of them at each node. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
 
 ### Validation and test
 
@@ -397,13 +400,10 @@ fit = YARF(X, homes$above, num_trees = 500, seed = 1, verbose = FALSE)
 fit$confusion_matrix
 ```
 
-The accuracy is high, but that is easy, as most homes stay below. The rows tell more: the forest misses many of the homes that go above, and is seldom wrong about the others. If a missed chance is worse than a false hope, let each tree see as many homes of one kind as of the other. The samples of the trees are yours to give.
+The accuracy is high, but that is easy, as most homes stay below. The rows tell more: the forest misses many of the homes that go above, and is seldom wrong about the others. If a missed chance is worse than a false hope, let each tree see as many homes of one kind as of the other:
 
 ```{r balanced}
-set.seed(1)
-balanced = lapply(1:500, function(t) c(sample(which(homes$above == "above"), 200, replace = TRUE),
-  sample(which(homes$above == "below"), 200, replace = TRUE)))
-fit_balanced = YARF(X, homes$above, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+fit_balanced = YARF(X, homes$above, num_trees = 500, sample_sizes = "balanced", seed = 1, verbose = FALSE)
 fit_balanced$confusion_matrix
 ```
 

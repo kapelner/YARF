@@ -39,6 +39,6 @@ checked: read them again after a change of the engine or of an example.
 3. `assemble` writes the input of its builder, in the file that `LANGUAGES` names. Write the builder, as `build_r_vignette.R` is for R, and let it compare the numbers with `r_outputs.txt`.
 
 The engine and its random numbers are the same in every language, so the same settings and seeds give the same forests. These numbers cannot be compared, as they depend on R's
-own random numbers or on time: the balanced samples of the classification, the samples for the staging, the shuffled
+own random numbers or on time: the samples for the staging, the shuffled
 variable, the forest that is stopped by hand, and the bakeoff. Nor can the comparison with other packages: its tables are typed in, from the run of the CI workflow
 `package-benchmark` that it names. After a new run, renew all of its numbers together, also those in the text.

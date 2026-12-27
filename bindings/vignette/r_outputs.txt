@@ -86,7 +86,7 @@ fit
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93678 
 #>   RMSE: 42.219 
@@ -110,9 +110,10 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
-#>       forest      bagging eight_leaves 
-#>       42.219       38.024       71.595
+no_photos = YARF(price ~ . - photos, data = prices, num_trees = 500, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, no_photos = no_photos$rmse_oob)
+#>       forest      bagging eight_leaves    no_photos 
+#>       42.219       38.024       71.595       44.990
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
@@ -131,7 +132,7 @@ candidate = YARF_update_with_oob_validation_results(candidate, validation_propor
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.95346 
 #>   RMSE: 36.329 
@@ -143,7 +144,7 @@ candidate = YARF_update_with_oob_test_results(candidate)
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93178 
 #>   RMSE: 43.545 
@@ -283,15 +284,12 @@ fit$confusion_matrix
 #> actual above          146.00          79.000        0.351
 #> actual below           20.00         755.000        0.026
 #> use errors              0.12           0.095        0.099
-set.seed(1)
-balanced = lapply(1:500, function(t) c(sample(which(homes$above == "above"), 200, replace = TRUE),
-  sample(which(homes$above == "below"), 200, replace = TRUE)))
-fit_balanced = YARF(X, homes$above, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+fit_balanced = YARF(X, homes$above, num_trees = 500, sample_sizes = "balanced", seed = 1, verbose = FALSE)
 fit_balanced$confusion_matrix
 #>              predicted above predicted below model errors
-#> actual above         175.000          50.000        0.222
-#> actual below          82.000         693.000        0.106
-#> use errors             0.319           0.067        0.132
+#> actual above         181.000          44.000        0.196
+#> actual below          79.000         696.000        0.102
+#> use errors             0.304           0.059        0.123
 roc = YARFROC(X, homes$above, num_trees = 200, desired_interval = 0.1, seed = 1, plot = FALSE, verbose = FALSE)
 roc[seq(1, nrow(roc), length.out = 5), ]
 #>          fpr     tpr   p_pos
