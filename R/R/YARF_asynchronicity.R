@@ -139,14 +139,6 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 	assertNumeric(time_delay_in_seconds, lower = 0.1, null.ok = TRUE)
 	assertCount(trail_pts, positive = TRUE, null.ok = TRUE)
 	
-	if (!is.null(yarf_mod$oob_cost_calculation)){
-		ylab = "OOB total cost (custom)"
-	} else if (yarf_mod$pred_type == "regression"){
-		ylab = "OOB 1-R^2"
-	} else {
-		ylab = "OOB misclassification rate"
-	}
-	
 	pointer = forest_pointer(yarf_mod)
 	cpp_forest_track_oob_costs(pointer, TRUE)
 	on.exit(cpp_forest_track_oob_costs(pointer, FALSE))
@@ -158,23 +150,16 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 		oob_costs_by_iteration = cpp_forest_oob_costs_by_iteration(pointer)
 		t = length(oob_costs_by_iteration)
 		num_trees = cpp_forest_num_trees_of_last_cost(pointer) - t + seq_len(t) #with a custom aggregation the first one may be for more than one tree
-#		cat("t", t, "trail_pts", trail_pts, "oob_costs_by_iteration", oob_costs_by_iteration, "\n")
 		
 		#now plot it if the user wishes
 		if (t > 0){
-
-			
-			long_range_plot = ggplot(data.frame(x = num_trees, y = oob_costs_by_iteration), aes(x = .data[["x"]], y = .data[["y"]])) +
-					geom_point() + geom_line() + xlab("# trees") + ylab(ylab)
-			
-			if (!is.null(trail_pts) && t > trail_pts){
-				short_range_plot = ggplot(data.frame(x = num_trees, y = oob_costs_by_iteration)[(t - trail_pts) : t, ], aes(x = .data[["x"]], y = .data[["y"]])) +
-						geom_point() + geom_line() + xlab("# trees") + ylab(ylab)
-				grid.arrange(long_range_plot, short_range_plot, ncol = 2)
+			curve = cpp_error_curve(oob_costs_by_iteration, num_trees[t], if (is.null(trail_pts)) 0L else as.integer(trail_pts), !is.null(yarf_mod$oob_cost_calculation_script), 
+				yarf_mod$pred_type == "regression")
+			if (is.null(curve$recent)){
+				print(error_picture(curve$all))
 			} else {
-				print(long_range_plot)				
+				grid.arrange(error_picture(curve$all), error_picture(curve$recent), ncol = 2)
 			}
-
 		}
 		if (t == 0 && !status$building){
 			cat("There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n")

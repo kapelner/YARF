@@ -92,7 +92,7 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
   survival. Statistics in Medicine 38(4), 558-582, \doi{10.1002/sim.7803}.
 }
 \seealso{
-\code{\link{cov_importance_test}} for tests, \code{\link{query_variable_counts}} for how often variables are used
+\code{\link{plot.YARF_importance}}, \code{\link{cov_importance_test}} for tests, \code{\link{query_variable_counts}} for how often variables are used
 }
 \author{
 Adam Kapelner

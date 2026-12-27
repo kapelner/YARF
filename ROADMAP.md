@@ -17,7 +17,7 @@ Rules for all versions:
 3. The default path does not get slower, and no argument is accepted and then ignored.
 4. A new method comes with its plot, where one helps: importance with error bars, calibration curves and vote margins, SHAP overviews and single predictions, the error against each setting that is tuned,
    intervals against the actual values, survival curves by group and the Brier score over time.
-5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables. R only passes them to ggplot2 (to its base graphics for the drawings of trees), and computes nothing for a plot. So a plot shows the
+5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables (`yarf_plots.h`). R only passes them to ggplot2 (to its base graphics for the drawings of trees), and computes nothing for a plot. So a plot shows the
    same in every language, and can be tested without looking at it.
 
 ## PLANNED VERSIONS
@@ -48,11 +48,10 @@ Small changes that other packages have and that later versions build on.
 
 #### Plots
 
-Small ones, which need only what a forest has already.
+Small ones, which need only what a forest has already. Each gets a function in `yarf_plots.h` that returns its tables: see rule 5.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **What is drawn comes from the engine** | See rule 5. The other plots build on this, so it comes first | R computes the bins of the permutation test's histogram and the places and labels of the nodes of a tree | `yarf_plots.h`: a function for each plot that returns its tables | M |
 | **Richer drawings of trees** | Nodes colored by their prediction, and branches as wide as their share of the observations | `illustrate_trees()` draws rules, sizes and predictions without either | `color_by`, `branch_width` in `illustrate_trees()`. Compare with rpart.plot | S |
 | **The path of one observation** | Its way through a tree, highlighted, with the rule and its own value at each split | `prediction_nodes()`, `proximity_info()` | `observation = ` in `illustrate_trees()`. Compare with dtreeviz | S |
 | **Where a feature is split** | A histogram of its cutoffs over the forest | Walking the nodes | `plot_split_values()`. Compare with LightGBM's `plot_split_value_histogram()` | S |
@@ -275,7 +274,8 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Limits for depth and leaf size** | `max_depth`, `min_leaf_size` | Small trees and leaves that are not too small, however splits are searched. Compared with ranger |
 | **Feature weights** | `feature_weights`, `always_try` | Some features are tried more often than others, or at every split. Compared with ranger |
 | **Class weights** | `class_weights`, with `"balanced"` for the inverse of the class sizes | Errors in one class count more than in another, while the out-of-bag errors stay comparable. Compared with ranger |
-| **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
+| **What is drawn comes from the engine** | `yarf_plots.h`: a function for each plot that returns its tables | Points, lines, bins, places, labels and limits are the same in every language, and are tested without looking at a picture |
+| **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()`, the permutation tests, which also return theirs, and `plot()` for `YARF_importance()` | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

@@ -135,10 +135,11 @@ test_that("the permutation test returns its histogram, which has all models and 
 		expect_identical(test[names(without)], without)
 		expect_s3_class(test$plot, "ggplot")
 		drawn = ggplot2::ggplot_build(test$plot)$data
-		expect_equal(sum(drawn[[1]]$count), 12)
+		expect_equal(sum(drawn[[1]]$ymax), 12) #the heights of the bars
 		expect_equal(drawn[[2]]$xintercept, test$observed_error_estimate)
 	}
 	#equal and missing errors
-	expect_equal(sum(ggplot2::ggplot_build(YARF:::permutation_picture(rep(0.2, 5), 0.2, 1, "", "error"))$data[[1]]$count), 5)
-	expect_no_error(ggplot2::ggplot_build(YARF:::permutation_picture(c(NaN, NaN), NaN, NaN, "", "error")))
+	picture = function(permuted, observed) YARF:::permutation_picture(YARF:::cpp_permutation_histogram(permuted, observed, 1, "a", FALSE, TRUE))
+	expect_equal(sum(ggplot2::ggplot_build(picture(rep(0.2, 5), 0.2))$data[[1]]$ymax), 5)
+	expect_no_error(ggplot2::ggplot_build(picture(c(NaN, NaN), NaN)))
 })

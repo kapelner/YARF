@@ -1,0 +1,86 @@
+##What plots look like. What they show comes from the engine (src/yarf_plots.h) as tables with places, labels and limits, and nothing is computed here.
+
+##private: a plot of a table with its labels and with axes that show all that the engine wants to be seen
+picture_of = function(table, tables){
+	picture = ggplot(table) + do.call(labs, tables$labels[lengths(tables$labels) > 0]) + theme_minimal()
+	for (axis in c("x", "y")){
+		limits = tables[[paste0(axis, "_limits")]]
+		if (!is.null(limits) && !anyNA(limits)){
+			picture = picture + (if (axis == "x") scale_x_continuous(limits = limits, breaks = if (is.null(tables$x_marks)) waiver() else tables$x_marks) else scale_y_continuous(limits = limits))
+		}
+	}
+	picture
+}
+
+##private: the out-of-bag error after each tree. tables: `all` or `recent` of cpp_error_curve()
+error_picture = function(tables){
+	picture_of(tables$points, tables) + theme_grey() + aes(x = .data[["x"]], y = .data[["y"]]) + geom_point() + geom_line()
+}
+
+##private: two rates of a classification, with the points joined by lines from left to right. curve: a data frame that begins with both rates
+curve_picture = function(curve, shade = FALSE){
+	tables = cpp_rate_curve(curve[[1]], curve[[2]], names(curve)[1], names(curve)[2])
+	picture = picture_of(tables$points, tables) + aes(x = .data[["x"]], y = .data[["y"]])
+	if (nrow(tables$points) > 1){
+		if (shade){
+			picture = picture + geom_ribbon(aes(ymin = 0, ymax = .data[["y"]]), alpha = 0.2, fill = "#257de0")
+		}
+		picture = picture + geom_line(color = "#257de0")
+	}
+	picture + geom_point(color = "#257de0")
+}
+
+##private: a histogram of the errors of the permuted models, with that of the original one as a line. tables: of cpp_permutation_histogram()
+permutation_picture = function(tables){
+	picture = picture_of(tables$bins, tables) + theme(plot.title.position = "plot")
+	if (nrow(tables$bins) > 0){
+		picture = picture + geom_rect(aes(xmin = .data[["left"]], xmax = .data[["right"]], ymin = 0, ymax = .data[["count"]]), fill = "grey75", color = "white")
+	}
+	if (!is.nan(tables$line)){
+		picture = picture + geom_vline(xintercept = tables$line, color = "#257de0", linewidth = 1)
+	}
+	picture
+}
+
+##private: bars are at the places 1, 2, ..., and the axis has their names, of which two may be the same
+places_of = function(names) factor(seq_along(names))
+names_at_places = function(names) stats::setNames(names, seq_along(names))
+
+##private: a bar for each pair of features. tables: of cpp_interaction_bars()
+interaction_picture = function(tables){
+	bars = tables$bars
+	bars$place = places_of(bars$name)
+	picture_of(bars, c(tables, list(y_limits = tables$value_limits))) + geom_bar(aes(x = .data[["place"]], y = .data[["value"]]), stat = "identity") +
+		scale_x_discrete(labels = names_at_places(bars$name)) +
+		theme_grey() + theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))
+}
+
+##private: horizontal bars, the first on top, with a line for the standard errors. tables: of cpp_importance_bars()
+importance_picture = function(tables){
+	bars = tables$bars
+	bars$place = places_of(bars$name)
+	#the axes are swapped
+	labels = tables$labels
+	labels[c("x", "y")] = labels[c("y", "x")]
+	picture = picture_of(bars, list(labels = labels, x_limits = tables$value_limits)) + aes(y = .data[["place"]]) + geom_bar(aes(x = .data[["value"]]), stat = "identity", fill = "#257de0", width = 0.7) +
+		scale_y_discrete(limits = rev, labels = names_at_places(bars$name)) + theme(plot.title.position = "plot", panel.grid.major.y = element_blank())
+	if (is.null(labels$y)){
+		picture = picture + labs(y = NULL)
+	}
+	if (!is.null(bars$low)){
+		picture = picture + geom_errorbar(data = bars[!is.na(bars$low), ], aes(xmin = .data[["low"]], xmax = .data[["high"]]), orientation = "y", width = 0.25, color = "grey30")
+	}
+	picture
+}
+
+##private: the errors in the first round of YARF_tune(). tables: of cpp_tuning_curves()
+tuning_picture = function(tables){
+	points = tables$points
+	picture = picture_of(points, tables) + aes(x = .data[["x"]], y = .data[["y"]])
+	if (is.null(tables$line)){
+		picture = picture + geom_line(color = "#257de0") + geom_point(color = "#257de0")
+	} else {
+		picture = picture + geom_line(aes(color = tables$line)) + geom_point(aes(color = tables$line)) + scale_color_viridis_d(end = 0.9) + labs(color = tables$legend)
+	}
+	picture + geom_point(data = tables$best, shape = 1, size = 5, stroke = 1)
+}

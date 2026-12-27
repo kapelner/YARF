@@ -49,6 +49,38 @@ cpp_read_model <- function(bytes) {
     .Call(`_YARF_cpp_read_model`, bytes)
 }
 
+cpp_error_curve <- function(costs, num_trees_of_last, num_recent, custom_cost, regression) {
+    .Call(`_YARF_cpp_error_curve`, costs, num_trees_of_last, num_recent, custom_cost, regression)
+}
+
+cpp_rate_curve <- function(x, y, x_name, y_name) {
+    .Call(`_YARF_cpp_rate_curve`, x, y, x_name, y_name)
+}
+
+cpp_permutation_title <- function(covariates) {
+    .Call(`_YARF_cpp_permutation_title`, covariates)
+}
+
+cpp_permutation_histogram <- function(permuted, observed, p_value, covariates, custom_cost, regression) {
+    .Call(`_YARF_cpp_permutation_histogram`, permuted, observed, p_value, covariates, custom_cost, regression)
+}
+
+cpp_interaction_bars <- function(first, second, count, feature_names, most) {
+    .Call(`_YARF_cpp_interaction_bars`, first, second, count, feature_names, most)
+}
+
+cpp_importance_bars <- function(names, values, standard_errors, type, unit, most) {
+    .Call(`_YARF_cpp_importance_bars`, names, values, standard_errors, type, unit, most)
+}
+
+cpp_tuning_curves <- function(mtry, nodesize, error, best, error_name, num_trees) {
+    .Call(`_YARF_cpp_tuning_curves`, mtry, nodesize, error, best, error_name, num_trees)
+}
+
+cpp_tree_drawing <- function(forest, t, max_depth, real_names, margin, leaf_distance, depth_distance, character_width, font_size) {
+    .Call(`_YARF_cpp_tree_drawing`, forest, t, max_depth, real_names, margin, leaf_distance, depth_distance, character_width, font_size)
+}
+
 cpp_yarf_nodes <- function(forest_pointer, forest, t, ids) {
     .Call(`_YARF_cpp_yarf_nodes`, forest_pointer, forest, t, ids)
 }

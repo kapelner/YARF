@@ -389,6 +389,7 @@ print(importance, num_rows = 9)
 #>  photos        -6.66           36.1
 sqrt(importance$table$importance[1:3])
 #> [1] 152.765 139.141  46.633
+plot(importance)
 YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("area", "distance"), age = c("built", "energy")))
 #> Importance (permutation), in units of the mean squared error, which is 1790 out of bag
 #>        importance

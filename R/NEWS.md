@@ -58,6 +58,8 @@ constant nodes below. Only then were the random numbers and the regression split
   `benchmarking/reference_packages.R` compares them with `ranger(probability = TRUE)`.
 * `YARF_importance()` tells how much the out-of-bag error rises when a variable, or a group of variables, is permuted. It works with every cost and aggregation of your own, and
   gives standard errors from subsamples if you ask for them. `benchmarking/reference_packages.R` compares it with ranger and randomForest.
+* `plot()` draws the importance of the variables as bars, with their standard errors.
+* The engine computes what the plots show: points, lines, bins, places, labels and limits (`yarf_plots.h`). R only draws them, so the plots can show the same in every language. They look as before.
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
 * `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.

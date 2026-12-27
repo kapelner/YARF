@@ -3,6 +3,7 @@ bb440fa561525fee a classification
 15d37693737a4db2 a classification until convergence
 604b3373e6c57357 a classification with limits and class weights
 53b54572cc0f7f97 a classification with weights
+38a37e7afecb0c4a a histogram and the drawing of a tree
 d96b74da852c8824 a permutation test
 cc7a8d132986f3dc a regression
 8621816d7c6057d5 a regression until convergence

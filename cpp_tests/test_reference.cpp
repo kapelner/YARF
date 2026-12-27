@@ -11,6 +11,7 @@
 #include "yarf_math.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
+#include "yarf_plots.h"
 #include "yarf_studies.h"
 
 #include "catch_amalgamated.hpp"
@@ -285,6 +286,14 @@ TEST_CASE("studies") {
   const auto regression = build(example, 2);
   const PermutationTest test = permutation_test(*regression, 0, false, {0}, 10, 2026, 2, [](int) {}, no_poll);
   check("a permutation test", Checksum().add(test.observed).add(test.permuted).add(test.p_value));
+  const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
+  const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
+  Checksum of_plots;
+  of_plots.add(histogram.left).add(histogram.right).add(histogram.count).add(drawing.x).add(drawing.label_x).add(drawing.from_x).add(drawing.to_y);
+  for (const std::string& text : drawing.label) {
+    of_plots.add(reinterpret_cast<const unsigned char*>(text.data()), text.size());
+  }
+  check("a histogram and the drawing of a tree", of_plots);
   check("counts", Checksum().add(regression->attribute_counts(false)).add(regression->attribute_counts(true)).add(regression->interaction_counts()));
   ImportanceOptions of_importance;
   of_importance.num_subsamples = 4;

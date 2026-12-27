@@ -42,7 +42,7 @@
 #'     \item \code{loss}: the out-of-bag loss of the forest as it is, and \code{unit}: what the loss is. The importance is in the same units.
 #'   }
 #'
-#' @seealso \code{\link{cov_importance_test}} for tests, \code{\link{query_variable_counts}} for how often variables are used
+#' @seealso \code{\link{plot.YARF_importance}}, \code{\link{cov_importance_test}} for tests, \code{\link{query_variable_counts}} for how often variables are used
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
 #'
 #'   Hooker, G., Mentch, L. and Zhou, S. (2021). Unrestricted permutation forces extrapolation: variable importance requires at least one more model, or there is no
@@ -128,4 +128,28 @@ print.YARF_importance = function(x, num_rows = 20, digits = 3, ...){
 		cat("... and ", nrow(x$table) - num_rows, " more in $table\n", sep = "")
 	}
 	invisible(x)
+}
+
+#' Plot the importance of the variables
+#'
+#' A bar for each variable or group, the most important on top. If there are standard errors, a line goes two of them to each side.
+#'
+#' @param x 			The result of \code{\link{YARF_importance}}
+#' @param num_bars 	How many of the variables or groups to show, the most important first. The default is 20.
+#' @param ... 		Not used
+#' @method plot YARF_importance
+#' @return 			The plot, a ggplot object, invisibly
+#'
+#' @examples
+#' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 100, seed = 1, verbose = FALSE)
+#' plot(YARF_importance(fit, num_subsamples = 20))
+#'
+#' @author Adam Kapelner
+#' @export
+plot.YARF_importance = function(x, num_bars = 20, ...){
+	assertCount(num_bars, positive = TRUE)
+	table = x$table
+	picture = importance_picture(cpp_importance_bars(enc2utf8(table$name), table$importance, as.numeric(table$standard_error), x$type, x$unit, as.integer(num_bars)))
+	print(picture)
+	invisible(picture)
 }

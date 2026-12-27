@@ -220,20 +220,8 @@ plot.YARF_tune = function(x, ...){
 	if (nrow(results) == 1){
 		stop("There is nothing to plot, as only one combination was tried. YARF_convergence() plots the error against the number of trees.")
 	}
-	both = length(unique(results$mtry)) > 1 && length(unique(results$nodesize)) > 1
-	along = if (length(unique(results$mtry)) > 1) "mtry" else "nodesize"
-	results$nodesize_as_color = factor(results$nodesize)
-	won = results[1, ]
-	picture = ggplot(results, aes(x = .data[[along]], y = .data[["first_error"]]))
-	if (both){
-		picture = picture + geom_line(aes(color = .data[["nodesize_as_color"]])) + geom_point(aes(color = .data[["nodesize_as_color"]])) +
-			scale_color_viridis_d(end = 0.9) + labs(color = "nodesize")
-	} else {
-		picture = picture + geom_line(color = "#257de0") + geom_point(color = "#257de0")
-	}
-	picture = picture + geom_point(data = won, shape = 1, size = 5, stroke = 1) +
-		scale_x_continuous(breaks = sort(unique(results[[along]]))) +
-		labs(x = along, y = paste("out-of-bag", x$error_type, "with", min(25, x$model$num_trees), "trees"), subtitle = "Circled: the combination that won the race") + theme_minimal()
+	#the results have the winner first
+	picture = tuning_picture(cpp_tuning_curves(results$mtry, results$nodesize, results$first_error, 1L, x$error_type, as.integer(min(25, x$model$num_trees))))
 	print(picture)
 	invisible(picture)
 }
