@@ -22,7 +22,7 @@ change_in = c(regression = "% of the RMSE", classification = "percentage points"
 wide = stats::reshape(fits, direction = "wide", timevar = "forest", idvar = c("data", "source", "task", "n", "p", "rep"))
 stopifnot(!anyNA(wide$error.default), !anyNA(wide$error.two), !anyNA(wide$error.three))
 extra = intersect(c("fraction", "leaves", "five"), fits$forest) #only if they were asked for: see compare.R
-stopifnot(!anyNA(wide[paste0("error.", extra)]))
+stopifnot(!anyNA(wide[paste0("error.", extra, recycle0 = TRUE)]))
 # The change of the error from one forest to another, in the units of MARGIN; below 0 is better. The changes of an RMSE are multiplied over the data sets, so that their scales do
 # not matter.
 change = function(rows, to, from) if (rows$task[1] == "regression") 100 * log(rows[[paste0("error.", to)]] / rows[[paste0("error.", from)]]) else
@@ -106,7 +106,7 @@ extra_section = function(forest) c(
 			table_of(c("data", paste(unit[[task]], "default"), "change against the default", "change against all three", "seconds", "three", "MB", "three", "mtry", "nodesize", "sample_fraction", "max_leaves", "trees"),
 				cbind(d$data, signif(d$error_default, 4), changed(forest), changed(paste0(forest, "_against_three")), sprintf("%.2f", d[[paste0("seconds_", forest)]]), sprintf("%.2f", d$seconds_three),
 					round(d[[paste0("mb_", forest)]]), round(d$mb_three), d[[paste0("mtry_", forest)]], d[[paste0("nodesize_", forest)]], signif(d[[paste0("sample_fraction_", forest)]], 2),
-					d[[paste0("max_leaves_", forest)]], round(d[[paste0("trees_", forest)]])))), "")
+					d[[paste0("max_leaves_", forest)]], round(d[[paste0("trees_", forest)]]))), "")
 	})))
 page = c(
 	paste0("# ", if (failed) "FAILED: " else "", "`YARF_tune()` against the default forest"),

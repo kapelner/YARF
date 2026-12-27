@@ -355,7 +355,7 @@ Three more things are good to know:
 
 The usual forest is good for most data without any choice of yours. But sometimes other settings are better, above all when only a few of many features matter. Then a split often gets no useful feature to choose from, and a larger `mtry` helps. With noisy responses, a larger `nodesize` can help.
 
-{{tune}} looks for good values. It takes any of three settings: `mtry`, `nodesize` and the number of trees. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
+{{tune}} looks for good values. It takes any of five settings: `mtry`, `nodesize` and the number of trees, and also the size of the bootstrap samples and the largest number of leaves. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
 
 For the homes, size and area matter most, while the photos do not matter at all.
 
@@ -383,7 +383,7 @@ c(usual = rmse(usual), tuned = rmse(tuned$model))
 ```
 <!-- end only -->
 
-All three settings can be tuned in one go. The number of trees is not a part of the race, because more trees do not make a forest worse on average. Instead, the best forest grows until it has converged, as in [How many trees?](#how-many-trees)
+The first three settings can be tuned in one go. The number of trees is not a part of the race, because more trees do not make a forest worse on average. Instead, the best forest grows until it has converged, as in [How many trees?](#how-many-trees)
 
 <!-- only r -->
 ```{r tuning-all}
