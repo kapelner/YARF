@@ -53,6 +53,7 @@ test_that("errors in custom functions are R errors", {
 	mod = fit(X_reg, y_reg, cost_single_node_calc_script = thrower, wait = FALSE)
 	while (YARF:::cpp_forest_status(mod$forest$pointer)$building) Sys.sleep(0.01)
 	expect_warning(quiet(YARF_progress(mod)), "too small for me")
+	expect_error(YARF_wait(mod), "cost_single_node_calc_script: too small for me")
 	expect_error(fit(X_reg, y_reg, mtry_script = "std::vector<int> tryVars(Node& node) { return {99}; }"), "returned feature 99")
 	expect_error(suppressWarnings(fit(X_reg, y_reg, node_assign_script = "double assignYhatToNode(Node& node) { return nonsense; }")), "could not be compiled")
 })

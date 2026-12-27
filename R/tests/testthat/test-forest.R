@@ -192,6 +192,44 @@ test_that("validation and test results of a classification are those of their ro
 	expect_identical(dim(confusion), c(5L, 5L))
 })
 
+test_that("YARF_wait() gives the model that YARF() gives when it waits itself", {
+	parts = c("rmse_oob", "y_oob", "pseudo_rsq_oob", "misclassification_error", "confusion_matrix", "num_trees_completed")
+	for (y in list(y_reg, y_cls)){
+		waited = fit(X_miss, y, num_trees = 300)
+		mod = fit(X_miss, y, num_trees = 300, wait = FALSE)
+		expect_silent(done <- YARF_wait(mod))
+		expect_true(YARF_progress(done, console_message = FALSE)$done)
+		expect_equal(unclass(done)[parts], unclass(waited)[parts])
+		expect_identical(predict(done, X_reg), predict(waited, X_reg))
+		expect_equal(unclass(YARF_wait(done))[parts], unclass(waited)[parts]) #a complete one comes back at once
+	}
+	mod = fit(X_reg, y_reg, num_trees = 5000, fit_until_convergence = TRUE, tolerance = 0.01)
+	done = YARF_wait(mod, calculate_oob_error = FALSE)
+	expect_true(YARF:::cpp_forest_status(done$forest$pointer)$converged)
+	expect_null(done$rmse_oob)
+	expect_error(YARF_wait(list()), "YARF")
+	expect_error(YARF_wait(mod, calculate_oob_error = NA), "calculate_oob_error")
+})
+
+test_that("interrupting YARF_wait() does not halt the model, and a halted one is not waited for", {
+	mod = fit(X_reg, y_reg, num_trees = 100000, bootstrap_indices = rep(list(1 : n), 100000), wait = FALSE)
+	expect_error({
+		on.exit(setTimeLimit())
+		setTimeLimit(elapsed = 0.3, transient = TRUE)
+		YARF_wait(mod)
+	}, "time limit")
+	setTimeLimit()
+	status = YARF:::cpp_forest_status(mod$forest$pointer)
+	expect_true(status$building)
+	expect_false(status$stopped)
+	expect_silent(YARF_stop(mod, verbose = FALSE))
+	expect_output(YARF_stop(mod), "stopped")
+	done = YARF_wait(mod)
+	completed = YARF_progress(done, console_message = FALSE)$num_trees_completed
+	expect_true(completed > 0 && completed < 100000)
+	expect_false(is.null(done$rmse_oob))
+})
+
 test_that("an asynchronous model can be followed and stopped", {
 	mod = fit(X_reg, y_reg, num_trees = 100000, bootstrap_indices = rep(list(1 : n), 100000), wait = FALSE)
 	Sys.sleep(0.3)

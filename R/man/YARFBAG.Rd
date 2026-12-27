@@ -418,7 +418,8 @@ sides, and whether the value is missing is tried as a split of its own. So nothi
 \section{Building in the background}{
 
 With \code{wait = FALSE}, or \code{fit_until_convergence = TRUE}, the function returns at once and the trees are built in the background. The completed trees can be used at any time.
-\code{\link{YARF_progress}} and \code{\link{YARF_convergence}} tell how far the model is, and \code{\link{YARF_stop}} halts it. The out-of-bag results have to be calculated with \code{\link{YARF_update_with_oob_results}}.
+\code{\link{YARF_progress}} and \code{\link{YARF_convergence}} tell how far the model is, \code{\link{YARF_stop}} halts it, and \code{\link{YARF_wait}} waits until it is complete and calculates the out-of-bag
+results. To calculate them without waiting, use \code{\link{YARF_update_with_oob_results}}.
 }
 
 \examples{

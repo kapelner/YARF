@@ -16,7 +16,7 @@ YARF is "Yet Another Random Forests" package. It fits the random forests of Brei
 
 - **Everything can be customized.** Nearly every step of the algorithm can be replaced by a short function of your own, in C++ or in JavaScript: how splits are proposed, scored and chosen, what a leaf predicts, how the trees are combined, what counts as an error, and when to stop. A forest for quantiles, survival times, treatment effects or a cost that only your business has is then a few dozen lines of code and not a new package.
 - **Missing values are information.** Nothing is imputed and no row is dropped. With *missingness incorporated in attributes* (MIA), each split learns where missing values should go, and that a value is missing can itself be a split. New data may have missing values too, even where the training data had none. See [Missing values](#missing-values).
-- **It knows when there are enough trees.** YARF can build trees in the background until the estimated distance to a forest of infinitely many trees is as small as you ask for. You need not guess the number of trees, and can watch, use or stop the forest at any time. See [How many trees?](#how-many-trees)
+- **It knows when there are enough trees.** YARF can build trees in the background until the estimated distance to a forest of infinitely many trees is as small as you ask for. You need not guess the number of trees, and can watch, use or stop the forest at any time. See [How many trees?](#how-many-trees) and [Asynchronous Building](#asynchronous-building)
 - **The ROC curve is yours to choose.** YARF traces the curve of any two of eight error rates against each other, such as precision against recall, by growing forests with different shares of the classes. So you can pick the balance between the two kinds of errors that your problem needs, and get the forest that has it. See [Classification](#classification).
 
 Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
@@ -170,7 +170,7 @@ round(mean(!is.na(out_of_bag)), 3) # the share of trees for which a car is out o
 
 More trees never hurt, but at some point they no longer help. The mean of $B$ trees has the expected squared error of infinitely many trees plus $V / B$, where $V$ is the variance between the trees for the same observation. YARF estimates $V$ out of bag. With {{until_convergence}} it builds trees until this gap is at most `tolerance`, in units of $R^2$. For a classification, it resamples the trees instead (Lopes, 2019).
 
-Such a forest is built in the background, and so is any forest with {{no_wait}}. You can go on working, look at its progress, use the trees that there are, and stop it.
+Such a forest is built in the background, while you go on working. [Asynchronous Building](#asynchronous-building) shows how to follow, use and stop it.
 
 <!-- only r -->
 ```{r convergence, fig.show="hide"}
@@ -184,18 +184,117 @@ YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 plot(errors$num_trees, errors$oob_cost_by_iteration, type = "l", lwd = 2, col = "#2a78d6", las = 1,
   xlab = "trees", ylab = "1 - R^2, out of bag")
 ```
-
-```{r background}
-background = YARF(Xy = automobile, num_trees = 1e6, wait = FALSE, seed = 1, verbose = FALSE)
-Sys.sleep(1)                      # ... do something else ...
-YARF_stop(background)
-background = YARF_update_with_oob_results(background)
-YARF_progress(background, console_message = FALSE)$num_trees_completed > 500
-round(background$rmse_oob, 2)
-```
 <!-- end only -->
 
 A rule of your own for when to stop is in [Enough trees](#enough-trees).
+
+## Asynchronous Building
+<!-- part asynchronous -->
+
+A large forest can take minutes or hours. The engine builds it with threads of its own, so {{lang}} need not wait for it. You can look at the first trees after a few seconds, stop when they are good enough, or do something else in the meantime. {{r: As far as we know, no other random forest package for R can do this.}} Of the packages in the [comparison](#comparison-with-other-packages) below, only H2O also builds forests in the background: from Python, on a server of its own.
+
+These are the functions for it, in the order in which you may need them:
+
+| Function | What it does |
+|---|---|
+| {{no_wait}} | starts a forest and gives it to you at once |
+| {{progress}} | tells how many trees there are and how long the rest will take |
+| {{predict}} | predicts with the trees that there are |
+| {{update_oob}} | calculates the out-of-bag errors of the trees that there are |
+| {{stop}} | halts the forest and keeps its trees |
+| {{wait_for}} | waits until the forest is complete |
+| {{convergence}} | waits too, and plots how the error falls in the meantime |
+
+**Start.** With {{no_wait}} the forest comes back after a moment, long before its trees are built. The same holds for {{until_convergence}}. Here are 20,000 observations and more trees than we want to wait for:
+
+<!-- only r -->
+```{r async-start}
+set.seed(1)
+n = 20000
+houses = as.data.frame(matrix(runif(n * 6), n))
+names(houses) = c("size", "light", "age", "garden", "distance", "noise")
+price = function(h) with(h, 100 + 60 * sin(pi * size * light) + 80 * (age - 0.5)^2 + 40 * garden - 20 * distance)
+houses$price = price(houses) + rnorm(n, sd = 6)
+
+seconds = system.time({forest = YARF(Xy = houses, num_trees = 50000, wait = FALSE, seed = 1, verbose = FALSE)})
+seconds[["elapsed"]] < 1
+```
+<!-- end only -->
+
+**Look at the progress.** {{progress}} can be called at any time. It prints a message and also returns the numbers, for example to decide in your own code what to do next:
+
+<!-- only r -->
+```{r async-progress}
+Sys.sleep(2)                                # ... do something else ...
+progress = YARF_progress(forest)
+progress$done
+```
+<!-- end only -->
+
+**Use the trees that there are.** The functions that use a forest work with its completed trees. Each call may find some more of them, so the predictions still change a little:
+
+<!-- only r -->
+```{r async-predict}
+new_houses = data.frame(size = c(0.3, 0.9), light = 0.5, age = 0.5, garden = c(0, 1), distance = 0.2, noise = 0.5)
+round(predict(forest, new_houses))
+round(price(new_houses))                    # the true values
+```
+<!-- end only -->
+
+**How good is it so far?** The out-of-bag errors are not calculated in the background, as they would soon be out of date. {{update_oob}} does it when you ask, for the trees of that moment. Assign the result:
+
+<!-- only r -->
+```{r async-oob}
+forest = YARF_update_with_oob_results(forest)
+round(forest$rmse_oob, 1)                   # the noise alone has 6
+```
+<!-- end only -->
+
+**Stop.** When that is good enough, {{stop}} halts the forest. The completed trees stay, and it is a forest like any other from then on:
+
+<!-- only r -->
+```{r async-stop}
+YARF_stop(forest)
+YARF_stop(forest, verbose = FALSE)          # without the message. To stop twice does no harm
+forest = YARF_update_with_oob_results(forest)
+round(forest$rmse_oob, 1)
+```
+<!-- end only -->
+
+**Wait.** If you have done everything else and need the complete forest now, {{wait_for}} returns when it is there, with its out-of-bag errors. It is the same forest, tree by tree, that you get without {{no_wait}}:
+
+<!-- only r -->
+```{r async-wait}
+smaller = YARF(Xy = houses, num_trees = 100, wait = FALSE, seed = 1, verbose = FALSE)
+                                            # ... do something else ...
+smaller = YARF_wait(smaller)
+at_once = YARF(Xy = houses, num_trees = 100, seed = 1, verbose = FALSE)
+identical(predict(smaller, new_houses), predict(at_once, new_houses))
+```
+<!-- end only -->
+
+If you interrupt it, only the waiting ends. The forest is still built until you stop it.
+
+**Watch it converge.** {{convergence}} waits too, but draws the out-of-bag error after each tree in the meantime, every few seconds. It is best with {{until_convergence}}, where these errors are known for all trees:
+
+<!-- only r -->
+```{r async-convergence, fig.show="hide", results="hide"}
+until_good = YARF(Xy = houses, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
+errors = YARF_convergence(until_good, time_delay_in_seconds = 1)
+```
+
+```{r async-errors}
+round(errors$oob_cost_by_iteration[c(1, 10, 50)], 3)    # 1 - R^2 after 1, 10 and 50 trees
+length(errors$oob_cost_by_iteration)        # it converged with this many trees
+until_good = YARF_wait(until_good)          # it has converged, so this only adds the out-of-bag errors
+```
+<!-- end only -->
+
+Three more things are good to know:
+
+- A custom function that fails in the background cannot tell you at once. {{progress}} then gives a warning with the message, and {{wait_for}} an error.
+- A forest can be saved when it is complete or stopped, not while it is built.
+- The threads of the forest are those of {{set_cores}}. Leave one or two cores free if you want to go on working in the meantime.
 
 ## Tuning the forest
 <!-- part tuning -->
@@ -890,11 +989,9 @@ data(benchmark_datasets)
 wine = subset(wine.red, select = -quality)
 grade = as.numeric(wine.red$quality)
 finish = function(model) {
-  capture.output(YARF_convergence(model, time_delay_in_seconds = 0.2))   # waits until it has converged
-  model = YARF_update_with_oob_results(model)
+  model = YARF_wait(model)        # until it has converged
   c(trees = YARF_progress(model, console_message = FALSE)$num_trees_completed, rmse = model$rmse_oob)
 }
-grDevices::pdf(NULL)                              # no plots of the progress here
 in_cpp = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = "patience.cpp", seed = 1, verbose = FALSE))
 in_js = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = js("patience.js"), seed = 1, verbose = FALSE))
 rbind(in_cpp, in_js)

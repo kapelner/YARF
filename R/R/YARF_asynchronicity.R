@@ -11,7 +11,7 @@
 #'   \code{num_trees_needed}, about how many trees bring it down to \code{tolerance}. Both are \code{NA} if they are not known yet, or if there is
 #'   a \code{convergence_script}.
 #'
-#' @seealso \code{\link{YARF_convergence}} for a plot, \code{\link{YARF_stop}}
+#' @seealso \code{\link{YARF_convergence}} for a plot, \code{\link{YARF_stop}}, \code{\link{YARF_wait}}
 #' @references Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
 #'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}. (The gap of a classification or a custom cost.)
 #'
@@ -201,24 +201,68 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 #' No more trees are built. The completed ones stay, and the model can predict with them.
 #'
 #' @param yarf_mod 	The YARF model object, which is built in the background: with \code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see \code{\link{YARF}})
+#' @param verbose	Whether to print a message to the console. The default is \code{TRUE}.
 #' @return 			The model (invisibly), with the component \code{stopped} set to \code{TRUE}. The trees are shared by all copies of the model, so \code{yarf_mod}
 #'   itself is halted too.
 #'
-#' @seealso \code{\link{YARF_progress}}
+#' @seealso \code{\link{YARF_progress}}, \code{\link{YARF_wait}}
 #' @examples
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 5000, wait = FALSE, verbose = FALSE)
 #' Sys.sleep(0.1)
-#' YARF_stop(fit)
+#' YARF_stop(fit, verbose = FALSE)
 #' fit = YARF_update_with_oob_results(fit) # with the trees that there are
 #' fit
 #'
 #' @author Adam Kapelner
 #' @export
-YARF_stop = function(yarf_mod){
+YARF_stop = function(yarf_mod, verbose = TRUE){
 	assertClass(yarf_mod, "YARF")
+	assertFlag(verbose)
 	
 	yarf_mod$stopped = TRUE
 	cpp_forest_stop(forest_pointer(yarf_mod))
-	cat("stopped\n")
+	if (verbose){
+		cat("stopped\n")
+	}
 	invisible(yarf_mod)
+}
+
+#' Wait for a model that is built in the background
+#'
+#' Returns when all trees are built, or when the model has converged or was halted. The result is the same as if \code{\link{YARF}} itself had waited: so
+#' assign it, as in \code{fit = YARF_wait(fit)}.
+#'
+#' If you interrupt the function, only the waiting ends, and the model is still built in the background. \code{\link{YARF_stop}} halts it.
+#'
+#' @param yarf_mod 			The YARF model object, which is built in the background: with \code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see
+#'   \code{\link{YARF}}). A model that is complete is returned at once.
+#' @param calculate_oob_error	Whether to calculate the out-of-bag results when the model is complete, as \code{\link{YARF_update_with_oob_results}} does. The default
+#'   is \code{TRUE}.
+#' @return 					The model. An error if its construction failed, for example in a custom function.
+#'
+#' @seealso \code{\link{YARF_progress}}, \code{\link{YARF_stop}}, and \code{\link{YARF_convergence}}, which waits too and plots the errors in the meantime
+#' @examples
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, fit_until_convergence = TRUE, tolerance = 0.002,
+#'   verbose = FALSE)
+#' # ... do something else ...
+#' fit = YARF_wait(fit)
+#' fit
+#'
+#' @author Adam Kapelner
+#' @export
+YARF_wait = function(yarf_mod, calculate_oob_error = TRUE){
+	assertClass(yarf_mod, "YARF")
+	assertFlag(calculate_oob_error)
+	
+	pointer = forest_pointer(yarf_mod)
+	#cpp_forest_wait() alone would halt the model when it is interrupted
+	while (cpp_forest_status(pointer)$building){
+		Sys.sleep(0.02)
+	}
+	cpp_forest_wait(pointer) #throws what went wrong
+	check_output_names(yarf_mod)
+	if (calculate_oob_error){
+		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
+	}
+	yarf_mod
 }

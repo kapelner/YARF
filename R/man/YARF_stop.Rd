@@ -4,10 +4,12 @@
 \alias{YARF_stop}
 \title{Halt the construction of a model}
 \usage{
-YARF_stop(yarf_mod)
+YARF_stop(yarf_mod, verbose = TRUE)
 }
 \arguments{
 \item{yarf_mod}{The YARF model object, which is built in the background: with \code{wait = FALSE} or \code{fit_until_convergence = TRUE} (see \code{\link{YARF}})}
+
+\item{verbose}{Whether to print a message to the console. The default is \code{TRUE}.}
 }
 \value{
 The model (invisibly), with the component \code{stopped} set to \code{TRUE}. The trees are shared by all copies of the model, so \code{yarf_mod}
@@ -19,13 +21,13 @@ No more trees are built. The completed ones stay, and the model can predict with
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 5000, wait = FALSE, verbose = FALSE)
 Sys.sleep(0.1)
-YARF_stop(fit)
+YARF_stop(fit, verbose = FALSE)
 fit = YARF_update_with_oob_results(fit) # with the trees that there are
 fit
 
 }
 \seealso{
-\code{\link{YARF_progress}}
+\code{\link{YARF_progress}}, \code{\link{YARF_wait}}
 }
 \author{
 Adam Kapelner

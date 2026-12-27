@@ -38,5 +38,5 @@ checked: read them again after a change of the engine or of an example.
 
 The engine and its random numbers are the same in every language, so the same settings and seeds give the same forests. These numbers cannot be compared, as they depend on R's
 own random numbers or on time: the balanced samples and ROC curve of the classification, the halves of the clinical trial, the shuffled
-variable, the forest that is stopped by hand, and the bakeoff. Nor can the comparison with other packages: its tables are typed in, from the run of the CI workflow
+variable, the forests that are built asynchronously, and the bakeoff. Nor can the comparison with other packages: its tables are typed in, from the run of the CI workflow
 `package-benchmark` that it names. After a new run, renew all of its numbers together, also those in the text.

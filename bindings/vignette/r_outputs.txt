@@ -118,15 +118,59 @@ YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 #> [1] TRUE
 plot(errors$num_trees, errors$oob_cost_by_iteration, type = "l", lwd = 2, col = "#2a78d6", las = 1,
   xlab = "trees", ylab = "1 - R^2, out of bag")
-background = YARF(Xy = automobile, num_trees = 1e6, wait = FALSE, seed = 1, verbose = FALSE)
-Sys.sleep(1)                      # ... do something else ...
-YARF_stop(background)
-#> stopped
-background = YARF_update_with_oob_results(background)
-YARF_progress(background, console_message = FALSE)$num_trees_completed > 500
+## Asynchronous Building
+| Function | What it does |
+|---|---|
+| `wait = FALSE` | starts a forest and gives it to you at once |
+| `YARF_progress()` | tells how many trees there are and how long the rest will take |
+| `predict()` | predicts with the trees that there are |
+| `YARF_update_with_oob_results()` | calculates the out-of-bag errors of the trees that there are |
+| `YARF_stop()` | halts the forest and keeps its trees |
+| `YARF_wait()` | waits until the forest is complete |
+| `YARF_convergence()` | waits too, and plots how the error falls in the meantime |
+set.seed(1)
+n = 20000
+houses = as.data.frame(matrix(runif(n * 6), n))
+names(houses) = c("size", "light", "age", "garden", "distance", "noise")
+price = function(h) with(h, 100 + 60 * sin(pi * size * light) + 80 * (age - 0.5)^2 + 40 * garden - 20 * distance)
+houses$price = price(houses) + rnorm(n, sd = 6)
+
+seconds = system.time({forest = YARF(Xy = houses, num_trees = 50000, wait = FALSE, seed = 1, verbose = FALSE)})
+seconds[["elapsed"]] < 1
 #> [1] TRUE
-round(background$rmse_oob, 2)
-#> [1] 0.13
+Sys.sleep(2)                                # ... do something else ...
+progress = YARF_progress(forest)
+#> 206 / 50000 trees completed (0.4% done in 0min).
+#> Estimated time until completion: 8.3min.
+progress$done
+#> [1] FALSE
+new_houses = data.frame(size = c(0.3, 0.9), light = 0.5, age = 0.5, garden = c(0, 1), distance = 0.2, noise = 0.5)
+round(predict(forest, new_houses))
+#> [1] 132 190
+round(price(new_houses))                    # the true values
+#> [1] 123 195
+forest = YARF_update_with_oob_results(forest)
+round(forest$rmse_oob, 1)                   # the noise alone has 6
+#> [1] 7.5
+YARF_stop(forest)
+#> stopped
+YARF_stop(forest, verbose = FALSE)          # without the message. To stop twice does no harm
+forest = YARF_update_with_oob_results(forest)
+round(forest$rmse_oob, 1)
+#> [1] 7.5
+smaller = YARF(Xy = houses, num_trees = 100, wait = FALSE, seed = 1, verbose = FALSE)
+                                            # ... do something else ...
+smaller = YARF_wait(smaller)
+at_once = YARF(Xy = houses, num_trees = 100, seed = 1, verbose = FALSE)
+identical(predict(smaller, new_houses), predict(at_once, new_houses))
+#> [1] TRUE
+until_good = YARF(Xy = houses, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
+errors = YARF_convergence(until_good, time_delay_in_seconds = 1)
+round(errors$oob_cost_by_iteration[c(1, 10, 50)], 3)    # 1 - R^2 after 1, 10 and 50 trees
+#> [1] 0.243 0.144 0.095
+length(errors$oob_cost_by_iteration)        # it converged with this many trees
+#> [1] 170
+until_good = YARF_wait(until_good)          # it has converged, so this only adds the out-of-bag errors
 ## Tuning the forest
 set.seed(1)
 n = 500
@@ -334,7 +378,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 500 and p = 10 
-#> Model construction completed within 0.14 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 38.89 
 #>   median cost: 25.758 
@@ -572,11 +616,9 @@ data(benchmark_datasets)
 wine = subset(wine.red, select = -quality)
 grade = as.numeric(wine.red$quality)
 finish = function(model) {
-  capture.output(YARF_convergence(model, time_delay_in_seconds = 0.2))   # waits until it has converged
-  model = YARF_update_with_oob_results(model)
+  model = YARF_wait(model)        # until it has converged
   c(trees = YARF_progress(model, console_message = FALSE)$num_trees_completed, rmse = model$rmse_oob)
 }
-grDevices::pdf(NULL)                              # no plots of the progress here
 in_cpp = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = "patience.cpp", seed = 1, verbose = FALSE))
 in_js = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = js("patience.js"), seed = 1, verbose = FALSE))
 rbind(in_cpp, in_js)
