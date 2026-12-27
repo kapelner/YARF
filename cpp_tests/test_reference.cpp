@@ -6,6 +6,7 @@
 #include "example.h"
 
 #include "yarf_data.h"
+#include "yarf_importance.h"
 #include "yarf_javascript.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
@@ -268,6 +269,18 @@ TEST_CASE("studies") {
   const PermutationTest test = permutation_test(*regression, 0, false, {0}, 10, 2026, 2, [](int) {}, no_poll);
   check("a permutation test", Checksum().add(test.observed).add(test.permuted).add(test.p_value));
   check("counts", Checksum().add(regression->attribute_counts(false)).add(regression->attribute_counts(true)).add(regression->interaction_counts()));
+  ImportanceOptions of_importance;
+  of_importance.num_subsamples = 4;
+  Checksum checksum;
+  for (int num_classes : {0, 3}) {
+    example.num_classes = num_classes;
+    const Importance result = importance(*build(example, 2), of_importance, 2, no_poll);
+    checksum.add(result.loss);
+    for (const Importance::Group& group : result.groups) {
+      checksum.add(static_cast<double>(group.number)).add(group.value).add(group.standard_error);
+    }
+  }
+  check("permutation importance", checksum);
   example.num_classes = 2;
   RocOptions options;
   options.seed = 2026;

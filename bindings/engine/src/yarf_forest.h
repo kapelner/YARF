@@ -27,6 +27,8 @@
 namespace yarf {
 
 class Writer;  // yarf_bytes.h
+struct Importance;  // yarf_importance.h
+struct ImportanceOptions;
 
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
@@ -257,6 +259,8 @@ class ForestModel {
   std::vector<double> class_probabilities(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
   std::vector<double> class_probabilities_if(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);  // as predict_if()
   std::vector<double> class_probabilities_out_of_bag(int num_classes, int num_threads, const Poll& poll);
+  // for importance() in yarf_importance.h, which checks the options: call that. In the order of the groups
+  Importance permutation_importance(const ImportanceOptions& options, int num_threads, const Poll& poll);
   // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
@@ -428,6 +432,18 @@ class ForestModel {
                                             const Passes* passes = nullptr);
   std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll, int* num_outputs,
                                    const Passes* passes = nullptr);
+  // The next four are in yarf_importance.cpp
+  double loss_of(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& y_hat);
+  template <class Visit>
+  std::uint32_t walk(int t, const double* x, const Hooks& hooks, Visit visit) const;
+  // the mean out-of-bag loss, and by how much it rises on average over the permutations (of the rows) when the features of each group are permuted
+  struct PermutedLosses {
+    double loss = MISSING;
+    std::vector<double> increases;
+  };
+  PermutedLosses permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads,
+                                 const Poll& poll);
+  std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
                                                const Poll& poll, int* num_outputs, const Passes* passes);
 };

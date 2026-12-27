@@ -22,6 +22,18 @@ about_equal = function(results, a, b, share){
 	stopifnot(abs(difference) <= share * abs(mean(results[, a])))
 }
 
+#the data and the importance for two of the parts
+friedman = function(X) 10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 + 10 * X[, 4] + 5 * X[, 5]
+simulate = function(n, classification){
+	X = as.data.frame(matrix(runif(n * 8), n))
+	y = if (classification) factor(ifelse(runif(n) < plogis((friedman(X) - 14) / 1.5), "a", "b")) else friedman(X) + rnorm(n)
+	list(X = X, y = y)
+}
+importance_of = function(data, r, ...){
+	table = YARF_importance(yarf(data$X, data$y, num_trees = 300, mtry = 3, seed = r, calculate_oob_error = FALSE), ...)$table
+	table[match(names(data$X), table$name), ]
+}
+
 if (wanted("probabilities")){
 	cat("Class probabilities: distance from the true ones, Brier and log score for new data\n")
 	for (nodesize in c(1, 10, 30)){
@@ -43,5 +55,45 @@ if (wanted("probabilities")){
 		table_of(results)
 		about_equal(results, "ranger.rmse", "YARF.rmse", 0.03)
 		about_equal(results, "ranger.brier", "YARF.brier", 0.01)
+	}
+}
+
+if (wanted("importance")){
+	cat("\nPermutation importance: 10 sin(pi x1 x2) + 20 (x3 - 0.5)^2 + 10 x4 + 5 x5, and three features of noise\n")
+	for (classification in c(FALSE, TRUE)){
+		nodesize = if (classification) 1 else 5
+		of_packages = lapply(1 : reps, function(r){
+			set.seed(r)
+			data = simulate(1000, classification)
+			rf = randomForest::randomForest(data$X, data$y, ntree = 300, mtry = 3, nodesize = nodesize, importance = TRUE)
+			rbind(YARF = importance_of(data, r)$importance,
+				ranger = ranger::ranger(y = data$y, x = data$X, num.trees = 300, mtry = 3, min.node.size = nodesize, importance = "permutation", seed = r, num.threads = 4)$variable.importance,
+				randomForest = randomForest::importance(rf, type = 1, scale = FALSE)[, 1])
+		})
+		means = Reduce(`+`, of_packages) / reps
+		cat("\n", if (classification) "classification: rise of the misclassification rate\n" else "regression: rise of the mean squared error\n", sep = "")
+		print(round(means, 3))
+		cat("rank correlation with ranger, over the five features that matter:", round(mean(sapply(of_packages, function(m) cor(m["YARF", 1 : 5], m["ranger", 1 : 5], method = "spearman"))), 3), "\n")
+		#the votes of a forest are right more often than its trees, so permuting costs more than it costs single trees, which the other packages average
+		ratio = means["YARF", 1 : 5] / means["ranger", 1 : 5]
+		stopifnot(identical(order(-means["YARF", 3 : 5]), order(-means["ranger", 3 : 5])), if (classification) all(ratio > 1 & ratio < 2) else all(abs(ratio - 1) < 0.1))
+	}
+}
+
+if (wanted("standard_errors")){
+	cat("\nStandard errors of the importance: the spread over new data sets, and what subsamples of one data set say\n")
+	for (classification in c(FALSE, TRUE)){
+		for (n in c(400, 1500)){
+			over_data = t(sapply(1 : (3 * reps), function(r){
+				set.seed(1000 + r)
+				importance_of(simulate(n, classification), r)$importance
+			}))
+			from_subsamples = sapply(round(c("sqrt(n)" = sqrt(n), "n / 5" = n / 5, "n / 2" = n / 2)), function(size) sqrt(rowMeans(sapply(1 : max(5, reps / 3), function(r){
+				set.seed(1000 + r)
+				importance_of(simulate(n, classification), r, num_subsamples = 50, subsample_size = size)$standard_error^2
+			}))))
+			cat("\n", if (classification) "classification" else "regression", ", n = ", n, "\n", sep = "")
+			print(signif(rbind("spread over data" = apply(over_data, 2, sd), t(from_subsamples)), 2))
+		}
 	}
 }

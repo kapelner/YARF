@@ -69,6 +69,14 @@ cpp_roc_search <- function(forest, x, y, use_proportion, min_proportion, desired
     .Call(`_YARF_cpp_roc_search`, forest, x, y, use_proportion, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores)
 }
 
+cpp_importance_types <- function() {
+    .Call(`_YARF_cpp_importance_types`)
+}
+
+cpp_importance <- function(forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores) {
+    .Call(`_YARF_cpp_importance`, forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores)
+}
+
 cpp_simpson_auc <- function(x, y) {
     .Call(`_YARF_cpp_simpson_auc`, x, y)
 }

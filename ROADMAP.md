@@ -24,7 +24,7 @@ Rules for all versions:
 
 | Version | Theme | Needs |
 |---|---|---|
-| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting; permutation importance and other things that users expect; plots | |
+| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting, and other things that users expect; plots | |
 | [2.2](#22-importance-explanation-and-regularization) | Importance and explanation; shrinkage, pruning, constraints and tuning; adding trees and calibration | 2.1 (sampling rate, split rules) |
 | [2.3](#23-uncertainty-and-causal-forests) | Uncertainty and probabilities; honest, generalized and causal forests | 2.1 (subsampling) |
 | [2.4](#24-linear-leaves-oblique-splits-and-boosting) | Linear leaves and oblique splits; boosting and weighted trees | |
@@ -33,7 +33,7 @@ Rules for all versions:
 
 ### 2.1 Sampling, splitting and what other packages have
 
-Small changes that other packages have and that later versions build on. Permutation importance comes first, as nearly all other packages have it.
+Small changes that other packages have and that later versions build on.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -48,7 +48,6 @@ Small changes that other packages have and that later versions build on. Permuta
 | **Class weights** | Errors in one class count more than in another | `weights`, by hand | `class_weights`, with `"balanced"` for the inverse of the class sizes. Compare with ranger and scikit-learn | S |
 | **A time limit** | Stops adding trees after so many seconds, and keeps those that there are | `wait = FALSE` and `YARF_stop()` | `max_seconds`. Such a forest cannot be reproduced from its seed alone, so the model tells how many trees it has | S |
 | **Formulas** | `YARF(price ~ ., data = cars)`, as in most R packages | `X` and `y`, or `Xy` | A method for formulas in R, for the choice of columns and transformations. Interactions are left to the trees. Other languages use what is usual there | S |
-| **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `YARF_importance(type = "permutation")`, by groups of features too [23] | M |
 
 #### Plots
 
@@ -69,8 +68,8 @@ Small ones, which need only what a forest has already.
 
 #### Importance and explanation
 
-YARF counts splits (`query_variable_counts()`) and tests covariates by refitting (`cov_importance_test()`). It has neither of the two importance measures of Breiman's program. Both are known to be flawed,
-so they should come with their corrections. The permutation importance comes in 2.1 already.
+YARF counts splits (`query_variable_counts()`), tests covariates by refitting (`cov_importance_test()`) and has the permutation importance (`YARF_importance()`). It does not have the impurity importance, the other measure of
+Breiman's program. Both are known to be flawed, so they should come with their corrections. New types join `YARF_importance()`, whose result and plot are the same for all: see `yarf_importance.h`.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -275,6 +274,7 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 | **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
 | **Class probabilities** [39] | `predict(type = "prob")`; `YARF_update_with_oob_results(probabilities = TRUE)` for log and Brier scores out of bag | The mean of the class frequencies in the leaves, weighted by the observations, not only the class with most votes. As good as those of ranger, see `benchmarking/reference_packages.R`. Trees should not be too deep for them |
+| **Permutation importance** [21, 22, 23] | `YARF_importance(type = "permutation")`, for variables and groups of them | How much the out-of-bag loss of the forest rises when a variable is permuted, for every cost and aggregation, with standard errors from subsampling. The same ranking as in ranger and randomForest, and for a regression the same size, see `benchmarking/reference_packages.R` |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods

@@ -359,6 +359,28 @@ pairs$sorted_counts
 #>                      200                        9                        6 
 #> area_hills x area_suburb 
 #>                        6
+### How much does each variable matter?
+importance = YARF_importance(fit, num_subsamples = 50)
+print(importance, num_rows = 9)
+#> Importance (permutation), in units of the mean squared error, which is 1790 out of bag
+#>           importance standard_error
+#>  area          23300           1330
+#>  size          19400           1450
+#>  rooms          2170            435
+#>  energy          296             94
+#>  distance        142             61
+#>  garden         80.9           38.2
+#>  staged         67.3           21.8
+#>  built          23.5           46.4
+#>  photos        -6.66           36.1
+sqrt(importance$table$importance[1:3])
+#> [1] 152.765 139.141  46.633
+YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("area", "distance"), age = c("built", "energy")))
+#> Importance (permutation), in units of the mean squared error, which is 1790 out of bag
+#>        importance
+#>  space      29400
+#>  place      23500
+#>  age          341
 ### Does a variable matter?
 cov_importance_test(fit, c("distance", "garden"), num_permutation_samples = 100)
 #> YARF test for importance of covariate(s): distance, garden 

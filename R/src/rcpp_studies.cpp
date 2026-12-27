@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
+#include "yarf_importance.h"
 #include "yarf_options.h"
 #include "yarf_studies.h"
 
@@ -62,6 +63,31 @@ Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, do
   return matrix_of(yarf::roc_search(
       forest_of(forest), options, num_cores, [&](const std::vector<yarf::RocPoint>& points) { on_step(matrix_of(points)); },
       [] { Rcpp::checkUserInterrupt(); }));
+}
+
+// [[Rcpp::export(rng = false)]]
+std::vector<std::string> cpp_importance_types() { return yarf::importance_types(); }
+
+// `groups`: for each the columns of the matrix (from 1). In the result, the most important one is first, and `group` is its number (from 1).
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores) {
+  yarf::ImportanceOptions options;
+  options.type = yarf::importance_type_called(type);
+  options.groups = yarf_r::rows_from(groups);
+  options.num_permutations = num_permutations;
+  options.num_subsamples = num_subsamples;
+  options.subsample_size = subsample_size;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::Importance result = yarf::importance(forest_of(forest), options, num_cores, [] { Rcpp::checkUserInterrupt(); });
+  std::vector<int> group;
+  std::vector<double> value, standard_error;
+  for (const yarf::Importance::Group& of_group : result.groups) {
+    group.push_back(of_group.number + 1);
+    value.push_back(of_group.value);
+    standard_error.push_back(of_group.standard_error);
+  }
+  return Rcpp::List::create(Rcpp::_["group"] = group, Rcpp::_["value"] = value, Rcpp::_["standard_error"] = standard_error, Rcpp::_["loss"] = result.loss,
+                            Rcpp::_["unit"] = result.unit);
 }
 
 // the area under the curve through these points, in any order

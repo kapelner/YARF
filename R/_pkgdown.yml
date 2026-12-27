@@ -78,6 +78,8 @@ reference:
 
 - title: Importance, interactions, and model checks
   contents:
+  - YARF_importance
+  - print.YARF_importance
   - query_variable_counts
   - query_variable_proportions_across_trees
   - first_order_interaction_investigator

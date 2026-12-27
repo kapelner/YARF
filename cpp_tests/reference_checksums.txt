@@ -12,6 +12,7 @@ a1d8411a32c314f2 absolute errors
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
 88ca4d4d935bc75c counts
+d0358eb37d455a99 permutation importance
 e27c4993e850bfac random numbers
 bfad94368c0c59be samples, seeds and the validation part
 d73dee8f62b07a28 sums and quantiles
