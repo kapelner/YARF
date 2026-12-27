@@ -192,3 +192,183 @@ TEST_CASE("the ROC search ends for any tolerance") {
   };
   CHECK_NOTHROW(yarf::roc_search(*model, options, 1, count, no_poll));
 }
+
+// --- Tuning ---
+
+namespace {
+// a few features matter among many, so that a small mtry is bad
+yarf::TrainingData data_to_tune(int num_classes = 0, int n = 150) {
+  yarf::TrainingData data = example_data(n, 8, num_classes);
+  yarf::Random rng(5);
+  for (int i = 0; i < n; i++) {
+    if (num_classes == 0) {
+      data.y[i] += 2 * data.X(i, 1) + rng.rand();
+    } else if (rng.rand() < 0.2) {
+      data.y[i] = 1 + rng.rand_int(num_classes);
+    }
+  }
+  return data;
+}
+
+yarf::TuneOptions small_grid() {
+  yarf::TuneOptions options;
+  for (int mtry : {2, 1, 4, 8}) {
+    for (int nodesize : {5, 1, 20}) {
+      options.grid.push_back({mtry, nodesize});
+    }
+  }
+  options.first_trees = 5;
+  options.last_trees = 20;
+  options.seed = 3;
+  return options;
+}
+
+const auto ignore = [](int, int) {};
+
+std::vector<double> predictions(yarf::ForestModel& model) { return model.predict(model.data().X.data(), model.n(), 1, no_poll); }
+}  // namespace
+
+TEST_CASE("a forest that is built in steps is the same as one built at once") {
+  const yarf::TrainingData data = data_to_tune();
+  const auto at_once = example_forest(data, 40, 1);
+  for (int threads : {1, 4}) {
+    const auto in_steps = example_forest(data, 40, 1, false);
+    for (int trees : {7, 7, 20, 40}) {
+      in_steps->build(threads, trees);
+      in_steps->wait(no_poll);
+      CHECK(in_steps->progress() == trees);
+    }
+    CHECK(predictions(*in_steps) == predictions(*at_once));
+    CHECK_THROWS(in_steps->build(1));
+  }
+  const auto rest = example_forest(data, 40, 1, false);
+  rest->build(2, 10);
+  rest->wait(no_poll);
+  rest->build(2);
+  rest->wait(no_poll);
+  CHECK(predictions(*rest) == predictions(*at_once));
+}
+
+TEST_CASE("a refit can have only the first trees") {
+  const yarf::TrainingData data = data_to_tune();
+  yarf::Refit change;
+  change.num_trees = 7;
+  const auto few = example_forest(data, 40, 1, false)->refit(change, 1, no_poll);
+  CHECK(few->num_trees() == 7);
+  CHECK(predictions(*few) == predictions(*example_forest(data, 7, 1)));
+}
+
+TEST_CASE("tuning finds the best settings and gives their forest") {
+  for (int num_classes : {0, 3}) {
+    const auto model = example_forest(data_to_tune(num_classes), 60, 1, false);
+    const yarf::TuneOptions options = small_grid();
+    std::vector<std::pair<int, int>> steps;
+    const yarf::Tuning tuning = yarf::tune(*model, options, 1, [&](int trees, int forests) { steps.push_back({trees, forests}); }, no_poll);
+    REQUIRE(tuning.candidates.size() == 12);
+    REQUIRE(steps.size() == 4);
+    CHECK(steps[0] == std::pair<int, int>(5, 12));
+    CHECK((steps[1].first == 10 && steps[1].second >= 6 && steps[1].second < 12));
+    CHECK((steps[2].first == 20 && steps[2].second < steps[1].second));
+    CHECK(steps[3] == std::pair<int, int>(60, 1));
+    const yarf::TuneCandidate& best = tuning.candidates[tuning.best];
+    CHECK(best.num_trees == 20);
+    for (const yarf::TuneCandidate& c : tuning.candidates) {
+      CHECK((c.num_trees < 20 || c.error >= best.error));
+      CHECK((c.num_trees > 5 || c.error == c.first_error));
+      CHECK(!yarf::is_missing(c.first_error));
+    }
+    CHECK(tuning.optimism >= 0);
+    // the forest is that of a usual fit with these settings, and so is its error
+    yarf::Refit change;
+    change.mtry = best.mtry;
+    change.nodesize = best.nodesize;
+    const auto usual = model->refit(change, 2, no_poll);
+    CHECK(tuning.model->progress() == 60);
+    CHECK(predictions(*tuning.model) == predictions(*usual));
+    const yarf::OobSummary s = yarf::oob_summary(*usual, num_classes, nullptr, false, 1, no_poll);
+    CHECK(tuning.error == Catch::Approx(num_classes == 0 ? s.rmse * s.rmse : s.misclassification));
+    // neither threads nor memory matter
+    const std::size_t usual_memory = yarf::max_tuning_memory;
+    for (std::size_t memory : {usual_memory, std::size_t(0)}) {
+      yarf::max_tuning_memory = memory;
+      const yarf::Tuning again = yarf::tune(*model, options, 4, ignore, no_poll);
+      CHECK(again.best == tuning.best);
+      CHECK(again.error == tuning.error);
+      CHECK(again.optimism == tuning.optimism);
+      for (int c = 0; c < 12; c++) {
+        CHECK((again.candidates[c].error == tuning.candidates[c].error && again.candidates[c].num_trees == tuning.candidates[c].num_trees));
+      }
+    }
+    yarf::max_tuning_memory = usual_memory;
+  }
+}
+
+TEST_CASE("tuning keeps the default unless something is clearly better") {
+  int num_default = 0;
+  for (int seed = 0; seed < 20; seed++) {
+    yarf::TrainingData noise = example_data(80, 8, 0, 100 + seed);
+    yarf::Random rng(seed);
+    for (int i = 0; i < 80; i++) {
+      noise.y[i] = rng.rand();  // nothing to find
+    }
+    const auto model = example_forest(noise, 40, 1, false);
+    yarf::TuneOptions options = small_grid();
+    options.first_is_default = true;
+    const yarf::Tuning tuning = yarf::tune(*model, options, 1, ignore, no_poll);
+    CHECK(tuning.candidates[0].num_trees == 20);  // it was there until the end
+    num_default += tuning.best == 0;
+  }
+  CHECK(num_default >= 6);
+  // but a much better one wins
+  yarf::TrainingData data = example_data(300, 8);
+  const auto model = example_forest(data, 40, 1, false);
+  yarf::TuneOptions options;
+  options.grid = {{1, 100}, {8, 5}, {4, 5}};
+  options.first_is_default = true;
+  CHECK(yarf::tune(*model, options, 1, ignore, no_poll).best != 0);
+}
+
+TEST_CASE("tuning with convergence stops when the best forest has converged") {
+  const auto model = example_forest(data_to_tune(), 2000, 1, false);
+  yarf::TuneOptions options = small_grid();
+  options.tolerance = 0.005;
+  const yarf::Tuning tuning = yarf::tune(*model, options, 1, ignore, no_poll);
+  CHECK(tuning.model->converged());
+  CHECK(tuning.model->progress() >= 30);
+  CHECK(tuning.model->progress() < 2000);
+  CHECK(tuning.model->convergence().gap <= 0.005);
+  const std::size_t usual_memory = yarf::max_tuning_memory;
+  yarf::max_tuning_memory = 0;
+  CHECK(yarf::tune(*model, options, 3, ignore, no_poll).model->progress() == tuning.model->progress());
+  yarf::max_tuning_memory = usual_memory;
+  // only the number of trees
+  options.grid = {{2, 5}};
+  const yarf::Tuning trees = yarf::tune(*model, options, 1, ignore, no_poll);
+  CHECK(trees.model->converged());
+  CHECK(trees.optimism == 0);
+  const auto usual = example_forest(data_to_tune(), 2000, 1, true, 0.005);
+  yarf::TuneOptions as_there = options;
+  as_there.grid = {{1, 5}};
+  CHECK(yarf::tune(*model, as_there, 1, ignore, no_poll).model->progress() == usual->progress());
+}
+
+TEST_CASE("tuning uses custom functions, and refuses what it cannot compare") {
+  const auto model = example_forest(data_to_tune(), 30, 1, false);
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.oob_cost = &absolute_error; });
+  const yarf::Tuning tuning = yarf::tune(*model, small_grid(), 2, ignore, no_poll);
+  CHECK(tuning.error == Catch::Approx(yarf::oob_summary(*tuning.model, 0, nullptr, false, 1, no_poll).mae));
+  yarf::TuneOptions options = small_grid();
+  options.grid = {};
+  CHECK_THROWS(yarf::tune(*model, options, 1, ignore, no_poll));
+  options.grid = {{9, 1}, {1, 1}};
+  CHECK_THROWS(yarf::tune(*model, options, 1, ignore, no_poll));
+  // no row is out of bag
+  std::vector<int> all(50);
+  for (int i = 0; i < 50; i++) {
+    all[i] = i;
+  }
+  yarf::ForestModel in_bag(example_data(50, 8), yarf::Settings(), std::vector<std::vector<int>>(30, all), {}, std::vector<std::int64_t>(30, 1), 1);
+  CHECK_THROWS(yarf::tune(in_bag, small_grid(), 1, ignore, no_poll));
+  struct Interrupted {};
+  CHECK_THROWS_AS(yarf::tune(*model, small_grid(), 1, [](int trees, int) { if (trees == 10) throw Interrupted(); }, no_poll), Interrupted);
+}

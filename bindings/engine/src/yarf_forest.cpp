@@ -151,7 +151,7 @@ ForestModel::~ForestModel() {
 }
 
 // A tree that prepareTree() has changed starts from the sample that was given, since the hook changes it again
-std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_threads, const Poll& poll) const {
+std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) const {
   TrainingData data = forest_.data;
   if (!change.X.empty()) {
     if (change.X.size() != static_cast<std::size_t>(data.X.size())) {
@@ -165,9 +165,15 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
     }
     std::copy(change.y.begin(), change.y.end(), data.y.data());
   }
-  const std::vector<std::int64_t>& seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
+  const std::size_t all = forest_.trees.size(), num_trees = change.num_trees > 0 ? std::min<std::size_t>(change.num_trees, all) : all;
+  std::vector<std::int64_t> seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
   std::vector<std::vector<int>> samples = change.bootstrap_indices, others;
   Settings settings = settings_;
+  settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
+  settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
+  if (settings.mtry > p()) {
+    throw std::invalid_argument("refit: mtry must be at most the number of features");
+  }
   const bool drawn = settings_.sample_size > 0 && change.bootstrap_indices.empty();
   if (drawn && !change.tree_seeds.empty()) {  // other seeds would give other samples
     samples = bootstrap(n(), settings_.sample_size, tree_seeds_);
@@ -176,7 +182,7 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
     settings.sample_size = 0;
   }
   bool any_other = false;
-  for (int t = 0; t < forest_.num_trees; t++) {
+  for (std::size_t t = 0; t < all; t++) {
     const Tree& tree = *forest_.trees[t];
     if (!drawn && change.bootstrap_indices.empty()) {
       samples.push_back(given_[t] ? given_[t]->bootstrap_indices : tree.bootstrap_indices);
@@ -190,14 +196,25 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
   if (!any_other) {
     others.clear();
   }
+  seeds.resize(num_trees);
+  for (std::vector<std::vector<int>>* rows : {&samples, &others}) {
+    rows->resize(std::min(rows->size(), num_trees));
+  }
   std::unique_ptr<ForestModel> model(
       new ForestModel(std::move(data), settings, std::move(samples), std::move(others), seeds, seed_));
   const Hooks same = hooks();
   model->set_hooks([&same](Hooks& own) { own = same; });
+  return model;
+}
+
+std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_threads, const Poll& poll) const {
+  std::unique_ptr<ForestModel> model = prepare_refit(change);
   model->build(num_threads);
   model->wait(poll);
   return model;
 }
+
+bool ForestModel::has_custom_functions() const { return any_hook(hooks()); }
 
 void ForestModel::set_hooks(const std::function<void(Hooks&)>& change) {
   std::unique_lock<std::mutex> lock(mutex_);
@@ -243,13 +260,20 @@ int ForestModel::progress() const {
 
 // --- Building ---
 
-void ForestModel::build(int num_threads) {
+void ForestModel::build(int num_threads, int num_trees) {
   if ((hooks_.split_candidates == nullptr) != (hooks_.split_direction == nullptr)) {
     throw std::invalid_argument("split_candidates_script and split_direction_script are needed together");
   }
   if (!threads_.empty()) {
-    throw std::logic_error("the forest was built already");
+    if (is_building() || stop_ || limit_ >= forest_.num_trees) {
+      throw std::logic_error("the forest was built already");
+    }
+    // go on after the first trees
+    join();
+    threads_.clear();
+    next_tree_ = limit_;
   }
+  limit_ = num_trees > 0 ? std::max(limit_, std::min(num_trees, forest_.num_trees)) : forest_.num_trees;
   if (ranks_.empty()) {
     ranks_.compute(forest_.data, num_threads);
   }
@@ -271,13 +295,21 @@ void ForestModel::build(int num_threads) {
   }
 }
 
+void ForestModel::stop_at_convergence(bool stop, double tolerance) {
+  if (is_building()) {
+    throw std::logic_error("the rule for the number of trees cannot change while the forest is being built");
+  }
+  settings_.stop_at_convergence = stop;
+  settings_.tolerance = tolerance;
+}
+
 // Takes the next tree until there are none, so the threads need not wait for each other. The first error stops them all.
 void ForestModel::run_worker() {
   try {
     const Hooks hooks = this->hooks();
     const bool in_rounds = hooks.prepare_tree != nullptr;
     SpareNodes spare;
-    for (int t = next_tree_++; t < forest_.num_trees && !stop_; t = next_tree_++) {
+    for (int t = next_tree_++; t < limit_ && !stop_; t = next_tree_++) {
       if (in_rounds && !wait_for_round(t, hooks)) {
         break;
       }
@@ -318,7 +350,9 @@ void ForestModel::run_worker() {
   std::lock_guard<std::mutex> lock(mutex_);
   if (num_running_ == 1) {
     completion_time_ms_ = now_ms();
-    ranks_ = FeatureRanks();  // only needed to build trees
+    if (limit_ >= forest_.num_trees || stop_) {
+      ranks_ = FeatureRanks();  // only needed to build trees
+    }
   }
   num_running_--;
   finished_.notify_all();

@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
+#include "yarf_options.h"
 #include "yarf_studies.h"
 
 using yarf_r::forest_of;
@@ -77,4 +78,34 @@ Rcpp::List cpp_rank_interactions(std::vector<int> counts, int p, bool without_se
     count.push_back(interaction.count);
   }
   return Rcpp::List::create(Rcpp::_["first"] = first, Rcpp::_["second"] = second, Rcpp::_["count"] = count);
+}
+
+// `mtrys` and `nodesizes` belong together: one pair for each candidate. tolerance: 0, or the best forest stops at convergence. `on_step`: an R function of the number of
+// trees and of forests. The forest in the result is a pointer as from cpp_forest_new().
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, bool first_is_default, double tolerance, double seed,
+                    Rcpp::Function on_step, int num_cores) {
+  yarf::TuneOptions options;
+  options.first_is_default = first_is_default;
+  for (std::size_t c = 0; c < mtrys.size(); c++) {
+    options.grid.push_back({mtrys[c], nodesizes.at(c)});
+  }
+  options.tolerance = tolerance;
+  options.seed = static_cast<std::int64_t>(seed);
+  yarf::Tuning tuning = yarf::tune(forest_of(forest), options, num_cores, [&](int trees, int forests) { on_step(trees, forests); }, [] { Rcpp::checkUserInterrupt(); });
+  std::vector<int> num_trees;
+  std::vector<double> errors, first_errors;
+  for (const yarf::TuneCandidate& candidate : tuning.candidates) {
+    num_trees.push_back(candidate.num_trees);
+    errors.push_back(candidate.error);
+    first_errors.push_back(candidate.first_error);
+  }
+  return Rcpp::List::create(Rcpp::_["num_trees"] = num_trees, Rcpp::_["errors"] = errors, Rcpp::_["first_errors"] = first_errors, Rcpp::_["best"] = tuning.best + 1, Rcpp::_["error"] = tuning.error,
+                            Rcpp::_["optimism"] = tuning.optimism, Rcpp::_["forest"] = yarf_r::pointer_to(std::move(tuning.model)));
+}
+
+// what is tried if the user names no values, the default first
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_values_to_try(int n, int p, bool is_a_regression) {
+  return Rcpp::List::create(Rcpp::_["mtry"] = yarf::mtrys_to_try(p, is_a_regression), Rcpp::_["nodesize"] = yarf::nodesizes_to_try(n, is_a_regression));
 }

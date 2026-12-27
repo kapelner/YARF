@@ -1,0 +1,89 @@
+tune = function(..., num_trees = 40, seed = 1) quiet(YARF_tune(..., num_trees = num_trees, seed = seed, verbose = FALSE))
+
+test_that("the model is the one that YARF() builds with the best values", {
+	for (y in list(y_reg, y_cls)){
+		tuned = tune(X_miss, y)
+		mod = fit(X_miss, y, mtry = tuned$best$mtry, nodesize = tuned$best$nodesize, num_trees = 40)
+		expect_identical(predict(tuned$model, X_miss), predict(mod, X_miss))
+		expect_equal(tuned$model$y_oob, mod$y_oob)
+		expect_equal(tuned$model$mtry, tuned$best$mtry)
+		expect_equal(tuned$error, if (is.factor(y)) mod$misclassification_error else mod$rmse_oob)
+		expect_gte(tuned$corrected_error, tuned$error)
+		expect_equal(tuned$best$num_trees, 40)
+		expect_equal(unlist(tuned$results[1, 1 : 2]), unlist(tuned$best[1 : 2]))
+		expect_output(print(tuned), "corrected for the choice")
+		#what is done with models works
+		expect_equal(predict(yarf_duplicate(tuned$model), X_miss), predict(mod, X_miss))
+		file = tempfile()
+		YARF_export(tuned$model, file)
+		expect_identical(predict(quiet(YARF_import(file)), X_miss), predict(mod, X_miss))
+	}
+})
+
+test_that("any part of the three can be tuned", {
+	all = c("mtry", "nodesize", "num_trees")
+	for (k in 1 : 7){
+		what = all[bitwAnd(k, c(1, 2, 4)) > 0]
+		tuned = tune(X_reg, y_reg, tune = what, num_trees = if ("num_trees" %in% what) 1000 else 40, tolerance = if ("num_trees" %in% what) 0.01)
+		expect_equal(length(unique(tuned$results$mtry)) > 1, "mtry" %in% what)
+		expect_equal(length(unique(tuned$results$nodesize)) > 1, "nodesize" %in% what)
+		expect_equal(tuned$best$num_trees != 40, "num_trees" %in% what)
+		if ("num_trees" %in% what){
+			expect_gte(tuned$best$num_trees, 30)
+			expect_lt(tuned$best$num_trees, 1000)
+			expect_lte(YARF_progress(tuned$model, FALSE)$gap, 0.01)
+		}
+		if (!("mtry" %in% what)) expect_equal(tuned$best$mtry, 1)
+		if (!("nodesize" %in% what)) expect_equal(tuned$best$nodesize, 5)
+	}
+	tuned = tune(X_reg, y_reg, tune = "nodesize", mtry = 3)
+	expect_true(all(tuned$results$mtry == 3))
+	expect_error(tune(X_reg, y_reg, tune = character()), "tune")
+	expect_error(tune(X_reg, y_reg, tune = "max_leaves"), "tune")
+})
+
+test_that("own values are used, and wrong ones are errors", {
+	tuned = tune(X_reg, y_reg, mtry = c(1, "all"), nodesize = c(3, 30))
+	expect_setequal(tuned$results$mtry, c(1, 3))
+	expect_setequal(tuned$results$nodesize, c(3, 30))
+	expect_equal(tune(Xy = cbind(X_reg, y_reg), mtry = 1 : 2, nodesize = 5)$results, tune(X_reg, y_reg, mtry = 1 : 2, nodesize = 5)$results)
+	expect_error(tune(X_reg, y_reg, mtry = 4), "mtry")
+	expect_error(tune(X_reg, y_reg, mtry = 0), "mtry")
+	expect_error(tune(X_reg, y_reg, nodesize = 0), "nodesize")
+	expect_error(tune(X_reg, y_reg, tune = "mtry", nodesize = 1 : 2), "'nodesize', but it is not in 'tune'")
+	expect_error(tune(X_reg, y_reg, tolerance = 0.1), "no effect")
+	expect_error(tune(X_reg, y_reg, wait = FALSE), "itself")
+	expect_error(tune(X_reg, y_reg, mtry_script = js("function tryVars(node) { return [0]; }")), "mtry_script")
+})
+
+test_that("the result can be plotted", {
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	for (what in list(c("mtry", "nodesize"), "mtry", "nodesize")){
+		tuned = tune(X_reg, y_reg, tune = what)
+		expect_false(anyNA(tuned$results$first_error))
+		expect_s3_class(plot(tuned), "ggplot")
+	}
+	expect_error(plot(tune(X_reg, y_reg, tune = "num_trees")), "only one combination")
+})
+
+test_that("tuning does not depend on the number of cores", {
+	one = tune(X_miss, y_reg)
+	four = with_cores(4, tune(X_miss, y_reg))
+	expect_identical(one$results, four$results)
+	expect_identical(one$corrected_error, four$corrected_error)
+	expect_identical(predict(one$model, X_miss), predict(four$model, X_miss))
+})
+
+test_that("tuning goes with weights and custom functions", {
+	w = rep(1 : 3, length.out = n)
+	tuned = tune(X_reg, y_reg, weights = w)
+	expect_equal(tuned$error, tuned$model$rmse_oob)
+	absolute = js("function oobCost(y_hat, y) { return Math.abs(y_hat - y); }")
+	tuned = tune(X_reg, y_reg, oob_cost_calculation_script = absolute, mtry = 1 : 3, nodesize = c(5, 20))
+	expect_equal(tuned$error, tuned$model$y_oob_average_cost)
+	expect_equal(tuned$error_type, "average cost")
+	medians = js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return median(y_hats); }")
+	tuned = tune(X_reg, y_reg, aggregation_script = medians, mtry = 1 : 3, nodesize = 5)
+	expect_equal(predict(tuned$model, X_reg), apply(YARF_predict_all_trees(tuned$model, X_reg), 1, median))
+})

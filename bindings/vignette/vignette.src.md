@@ -197,6 +197,62 @@ round(background$rmse_oob, 2)
 
 A rule of your own for when to stop is in [Enough trees](#enough-trees).
 
+## Tuning the forest
+<!-- part tuning -->
+
+The usual forest is good for most data without any choice of yours. But sometimes other settings are better, above all when only a few of many features matter. Then a split often gets no useful feature to choose from, and a larger `mtry` helps. With noisy responses, a larger `nodesize` can help.
+
+{{tune}} looks for good values. It takes any of three settings: `mtry`, `nodesize` and the number of trees. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
+
+Here, 500 apartments are described by five features that matter for their price and 15 sensors that do not.
+
+<!-- only r -->
+```{r tuning}
+set.seed(1)
+n = 500
+apartments = as.data.frame(matrix(round(runif(n * 20), 3), n))
+names(apartments) = c("size", "light", "age", "garden", "distance", paste0("sensor_", 1:15))
+value = function(h) with(h, 100 + 60 * sin(pi * size * light) + 80 * (age - 0.5)^2 + 40 * garden - 20 * distance)
+apartments$price = round(value(apartments) + rnorm(n, sd = 6), 1)
+
+tuned = YARF_tune(Xy = apartments, tune = c("mtry", "nodesize"), num_trees = 500, seed = 1)
+tuned
+```
+<!-- data apartments -->
+<!-- end only -->
+
+The best of many combinations was also lucky, so its error looks a little too good. For the corrected error, one half of the observations chooses and the other half judges, and the other way round. It leans to the cautious side. Errors in the table can be compared only between forests with the same number of trees. The plot has the first round, where all have 25:
+
+<!-- only r -->
+```{r tuning-plot, fig.width=7, fig.height=3.5, fig.alt="The out-of-bag RMSE with 25 trees against mtry, a line for each nodesize. It falls steeply from mtry 2 to about 10 and is flat from there. Large nodesizes are worse."}
+plot(tuned)
+```
+<!-- end only -->
+
+The result has the forest itself, ready to use. As these apartments are simulated, we can check it against the true values of 1,000 new ones:
+
+<!-- only r -->
+```{r tuning-check}
+new_apartments = as.data.frame(matrix(round(runif(1000 * 20), 3), 1000))
+names(new_apartments) = names(apartments)[1:20]
+usual = YARF(Xy = apartments, num_trees = 500, seed = 1, verbose = FALSE)
+distance_to_truth = function(forest) sqrt(mean((predict(forest, new_apartments) - value(new_apartments))^2))
+c(usual = distance_to_truth(usual), tuned = distance_to_truth(tuned$model))
+```
+<!-- data new_apartments -->
+<!-- end only -->
+
+All three settings can be tuned in one go. The number of trees is not a part of the race, because more trees do not make a forest worse on average. Instead, the best forest grows until it has converged, as in [How many trees?](#how-many-trees)
+
+<!-- only r -->
+```{r tuning-all}
+all_three = YARF_tune(Xy = apartments, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
+unlist(all_three$best)
+```
+<!-- end only -->
+
+Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
+
 ## Missing values
 <!-- part missing -->
 
@@ -1133,6 +1189,7 @@ Everything here is the same algorithm with some steps exchanged. That is the ide
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
+- Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)

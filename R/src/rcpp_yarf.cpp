@@ -21,9 +21,6 @@ using yarf::Node;
 
 namespace {
 
-// R deletes the forest when it collects the pointer, or at the end of the session, which also stops its threads
-typedef Rcpp::XPtr<ForestModel, Rcpp::PreserveStorage, Rcpp::standard_delete_finalizer<ForestModel>, true> ForestPtr;
-
 // throws if the user has interrupted R
 void poll() { Rcpp::checkUserInterrupt(); }
 
@@ -85,8 +82,8 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.trees_per_round = trees_per_round;
   settings.sample_size = sample_size;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
-  return ForestPtr(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
-                                   seeds, static_cast<std::int64_t>(seed)));
+  return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
+                                   seeds, static_cast<std::int64_t>(seed))));
 }
 
 // a seed for each tree, from that of the model

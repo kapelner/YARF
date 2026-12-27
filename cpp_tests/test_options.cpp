@@ -70,3 +70,19 @@ TEST_CASE("the validation order has each row once, and depends on the seed only"
   }
   CHECK(yarf::validation_order(0, 3).empty());
 }
+
+TEST_CASE("the values that tuning tries begin with the default") {
+  CHECK(yarf::mtrys_to_try(45, true) == std::vector<int>{15, 4, 6, 9, 22, 33, 45});
+  CHECK(yarf::mtrys_to_try(4, false) == std::vector<int>{2, 1, 3, 4});
+  CHECK(yarf::mtrys_to_try(1, true) == std::vector<int>{1});
+  CHECK(yarf::nodesizes_to_try(1000, true) == std::vector<int>{5, 1, 10, 20, 40, 80});
+  CHECK(yarf::nodesizes_to_try(100, false) == std::vector<int>{1, 5, 10, 20});
+  for (int p = 1; p < 300; p++) {
+    for (bool regression : {true, false}) {
+      const std::vector<int> values = yarf::mtrys_to_try(p, regression);
+      CHECK(values[0] == yarf::default_mtry(p, regression));
+      CHECK(*std::min_element(values.begin(), values.end()) >= 1);
+      CHECK(*std::max_element(values.begin(), values.end()) == p);
+    }
+  }
+}

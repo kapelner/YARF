@@ -26,7 +26,16 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112.
   [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
-  — `fit_until_convergence`, `YARF_progress()`, `YARF_convergence()`
+  — `fit_until_convergence`, `YARF_progress()`, `YARF_convergence()`, `YARF_tune()`
+
+## Tuning
+
+- Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence
+  and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
+  — the race of `YARF_tune()`: successive halving
+- Probst, P., Wright, M. N. and Boulesteix, A.-L. (2019). Hyperparameters and tuning strategies for random forest. *WIREs Data Mining and Knowledge Discovery* 9(3), e1301.
+  [doi:10.1002/widm.1301](https://doi.org/10.1002/widm.1301)
+  — `YARF_tune()`: what to tune, and out-of-bag errors for it
 
 ## Custom functions
 

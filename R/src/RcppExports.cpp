@@ -236,6 +236,35 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_tune
+Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, bool first_is_default, double tolerance, double seed, Rcpp::Function on_step, int num_cores);
+RcppExport SEXP _YARF_cpp_tune(SEXP forestSEXP, SEXP mtrysSEXP, SEXP nodesizesSEXP, SEXP first_is_defaultSEXP, SEXP toleranceSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type mtrys(mtrysSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type nodesizes(nodesizesSEXP);
+    Rcpp::traits::input_parameter< bool >::type first_is_default(first_is_defaultSEXP);
+    Rcpp::traits::input_parameter< double >::type tolerance(toleranceSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_tune(forest, mtrys, nodesizes, first_is_default, tolerance, seed, on_step, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_values_to_try
+Rcpp::List cpp_values_to_try(int n, int p, bool is_a_regression);
+RcppExport SEXP _YARF_cpp_values_to_try(SEXP nSEXP, SEXP pSEXP, SEXP is_a_regressionSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< int >::type p(pSEXP);
+    Rcpp::traits::input_parameter< bool >::type is_a_regression(is_a_regressionSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_values_to_try(n, p, is_a_regression));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_new
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, std::vector<int> feature_columns, std::vector<std::string> feature_group_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance, bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size);
 RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP feature_columnsSEXP, SEXP feature_group_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP, SEXP missing_by_quantileSEXP, SEXP max_leavesSEXP, SEXP trees_per_roundSEXP, SEXP weightsSEXP, SEXP sample_sizeSEXP) {
@@ -635,6 +664,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
+    {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 8},
+    {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 3},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 21},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 2},

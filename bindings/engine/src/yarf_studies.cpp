@@ -60,6 +60,218 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
   return result;
 }
 
+std::size_t max_tuning_memory = std::size_t(1) << 30;
+
+namespace {
+
+// Errors of the rows of a model, from its out-of-bag predictions
+struct RowErrors {
+  std::vector<double> errors, weights;  // for each row; the weight is 0 without a prediction
+
+  RowErrors(ForestModel& model, int num_threads, const Poll& poll) : weights(model.n(), 0) {
+    const TrainingData& data = model.data();
+    int num_outputs = 1;
+    const std::vector<double> y_hat = model.predict_out_of_bag(num_threads, poll, &num_outputs);
+    const std::size_t n = weights.size();
+    if (model.has_oob_cost()) {
+      errors = model.oob_costs(y_hat, num_outputs, nullptr);
+    } else if (num_outputs > 1) {
+      throw std::invalid_argument("the error of predictions with several numbers is unknown. An oob_cost_calculation_script can define it.");
+    } else {
+      errors.assign(n, 0);
+      for (std::size_t i = 0; i < n; i++) {
+        const double r = y_hat[i] - data.y[i];
+        errors[i] = data.is_a_regression ? r * r : (r == 0 ? 0 : 1);
+      }
+    }
+    for (std::size_t i = 0; i < n; i++) {
+      bool known = false;
+      for (int l = 0; l < num_outputs; l++) {
+        known = known || !is_missing(y_hat[l * n + i]);
+      }
+      if (known && !is_missing(errors[i])) {
+        weights[i] = model.has_oob_cost() || data.weights.empty() ? 1 : data.weights[i];
+      }
+    }
+  }
+
+  // MISSING if none of the rows has a prediction. A rate is exact, so that ties are ties.
+  double mean(const std::vector<int>& rows) const {
+    long double sum = 0, sum_weights = 0;
+    for (int i : rows) {
+      if (weights[i] > 0) {
+        sum += static_cast<long double>(weights[i]) * errors[i];
+        sum_weights += weights[i];
+      }
+    }
+    return sum_weights > 0 ? static_cast<double>(sum / sum_weights) : MISSING;
+  }
+};
+
+}  // namespace
+
+Tuning tune(const ForestModel& model, const TuneOptions& options, int num_threads, const std::function<void(int, int)>& on_step, const Poll& poll) {
+  if (options.grid.empty()) {
+    throw std::invalid_argument("tune: there is nothing to compare");
+  }
+  const int n = model.n();
+  Tuning result;
+  for (const std::pair<int, int>& settings : options.grid) {
+    if (settings.first < 0 || settings.first > model.p() || settings.second < 1) {
+      throw std::invalid_argument("tune: mtry must be in 0, ..., p and nodesize at least 1");
+    }
+    TuneCandidate candidate;
+    candidate.mtry = settings.first;
+    candidate.nodesize = settings.second;
+    result.candidates.push_back(candidate);
+  }
+  // all rows, and two random halves
+  std::vector<std::vector<int>> parts(3);
+  const std::vector<int> order = validation_order(n, options.seed);
+  parts[0] = order;
+  parts[1].assign(order.begin(), order.begin() + n / 2);
+  parts[2].assign(order.begin() + n / 2, order.end());
+
+  std::vector<std::unique_ptr<ForestModel>> forests(options.grid.size());
+  // Every tree takes some memory even before it is built. If the best forest may get far more trees than the race has, the race has forests of its own, and
+  // the best one is built again. Not with custom functions, which may ask how many trees there will be.
+  const bool race_apart = model.num_trees() / 4 > options.last_trees && !model.has_custom_functions();
+  bool racing = true;
+  const auto prepare = [&](int c) {
+    if (forests[c] == nullptr) {
+      Refit change;
+      change.num_trees = race_apart && racing ? options.last_trees : 0;
+      change.mtry = options.grid[c].first;
+      change.nodesize = options.grid[c].second;
+      forests[c] = model.prepare_refit(change);
+      forests[c]->stop_at_convergence(false, options.tolerance);
+    }
+  };
+  const auto grow = [&](int c, int num_trees) {
+    prepare(c);
+    if (forests[c]->progress() >= num_trees) {
+      return;
+    }
+    forests[c]->build(num_threads, num_trees);
+    forests[c]->wait(poll);
+  };
+  // the candidates from the lowest to the highest error; of equal ones, the first in the grid. Those without an error are last.
+  std::vector<std::vector<double>> errors(3, std::vector<double>(options.grid.size(), MISSING));
+  const auto ranked = [&](const std::vector<int>& among, int part) {
+    std::vector<int> best_first = among;
+    std::stable_sort(best_first.begin(), best_first.end(), [&](int a, int b) {
+      const double x = errors[part][a], y = errors[part][b];
+      return x < y || (!is_missing(x) && is_missing(y));
+    });
+    return best_first;
+  };
+
+  // the errors of the rows in this round
+  std::vector<std::unique_ptr<RowErrors>> rows_of(options.grid.size());
+  // The candidate that this part of the rows chooses
+  const auto choice = [&](const std::vector<int>& among, int part) {
+    const int best = ranked(among, part)[0];
+    if (!options.first_is_default || best == 0 || among[0] != 0) {
+      return best;
+    }
+    const RowErrors &usual = *rows_of[0], &other = *rows_of[best];  // rows with a prediction are the same, as the samples are
+    double sum_weights = 0, mean = 0, around_mean = 0;
+    int num = 0;
+    for (int i : parts[part]) {
+      const double weight = std::min(usual.weights[i], other.weights[i]);
+      if (weight > 0) {
+        const double difference = usual.errors[i] - other.errors[i], distance = difference - mean;
+        sum_weights += weight;
+        mean += distance * weight / sum_weights;
+        around_mean += weight * distance * (difference - mean);
+        num++;
+      }
+    }
+    const double standard_error = num > 1 ? std::sqrt(around_mean / sum_weights / (num - 1)) : 0;
+    return mean > standard_error ? best : 0;
+  };
+
+  std::vector<int> left(options.grid.size());
+  std::iota(left.begin(), left.end(), 0);
+  // with only one there is nothing to compare
+  for (int trees = std::min(std::max(1, options.first_trees), model.num_trees()); left.size() > 1;) {
+    on_step(trees, static_cast<int>(left.size()));
+    // the data, their ranks and the samples of the trees
+    const std::size_t memory = left.size() * static_cast<std::size_t>(n) * (12 * static_cast<std::size_t>(model.p()) + 12 * static_cast<std::size_t>(trees));
+    const bool keep = memory <= max_tuning_memory;
+    for (int c : left) {
+      grow(c, trees);
+      rows_of[c].reset(new RowErrors(*forests[c], num_threads, poll));
+      for (int part = 0; part < 3; part++) {
+        errors[part][c] = rows_of[c]->mean(parts[part]);
+      }
+      if (result.candidates[c].num_trees == 0) {
+        result.candidates[c].first_error = errors[0][c];
+      }
+      result.candidates[c].num_trees = trees;
+      result.candidates[c].error = errors[0][c];
+      if (!keep) {
+        forests[c].reset();
+      }
+    }
+    if (is_missing(errors[0][ranked(left, 0)[0]])) {
+      throw std::invalid_argument("tune: no observation is out of bag, so there is no error to compare");
+    }
+    const int next = 2 * trees;
+    if (next > std::min(options.last_trees, model.num_trees())) {
+      break;
+    }
+    // Who is in the better half of all rows stays, and so does who is in that of one half of the rows: each half needs its own best for the optimism
+    std::vector<char> stays(options.grid.size(), 0);
+    stays[0] = options.first_is_default ? 1 : 0;
+    for (int part = 0; part < 3; part++) {
+      const std::vector<int> best_first = ranked(left, part);
+      for (std::size_t k = 0; k < (left.size() + 1) / 2; k++) {
+        stays[best_first[k]] = 1;
+      }
+    }
+    std::vector<int> stay;
+    for (int c : left) {
+      if (stays[c]) {
+        stay.push_back(c);
+      } else {
+        forests[c].reset();
+        rows_of[c].reset();
+      }
+    }
+    left = stay;
+    trees = next;
+  }
+  result.best = left.size() > 1 ? choice(left, 0) : left[0];
+  if (left.size() > 1) {
+    const double judged_by_2 = errors[2][choice(left, 1)], judged_by_1 = errors[1][choice(left, 2)];
+    // the halves may have other weights, or one row more
+    const double at_best_1 = errors[1][result.best], at_best_2 = errors[2][result.best];
+    result.optimism = std::max(0.0, (judged_by_1 - at_best_1 + judged_by_2 - at_best_2) / 2);
+  } else {
+    result.optimism = 0;
+  }
+  for (std::size_t c = 0; c < forests.size(); c++) {
+    if (static_cast<int>(c) != result.best) {
+      forests[c].reset();
+    }
+  }
+  on_step(model.num_trees(), 1);
+  racing = false;
+  if (race_apart) {
+    forests[result.best].reset();
+  }
+  prepare(result.best);
+  if (options.tolerance > 0) {
+    grow(result.best, result.candidates[result.best].num_trees);  // if it was thrown away: all in the race, so that this does not change where it stops
+    forests[result.best]->stop_at_convergence(true, options.tolerance);
+  }
+  grow(result.best, model.num_trees());
+  result.model = std::move(forests[result.best]);
+  result.error = RowErrors(*result.model, num_threads, poll).mean(parts[0]);
+  return result;
+}
+
 double metric(const std::vector<int>& confusion, Metric m) {
   if (confusion.size() != 4) {
     throw std::invalid_argument("metric: the confusion matrix must be 2 x 2");

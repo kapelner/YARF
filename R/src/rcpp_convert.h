@@ -19,6 +19,10 @@ inline yarf::ForestModel& forest_of(SEXP forest) {
   return *static_cast<yarf::ForestModel*>(R_ExternalPtrAddr(forest));
 }
 
+// R deletes the forest when it collects the pointer, or at the end of the session, which also stops its threads
+typedef Rcpp::XPtr<yarf::ForestModel, Rcpp::PreserveStorage, Rcpp::standard_delete_finalizer<yarf::ForestModel>, true> ForestPtr;
+inline SEXP pointer_to(std::unique_ptr<yarf::ForestModel> forest) { return ForestPtr(forest.release()); }
+
 // The engine works with bytes, and R sends UTF-8: here the texts go back marked as such
 inline Rcpp::CharacterVector utf8(const std::vector<std::string>& texts) {
   Rcpp::CharacterVector result(texts.size());

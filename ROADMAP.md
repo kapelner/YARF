@@ -17,6 +17,8 @@ Rules for all versions:
 3. The default path does not get slower, and no argument is accepted and then ignored.
 4. A new method comes with its plot, where one helps: importance with error bars, calibration curves and vote margins, SHAP overviews and single predictions, the error against each setting that is tuned,
    intervals against the actual values, survival curves by group and the Brier score over time.
+5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables. R only passes them to ggplot2, and computes nothing for a plot. So a plot shows the
+   same in every language, and can be tested without looking at it.
 
 ## PLANNED VERSIONS
 
@@ -55,6 +57,7 @@ Small ones, which need only what a forest has already.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
+| **What is drawn comes from the engine** | See rule 5. The other plots build on this, so it comes first | R computes the bins of the permutation test's histogram, the places and labels of the nodes of a tree, and the smooth curves (loess) of `YARFROC()` and `calcAUC()` | `yarf_plots.h`: a function for each plot that returns its tables. Loess in the engine, or the points joined by lines instead | M |
 | **All plots of R in ggplot2** | One look for all plots, which can be changed and saved like any other | `YARF_convergence()`, `YARFROC()`, `calcAUC()` and `first_order_interaction_investigator()` use ggplot2. The histogram of the permutation tests and `illustrate_trees()` use R's base graphics | Those two in ggplot2 as well, and each function returns its plot | S |
 | **Richer drawings of trees** | Nodes colored by their prediction, and branches as wide as their share of the observations | `illustrate_trees()` draws rules, sizes and predictions without either | `color_by`, `branch_width` in `illustrate_trees()`. Compare with rpart.plot | S |
 | **The path of one observation** | Its way through a tree, highlighted, with the rule and its own value at each split | `prediction_nodes()`, `proximity_info()` | `observation = ` in `illustrate_trees()`. Compare with dtreeviz | S |
@@ -96,7 +99,7 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
 | **Hierarchical shrinkage** [11] | Shrinks each leaf towards its ancestors, after fitting, with one penalty. Often improves forests, and costs almost nothing | `node_assign_script` with `node.parent` | `YARF_shrink(mod, lambda)`, `lambda` chosen out of bag. Compare with `ranger::hshrink()` | S |
 | **Adaptive pruning** [12, 13] | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. On 46 data sets it was never much worse than full trees | `prune_YARF_model()` with a script | `prune = "alpha"` in `prune_YARF_model()` | M |
-| **Tuning out of bag** [1, 13] | `mtry`, `nodesize`, sampling rate and depth matter more than the number of trees, which should just be large enough [16] | A loop of your own | `YARF_tune()`, on the out-of-bag cost | M |
+| **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize` and the number of trees. The sampling rate and the depth of the trees matter too | A loop of your own | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | S |
 | **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
 | **More trees, and merged forests** | Adds trees to a finished forest, or joins forests that were fitted apart on the same data, say on several computers | – | `YARF_add_trees()`, with the same trees as if all had been fitted at once, and `YARF_merge()` | M |
 | **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `aggregation_script`, after the class probabilities of 2.1 | `YARF_calibrate()`. Compare with scikit-learn | S |
@@ -221,7 +224,7 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 | **The 13 packages** | – | All features of the R package under the names that are usual in each language, installed from its usual package manager, with binaries for each system | 13 x M |
 | **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
 | **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
-| **Graphics** | Only R has plots, and draws them itself | The engine draws them for all languages but R, as PNG and SVG files: trees, convergence, ROC curves, interactions, permutation tests, proximity maps and the others of 2.1 to 2.5. It brings its own font, so that a picture is the same on every system. R uses ggplot2 instead. What is drawn, such as the bins of a histogram and the places of the nodes of a tree, is computed in the engine for R too | L |
+| **Graphics** | R draws with ggplot2 what the engine computes (since 2.1) | The engine also draws, for all languages but R: the same tables as PNG and SVG files. It brings its own font, so that a picture is the same on every system. R stays with ggplot2 | L |
 | **Documentation** | One master vignette, `bindings/vignette`, with R's code | The code of the 13 others in it. Each build compares its numbers with `r_outputs.txt` | M |
 | **The vignette's title and text** | "YARF: Fully Customizable and Fully Featured Random Forests Software". The text speaks of R only | Update the text for all languages, and change the title to "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages", once all 14 packages exist | S |
 
@@ -272,6 +275,7 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Choosing trees for a prediction** ([#2](https://github.com/kapelner/YARF/issues/2)) | `predict_if()` with a C++ function `predictIf` | Predicting with only the trees that pass a test, such as those where the row lands in a large leaf, or that never split on a feature |
 | **The same results everywhere** | Compensated sums in `double`; no fused multiply-adds, also in custom functions; all random numbers from the engine and the seed of the model; convergence judged in the order of the trees | One forest for a seed, bit for bit, whatever the system, the compiler, its flags and the number of cores. `cpp_tests/test_reference.cpp` compares checksums |
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
+| **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

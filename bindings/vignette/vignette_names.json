@@ -15,6 +15,7 @@
   "roc": "`YARFROC()`",
   "set_aggregation": "`YARF_set_aggregation_method()`",
   "set_cores": "`set_YARF_num_cores()`",
+  "tune": "`YARF_tune()`",
   "until_convergence": "`fit_until_convergence = TRUE`"
  }
 }

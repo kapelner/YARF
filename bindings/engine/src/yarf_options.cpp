@@ -11,6 +11,37 @@ int default_mtry(int p, bool is_a_regression) {
 
 int default_nodesize(bool is_a_regression) { return is_a_regression ? 5 : 1; }
 
+namespace {
+
+// the values in ascending order, each once, but with `first` before the others
+std::vector<int> with_first(std::vector<int> values, int first) {
+  std::sort(values.begin(), values.end());
+  values.erase(std::unique(values.begin(), values.end()), values.end());
+  values.erase(std::remove(values.begin(), values.end(), first), values.end());
+  values.insert(values.begin(), first);
+  return values;
+}
+
+}  // namespace
+
+std::vector<int> mtrys_to_try(int p, bool is_a_regression) {
+  std::vector<int> values = {std::max(1, static_cast<int>(std::sqrt(static_cast<double>(p))))};
+  for (double part : {0.1, 0.2, 1 / 3.0, 0.5, 0.75, 1.0}) {
+    values.push_back(std::max(1, static_cast<int>(part * p + 1e-9)));
+  }
+  return with_first(values, default_mtry(p, is_a_regression));
+}
+
+std::vector<int> nodesizes_to_try(int n, bool is_a_regression) {
+  std::vector<int> values;
+  for (int value : {1, 5, 10, 20, 40, 80}) {
+    if (value == 1 || value <= n / 5) {
+      values.push_back(value);
+    }
+  }
+  return with_first(values, default_nodesize(is_a_regression));
+}
+
 // They have 53 bits, so that a double (all that R has) holds them exactly. The seed is mixed first, so that the trees of
 // models with neighboring seeds have nothing in common.
 std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees) {

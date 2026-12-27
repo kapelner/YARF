@@ -1,0 +1,102 @@
+# YARF_tune() of mtry, nodesize and the number of trees against the default forest: errors on test data, time and memory.
+# Scripts, data and the rule of the check: benchmarking/tuning (see its README.md).
+#
+#   - Pull requests that change the engine, the R code or this benchmark: 8 repetitions.
+#   - Monthly and by hand: 20 repetitions, which is what to look at to know what to expect.
+#   - The run fails only if tuned forests are worse than the default by more than the margin. The report is on the summary page of
+#     the run, and with the plot and the single fits in the artifact tuning-benchmark-report.
+on:
+  pull_request:
+    paths:
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'bindings/engine/**'
+      - 'R/DESCRIPTION'
+      - 'benchmarking/tuning/**'
+      - 'benchmarking/data_sets.R'
+      - '.github/workflows/tuning-benchmark.yaml'
+  schedule:
+    - cron: '43 4 9 * *'
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: 'Repetitions'
+        default: '20'
+        type: string
+
+name: tuning-benchmark
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fit:
+    name: fit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      REPS: ${{ inputs.reps || (github.event_name == 'pull_request' && '8' || '20') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          dependencies: '"hard"'
+          extra-packages: local::.
+
+      - name: Fit
+        run: Rscript benchmarking/tuning/compare.R --reps "$REPS" --shard "${{ matrix.shard }}/4" --cores "$(nproc)" --out "fits-${{ matrix.shard }}.csv"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tuning-benchmark-fits-${{ matrix.shard }}
+          path: fits-${{ matrix.shard }}.csv
+
+  report:
+    needs: fit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::ggplot2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: tuning-benchmark-fits-*
+          path: fits
+          merge-multiple: true
+
+      - name: Report and check
+        run: Rscript benchmarking/tuning/summarize.R --out report fits/*.csv
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report/summary.md ]; then cat report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: tuning-benchmark-report
+          path: |
+            report/
+            fits/

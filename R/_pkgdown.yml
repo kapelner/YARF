@@ -34,6 +34,9 @@ reference:
   - YARF
   - YARFBAG
   - YARFCART
+  - YARF_tune
+  - print.YARF_tune
+  - plot.YARF_tune
   - YARFROC
   - YARF_custom_functions
   - YARF_components

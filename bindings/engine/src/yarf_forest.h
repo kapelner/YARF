@@ -159,6 +159,8 @@ struct Refit {
   std::vector<double> y;  // n
   std::vector<std::vector<int>> bootstrap_indices;  // for each tree
   std::vector<std::int64_t> tree_seeds;             // for each tree
+  int mtry = -1, nodesize = -1;                     // -1: as it is
+  int num_trees = 0;                                // only the first ones; 0: all
 };
 
 // How much memory a forest that stops at convergence may take for the resamples of its trees, unless it is a plain average or has a custom aggregation.
@@ -197,7 +199,14 @@ class ForestModel {
   // A new forest with all settings and custom functions of this one, built. This one need not be built.
   std::unique_ptr<ForestModel> refit(const Refit& change, int num_threads, const Poll& poll) const;
 
-  void build(int num_threads);            // starts the threads and returns; only once for a model
+  // The same, but without trees
+  std::unique_ptr<ForestModel> prepare_refit(const Refit& change) const;
+
+  // Starts the threads and returns. Only once for a model, unless num_trees > 0: then they build the trees up to this number, and after wait() the next call
+  // goes on from there. The trees are the same as if all were built at once.
+  void build(int num_threads, int num_trees = 0);
+  // From now on the forest stops at convergence, or does not. The trees that there are count too. Only while it is not being built
+  void stop_at_convergence(bool stop, double tolerance);
   void wait(const Poll& poll);            // until they are done; throws what a tree threw
   void stop_building();                   // returns at once: trees that are not completed are given up
   bool is_building() const { return num_running_ > 0; }
@@ -216,6 +225,8 @@ class ForestModel {
   std::vector<double> oob_costs_by_iteration() const;
   int num_trees_of_last_cost() const;  // how many trees the last of them is for
 
+  bool has_custom_functions() const;
+  bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
   int n() const { return forest_.data.n; }
   int p() const { return forest_.data.p; }
   int num_trees() const { return forest_.num_trees; }
@@ -313,6 +324,7 @@ class ForestModel {
   std::vector<std::thread> threads_;
   std::atomic<int> num_running_{0};
   std::atomic<int> next_tree_{0};
+  int limit_ = 0;  // the threads build the trees before this one. Changes only while there are no threads.
   std::atomic<bool> stop_{false};
   std::atomic<bool> converged_{false};
   std::atomic<double> completion_time_ms_{0};

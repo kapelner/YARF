@@ -53,6 +53,43 @@ struct RocOptions {
 std::vector<RocPoint> roc_search(const ForestModel& model, const RocOptions& options, int num_threads,
                                  const std::function<void(const std::vector<RocPoint>&)>& on_step, const Poll& poll);
 
+// Values of the settings to compare
+struct TuneOptions {
+  std::vector<std::pair<int, int>> grid;  // mtry and nodesize. Of equally good ones, the first wins.
+  // The first is the default: it stays until the end of the race, and wins unless the error of the best is lower by more than one standard error of the difference between
+  // the two, row by row. So noise does not move the settings away from the default.
+  bool first_is_default = false;
+  int first_trees = 25;                   // of each forest in the first round
+  int last_trees = 200;                   // of each forest that is left in the last round, at most
+  double tolerance = 0;                   // > 0: the best forest does not get all trees, but stops at convergence
+  std::int64_t seed = 0;                  // divides the rows into halves
+};
+
+struct TuneCandidate {
+  int mtry = 0, nodesize = 0;
+  double first_error = MISSING;  // in the first round, in which all have equally many trees
+  int num_trees = 0;       // when it was compared last
+  double error = MISSING;  // then. Errors are the mean squared error, the misclassification rate or the average custom cost, out of bag
+};
+
+struct Tuning {
+  std::vector<TuneCandidate> candidates;  // in the order of the grid
+  int best = 0;                           // its number
+  double error = MISSING;                 // of the best forest, when it is complete
+  // How much too low the error of the best is because it was chosen for it: the same rows chose and judged. In the last round, one half of the rows chooses and
+  // the other half judges, and the other way round. This is the mean of both errors, minus the error of the best in that round. Never negative.
+  double optimism = MISSING;
+  std::unique_ptr<ForestModel> model;  // the best forest
+};
+
+// How much memory the forests of a round may take. If it is not enough for all, each is built again in every round. That takes longer and changes no result.
+extern std::size_t max_tuning_memory;
+
+// Finds the best settings by a race: all forests get a few trees, the worse half drops out, the others get twice as many trees, and so on. The forests have the same samples
+// and seeds. The model needs only be prepared, not built. Its mtry and nodesize do not matter unless they are in the grid. on_step(trees, forests) is called on this thread before
+// each round. Throws if the predictions have several numbers without a custom cost, or if no row is out of bag.
+Tuning tune(const ForestModel& model, const TuneOptions& options, int num_threads, const std::function<void(int, int)>& on_step, const Poll& poll);
+
 // The area under the curve through these points, in any order, by Simpson's rule on the linear interpolation. Tied x: the mean of y. Points with a
 // missing number are left out; std::invalid_argument if fewer than two different x remain.
 double simpson_auc(const std::vector<double>& x, const std::vector<double>& y);

@@ -15,6 +15,11 @@ int default_mtry(int p, bool is_a_regression);
 // 5 for a regression, 1 for a classification
 int default_nodesize(bool is_a_regression);
 
+// What is tried if the user names no values: the default first, then in ascending order. For mtry the square root of p and parts of p from a tenth to all, and
+// for nodesize from 1 to 80, but at most a fifth of the n observations.
+std::vector<int> mtrys_to_try(int p, bool is_a_regression);
+std::vector<int> nodesizes_to_try(int n, bool is_a_regression);
+
 // A seed for each tree, from the seed of the model
 std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees);
 

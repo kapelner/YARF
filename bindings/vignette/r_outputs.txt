@@ -127,6 +127,44 @@ YARF_progress(background, console_message = FALSE)$num_trees_completed > 500
 #> [1] TRUE
 round(background$rmse_oob, 2)
 #> [1] 0.13
+## Tuning the forest
+set.seed(1)
+n = 500
+apartments = as.data.frame(matrix(round(runif(n * 20), 3), n))
+names(apartments) = c("size", "light", "age", "garden", "distance", paste0("sensor_", 1:15))
+value = function(h) with(h, 100 + 60 * sin(pi * size * light) + 80 * (age - 0.5)^2 + 40 * garden - 20 * distance)
+apartments$price = round(value(apartments) + rnorm(n, sd = 6), 1)
+
+tuned = YARF_tune(Xy = apartments, tune = c("mtry", "nodesize"), num_trees = 500, seed = 1)
+#> YARF tunes mtry, nodesize: 36 combinations
+#>   36 forests of 25 trees
+#>   19 forests of 50 trees
+#>   14 forests of 100 trees
+#>   11 forests of 200 trees
+#>   the best forest, with 500 trees
+tuned
+#> The best forest has mtry = 15, nodesize = 5 and 500 trees.
+#> Out-of-bag RMSE: 11.46, or 11.58 corrected for the choice
+#> The race (errors with the same number of trees are comparable):
+#>  mtry nodesize num_trees  error
+#>    15        5       200 11.505
+#>    20        5       200 11.512
+#>    20       10       200 11.518
+#>    20        1       200 11.521
+#>    10        5       200 11.549
+#> ... and 31 more in $results
+plot(tuned)
+new_apartments = as.data.frame(matrix(round(runif(1000 * 20), 3), 1000))
+names(new_apartments) = names(apartments)[1:20]
+usual = YARF(Xy = apartments, num_trees = 500, seed = 1, verbose = FALSE)
+distance_to_truth = function(forest) sqrt(mean((predict(forest, new_apartments) - value(new_apartments))^2))
+c(usual = distance_to_truth(usual), tuned = distance_to_truth(tuned$model))
+#>  usual  tuned 
+#> 11.120 10.503
+all_three = YARF_tune(Xy = apartments, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
+unlist(all_three$best)
+#>      mtry  nodesize num_trees 
+#>        15         5       329
 ## Missing values
 set.seed(1)
 n = 600
