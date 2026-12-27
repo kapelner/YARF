@@ -222,6 +222,13 @@ struct SortedFeature {
 // ascending: they stay so for equal ranks. What is in `buffer` does not matter.
 void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>& buffer, int num_ranks) {
   const std::size_t RADIX_MIN = 64;  // below, comparing is faster than counting
+  // features with few different values, as rounded measurements and the dummies of factors
+  if (num_ranks <= FEW_RANKS && keys.size() > 4) {
+    buffer.resize(keys.size());
+    sort_on_few_ranks(keys.data(), buffer.data(), keys.size());
+    keys.swap(buffer);
+    return;
+  }
   if (keys.size() < RADIX_MIN) {
     buffer.resize(keys.size());
     if (sort_few(keys.data(), buffer.data(), keys.size()) != keys.data()) {

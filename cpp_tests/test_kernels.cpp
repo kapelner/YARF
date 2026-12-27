@@ -56,3 +56,19 @@ TEST_CASE("few keys are sorted as by std::sort") {
     } while (std::next_permutation(order.begin(), order.end()));
   }
 }
+
+TEST_CASE("keys with few ranks are sorted as by std::sort") {
+  yarf::Random rng(8);
+  for (int num_ranks = 1; num_ranks <= yarf::FEW_RANKS; num_ranks++) {
+    for (int n = 0; n <= 150; n++) {
+      std::vector<std::uint64_t> keys(n), sorted(n);
+      for (int i = 0; i < n; i++) {  // the position is in the lower half, as in a node
+        const int rank = n % 3 == 0 ? num_ranks - 1 - i % num_ranks : rng.rand_int(num_ranks);
+        keys[i] = static_cast<std::uint64_t>(rank) << 32 | static_cast<std::uint64_t>(i);
+      }
+      yarf::sort_on_few_ranks(keys.data(), sorted.data(), keys.size());
+      std::sort(keys.begin(), keys.end());
+      REQUIRE(sorted == keys);
+    }
+  }
+}

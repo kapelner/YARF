@@ -28,6 +28,16 @@ workloads <- list(
 	# as users call it: YARF draws the samples itself, and may build up to 10,000 trees but stops at far fewer
 	convergence = c(simulate(300, 10), num_trees = NA)
 )
+# Real data have rounded values and so many ties, which simulated ones have not: a change of the sorting can be faster on these and slower on real data.
+# triazine: most features have up to 16 values; wine: some hundred; german: from 2 values to some hundred, two classes
+real <- new.env()
+utils::data("benchmark_datasets", package = "YARF", envir = real, lib.loc = opts$lib)
+last_is_y <- function(data) list(X = data[-ncol(data)], y = as.numeric(data[[ncol(data)]]))
+workloads$triazine <- c(last_is_y(real$triazine), num_trees = 300)
+workloads$wine <- c(last_is_y(real$wine.white), num_trees = 40)
+script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
+load(file.path(dirname(normalizePath(script)), "..", "..", "benchmarking", "Data", "german_credit.RData"), real)
+workloads$german <- list(X = as.data.frame(real$german_credit$X), y = factor(real$german_credit$y), num_trees = 200)
 timings <- NULL
 for (rep in seq_len(as.integer(opts$reps))) {
 	for (name in names(workloads)) {

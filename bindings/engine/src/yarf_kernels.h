@@ -52,6 +52,11 @@ struct Kernels {
 // some hundred keys. buffer has room for n numbers too, and what is in it does not matter. Returns where the sorted keys are: `keys` or `buffer`.
 std::uint64_t* sort_few(std::uint64_t* keys, std::uint64_t* buffer, std::size_t n);
 
+// Sorts n keys on their upper halves, which are below FEW_RANKS, into `sorted`. Keys with equal ones stay in order. It counts them, with a table that is small enough
+// for nodes of a few observations.
+const int FEW_RANKS = 16;
+void sort_on_few_ranks(const std::uint64_t* keys, std::uint64_t* sorted, std::size_t n);
+
 const Kernels& kernels();           // the fastest for this processor
 const Kernels& portable_kernels();
 

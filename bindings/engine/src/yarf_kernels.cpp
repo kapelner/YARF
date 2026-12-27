@@ -291,4 +291,17 @@ const Kernels& kernels() {
   return portable_kernels();
 }
 
+void sort_on_few_ranks(const std::uint64_t* keys, std::uint64_t* sorted, std::size_t n) {
+  std::uint32_t starts[FEW_RANKS + 1] = {0};
+  for (std::size_t i = 0; i < n; i++) {
+    starts[(keys[i] >> 32) + 1]++;
+  }
+  for (int rank = 1; rank < FEW_RANKS; rank++) {
+    starts[rank] += starts[rank - 1];
+  }
+  for (std::size_t i = 0; i < n; i++) {
+    sorted[starts[keys[i] >> 32]++] = keys[i];
+  }
+}
+
 }  // namespace yarf

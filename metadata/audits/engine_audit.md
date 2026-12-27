@@ -198,3 +198,22 @@ the only test of a change of the sorting: try the data sets of the package.
 - Lucchese et al., QuickScorer, https://iris.unive.it/bitstream/10278/3661259/7/paper.pdf
 - Pre-sorted against repeated sorting for exact splits, https://arxiv.org/abs/1712.06989
 - Histogram methods, https://arxiv.org/abs/1706.08359
+
+## 2026-12-27, afterwards: the third round on real data
+
+All timings of the third round were on simulated data. On 16 real data sets (those of the package and of `benchmarking/Data`), with the same results in all pairs, `sort_few` was a loss
+where features have few different values, as dummies and coarsely rounded measurements: the keys of a node are then nearly in order, which `std::sort` used and merging does not. CPU
+time, new / old: triazine, where no feature has more than 16 values, 1.10 to 1.20.
+
+Now features with up to 16 different values are sorted by counting them (`sort_on_few_ranks`), for nodes of any size. CPU time against the version before the third round, 10 of the data sets, 12 pairs of runs each:
+
+| | Without counting, geometric mean | With counting, geometric mean | With counting, lowest and highest |
+|---|---|---|---|
+| Default, up to 200 trees | 1.039 | **0.947** | 0.868 (tic) to 1.081 (transfusion, interval 0.993 to 1.176) |
+| Bagging | 1.023 | **0.942** | 0.862 (automobile) to 1.065 (haberman, interval 0.921 to 1.230) |
+| Until convergence | 0.940 | **0.874** | 0.771 (transfusion) to 1.010 (wine.red, interval 0.957 to 1.066) |
+
+User cycles on simulated data, against the same: `reg500` 0.937 (0.914 to 0.960), `reg5k` 0.975 (0.967 to 0.983), `cls5k` 0.969 (0.961 to 0.977), `miss` 0.985 (0.976 to 0.993), `wide` 0.927 (0.915 to
+0.939), `converge` 0.968 (0.959 to 0.977), `predict` 0.999 (0.969 to 1.030).
+
+**From now on a change of the sorting or of the search for splits is timed on real data too.** `scripts/speed/run_bench.R` has triazine, wine.white and german_credit for that.
