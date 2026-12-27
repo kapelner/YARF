@@ -6,9 +6,9 @@
 #include "yarf_bytes.h"
 #include "yarf_javascript.h"
 
+#include <array>
 #include <chrono>
 #include <numeric>
-#include <set>
 
 namespace yarf {
 
@@ -1710,32 +1710,86 @@ std::vector<int> ForestModel::attribute_counts(bool by_tree) const {
   return counts;
 }
 
+namespace {
+
+// Goes down a tree and calls visit(a, b) for the features of every split and the different features of all splits above it, a pair perhaps more than
+// once. daughters(node, left, right): false for a leaf; features(node): those of a split. Work: nodes times different features above them, not times depth.
+template <class Item, class Daughters, class Features, class Visit>
+void visit_pairs(const Item& root, int p, Daughters daughters, Features features, Visit visit) {
+  struct Step {
+    Item node;
+    std::size_t num_above;  // how many of `above` are above this node
+  };
+  std::vector<Step> todo(1, Step{root, 0});
+  std::vector<int> above;         // the different features on the way to the node
+  std::vector<char> is_above(p, 0);
+  Item left, right;
+  while (!todo.empty()) {
+    const Step step = todo.back();
+    todo.pop_back();
+    while (above.size() > step.num_above) {
+      is_above[above.back()] = 0;
+      above.pop_back();
+    }
+    if (!daughters(step.node, left, right)) {
+      continue;
+    }
+    const auto& of_node = features(step.node);
+    for (int b : of_node) {
+      for (int a : above) {
+        visit(a, b);
+      }
+    }
+    for (int b : of_node) {
+      if (is_above[b] == 0) {
+        is_above[b] = 1;
+        above.push_back(b);
+      }
+    }
+    todo.push_back(Step{right, above.size()});
+    todo.push_back(Step{left, above.size()});
+  }
+}
+
+}  // namespace
+
 // The number of trees in which one feature of the pair is split on somewhere below the other. The pair may be the same feature twice.
 std::vector<int> ForestModel::interaction_counts() const {
-  std::vector<int> counts(static_cast<std::size_t>(p()) * p(), 0);
+  const std::size_t num = static_cast<std::size_t>(p());
+  std::vector<int> counts(num * num, 0), last_tree(num * num, -1);  // the last tree that was counted for each pair
   for (int t = 0; t < forest_.num_trees; t++) {
     if (!completed(t)) {
       continue;
     }
-    std::set<std::pair<int, int>> pairs;
-    with_nodes(t, [&](Node& root) {
-      visit_nodes(&root, [&](Node& node) {
-        if (node.is_leaf) {
-          return;
-        }
-        const std::vector<int> features = features_of(node);
-        for (const Node* above = node.parent; above != nullptr; above = above->parent) {
-          for (int a : features_of(*above)) {
-            for (int b : features) {
-              pairs.insert(std::make_pair(std::min(a, b), std::max(a, b)));
-            }
-          }
-        }
-      });
-    });
-    for (const std::pair<int, int>& pair : pairs) {
-      counts[static_cast<std::size_t>(pair.second) * p() + pair.first]++;
+    const auto count = [&](int a, int b) {
+      const std::size_t pair = static_cast<std::size_t>(std::max(a, b)) * num + static_cast<std::size_t>(std::min(a, b));
+      if (last_tree[pair] != t) {
+        last_tree[pair] = t;
+        counts[pair]++;
+      }
+    };
+    const std::vector<FlatNode>& nodes = flat_[t].nodes;
+    if (!nodes.empty()) {
+      visit_pairs(
+          std::uint32_t(0), p(),
+          [&](std::uint32_t i, std::uint32_t& left, std::uint32_t& right) {
+            left = nodes[i].left;
+            right = left + 1;
+            return left != i;
+          },
+          [&](std::uint32_t i) { return std::array<int, 1>{{static_cast<int>(nodes[i].attribute_and_missing >> 1)}}; }, count);
+      continue;
     }
+    with_nodes(t, [&](Node& root) {  // custom splits
+      visit_pairs(
+          static_cast<const Node*>(&root), p(),
+          [](const Node* node, const Node*& left, const Node*& right) {
+            left = node->left;
+            right = node->right;
+            return !node->is_leaf;
+          },
+          [](const Node* node) { return features_of(*node); }, count);
+    });
   }
   return counts;
 }
