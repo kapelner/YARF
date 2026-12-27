@@ -6,8 +6,11 @@
 #include "yarf_options.h"
 #include "yarf_studies.h"
 
+#include <cstdint>
+#include <limits>
 #include <map>
 #include <numeric>
+#include <set>
 
 namespace yarf {
 
@@ -110,21 +113,128 @@ struct RowErrors {
 
 }  // namespace
 
+std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_num, std::int64_t seed) {
+  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves};
+  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves};
+  std::int64_t num = 1;       // of all combinations; that with number k has the value k % length of mtry, and so on
+  std::int64_t is_usual = 0;  // the number of the default; -1: it is not among them
+  for (int s = 0; s < 4; s++) {
+    const std::vector<int>& those = *of_setting[s];
+    if (those.empty()) {
+      throw std::invalid_argument("combinations_to_try: there must be a value for each setting");
+    }
+    const auto at = std::find(those.begin(), those.end(), usual[s]);
+    is_usual = is_usual < 0 || at == those.end() ? -1 : is_usual + num * (at - those.begin());
+    if (num > std::numeric_limits<std::int64_t>::max() / static_cast<std::int64_t>(those.size())) {
+      throw std::invalid_argument("combinations_to_try: there are too many values");
+    }
+    num *= static_cast<std::int64_t>(those.size());
+  }
+  std::vector<std::int64_t> chosen;
+  if (num <= max_num) {
+    chosen.resize(static_cast<std::size_t>(num));
+    std::iota(chosen.begin(), chosen.end(), std::int64_t(0));
+  } else {
+    std::set<std::int64_t> some;
+    if (is_usual >= 0) {
+      some.insert(is_usual);
+    }
+    Random rng = sampling_rng(seed ^ 0x434F4D42494E4553LL);  // "COMBINES": not the numbers of the trees
+    while (static_cast<int>(some.size()) < std::max(1, max_num)) {
+      std::int64_t k = 0, step = 1;
+      for (const std::vector<int>* those : of_setting) {
+        k += step * rng.rand_int(static_cast<int>(those->size()));
+        step *= static_cast<std::int64_t>(those->size());
+      }
+      some.insert(k);
+    }
+    chosen.assign(some.begin(), some.end());
+  }
+  const auto at = std::find(chosen.begin(), chosen.end(), is_usual);
+  if (at != chosen.end()) {
+    std::rotate(chosen.begin(), at, at + 1);
+  }
+  std::vector<TuneSettings> result;
+  for (std::int64_t k : chosen) {
+    int value[4];
+    for (int s = 0; s < 4; s++) {
+      const std::int64_t size = static_cast<std::int64_t>(of_setting[s]->size());
+      value[s] = (*of_setting[s])[static_cast<std::size_t>(k % size)];
+      k /= size;
+    }
+    result.push_back({value[0], value[1], value[2], value[3]});
+  }
+  return result;
+}
+
+double oob_share(int n, int size) { return std::pow(1 - 1.0 / n, size); }
+
+namespace {
+
+// How many trees each forest of a race gets, so that all out-of-bag forests are equally large: see tune()
+class FairTrees {
+ public:
+  FairTrees(const ForestModel& model, const std::vector<TuneSettings>& grid) : num_trees_(model.num_trees()), factors_(grid.size(), 1) {
+    const auto size_of = [&](const TuneSettings& settings) { return settings.sample_size > 0 ? settings.sample_size : model.sample_size(); };
+    for (const TuneSettings& settings : grid) {
+      sizes_differ_ = sizes_differ_ || (model.n() > 1 && size_of(settings) != size_of(grid[0]));
+    }
+    for (std::size_t c = 0; sizes_differ_ && c < grid.size(); c++) {
+      const int size = size_of(grid[c]);
+      if (size <= 0) {
+        throw std::invalid_argument("tune: the samples of the trees are given, so their size cannot be compared with others");
+      }
+      const double share = oob_share(model.n(), size);
+      factors_[c] = oob_share(model.n(), model.n()) / share;
+      if (size > model.n() && share * num_trees_ < MIN_OOB_TREES) {
+        throw std::invalid_argument("with " + std::to_string(num_trees_) + " trees whose samples have " + std::to_string(size) + " of " + std::to_string(model.n()) +
+                                    " observations, each observation is out of bag for only " + std::to_string(share * num_trees_).substr(0, 4) +
+                                    " trees. This is too few to judge the forest: have smaller samples or more trees.");
+      }
+    }
+  }
+
+  bool sizes_differ() const { return sizes_differ_; }
+  // of forest c, when one with samples of n rows has `trees`
+  int of(int c, int trees) const {
+    return sizes_differ_ ? std::max(1, static_cast<int>(std::min<double>(num_trees_, std::nearbyint(trees * factors_[c])))) : trees;
+  }
+  // The most trees with samples of n rows for which all of these forests can get theirs. All forests without differences
+  int most(const std::vector<int>& among) const {
+    if (!sizes_differ_) {
+      return num_trees_;
+    }
+    double factor = 0;
+    for (int c : among) {
+      factor = std::max(factor, factors_[c]);
+    }
+    return std::max(1, static_cast<int>(std::min(num_trees_ / factor, 2e9)));
+  }
+
+ private:
+  static constexpr double MIN_OOB_TREES = 3;
+  int num_trees_;
+  bool sizes_differ_ = false;
+  std::vector<double> factors_;
+};
+
+}  // namespace
+
 Tuning tune(const ForestModel& model, const TuneOptions& options, int num_threads, const std::function<void(int, int)>& on_step, const Poll& poll) {
   if (options.grid.empty()) {
     throw std::invalid_argument("tune: there is nothing to compare");
   }
   const int n = model.n();
   Tuning result;
-  for (const std::pair<int, int>& settings : options.grid) {
-    if (settings.first < 0 || settings.first > model.p() || settings.second < 1) {
+  for (const TuneSettings& settings : options.grid) {
+    if (settings.mtry < 0 || settings.mtry > model.p() || settings.nodesize < 1) {
       throw std::invalid_argument("tune: mtry must be in 0, ..., p and nodesize at least 1");
     }
     TuneCandidate candidate;
-    candidate.mtry = settings.first;
-    candidate.nodesize = settings.second;
+    candidate.settings = settings;
     result.candidates.push_back(candidate);
   }
+  const FairTrees fair_trees(model, options.grid);
   // all rows, and two random halves
   std::vector<std::vector<int>> parts(3);
   const std::vector<int> order = validation_order(n, options.seed);
@@ -140,9 +250,11 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
   const auto prepare = [&](int c) {
     if (forests[c] == nullptr) {
       Refit change;
-      change.num_trees = race_apart && racing ? options.last_trees : 0;
-      change.mtry = options.grid[c].first;
-      change.nodesize = options.grid[c].second;
+      change.num_trees = race_apart && racing ? fair_trees.of(c, options.last_trees) : 0;
+      change.mtry = options.grid[c].mtry;
+      change.nodesize = options.grid[c].nodesize;
+      change.sample_size = options.grid[c].sample_size;
+      change.max_leaves = options.grid[c].max_leaves;
       forests[c] = model.prepare_refit(change);
       forests[c]->stop_at_convergence(false, options.tolerance);
     }
@@ -154,6 +266,9 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     }
     forests[c]->build(num_threads, num_trees);
     forests[c]->wait(poll);
+    if (fair_trees.sizes_differ() && forests[c]->samples_were_changed()) {
+      throw std::invalid_argument("the custom function of prepare_tree_script changes the samples of the trees, so their size cannot be tuned");
+    }
   };
   // the candidates from the lowest to the highest error; of equal ones, the first in the grid. Those without an error are last.
   std::vector<std::vector<double>> errors(3, std::vector<double>(options.grid.size(), MISSING));
@@ -174,7 +289,7 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     if (!options.first_is_default || best == 0 || among[0] != 0) {
       return best;
     }
-    const RowErrors &usual = *rows_of[0], &other = *rows_of[best];  // rows with a prediction are the same, as the samples are
+    const RowErrors &usual = *rows_of[0], &other = *rows_of[best];  // only rows with a prediction from both count
     double sum_weights = 0, mean = 0, around_mean = 0;
     int num = 0;
     for (int i : parts[part]) {
@@ -194,21 +309,27 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
   std::vector<int> left(options.grid.size());
   std::iota(left.begin(), left.end(), 0);
   // with only one there is nothing to compare
-  for (int trees = std::min(std::max(1, options.first_trees), model.num_trees()); left.size() > 1;) {
+  // `trees`: with samples of n rows
+  for (int trees = std::min(std::max(1, options.first_trees), fair_trees.most(left)), round = 1; left.size() > 1; round++) {
     on_step(trees, static_cast<int>(left.size()));
     // the data, their ranks and the samples of the trees
-    const std::size_t memory = left.size() * static_cast<std::size_t>(n) * (12 * static_cast<std::size_t>(model.p()) + 12 * static_cast<std::size_t>(trees));
+    std::size_t memory = 0;
+    for (int c : left) {
+      memory += static_cast<std::size_t>(n) * 12 * static_cast<std::size_t>(model.p()) +
+                static_cast<std::size_t>(std::max(n, options.grid[c].sample_size)) * 12 * static_cast<std::size_t>(fair_trees.of(c, trees));
+    }
     const bool keep = memory <= max_tuning_memory;
     for (int c : left) {
-      grow(c, trees);
+      grow(c, fair_trees.of(c, trees));
       rows_of[c].reset(new RowErrors(*forests[c], num_threads, poll));
       for (int part = 0; part < 3; part++) {
         errors[part][c] = rows_of[c]->mean(parts[part]);
       }
-      if (result.candidates[c].num_trees == 0) {
+      if (round == 1) {
         result.candidates[c].first_error = errors[0][c];
       }
-      result.candidates[c].num_trees = trees;
+      result.candidates[c].round = round;
+      result.candidates[c].num_trees = fair_trees.of(c, trees);
       result.candidates[c].error = errors[0][c];
       if (!keep) {
         forests[c].reset();
@@ -216,10 +337,6 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     }
     if (is_missing(errors[0][ranked(left, 0)[0]])) {
       throw std::invalid_argument("tune: no observation is out of bag, so there is no error to compare");
-    }
-    const int next = 2 * trees;
-    if (next > std::min(options.last_trees, model.num_trees())) {
-      break;
     }
     // Who is in the better half of all rows stays, and so does who is in that of one half of the rows: each half needs its own best for the optimism
     std::vector<char> stays(options.grid.size(), 0);
@@ -234,7 +351,16 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     for (int c : left) {
       if (stays[c]) {
         stay.push_back(c);
-      } else {
+      }
+    }
+    const int most = std::min(options.last_trees, fair_trees.most(stay));
+    // Large samples may need more trees than there are for a full step. Then the last step is as long as it can be.
+    const int next = fair_trees.sizes_differ() ? std::min(2 * trees, most) : 2 * trees;
+    if (next > most || next <= trees) {
+      break;
+    }
+    for (int c : left) {
+      if (!stays[c]) {
         forests[c].reset();
         rows_of[c].reset();
       }

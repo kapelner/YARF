@@ -159,7 +159,8 @@ struct Refit {
   std::vector<double> y;  // n
   std::vector<std::vector<int>> bootstrap_indices;  // for each tree
   std::vector<std::int64_t> tree_seeds;             // for each tree
-  int mtry = -1, nodesize = -1;                     // -1: as it is
+  int mtry = -1, nodesize = -1, max_leaves = -1;    // -1: as it is
+  int sample_size = 0;                              // > 0: samples of this size, drawn from the seeds of the trees
   int num_trees = 0;                                // only the first ones; 0: all
 };
 
@@ -226,6 +227,10 @@ class ForestModel {
   int num_trees_of_last_cost() const;  // how many trees the last of them is for
 
   bool has_custom_functions() const;
+  // Are the samples of all trees drawn from their seeds?
+  bool draws_samples() const { return settings_.sample_size > 0; }
+  int sample_size() const { return settings_.sample_size; }  // of each tree; 0: they were given
+  bool samples_were_changed() const;                          // by the hook prepare_tree, of any completed tree
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
   int n() const { return forest_.data.n; }
   int p() const { return forest_.data.p; }

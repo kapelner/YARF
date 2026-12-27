@@ -172,12 +172,19 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   Settings settings = settings_;
   settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
   settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
+  settings.max_leaves = change.max_leaves >= 0 ? change.max_leaves : settings.max_leaves;
   if (settings.mtry > p()) {
     throw std::invalid_argument("refit: mtry must be at most the number of features");
   }
-  const bool drawn = settings_.sample_size > 0 && change.bootstrap_indices.empty();
+  if (change.sample_size > 0) {
+    if (!change.bootstrap_indices.empty()) {
+      throw std::invalid_argument("refit: samples are either given or drawn");
+    }
+    settings.sample_size = change.sample_size;
+  }
+  const bool drawn = settings.sample_size > 0 && change.bootstrap_indices.empty();
   if (drawn && !change.tree_seeds.empty()) {  // other seeds would give other samples
-    samples = bootstrap(n(), settings_.sample_size, tree_seeds_);
+    samples = bootstrap(n(), settings.sample_size, tree_seeds_);
   }
   if (!samples.empty()) {
     settings.sample_size = 0;
@@ -216,6 +223,15 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
 }
 
 bool ForestModel::has_custom_functions() const { return any_hook(hooks()); }
+
+bool ForestModel::samples_were_changed() const {
+  for (int t = 0; t < forest_.num_trees; t++) {
+    if (completed(t) && given_[t] && given_[t]->bootstrap_indices != forest_.trees[t]->bootstrap_indices) {
+      return true;
+    }
+  }
+  return false;
+}
 
 void ForestModel::set_hooks(const std::function<void(Hooks&)>& change) {
   std::unique_lock<std::mutex> lock(mutex_);

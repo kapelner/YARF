@@ -280,8 +280,8 @@ TEST_CASE("tuning finds the best settings and gives their forest") {
     CHECK(tuning.optimism >= 0);
     // the forest is that of a usual fit with these settings, and so is its error
     yarf::Refit change;
-    change.mtry = best.mtry;
-    change.nodesize = best.nodesize;
+    change.mtry = best.settings.mtry;
+    change.nodesize = best.settings.nodesize;
     const auto usual = model->refit(change, 2, no_poll);
     CHECK(tuning.model->progress() == 60);
     CHECK(predictions(*tuning.model) == predictions(*usual));
