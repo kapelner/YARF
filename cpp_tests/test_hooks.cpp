@@ -3,6 +3,8 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <set>
+
 using Catch::Matchers::ContainsSubstring;
 using namespace yarf;
 
@@ -102,7 +104,38 @@ void always_right(Node&, int, double, int& result, std::string&) { result = 1; }
 void undecided(Node&, int, double, int& result, std::string&) { result = 0; }
 
 void shallow_first(Node& node, const Candidate&, double& result, std::string&) { result = -node.depth; }
+void below_2(Node& node, bool& result, std::string&) { result = node.depth >= 2 && node.nodeSize() % 3 == 0; }
 void after_3(const double*, int num, Forest&, bool& result, std::string&) { result = num >= 3; }
+
+// what ForestModel::interaction_counts() must give, in the simplest way: every split with every split above it
+std::vector<int> pairs_by_hand(ForestModel& model) {
+  const int p = model.p();
+  std::vector<int> counts(static_cast<std::size_t>(p) * p, 0);
+  for (int t = 0; t < model.num_trees(); t++) {
+    std::set<std::pair<int, int>> pairs;
+    std::vector<const Node*> todo(1, model.tree(t).root);
+    while (!todo.empty()) {
+      const Node* node = todo.back();
+      todo.pop_back();
+      if (node->is_leaf) {
+        continue;
+      }
+      todo.push_back(node->left);
+      todo.push_back(node->right);
+      for (const Node* above = node->parent; above != nullptr; above = above->parent) {
+        for (int a : features_of(*above)) {
+          for (int b : features_of(*node)) {
+            pairs.insert({std::min(a, b), std::max(a, b)});
+          }
+        }
+      }
+    }
+    for (const std::pair<int, int>& pair : pairs) {
+      counts[static_cast<std::size_t>(pair.second) * p + pair.first]++;
+    }
+  }
+  return counts;
+}
 
 }  // namespace
 
@@ -596,4 +629,37 @@ TEST_CASE("a saved node whose size is not that of its observations is refused") 
     }
   }
   CHECK_NOTHROW(load());
+}
+
+TEST_CASE("the pairs of features on a way from the root are counted once for each tree") {
+  Random rng(3);
+  for (int k = 0; k < 60; k++) {
+    const int n = 20 + rng.rand_int(300), p = k % 10 == 0 ? 150 : 1 + rng.rand_int(8);
+    TrainingData data = with_missing(example_data(n, p, k % 3 == 0 ? 3 : 0, k));
+    if (k % 4 == 1) {  // a chain: each split takes one observation away
+      data.X.resize(n, 1);
+      data.p = 1;
+      data.is_a_regression = true;
+      for (int i = 0; i < n; i++) {
+        data.X(i, 0) = i;
+        data.y[i] = std::pow(1.2, i);
+      }
+    }
+    const auto model = example_forest(data, 4, 1);
+    const std::vector<int> compact = model->interaction_counts();  // while the trees have no Node objects
+    const std::vector<int> expected = pairs_by_hand(*model);       // makes them
+    CHECK(compact == expected);
+    CHECK(model->interaction_counts() == expected);
+    model->set_hooks([](Hooks& h) { h.prune_if = &below_2; });
+    model->prune(0);
+    model->prune(2);
+    CHECK(model->interaction_counts() == pairs_by_hand(*model));
+  }
+  for (int p : {1, 2, 7}) {  // splits on two features, or twice on the same one
+    const auto model = hooked_forest(example_data(200, p), 3, 1, [](Hooks& h) {
+      h.split_candidates = &halves;
+      h.split_direction = &above_value;
+    });
+    CHECK(model->interaction_counts() == pairs_by_hand(*model));
+  }
 }

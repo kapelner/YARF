@@ -95,3 +95,25 @@ test_that("nodes made together are those made one by one", {
 		split_candidates_script = "std::vector<CustomSplit> trySplits(Node& node) { return {CustomSplit{{0, 1}, {1, 1, double(node.depth) / 3}}}; }",
 		split_direction_script = "bool goesRight(const VectorXd& x, const CustomSplit& split) { return x[0] + x[1] > split.values[2]; }"))
 })
+
+test_that("a pair of leaves has all that is known about them and the last node that they share", {
+	mod = fit(X_miss, y_reg, num_trees = 3)
+	raw = compute_raw_proximity_info(mod, X_reg[1 : 12, ], X_reg[10 : 25, ], verbose = FALSE)
+	for (i in 1 : 12) for (j in 1 : 16) for (t in 1 : 3){
+		pair = raw[[i]][[j]][[t]]
+		a = pair$node1; b = pair$node2; shared = a
+		while (!(shared$location == "P" && !shared$is_leaf) && !startsWith(b$location, shared$location)) shared = shared$parent
+		way = if (shared$location == "P" && !shared$is_leaf) "" else shared$location
+		expect_identical(pair, list(
+			node1 = a, node2 = b, node1_location = a$location, node2_location = b$location, same_node = identical(a$id, b$id), 
+			node1_depth = a$depth, node2_depth = b$depth, node1_cost = a$cost, node2_cost = b$cost, node1_parent_cost = a$parent_cost, node2_parent_cost = b$parent_cost, 
+			node1_size = a$size, node2_size = b$size, shared_node_location = way, 
+			node1_depth_diff = nchar(a$location) - nchar(way), node2_depth_diff = nchar(b$location) - nchar(way), 
+			shared_node = shared, shared_node_depth = shared$depth, shared_node_cost = shared$cost, shared_node_parent_cost = shared$parent_cost, shared_node_size = shared$size
+		))
+	}
+	#changing one object leaves the others, which share their names with it, as they are
+	names(raw[[1]][[1]][[1]])[1] = "changed"
+	expect_identical(names(raw[[2]][[1]][[1]])[1], "node1")
+	expect_error(YARF:::cpp_yarf_nodes(mod$forest$pointer, mod$forest, 0L, c(0L, NA)), "no such node")
+})

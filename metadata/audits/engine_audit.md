@@ -91,6 +91,66 @@ Compared with the engine after the first round and the change of the regression 
 Detectors on the innermost loops (`sort_on_ranks`, the two score functions, `locate`): no allocations, calls to R or the C library,
 or virtual calls. On Windows there is no AVX2 version, because GCC does not align the stack for it there (GCC bug 54412).
 
+## Third round: what users call, 2026-12-26
+
+The rounds before looked at building trees. This one timed what users call, at two sizes each, for `3718a1d`: does anything grow faster than its data? The exponent is
+log(time ratio) / log(size ratio), with one thread, on a machine with other work, so they are rough. Below 1 a part of the time does not depend on the size.
+
+| Building, 50 trees unless noted | Sizes | Exponent | Expected |
+|---|---|---|---|
+| Regression, n | 2,000 to 16,000 | 0.5 (the first call was slow) | 1.1 |
+| Classification, n | 2,000 to 16,000 | 1.2 | 1.1 |
+| Number of classes | 3 to 48 | 0.1 | 0.5 |
+| p, with mtry = p / 3 | 30 to 480 | 0.9 | 1 |
+| Levels of a factor | 10 to 320 | 0.7 | 1 |
+| Trees | 100 to 1,600 | 0.9 | 1 |
+| Weights, n | 2,000 to 16,000 | 1.3 | 1.1 |
+| `max_leaves` = n / 20, n | 2,000 to 16,000 | 1.1 | 1.1 |
+| `other_indices`, n | 2,000 to 16,000 | 0.9 | 1.1 |
+| Trees as deep as they get, n | 1,000 to 16,000 | 0.8 | 1.1 |
+| Samples given, trees | 200 to 3,200 | 0.9 | 1 |
+| Until convergence that never comes, trees: regression, classification | 200 to 3,200 | 1.0, 0.8 | 1 |
+
+| Using a forest | Sizes | Exponent | Expected |
+|---|---|---|---|
+| `predict()`: rows, trees, levels of a factor | 2,000 to 64,000; 100 to 1,600; 10 to 320 | 1.0, 0.9, 0.3 | 1 |
+| Out-of-bag results, `YARF_predict_all_trees()`, trees | 100 to 1,600 | 0.9, 0.9 | 1 |
+| `prediction_nodes()`: rows, trees | 30 to 480; 50 to 400 | 0.5, 1.2 | 1 |
+| `compute_raw_proximity_info()`, rows | 20 to 80 | 1.0 | 2 |
+| Variable counts, interactions, tree sizes, trees | 100 to 1,600 | 0.8, 0.9, 0.7 | 1 |
+| Interactions, p | 50 to 400 | 0.4 | 2 |
+| `YARF_export()`, `YARF_import()`, `yarf_duplicate()`, trees | 100 to 1,600 | 1.1, 1.0, 0.9 | 1 |
+| `cov_importance_test()`, permutations | 5 to 40 | 1.1 | 1 |
+
+Nothing grows faster than it should. Slow for what they do were the following. All are **adopted**, with identical results.
+
+| Problem | Before | Now | New / old (95% interval) |
+|---|---|---|---|
+| Interactions | Every split went up to the root and put all pairs into a set, for which the trees made their nodes again: nodes times depth | The different features above a node are carried down the flat tree | 128 to 7 ms (n = 1,000, p = 10, 500 trees), 171 to 7 ms (n = 10,000, 50 trees), 20 to 7 ms (n = 300, p = 2,000, 100 trees) |
+| Sorting nodes with less than 64 observations | `std::sort`, whose branches depend on random keys | A sorting network for four keys, then merges from both ends without such branches | User cycles of the engine: `reg500` 0.916 (0.887 to 0.945), `converge` 0.943 (0.922 to 0.965), `wide` 0.889 (0.851 to 0.928), `reg5k` 0.955 (0.927 to 0.984), `cls5k` 0.963 (0.955 to 0.971), `miss` 0.969 (0.944 to 0.995), `predict` 0.964 (0.949 to 0.980), `hook` 1.005 (0.983 to 1.027) |
+| `YARFNode` objects and pairs of observations in R | A names vector and a class for each object, made in R from a table of all nodes, or with Rcpp | One class in C++, with the same names and class for all objects of a call | CPU time, medians of 5: `prediction_nodes()` 0.43 to 0.07 s for 200 rows and 0.48 to 0.25 s out of bag, 60 x 60 pairs 0.72 to 0.39 s, their averages 0.46 to 0.15 s |
+| Convergence on many threads | Each thread waited for its turn to find the leaves of its tree, add its votes and look for convergence | The leaves are found before, and only one thread counts, for all that wait. Votes of the 51 replicates are added and compared four at a time | See below |
+
+| Until convergence, new / old time (95% interval) | 1 thread | 4 threads | 8 threads | 8 threads, new time / that of a plain forest |
+|---|---|---|---|---|
+| Regression, n = 300, 3,000 trees | 0.930 (0.917 to 0.943) | 0.916 (0.880 to 0.954) | 0.871 (0.855 to 0.887) | 1.02 (before: 1.17) |
+| 3 classes, n = 300, 3,000 trees | 0.884 (0.876 to 0.893) | 0.750 (0.728 to 0.773) | 0.469 (0.450 to 0.490) | 1.12 (before: 2.42) |
+| Regression, n = 3,000, 400 trees | 0.940 (0.929 to 0.951) | 0.987 (0.966 to 1.008) | 0.968 (0.947 to 0.990) | 1.04 (before: 1.06) |
+| 3 classes, n = 3,000, 400 trees | 0.887 (0.877 to 0.896) | 0.790 (0.776 to 0.804) | 0.624 (0.610 to 0.639) | 1.15 (before: 1.84) |
+
+The numbers are those of one thread, whatever the number of threads: trees are still counted in the order of their numbers, and none is completed once the forest has converged.
+With any custom function threads still wait, so that functions about convergence, costs and rounds are called one at a time and in the same order as before.
+
+What was left under the lock, before the change, for 3 classes and n = 3,000, one thread, 400 trees (870 ms): the leaves 33, adding 54, the cost after each tree 28 and the gap 78 ms. For a
+regression the leaves were most of it.
+
+| Not adopted | Why |
+|---|---|
+| Other limits than 64 observations for the sort without branches: 32, 48, 100, 160 | None was better in all cases. 32 gave 0.98 and 0.96 for `reg500` and `converge`, but 1.02 for `reg5k` |
+| No cost after each tree unless somebody tracks it | It would save about 3% for classes, but `YARF_convergence()` shows the history of a model that converges |
+| Approximate splits (histograms; MABSplit, https://neurips.cc/virtual/2022/poster/52925) | As before: YARF's splits are exact |
+| A custom aggregation until convergence, which still takes 3 to 10 times as long as a plain forest | Its function is called for 51 resamples of every observation. Fewer of these would change when a forest stops |
+
 ## Sources
 
 - Wright and Ziegler (2017), ranger, https://doi.org/10.18637/jss.v077.i01

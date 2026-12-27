@@ -333,6 +333,16 @@ class ForestModel {
 
   // the out-of-bag cost after each tree
   std::atomic<bool> track_oob_costs_{false};
+  // What tree_completed() needs of a tree and can find out without the others: made by the thread that has built it, while other trees are counted. Only for
+  // trees without custom functions that predict one number. nullptr: not made, or counted already
+  struct OobOfTree {
+    std::vector<int> rows;       // those that are out of bag
+    std::vector<double> y_hats;  // what the tree predicts for them
+    std::vector<int> weights;    // of replicate_weights(), or empty
+  };
+  std::vector<std::unique_ptr<OobOfTree>> oob_of_trees_;  // for each tree. The one of a completed tree belongs to who has oob_mutex_.
+  std::mutex completion_mutex_;                           // so that no tree is completed once the forest has converged
+  std::atomic<int> num_waiting_{0};                       // the trees that somebody has to count, see tree_completed()
   mutable std::mutex oob_mutex_;  // for all that follows, but not oob_missed_
   // Trees are counted in the order of their numbers, whatever the order in which they are completed: 0, ..., num_oob_seen_ - 1 are in what follows. So
   // the costs, and at which tree the forest has converged, do not depend on the number of threads.
@@ -371,6 +381,10 @@ class ForestModel {
   void compute_fitted(int t, const Hooks& hooks);
   int num_outputs_of(int t, const Hooks& hooks) const;
   bool tree_completed(int completed_tree);  // completes it, with the out-of-bag cost and convergence, if they are wanted. False: it is not needed any more
+  bool complete(int t);  // false: not needed any more
+  std::unique_ptr<OobOfTree> oob_of_tree(int t, const Hooks& hooks) const;
+  std::vector<double> oob_features(const std::vector<int>& oob_rows) const;
+  void count_trees(const Hooks& hooks);  // needs oob_mutex_, as does the next one
   bool cost_of_trees_so_far(const Hooks& hooks);
   // the functions from here to cost_of() need oob_mutex_
   double current_oob_cost(const Hooks& hooks);

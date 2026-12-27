@@ -223,7 +223,10 @@ struct SortedFeature {
 void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>& buffer, int num_ranks) {
   const std::size_t RADIX_MIN = 64;  // below, comparing is faster than counting
   if (keys.size() < RADIX_MIN) {
-    std::sort(keys.begin(), keys.end());
+    buffer.resize(keys.size());
+    if (sort_few(keys.data(), buffer.data(), keys.size()) != keys.data()) {
+      keys.swap(buffer);
+    }
     return;
   }
   const int BITS = 8;

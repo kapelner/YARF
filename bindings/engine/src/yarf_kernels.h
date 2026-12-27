@@ -48,6 +48,10 @@ struct Kernels {
   void (*locate)(const FlatNode* nodes, const double* rows, std::size_t width, int num_rows, std::uint32_t* leaves);
 };
 
+// Sorts n different keys, ascending, without branches that depend on them: processors predict half of these wrongly for random keys. For up to
+// some hundred keys. buffer has room for n numbers too, and what is in it does not matter. Returns where the sorted keys are: `keys` or `buffer`.
+std::uint64_t* sort_few(std::uint64_t* keys, std::uint64_t* buffer, std::size_t n);
+
 const Kernels& kernels();           // the fastest for this processor
 const Kernels& portable_kernels();
 

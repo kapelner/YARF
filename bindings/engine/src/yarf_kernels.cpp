@@ -214,6 +214,67 @@ __attribute__((target("avx2"))) double score_weighted_avx2(const std::uint64_t* 
 
 }  // namespace
 
+std::uint64_t* sort_few(std::uint64_t* keys, std::uint64_t* buffer, std::size_t n) {
+  const auto order = [](std::uint64_t& a, std::uint64_t& b) {
+    const std::uint64_t low = a < b ? a : b, high = a < b ? b : a;
+    a = low;
+    b = high;
+  };
+  // groups of four with a sorting network
+  std::size_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    order(keys[i], keys[i + 1]);
+    order(keys[i + 2], keys[i + 3]);
+    order(keys[i], keys[i + 2]);
+    order(keys[i + 1], keys[i + 3]);
+    order(keys[i + 1], keys[i + 2]);
+  }
+  if (n - i > 1) {
+    order(keys[i], keys[i + 1]);
+    if (n - i > 2) {
+      order(keys[i + 1], keys[i + 2]);
+      order(keys[i], keys[i + 1]);
+    }
+  }
+  std::uint64_t *from = keys, *to = buffer;
+  for (std::size_t width = 4; width < n; width *= 2) {
+    std::size_t begin = 0;
+    // Two groups of the same size are merged from both ends at a time. Neither end can run out of keys in `width` steps, so nothing needs to be checked.
+    for (; begin + 2 * width <= n; begin += 2 * width) {
+      const std::uint64_t *a = from + begin, *b = a + width, *a_end = b - 1, *b_end = b + width - 1;
+      std::uint64_t *first = to + begin, *last = first + 2 * width - 1;
+      for (std::size_t k = 0; k < width; k++) {
+        const bool from_a = *a < *b, from_b_end = *a_end < *b_end;
+        *first++ = from_a ? *a : *b;
+        a += from_a;
+        b += !from_a;
+        *last-- = from_b_end ? *b_end : *a_end;
+        b_end -= from_b_end;
+        a_end -= !from_b_end;
+      }
+    }
+    // what is left: a whole group and a smaller one, or only one
+    std::size_t a = begin, b = begin + width < n ? begin + width : n, k = begin;
+    const std::size_t middle = b;
+    while (a < middle && b < n) {
+      const bool from_a = from[a] < from[b];
+      to[k++] = from_a ? from[a] : from[b];
+      a += from_a;
+      b += !from_a;
+    }
+    while (a < middle) {
+      to[k++] = from[a++];
+    }
+    while (b < n) {
+      to[k++] = from[b++];
+    }
+    std::uint64_t* const swapped = from;
+    from = to;
+    to = swapped;
+  }
+  return from;
+}
+
 const Kernels& portable_kernels() {
   static const Kernels portable = {"portable", score_regression, score_classification, score_weighted, locate};
   return portable;

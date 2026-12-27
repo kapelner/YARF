@@ -1,6 +1,8 @@
 // compute_raw_proximity_info() and tree_average_proximity_info(): the pairs of observations. This file uses R.
 #include "yarf_forest.h"
 
+#include "rcpp_convert.h"
+
 #include <Rcpp.h>
 
 #include <array>
@@ -11,14 +13,74 @@ using yarf::Node;
 
 namespace {
 
-int length_of(const std::string& s) { return static_cast<int>(s.size()); }
+// an R character vector that lives as long as the caller protects it
+template <std::size_t N>
+Rcpp::CharacterVector texts(const char* const (&names)[N]) {
+  return Rcpp::CharacterVector(names, names + N);
+}
+
+// Makes objects of the class YARFNode, lists that YARF_node_info.R works with. All objects of a call share their names and class, which take longer to make
+// than the rest.
+class NodeMaker {
+ public:
+  explicit NodeMaker(SEXP forest)
+      : forest_(forest), class_(Rcpp::CharacterVector::create("YARFNode")), forest_symbol_(Rf_install("forest")),
+        names_(texts(NAMES)), names_of_custom_(NUM + 2) {
+    for (int k = 0; k < NUM; k++) {
+      names_of_custom_[k] = NAMES[k];
+    }
+    names_of_custom_[NUM] = "custom_features";
+    names_of_custom_[NUM + 1] = "custom_values";
+  }
+
+  static constexpr int LOCATION = 2;  // the element with the way from the root
+
+  // t from 0. The result is not protected.
+  SEXP make(int t, const Node& node) const {
+    const bool custom = !node.is_leaf && node.custom_split != nullptr;
+    Rcpp::Shield<SEXP> object(Rf_allocVector(VECSXP, NUM + (custom ? 2 : 0)));
+    int k = 0;
+    const auto add = [&](SEXP value) { SET_VECTOR_ELT(object, k++, value); };
+    add(Rf_ScalarInteger(t + 1));
+    add(Rf_ScalarInteger(node.id));
+    add(Rf_mkString(node.stringLocation().c_str()));
+    add(Rf_ScalarInteger(node.depth));
+    add(Rf_ScalarLogical(node.is_leaf));
+    add(Rf_ScalarInteger(node.is_leaf || custom ? NA_INTEGER : node.split_attribute + 1));
+    add(Rf_ScalarReal(node.is_leaf || custom || node.split_on_missing ? NA_REAL : node.split_value));
+    add(Rf_ScalarLogical(node.split_on_missing));
+    add(Rf_ScalarLogical(node.send_missing_data_right));
+    add(Rf_ScalarReal(yarf::is_missing(node.y_pred) ? NA_REAL : node.y_pred));
+    add(Rf_ScalarReal(node.cost()));
+    add(Rf_ScalarReal(node.parentCost()));
+    add(Rf_ScalarInteger(node.nodeSize()));
+    if (custom) {
+      const std::vector<int>& features = node.custom_split->features;
+      add(Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1));
+      add(Rcpp::NumericVector(node.custom_split->values.begin(), node.custom_split->values.end()));
+    }
+    Rf_setAttrib(object, R_NamesSymbol, custom ? names_of_custom_ : names_);
+    Rf_setAttrib(object, R_ClassSymbol, class_);
+    Rf_setAttrib(object, forest_symbol_, forest_);
+    return object;
+  }
+
+ private:
+  static constexpr int NUM = 13;
+  static constexpr const char* NAMES[NUM] = {"tree", "id", "location", "depth", "is_leaf", "split_attribute", "split_value", "split_on_missing",
+                                             "send_missing_data_right", "y_pred", "cost", "parent_cost", "size"};
+  SEXP forest_;  // an argument of the call, which R protects
+  Rcpp::CharacterVector class_;
+  SEXP forest_symbol_;
+  Rcpp::CharacterVector names_, names_of_custom_;
+};
 
 // Pairs of observations in the same two leaves share one R object, and so do observations in the same leaf. The number of
 // objects depends on the number of leaves, not of observations.
 class PairInfo {
  public:
   PairInfo(ForestModel& model, SEXP forest)
-      : model_(model), forest_(forest), nodes_(model.num_trees()), pairs_(model.num_trees()) {}
+      : model_(model), maker_(forest), names_(texts(NAMES)), nodes_(model.num_trees()), pairs_(model.num_trees()) {}
 
   // The result is safe from the garbage collector only once it is an element of the result: put it there at once.
   // Everything kept here is part of such an element.
@@ -32,34 +94,22 @@ class PairInfo {
   }
 
  private:
+  static constexpr int NUM = 21;
+  static constexpr const char* NAMES[NUM] = {"node1", "node2", "node1_location", "node2_location", "same_node", "node1_depth", "node2_depth",
+                                             "node1_cost", "node2_cost", "node1_parent_cost", "node2_parent_cost", "node1_size", "node2_size",
+                                             "shared_node_location", "node1_depth_diff", "node2_depth_diff", "shared_node", "shared_node_depth",
+                                             "shared_node_cost", "shared_node_parent_cost", "shared_node_size"};
   ForestModel& model_;
-  SEXP forest_;
+  const NodeMaker maker_;
+  const Rcpp::CharacterVector names_;
   std::vector<std::unordered_map<int, SEXP>> nodes_;
   std::vector<std::unordered_map<std::uint64_t, SEXP>> pairs_;
 
-  // an object of the class YARFNode, as YARF_node_info.R makes them
-  Rcpp::List node_object(int t, const Node& node) {
+  // not protected if it is new
+  SEXP node_object(int t, const Node& node) {
     SEXP& known = nodes_[t][node.id];
     if (known == nullptr) {
-      const bool custom = !node.is_leaf && node.custom_split != nullptr;
-      Rcpp::List object = Rcpp::List::create(
-          Rcpp::_["tree"] = t + 1, Rcpp::_["id"] = node.id, Rcpp::_["location"] = node.stringLocation(),
-          Rcpp::_["depth"] = node.depth, Rcpp::_["is_leaf"] = node.is_leaf,
-          Rcpp::_["split_attribute"] = node.is_leaf || custom ? NA_INTEGER : node.split_attribute + 1,
-          Rcpp::_["split_value"] = node.is_leaf || custom || node.split_on_missing ? NA_REAL : node.split_value,
-          Rcpp::_["split_on_missing"] = node.split_on_missing,
-          Rcpp::_["send_missing_data_right"] = node.send_missing_data_right,
-          Rcpp::_["y_pred"] = yarf::is_missing(node.y_pred) ? NA_REAL : node.y_pred, Rcpp::_["cost"] = node.cost(),
-          Rcpp::_["parent_cost"] = node.parentCost(), Rcpp::_["size"] = node.nodeSize());
-      if (custom) {
-        const std::vector<int>& features = node.custom_split->features;
-        object["custom_features"] = Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1);
-        object["custom_values"] = Rcpp::wrap(node.custom_split->values);
-      }
-      object.attr("class") = "YARFNode";
-      object.attr("forest") = forest_;
-      known = object;
-      return object;
+      known = maker_.make(t, node);
     }
     return known;
   }
@@ -74,43 +124,60 @@ class PairInfo {
       (up->depth >= other->depth ? up : other) = up->depth >= other->depth ? up->parent : other->parent;
     }
     const Node& shared = *up;
-    const std::string location1 = a.stringLocation(), location2 = b.stringLocation();
+    Rcpp::Shield<SEXP> pair(Rf_allocVector(VECSXP, NUM));
+    // the nodes first: from here on they are protected, and their locations can be used
+    SET_VECTOR_ELT(pair, 0, node_object(t, a));
+    SET_VECTOR_ELT(pair, 1, node_object(t, b));
+    SET_VECTOR_ELT(pair, 16, node_object(t, shared));
+    const auto location = [&](int of) { return VECTOR_ELT(VECTOR_ELT(pair, of), NodeMaker::LOCATION); };
+    const auto length = [](SEXP text) { return static_cast<int>(LENGTH(STRING_ELT(text, 0))); };
+    int k = 2;
+    const auto add = [&](SEXP value) { SET_VECTOR_ELT(pair, k++, value); };
+    add(location(0));
+    add(location(1));
+    add(Rf_ScalarLogical(&a == &b));
+    add(Rf_ScalarInteger(a.depth));
+    add(Rf_ScalarInteger(b.depth));
+    add(Rf_ScalarReal(a.cost()));
+    add(Rf_ScalarReal(b.cost()));
+    add(Rf_ScalarReal(a.parentCost()));
+    add(Rf_ScalarReal(b.parentCost()));
+    add(Rf_ScalarInteger(a.nodeSize()));
+    add(Rf_ScalarInteger(b.nodeSize()));
     // the common beginning of both: empty for the root, unless the root is a leaf
-    const std::string shared_location = shared.parent == nullptr && !shared.is_leaf ? "" : shared.stringLocation();
-    const char* names[] = {"node1", "node2", "node1_location", "node2_location", "same_node", "node1_depth", "node2_depth",
-                           "node1_cost", "node2_cost", "node1_parent_cost", "node2_parent_cost", "node1_size", "node2_size",
-                           "shared_node_location", "node1_depth_diff", "node2_depth_diff", "shared_node", "shared_node_depth",
-                           "shared_node_cost", "shared_node_parent_cost", "shared_node_size"};
-    const int num = sizeof(names) / sizeof(names[0]);
-    Rcpp::List pair(num);
-    pair.names() = Rcpp::CharacterVector(names, names + num);
-    int k = 0;
-    pair[k++] = node_object(t, a);
-    pair[k++] = node_object(t, b);
-    pair[k++] = location1;
-    pair[k++] = location2;
-    pair[k++] = &a == &b;
-    pair[k++] = a.depth;
-    pair[k++] = b.depth;
-    pair[k++] = a.cost();
-    pair[k++] = b.cost();
-    pair[k++] = a.parentCost();
-    pair[k++] = b.parentCost();
-    pair[k++] = a.nodeSize();
-    pair[k++] = b.nodeSize();
-    pair[k++] = shared_location;
-    pair[k++] = length_of(location1) - length_of(shared_location);
-    pair[k++] = length_of(location2) - length_of(shared_location);
-    pair[k++] = node_object(t, shared);
-    pair[k++] = shared.depth;
-    pair[k++] = shared.cost();
-    pair[k++] = shared.parentCost();
-    pair[k++] = shared.nodeSize();
+    add(shared.parent == nullptr && !shared.is_leaf ? Rf_mkString("") : location(16));
+    const int shared_length = length(VECTOR_ELT(pair, 13));
+    add(Rf_ScalarInteger(length(location(0)) - shared_length));
+    add(Rf_ScalarInteger(length(location(1)) - shared_length));
+    k++;
+    add(Rf_ScalarInteger(shared.depth));
+    add(Rf_ScalarReal(shared.cost()));
+    add(Rf_ScalarReal(shared.parentCost()));
+    add(Rf_ScalarInteger(shared.nodeSize()));
+    Rf_setAttrib(pair, R_NamesSymbol, names_);
     return pair;
   }
 };
 
+constexpr const char* NodeMaker::NAMES[];
+constexpr const char* PairInfo::NAMES[];
+
 }  // namespace
+
+// a list with a YARFNode for each of these ids of nodes of tree t (from 0). forest: the environment of the model, which the nodes keep
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_yarf_nodes(SEXP forest_pointer, SEXP forest, int t, Rcpp::IntegerVector ids) {
+  const std::vector<std::unique_ptr<Node>>& nodes = yarf_r::forest_of(forest_pointer).tree(t).nodes;
+  const NodeMaker maker(forest);
+  Rcpp::List result(ids.size());
+  for (R_xlen_t i = 0; i < ids.size(); i++) {
+    if (ids[i] < 0 || static_cast<std::size_t>(ids[i]) >= nodes.size()) {  // NA too
+      Rcpp::stop("there is no such node");
+    }
+    SET_VECTOR_ELT(result, i, maker.make(t, *nodes[ids[i]]));
+  }
+  return result;
+}
 
 // For each i a list over j of lists over the trees with the pairs of leaves (see make_pair()).
 // ids1 and ids2: the leaf of each observation (rows) in each tree (columns), NA to leave a tree out. below_diagonal: only the
@@ -118,10 +185,7 @@ class PairInfo {
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatrix ids1, Rcpp::IntegerMatrix ids2,
                             bool below_diagonal, bool verbose) {
-  if (TYPEOF(forest_pointer) != EXTPTRSXP || R_ExternalPtrAddr(forest_pointer) == nullptr) {
-    Rcpp::stop("this forest is not in memory");
-  }
-  ForestModel& model = *static_cast<ForestModel*>(R_ExternalPtrAddr(forest_pointer));
+  ForestModel& model = yarf_r::forest_of(forest_pointer);
   const int n1 = ids1.nrow(), n2 = ids2.nrow(), num_trees = model.num_trees();
   if (ids1.ncol() != num_trees || ids2.ncol() != num_trees) {
     Rcpp::stop("there must be a column for every tree");
@@ -162,12 +226,21 @@ Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatri
 Rcpp::List cpp_average_pairs(Rcpp::List raw, Rcpp::CharacterVector keys) {
   const int num_keys = keys.size();
   std::unordered_map<SEXP, std::vector<double>> values_of;  // the pairs share objects
+  SEXP names = nullptr;       // the names for which `places` holds, those of an element of raw
+  std::vector<int> places;    // of the keys
   const auto values = [&](SEXP pair) -> const std::vector<double>& {
     std::vector<double>& values = values_of[pair];
     if (values.empty()) {
       const Rcpp::List list(pair);
-      for (int k = 0; k < num_keys; k++) {
-        values.push_back(Rcpp::as<double>(list[std::string(keys[k])]));
+      if (names == nullptr || Rf_getAttrib(pair, R_NamesSymbol) != names) {
+        names = Rf_getAttrib(pair, R_NamesSymbol);
+        places.clear();
+        for (int k = 0; k < num_keys; k++) {
+          places.push_back(static_cast<int>(list.findName(std::string(keys[k]))));
+        }
+      }
+      for (int place : places) {
+        values.push_back(Rcpp::as<double>(VECTOR_ELT(pair, place)));
       }
     }
     return values;
