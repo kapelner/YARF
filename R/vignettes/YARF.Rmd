@@ -218,8 +218,9 @@ YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 ```
 
 ```r
-plot(errors$num_trees, errors$oob_cost_by_iteration, type = "l", lwd = 2, col = "#2a78d6", las = 1,
-  xlab = "trees", ylab = "1 - R^2, out of bag")
+library(ggplot2)
+ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
+  geom_line(color = "#2a78d6") + theme_minimal() + labs(x = "trees", y = "1 - R^2, out of bag")
 ```
 
 ![The out-of-bag error against the number of trees. It falls quickly over the first trees and is then nearly flat.](figures/convergence-plot-1.png)
@@ -380,9 +381,11 @@ roc[seq(1, nrow(roc), length.out = 5), ]
 #> 9 0.53907 0.9130435 0.980
 calcAUC(roc, plot = FALSE)
 #> [1] 0.43022
-plot(roc$fpr, roc$tpr, type = "b", pch = 19, col = "#2a78d6", xlim = 0:1, ylim = 0:1, las = 1,
-  xlab = "other wines called good", ylab = "good wines found")
-abline(0, 1, col = "grey70")
+library(ggplot2)
+ggplot(roc, aes(fpr, tpr)) +
+  geom_abline(color = "grey70") + geom_line(color = "#2a78d6") + geom_point(color = "#2a78d6") +
+  coord_equal(xlim = 0:1, ylim = 0:1) + theme_minimal() +
+  labs(x = "other wines called good", y = "good wines found")
 ```
 
 ![The ROC curve of the forest for good red wines, far above the diagonal.](figures/roc-1.png)
@@ -439,13 +442,13 @@ cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100
 #> ..................................................
 ```
 
-![A histogram of the R squared of forests with shuffled width and horsepower, all far below that of the real forest, a blue line.](figures/importance-1.png)
+![A histogram of the R squared of forests with shuffled width and horsepower, all below that of the real forest, a blue line.](figures/importance-1.png)
 
 ```
 #> p_val =  0.009901
 ```
 
-The $p$-value is the smallest that 100 permutations can give. It says that these variables help to predict, not by how much: the distance of the blue line from the histogram shows that.
+The $p$-value is the smallest that 100 permutations can give. It says that these variables help to predict, not by how much: how far the blue line is from most of the histogram shows that.
 
 ### Is a simpler model enough?
 
@@ -649,7 +652,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 500 and p = 10 
-#> Model construction completed within 0.14 minutes.
+#> Model construction completed within 0.13 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 38.89 
 #>   median cost: 25.758 

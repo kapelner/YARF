@@ -112,3 +112,33 @@ test_that("missing responses", {
 	expect_true(is.na(mod$y_oob_total_cost) && is.na(mod$y_oob_average_cost) && is.na(mod$y_oob_median_cost))
 	expect_true(is.na(test_covariates(mod, "a")$pval))
 })
+
+test_that("ROC curves join their points from left to right, without the undefined ones", {
+	picture = YARF:::curve_picture(data.frame(fdr = c(0.5, 0.1, 0.9, NaN), fnr = c(0.4, 0.8, 0.2, 0.5), p_pos = 1 : 4 / 5), shade = TRUE)
+	drawn = ggplot2::ggplot_build(picture)$data
+	expect_length(drawn, 3) #the area, the line and the points
+	expect_equal(drawn[[2]]$x, c(0.1, 0.5, 0.9))
+	expect_equal(drawn[[2]]$y, c(0.8, 0.4, 0.2))
+	expect_equal(nrow(drawn[[3]]), 3)
+	one = YARF:::curve_picture(data.frame(fdr = c(0.5, NaN), fnr = c(0.4, 0.5)))
+	expect_no_message(expect_no_warning(built <- ggplot2::ggplot_build(one)$data))
+	expect_length(built, 1)
+})
+
+test_that("the permutation test returns its histogram, which has all models and the original one", {
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	for (y in list(y_reg, y_cls)){
+		mod = fit(X_reg, y)
+		without = quiet(cov_importance_test(mod, "a", num_permutation_samples = 12, plot = FALSE))
+		test = quiet(cov_importance_test(mod, "a", num_permutation_samples = 12))
+		expect_identical(test[names(without)], without)
+		expect_s3_class(test$plot, "ggplot")
+		drawn = ggplot2::ggplot_build(test$plot)$data
+		expect_equal(sum(drawn[[1]]$count), 12)
+		expect_equal(drawn[[2]]$xintercept, test$observed_error_estimate)
+	}
+	#equal and missing errors
+	expect_equal(sum(ggplot2::ggplot_build(YARF:::permutation_picture(rep(0.2, 5), 0.2, 1, "", "error"))$data[[1]]$count), 5)
+	expect_no_error(ggplot2::ggplot_build(YARF:::permutation_picture(c(NaN, NaN), NaN, NaN, "", "error")))
+})

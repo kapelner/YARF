@@ -170,8 +170,9 @@ YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 ```
 
 ```{r convergence-plot, fig.width=7, fig.height=3.5, fig.alt="The out-of-bag error against the number of trees. It falls quickly over the first trees and is then nearly flat."}
-plot(errors$num_trees, errors$oob_cost_by_iteration, type = "l", lwd = 2, col = "#2a78d6", las = 1,
-  xlab = "trees", ylab = "1 - R^2, out of bag")
+library(ggplot2)
+ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
+  geom_line(color = "#2a78d6") + theme_minimal() + labs(x = "trees", y = "1 - R^2, out of bag")
 ```
 
 ```{r background}
@@ -304,9 +305,11 @@ set.seed(1)
 roc = YARFROC(wine, good, num_trees = 200, desired_interval = 0.1, plot = FALSE, verbose = FALSE)
 roc[seq(1, nrow(roc), length.out = 5), ]
 calcAUC(roc, plot = FALSE)
-plot(roc$fpr, roc$tpr, type = "b", pch = 19, col = "#2a78d6", xlim = 0:1, ylim = 0:1, las = 1,
-  xlab = "other wines called good", ylab = "good wines found")
-abline(0, 1, col = "grey70")
+library(ggplot2)
+ggplot(roc, aes(fpr, tpr)) +
+  geom_abline(color = "grey70") + geom_line(color = "#2a78d6") + geom_point(color = "#2a78d6") +
+  coord_equal(xlim = 0:1, ylim = 0:1) + theme_minimal() +
+  labs(x = "other wines called good", y = "good wines found")
 ```
 
 The votes of the trees say how sure the forest is:
@@ -342,11 +345,11 @@ pairs$sorted_counts
 
 `cov_importance_test()` answers this with a permutation test. It shuffles the variable, builds the forest again, and repeats this. If the variable matters, the real forest beats nearly all of the shuffled ones. Several variables can be shuffled as one block, and without any the test is about all of them together.
 
-```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled width and horsepower, all far below that of the real forest, a blue line."}
+```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled width and horsepower, all below that of the real forest, a blue line."}
 cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
 ```
 
-The $p$-value is the smallest that 100 permutations can give. It says that these variables help to predict, not by how much: the distance of the blue line from the histogram shows that.
+The $p$-value is the smallest that 100 permutations can give. It says that these variables help to predict, not by how much: how far the blue line is from most of the histogram shows that.
 
 ### Is a simpler model enough?
 

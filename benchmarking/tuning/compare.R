@@ -1,6 +1,7 @@
-# Fits two forests to the same training data and measures their errors on test data, their time and their memory:
+# Fits three forests to the same training data and measures their errors on test data, their time and their memory:
 #   default  YARF(X, y)
-#   tuned    YARF_tune(X, y, tune = c("mtry", "nodesize", "num_trees"))
+#   two      YARF_tune(X, y), which tunes mtry and nodesize
+#   three    YARF_tune(X, y, tune = c("mtry", "nodesize", "num_trees"))
 #
 #   Rscript compare.R --reps 20 --cores 4 --out fits.csv [--data "Friedman;sonar"] [--shard 1/4]
 #
@@ -36,11 +37,13 @@ measured = function(f){
 }
 
 fit_once = function(name, rep, forest){
-	set.seed(1e6 + 1000 * rep + number_of_data(name)) # the same data for both forests
+	set.seed(1e6 + 1000 * rep + number_of_data(name)) # the same data for all forests
 	data = draw(name)
 	regression = is.numeric(data$y)
-	fit = measured(function() if (forest == "default") YARF(data$X, data$y, seed = rep, verbose = FALSE) else
-		YARF_tune(data$X, data$y, tune = c("mtry", "nodesize", "num_trees"), seed = rep, verbose = FALSE))
+	fit = measured(function() switch(forest,
+		default = YARF(data$X, data$y, seed = rep, verbose = FALSE),
+		two = YARF_tune(data$X, data$y, tune = c("mtry", "nodesize"), seed = rep, verbose = FALSE),
+		three = YARF_tune(data$X, data$y, tune = c("mtry", "nodesize", "num_trees"), seed = rep, verbose = FALSE)))
 	mod = if (forest == "default") fit$result else fit$result$model
 	# RMSE, or the misclassification rate
 	error_of = function(y_hat, y) if (regression) sqrt(mean((y_hat - y)^2)) else mean(y_hat != y)
@@ -57,7 +60,7 @@ chosen = if (is.na(chosen)) data_set_names else strsplit(chosen, ";", fixed = TR
 stopifnot(chosen %in% data_set_names)
 invisible(utils::capture.output(set_YARF_num_cores(1)))
 shard = as.integer(strsplit(arg("shard", "1/1"), "/", fixed = TRUE)[[1]]) #of the repetitions
-jobs = expand.grid(forest = c("default", "tuned"), name = chosen, rep = Filter(function(rep) rep %% shard[2] == shard[1] %% shard[2], seq_len(reps)), stringsAsFactors = FALSE)
+jobs = expand.grid(forest = c("default", "two", "three"), name = chosen, rep = Filter(function(rep) rep %% shard[2] == shard[1] %% shard[2], seq_len(reps)), stringsAsFactors = FALSE)
 #mc.preschedule = FALSE: a new process for each
 results = parallel::mclapply(seq_len(nrow(jobs)), function(i) fit_once(jobs$name[i], jobs$rep[i], jobs$forest[i]), mc.cores = cores, mc.preschedule = FALSE)
 failed = !vapply(results, is.data.frame, logical(1))

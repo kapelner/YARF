@@ -20,7 +20,7 @@
 #' @param seed 			A number for other permutations. The default, \code{NULL}, is for the seed of the model.
 #' @return 				A list (invisibly) with \code{permutation_samples_of_error}, a number for each permuted model;
 #'   \code{observed_error_estimate}, that of the original model; and \code{pval}, the p-value. The numbers are the out-of-bag pseudo-R^2 for a regression (more is
-#'   better), the misclassification error for a classification, or your own out-of-bag cost.
+#'   better), the misclassification error for a classification, or your own out-of-bag cost. With \code{plot = TRUE} also \code{plot}, the histogram as a ggplot2 object.
 #'
 #' @seealso \code{\link{model_fit_test}}, \code{\link{query_variable_counts}}
 #' @references Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly
@@ -68,20 +68,36 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	permutation_samples_of_error = test$permuted
 	pval = test$p_value
 	
-	if (plot){
-		hist(permutation_samples_of_error, 
-				xlim = c(min(permutation_samples_of_error, 0.99 * observed_error_estimate), max(permutation_samples_of_error, 1.01 * observed_error_estimate)),
-				xlab = paste("permutation samples\n pval = ", round(pval, 3)),
-				br = num_permutation_samples / 10,
-				main = paste(title, "Null Samples of", if (custom_cost) "Out-of-bag Costs" else if (yarf_mod$pred_type == "regression") "Pseudo-R^2's" else "Misclassification Errors"))
-		abline(v = observed_error_estimate, col = "blue", lwd = 3)
-	}
-	cat("p_val = ", pval, "\n")
-	invisible(list(
+	result = list(
 		permutation_samples_of_error = permutation_samples_of_error, 
 		observed_error_estimate = observed_error_estimate, 
 		pval = pval
-	))
+	)
+	if (plot){
+		error_name = if (custom_cost) "out-of-bag cost" else if (yarf_mod$pred_type == "regression") "out-of-bag pseudo-R^2" else "out-of-bag misclassification error"
+		result$plot = permutation_picture(permutation_samples_of_error, observed_error_estimate, pval, trimws(title), error_name)
+		print(result$plot)
+	}
+	cat("p_val = ", pval, "\n")
+	invisible(result)
+}
+
+##private: a histogram of the errors of the permuted models, with that of the original one as a line
+permutation_picture = function(permuted, observed, pval, title, error_name){
+	known = data.frame(error = permuted[is.finite(permuted)])
+	picture = ggplot(known, aes(x = .data[["error"]]))
+	if (nrow(known) > 0){
+		breaks = pretty(known$error, max(1, length(permuted) / 10))
+		if (length(breaks) < 2){ #all errors are equal
+			breaks = known$error[1] + c(-0.005, 0.005)
+		}
+		picture = picture + geom_histogram(breaks = breaks, fill = "grey75", color = "white")
+	}
+	if (is.finite(observed)){
+		picture = picture + geom_vline(xintercept = observed, color = "#257de0", linewidth = 1) + expand_limits(x = observed)
+	}
+	picture + labs(title = title, subtitle = paste0("Blue: the original model. p-value: ", signif(pval, 3)), x = paste(error_name, "of the permuted models"), y = "number of models") +
+		theme_minimal() + theme(plot.title.position = "plot")
 }
 
 ##private: the columns of the model matrix that come from these columns of X, given by name or number

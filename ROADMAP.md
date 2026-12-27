@@ -17,7 +17,7 @@ Rules for all versions:
 3. The default path does not get slower, and no argument is accepted and then ignored.
 4. A new method comes with its plot, where one helps: importance with error bars, calibration curves and vote margins, SHAP overviews and single predictions, the error against each setting that is tuned,
    intervals against the actual values, survival curves by group and the Brier score over time.
-5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables. R only passes them to ggplot2, and computes nothing for a plot. So a plot shows the
+5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables. R only passes them to ggplot2 (to its base graphics for the drawings of trees), and computes nothing for a plot. So a plot shows the
    same in every language, and can be tested without looking at it.
 
 ## PLANNED VERSIONS
@@ -57,8 +57,7 @@ Small ones, which need only what a forest has already.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **What is drawn comes from the engine** | See rule 5. The other plots build on this, so it comes first | R computes the bins of the permutation test's histogram, the places and labels of the nodes of a tree, and the smooth curves (loess) of `YARFROC()` and `calcAUC()` | `yarf_plots.h`: a function for each plot that returns its tables. Loess in the engine, or the points joined by lines instead | M |
-| **All plots of R in ggplot2** | One look for all plots, which can be changed and saved like any other | `YARF_convergence()`, `YARFROC()`, `calcAUC()` and `first_order_interaction_investigator()` use ggplot2. The histogram of the permutation tests and `illustrate_trees()` use R's base graphics | Those two in ggplot2 as well, and each function returns its plot | S |
+| **What is drawn comes from the engine** | See rule 5. The other plots build on this, so it comes first | R computes the bins of the permutation test's histogram and the places and labels of the nodes of a tree | `yarf_plots.h`: a function for each plot that returns its tables | M |
 | **Richer drawings of trees** | Nodes colored by their prediction, and branches as wide as their share of the observations | `illustrate_trees()` draws rules, sizes and predictions without either | `color_by`, `branch_width` in `illustrate_trees()`. Compare with rpart.plot | S |
 | **The path of one observation** | Its way through a tree, highlighted, with the rule and its own value at each split | `prediction_nodes()`, `proximity_info()` | `observation = ` in `illustrate_trees()`. Compare with dtreeviz | S |
 | **Where a feature is split** | A histogram of its cutoffs over the forest | Walking the nodes | `plot_split_values()`. Compare with LightGBM's `plot_split_value_histogram()` | S |
@@ -224,7 +223,7 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 | **The 13 packages** | – | All features of the R package under the names that are usual in each language, installed from its usual package manager, with binaries for each system | 13 x M |
 | **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
 | **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
-| **Graphics** | R draws with ggplot2 what the engine computes (since 2.1) | The engine also draws, for all languages but R: the same tables as PNG and SVG files. It brings its own font, so that a picture is the same on every system. R stays with ggplot2 | L |
+| **Graphics** | R draws with ggplot2 what the engine computes (since 2.1) | The engine also draws, for all languages but R: the same tables as PNG and SVG files. It brings its own font, so that a picture is the same on every system. R stays with ggplot2, and with its base graphics for trees | L |
 | **Documentation** | One master vignette, `bindings/vignette`, with R's code | The code of the 13 others in it. Each build compares its numbers with `r_outputs.txt` | M |
 | **The vignette's title and text** | "YARF: Fully Customizable and Fully Featured Random Forests Software". The text speaks of R only | Update the text for all languages, and change the title to "YARF: Fully Customizable and Fully Featured Random Forests Software in 14 Languages", once all 14 packages exist | S |
 
@@ -276,6 +275,7 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **The same results everywhere** | Compensated sums in `double`; no fused multiply-adds, also in custom functions; all random numbers from the engine and the seed of the model; convergence judged in the order of the trees | One forest for a seed, bit for bit, whatever the system, the compiler, its flags and the number of cores. `cpp_tests/test_reference.cpp` compares checksums |
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 | **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
+| **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

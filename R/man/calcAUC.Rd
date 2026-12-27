@@ -9,10 +9,10 @@ calcAUC(roc_results, plot = TRUE)
 \arguments{
 \item{roc_results}{The result of \code{\link{YARFROC}}: the first column is the x-axis and the second the y-axis. At least two different values of x are needed.}
 
-\item{plot}{Whether to draw the curve, smoothed by \code{\link{loess}}, with the area under it shaded. The default is \code{TRUE}.}
+\item{plot}{Whether to draw the curve, with its points joined by lines and the area under it shaded. The default is \code{TRUE}.}
 }
 \value{
-The area under the points (not under the smoothed curve), by Simpson's rule: one number.
+The area under the points, by Simpson's rule: one number.
 }
 \description{
 The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{\link{YARFROC}}. The area is only

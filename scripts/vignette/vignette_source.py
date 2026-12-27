@@ -175,11 +175,11 @@ def check():
     # the built vignette of R has the text and code of the master
     built = ROOT / "R" / "vignettes" / "YARF.Rmd"
     built_text = built.read_text(encoding="utf-8") if built.exists() else ""
-    in_code = False
+    in_code = hidden = False
     for line in vignette.split("\n"):
         if line.startswith("```"):
-            in_code = not in_code
-        elif not in_code and line and not line.startswith("<!--") and line not in built_text:
+            in_code, hidden = not in_code, "include=FALSE" in line or "echo=FALSE" in line
+        elif not (in_code and hidden) and line and not line.startswith("<!--") and line not in built_text:
             problems.append(f"R/vignettes/YARF.Rmd is older than the master: run scripts/vignette/build_r_vignette.R. Missing: {line[:80]}")
             break
     for file in CUSTOM_FILES:

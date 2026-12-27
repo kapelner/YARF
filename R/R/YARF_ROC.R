@@ -27,8 +27,7 @@
 #' @param desired_interval The largest distance wanted between neighboring points of the curve. The default is 0.05. Less gives more points and takes longer.
 #' @param tolerance 	No proportion is tried between two that differ by less than this. The default is 0.001.
 #' @param y_axis_fine_resolution Whether to look for more points where neighbors are far apart on the y-axis too. The default is \code{FALSE}.
-#' @param plot 		Whether to draw the curve after each step, smoothed by \code{\link{loess}}. The first plots have few points, so \code{loess} gives many
-#'   warnings. The default is \code{TRUE}.
+#' @param plot 		Whether to draw the curve after each step, with its points joined by lines. The default is \code{TRUE}.
 #' @param verbose 		Whether to print the points after each step. The default is \code{TRUE}.
 #' @param ...			Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices}.
 #' @return 			A data frame with a row for each forest: the rate on the x-axis, the rate on the y-axis (both columns are named after the rate, in lower case),
@@ -121,15 +120,24 @@ YARFROC = function(X, y,
 			print(results)
 		}
 		if (plot){
-			print(ggplot(results, aes(x = .data[[x_axis]], y = .data[[y_axis]])) + 
-				xlim(0, 1) +
-				ylim(0, 1) +
-				geom_point() + 
-				geom_smooth(method = 'loess', fill = NA))
+			print(curve_picture(results))
 		}
 	}
 	as_results(cpp_roc_search(forest_pointer(yarf_mod), x_axis, y_axis, use_prop_data, minimum_class_proportion, desired_interval, tolerance, 
 		y_axis_fine_resolution, yarf_mod$forest$settings$seed, on_step, as.integer(get("YARF_NUM_CORES", YARF_globals))))
+}
+
+##private: the first column against the second, with the points joined by lines from left to right. Points with an undefined rate are left out.
+curve_picture = function(curve, shade = FALSE){
+	curve = curve[stats::complete.cases(curve[, 1 : 2]), ]
+	picture = ggplot(curve, aes(x = .data[[names(curve)[1]]], y = .data[[names(curve)[2]]]))
+	if (nrow(curve) > 1){
+		if (shade){
+			picture = picture + geom_ribbon(aes(ymin = 0, ymax = .data[[names(curve)[2]]]), alpha = 0.2, fill = "#257de0")
+		}
+		picture = picture + geom_line(color = "#257de0")
+	}
+	picture + geom_point(color = "#257de0") + xlim(0, 1) + ylim(0, 1) + labs(x = names(curve)[1], y = names(curve)[2]) + theme_minimal()
 }
 
 #' Area under a ROC-like curve
@@ -139,8 +147,8 @@ YARFROC = function(X, y,
 #' values of x. Points where one of the rates is undefined are left out.
 #'
 #' @param roc_results 	The result of \code{\link{YARFROC}}: the first column is the x-axis and the second the y-axis. At least two different values of x are needed.
-#' @param plot 		Whether to draw the curve, smoothed by \code{\link{loess}}, with the area under it shaded. The default is \code{TRUE}.
-#' @return				The area under the points (not under the smoothed curve), by Simpson's rule: one number.
+#' @param plot 		Whether to draw the curve, with its points joined by lines and the area under it shaded. The default is \code{TRUE}.
+#' @return				The area under the points, by Simpson's rule: one number.
 #'
 #' @seealso \code{\link{YARFROC}}
 #' @references Fawcett, T. (2006). An introduction to ROC analysis. Pattern Recognition Letters 27(8), 861-874,
@@ -160,18 +168,9 @@ calcAUC = function(roc_results, plot = TRUE){
 	
 	#a rate is undefined if it is of no observations, e.g. "ppv" if none are predicted positive
 	roc_results = roc_results[stats::complete.cases(roc_results[, 1 : 2]), 1 : 2]
-	x_axis = colnames(roc_results)[1]
-	y_axis = colnames(roc_results)[2]
-	x = roc_results[[1]]
-	y = roc_results[[2]]
 	if (plot){
-		print(ggplot(roc_results, aes(x = .data[[x_axis]], y = .data[[y_axis]])) + 
-			geom_point() + 
-			xlim(0, 1) +
-			ylim(0, 1) +
-			geom_smooth(method = 'loess', fill = NA) + 
-			geom_ribbon(aes(ymin = 0, ymax = predict(loess(y ~ x))), alpha = 0.3, fill = 'green'))
+		print(curve_picture(roc_results, shade = TRUE))
 	}
 	#do an approximate numerical integration
-	cpp_simpson_auc(x, y)
+	cpp_simpson_auc(roc_results[[1]], roc_results[[2]])
 }

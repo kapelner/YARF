@@ -29,7 +29,7 @@ default is \code{100}.}
 \value{
 A list (invisibly) with \code{permutation_samples_of_error}, a number for each permuted model;
   \code{observed_error_estimate}, that of the original model; and \code{pval}, the p-value. The numbers are the out-of-bag pseudo-R^2 for a regression (more is
-  better), the misclassification error for a classification, or your own out-of-bag cost.
+  better), the misclassification error for a classification, or your own out-of-bag cost. With \code{plot = TRUE} also \code{plot}, the histogram as a ggplot2 object.
 }
 \description{
 Tests the null hypothesis that one, several or all covariates do not help to predict the response out of sample. The columns of the covariates are

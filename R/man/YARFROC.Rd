@@ -49,8 +49,7 @@ the two may not add up to 1 by definition, as \code{"tpr"} and \code{"fnr"} do.}
 
 \item{y_axis_fine_resolution}{Whether to look for more points where neighbors are far apart on the y-axis too. The default is \code{FALSE}.}
 
-\item{plot}{Whether to draw the curve after each step, smoothed by \code{\link{loess}}. The first plots have few points, so \code{loess} gives many
-warnings. The default is \code{TRUE}.}
+\item{plot}{Whether to draw the curve after each step, with its points joined by lines. The default is \code{TRUE}.}
 
 \item{verbose}{Whether to print the points after each step. The default is \code{TRUE}.}
 

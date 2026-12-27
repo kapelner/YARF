@@ -72,6 +72,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
 * The vignette "YARF: Fully Customizable and Fully Featured Random Forests Software" (`vignette("YARF")`) goes through all features. It has an example with data for every custom function, in both C++
   and JavaScript, and a simulation that compares split functions.
+* The histogram of `cov_importance_test()` and `model_fit_test()` is drawn with ggplot2, and returned as `plot`. `YARFROC()` and `calcAUC()` join the points of a curve by lines.
+  They drew a smooth curve through them, with many warnings while there were few points.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its
   format is in `inst/model_file_format.md`.
 * All help pages have examples that run, nearly all without a compiler, and references. `REFERENCES.md` in the repository lists all of them.
