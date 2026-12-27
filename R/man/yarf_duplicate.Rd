@@ -9,7 +9,8 @@ yarf_duplicate(yarf_mod, X = NULL, y = NULL)
 \arguments{
 \item{yarf_mod}{The YARF model whose settings are used}
 
-\item{X}{The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.}
+\item{X}{The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}. If it was made from a formula, give the features
+as \code{yarf_mod$X} has them.}
 
 \item{y}{The responses as a numeric, integer or factor vector. The default, \code{NULL}, is for those of \code{yarf_mod}.
 New data must have as many observations as the old, because the bootstrap samples are kept.}

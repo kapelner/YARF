@@ -10,16 +10,26 @@
 #' Values of the features may be missing. With \code{use_missing_data = TRUE}, the default, missingness is incorporated in attributes (Twala et al., 2008; Kapelner and Bleich, 2015): for each split, missing values are tried on both
 #' sides, and whether the value is missing is tried as a split of its own. So nothing is imputed, and that a value is missing can itself help to predict.
 #'
+#' @section Formulas:
+#' \code{YARF(price ~ ., data = homes)} takes the response and the features from a data frame. The right side names the features, with \code{+} between them; \code{.} is for all other columns, and
+#' \code{- year} leaves one out. Both sides can transform columns, as in \code{log(price) ~ rooms + I(area / rooms)}. Predictions are then on the scale of the transformed response. New data need the
+#' columns that the formula uses, and are transformed in the same way: \code{poly()} and \code{scale()} remember the training data, but functions such as \code{cut(area, 3)} do not.
+#'
+#' Interactions, such as \code{a:b} or \code{a * b}, are an error, because the trees find them themselves. There is no intercept, so \code{- 1} changes nothing. Rows with missing values are kept, and
+#' factors get a column for each level, as without a formula. The formula is only for \code{X} and \code{y}: arguments such as \code{weights}, \code{strata} and \code{clusters} are vectors, not
+#' names of columns.
+#'
 #' @section Building in the background:
 #' With \code{wait = FALSE}, or \code{fit_until_convergence = TRUE}, the function returns at once and the trees are built in the background. The completed trees can be used at any time.
 #' \code{\link{YARF_progress}} and \code{\link{YARF_convergence}} tell how far the model is, \code{\link{YARF_stop}} halts it, and \code{\link{YARF_wait}} waits until it is complete and calculates the out-of-bag
 #' results. To calculate them without waiting, use \code{\link{YARF_update_with_oob_results}}.
 #' 
-#' @param X 								The data frame of training data
+#' @param X 								The data frame of training data, or a formula such as \code{price ~ .}: see below
 #' @param y 								The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
 #' 											are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.
 #' @param Xy 								The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}
 #' @param Xother 							A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.
+#' @param data								With a formula as \code{X}: the data frame that has its variables. It can also be the second argument. The default is \code{NULL}, for data in \code{X} and \code{y} or in \code{Xy}.
 #' @param allow_missingness_in_y			If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. Your custom functions must
 #' 											handle it then: the built-in costs and predictions do not, and YARF may crash. Default is \code{FALSE}.
 #' @param num_trees 						The number of trees in the RF. Default is \code{NULL} which sets the value to \code{500} 
@@ -402,6 +412,13 @@
 #' fit
 #' predict(fit, iris[1:5, 2:4])
 #'
+#' # the same with a formula, and with other features
+#' fit = YARF(Sepal.Length ~ . - Species, data = iris, num_trees = 50, seed = 1, verbose = FALSE)
+#' predict(fit, iris[1:5, ])
+#' fit = YARF(log(Sepal.Length) ~ Species + I(Petal.Length * Petal.Width), data = iris,
+#'   num_trees = 50, seed = 1, verbose = FALSE)
+#' exp(predict(fit, iris[1:5, ]))
+#'
 #' # classification
 #' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
 #' fit$confusion_matrix
@@ -467,7 +484,7 @@
 #' @export
 YARF = function(
 		#data arguments
-		X = NULL, y = NULL, Xy = NULL, Xother = NULL,
+		X = NULL, y = NULL, Xy = NULL, Xother = NULL, data = NULL,
 		allow_missingness_in_y = FALSE,
 		#pick the trees		
 		num_trees = NULL,
@@ -525,6 +542,7 @@ YARF = function(
 		y = y,
 		Xy = Xy,
 		Xother = Xother,
+		data = data,
 		allow_missingness_in_y = allow_missingness_in_y,
 		num_trees = num_trees,
 		max_seconds = max_seconds,
@@ -621,7 +639,7 @@ note_out_of_time = function(yarf_mod, verbose){
 ##private: checks the arguments of YARF() and makes the model, all but the trees. The arguments and defaults are those of YARF().
 prepare_YARF = function(
 		#data arguments
-		X = NULL, y = NULL, Xy = NULL, Xother = NULL,
+		X = NULL, y = NULL, Xy = NULL, Xother = NULL, data = NULL,
 		allow_missingness_in_y = FALSE,
 		#pick the trees		
 		num_trees = NULL,
@@ -674,7 +692,24 @@ prepare_YARF = function(
 		verbose = TRUE,
 		debug_log = FALSE
 	){
-		
+	
+	formula = formula_predictors = NULL
+	if (inherits(X, "formula")){
+		if (is.data.frame(y) && is.null(data)){ #YARF(price ~ ., homes)
+			data = y
+			y = NULL
+		}
+		if (!is.null(y) || !is.null(Xy)){
+			stop("With a formula, 'data' has the response and the features, so 'y' and 'Xy' cannot be given.")
+		}
+		formula = X
+		from_formula = data_from_formula(formula, data)
+		X = from_formula$X
+		y = from_formula$y
+		formula_predictors = from_formula$predictors
+	} else if (!is.null(data)){
+		stop("'data' is for a formula: YARF(y ~ ., data = data). Without one, give 'X' and 'y', or 'Xy'.")
+	}
 	assertDataFrame(X, null.ok = TRUE)
 	if (is.ordered(y)){
 		stop("'y' is an ordered factor, whose order YARF cannot use. For a classification without the order, give factor(y, ordered = FALSE); for a regression on the numbers of the levels, as.numeric(y).")
@@ -995,6 +1030,8 @@ prepare_YARF = function(
 	yarf_mod = list(
 		X = X,
 		y = y,
+		formula = formula,
+		formula_predictors = formula_predictors,
 		Xother = Xother,
 		allow_missingness_in_y = allow_missingness_in_y,		
 		num_trees = num_trees,

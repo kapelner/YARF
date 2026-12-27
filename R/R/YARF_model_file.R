@@ -10,7 +10,7 @@
 #' @param yarf_mod 			The model. It must be completely built.
 #' @param file 				The path of the file. \code{YARF_export()} replaces a file that exists.
 #' @param custom_functions 	Whether the code (C++ or JavaScript) of custom functions in the file may be compiled and run. If a model has such code and this is
-#' 							\code{FALSE}, the default, reading it is an error. Say \code{TRUE} only for files that you trust: the code can do anything that you can.
+#' 							\code{FALSE}, the default, reading it is an error. The same is true for a formula that transforms features, as in \code{y ~ log(a)}. Say \code{TRUE} only for files that you trust: the code can do anything that you can.
 #' @return 					\code{YARF_export()} returns the path, invisibly, and \code{YARF_import()} the model.
 #'
 #' @seealso \code{\link{YARF_serialize}} for \code{saveRDS()}
@@ -46,7 +46,7 @@ YARF_export = function(yarf_mod, file){
 	options = list(X_types = types(yarf_mod$X), Xother_types = if (!is.null(yarf_mod$Xother)) types(yarf_mod$Xother), 
 		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob))
 	options[model_file_options] = yarf_mod[model_file_options]
-	options = Filter(Negate(is.null), options)
+	options = Filter(Negate(is.null), c(options, formula_to_options(yarf_mod)))
 	
 	#the levels are those of the model: characters are not sorted again
 	X_columns = Map(function(x, column){
@@ -101,6 +101,7 @@ YARF_import = function(file, custom_functions = FALSE){
 			"), whose code would be run. If you trust the file, read it with custom_functions = TRUE.")
 	}
 	options = lapply(as.list(model$r_options), text_to_option)
+	formula = formula_from_options(options, custom_functions)
 	X = columns_to_data(model$X, options$X_types)
 	scripts = stats::setNames(as.list(model$codes), model$hooks)
 	classification = length(model$y_levels) > 0
@@ -108,6 +109,8 @@ YARF_import = function(file, custom_functions = FALSE){
 	
 	#the components of prepare_YARF(), in the same order
 	yarf_mod = list(X = X, y = model$y, Xother = if (length(model$Xother) > 0) columns_to_data(model$Xother, options$Xother_types))
+	yarf_mod["formula"] = list(formula$formula)
+	yarf_mod["formula_predictors"] = list(formula$predictors)
 	yarf_mod["allow_missingness_in_y"] = list(options$allow_missingness_in_y)
 	yarf_mod$num_trees = if (is.null(options$num_trees)) length(model$tree_seeds) else options$num_trees
 	yarf_mod["bootstrap_indices"] = list(model$bootstrap_indices)

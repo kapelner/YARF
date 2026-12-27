@@ -11,6 +11,7 @@
 #' @param other_indices	A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. The default is \code{NULL} for none.
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
+#' @inheritSection YARF Formulas
 #'
 #' @seealso \code{\link{YARF}}, \code{\link{YARFBAG}}, \code{\link{illustrate_trees}}, \code{\link{YARF_custom_functions}}
 #' @references Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). Classification and Regression Trees. Wadsworth,
@@ -35,7 +36,7 @@
 #' @export
 YARFCART = function(
 		#data arguments
-		X = NULL, y = NULL, Xy = NULL, Xother = NULL,
+		X = NULL, y = NULL, Xy = NULL, Xother = NULL, data = NULL,
 		allow_missingness_in_y = FALSE,
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
@@ -75,11 +76,11 @@ YARFCART = function(
 ){
     if (is.null(bootstrap_indices)) {
 	    bootstrap_indices = list()
-	    bootstrap_indices[[1]] = seq_len(NROW(if (is.null(X)) Xy else X))
+	    bootstrap_indices[[1]] = seq_len(NROW(if (is.null(X)) Xy else if (!inherits(X, "formula")) X else if (is.null(data)) y else data))
     }
 	YARF(
 			#data arguments
-			X = X, y = y, Xy = Xy, Xother = Xother,
+			X = X, y = y, Xy = Xy, Xother = Xother, data = data,
 			allow_missingness_in_y = allow_missingness_in_y,
 			#pick the trees		
 			num_trees = 1,

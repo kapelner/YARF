@@ -1,11 +1,12 @@
 test_that("every argument reaches the wrappers", {
-	args = setdiff(names(formals(YARF)), c("Xy", "mtry"))
+	args = setdiff(names(formals(YARF)), c("Xy", "data", "mtry"))
 	expect_true("aggregation_script" %in% args)
 	expect_setequal(setdiff(args, names(formals(YARFBAG))), character())
 	expect_setequal(setdiff(args, names(formals(YARFCART))), c("num_trees", "max_seconds", "n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "wait", "fit_until_convergence", "tolerance", "convergence_script", "prepare_tree_script", "trees_per_round"))
 	#the wrappers pass on all they have, and yarf_duplicate() all but what it decides itself
 	passed = function(f) names(Find(function(e) is.call(e) && identical(e[[1]], quote(YARF)), all_calls(body(f))))
 	all_calls = function(e) if (is.call(e)) c(list(e), unlist(lapply(as.list(e)[-1], all_calls), recursive = FALSE)) else list()
+	for (f in list(YARFBAG, YARFCART)) expect_true("data" %in% passed(f))
 	for (f in list(YARFBAG, YARFCART)) expect_length(setdiff(names(formals(f)), passed(f)), 0)
 	expect_setequal(setdiff(args, passed(yarf_duplicate)), character())
 	expect_identical(formals(YARF:::prepare_YARF), formals(YARF))

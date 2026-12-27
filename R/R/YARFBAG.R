@@ -7,6 +7,7 @@
 #' @inheritParams YARF
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
+#' @inheritSection YARF Formulas
 #' @inheritSection YARF Building in the background
 #'
 #' @seealso \code{\link{YARF}}, \code{\link{YARFCART}} for one tree, \code{\link{YARF_custom_functions}}
@@ -34,7 +35,7 @@
 #' @export
 YARFBAG = function(
 		#data arguments
-		X = NULL, y = NULL, Xy = NULL, Xother = NULL,
+		X = NULL, y = NULL, Xy = NULL, Xother = NULL, data = NULL,
 		allow_missingness_in_y = FALSE,
 		#pick the trees
 		num_trees = NULL,
@@ -88,7 +89,7 @@ YARFBAG = function(
 ){
 	YARF(
 		#data arguments
-		X = X, y = y, Xy = Xy, Xother = Xother,
+		X = X, y = y, Xy = Xy, Xother = Xother, data = data,
 		allow_missingness_in_y = allow_missingness_in_y,
 		#pick the trees		
 		num_trees = num_trees,

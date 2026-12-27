@@ -49,6 +49,7 @@ predict.YARF = function(object, new_data, ...){
 
 ##private: new data as the matrix of the features that the trees know
 prepare_new_data = function(object, new_data){
+	new_data = features_from_formula(new_data, object)
 	#cast it just to make sure (doesn't work with tbl_df's e.g.) but ensure it keeps the same column names. Casting using data.frame 
 	#changes "(Intercept)" to "X.Intercept." for some terrrrrrible reason.
 	original_col_names = colnames(new_data)
@@ -200,6 +201,7 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 YARF_predict_all_trees = function(yarf_mod, new_data){
 	assertClass(yarf_mod, "YARF")
 	assertDataFrame(new_data)
+	new_data = features_from_formula(new_data, yarf_mod)
 	
 	if (!yarf_mod$use_missing_data){
 		nrow_before = nrow(new_data)

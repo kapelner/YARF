@@ -9,6 +9,7 @@ YARFBAG(
   y = NULL,
   Xy = NULL,
   Xother = NULL,
+  data = NULL,
   allow_missingness_in_y = FALSE,
   num_trees = NULL,
   max_seconds = NULL,
@@ -57,7 +58,7 @@ YARFBAG(
 )
 }
 \arguments{
-\item{X}{The data frame of training data}
+\item{X}{The data frame of training data, or a formula such as \code{price ~ .}: see below}
 
 \item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
 are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.}
@@ -65,6 +66,8 @@ are not accepted: turn them into numbers, or into a factor without an order. As 
 \item{Xy}{The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}}
 
 \item{Xother}{A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.}
+
+\item{data}{With a formula as \code{X}: the data frame that has its variables. It can also be the second argument. The default is \code{NULL}, for data in \code{X} and \code{y} or in \code{Xy}.}
 
 \item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. Your custom functions must
 handle it then: the built-in costs and predictions do not, and YARF may crash. Default is \code{FALSE}.}
@@ -443,6 +446,17 @@ its other arguments mean the same.
 
 Values of the features may be missing. With \code{use_missing_data = TRUE}, the default, missingness is incorporated in attributes (Twala et al., 2008; Kapelner and Bleich, 2015): for each split, missing values are tried on both
 sides, and whether the value is missing is tried as a split of its own. So nothing is imputed, and that a value is missing can itself help to predict.
+}
+
+\section{Formulas}{
+
+\code{YARF(price ~ ., data = homes)} takes the response and the features from a data frame. The right side names the features, with \code{+} between them; \code{.} is for all other columns, and
+\code{- year} leaves one out. Both sides can transform columns, as in \code{log(price) ~ rooms + I(area / rooms)}. Predictions are then on the scale of the transformed response. New data need the
+columns that the formula uses, and are transformed in the same way: \code{poly()} and \code{scale()} remember the training data, but functions such as \code{cut(area, 3)} do not.
+
+Interactions, such as \code{a:b} or \code{a * b}, are an error, because the trees find them themselves. There is no intercept, so \code{- 1} changes nothing. Rows with missing values are kept, and
+factors get a column for each level, as without a formula. The formula is only for \code{X} and \code{y}: arguments such as \code{weights}, \code{strata} and \code{clusters} are vectors, not
+names of columns.
 }
 
 \section{Building in the background}{

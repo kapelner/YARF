@@ -171,7 +171,8 @@ model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100,
 #' nothing while it is built, and is not serialized. If the old one has fewer trees because of \code{max_seconds}, the new one has as many, and no time limit.
 #'
 #' @param yarf_mod	The YARF model whose settings are used
-#' @param X 		The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.
+#' @param X 		The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}. If it was made from a formula, give the features
+#'   as \code{yarf_mod$X} has them.
 #' @param y 		The responses as a numeric, integer or factor vector. The default, \code{NULL}, is for those of \code{yarf_mod}.
 #'   New data must have as many observations as the old, because the bootstrap samples are kept.
 #' @return 		The new YARF model, with its out-of-bag results
@@ -255,6 +256,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		verbose = FALSE, #no way 
 		debug_log = FALSE #no way
 	)
+	copy["formula"] = list(yarf_mod$formula)
+	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
 	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }
