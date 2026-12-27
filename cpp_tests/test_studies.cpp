@@ -20,6 +20,8 @@ void root_is_leaf(yarf::Node& node, bool& result, std::string&) {
   result = true;
 }
 void absolute_error(const double* y_hat, int, double y, int, const yarf::TrainingData&, double& result, std::string&) { result = std::abs(y_hat[0] - y); }
+void fewer_rows(yarf::Tree& tree, yarf::Forest&, std::string&) { tree.bootstrap_indices.resize(50); }
+void equal_weights(yarf::Tree& tree, yarf::Forest&, std::string&) { tree.weights.assign(150, 1); }
 }  // namespace
 
 TEST_CASE("a refit without changes is the same forest") {
@@ -446,6 +448,8 @@ TEST_CASE("tuning the size of the samples compares out-of-bag forests of the sam
         CHECK(c.num_trees == (c.settings.sample_size == 300 ? 14 : c.settings.sample_size == 150 ? 5 : c.settings.sample_size == 75 ? 3 : 2));
       }
       yarf::Refit change;
+      change.mtry = 2;
+      change.nodesize = 5;
       change.sample_size = c.settings.sample_size;
       change.max_leaves = c.settings.max_leaves;
       change.num_trees = c.num_trees;
@@ -462,6 +466,7 @@ TEST_CASE("tuning the size of the samples compares out-of-bag forests of the sam
     const auto usual = drawing_forest(data, 60, best.sample_size, best.max_leaves);
     yarf::Refit change;
     change.mtry = 2;
+    change.nodesize = 5;
     CHECK(predictions(*tuning.model) == predictions(*usual->refit(change, 1, no_poll)));
     // neither threads nor memory matter
     const std::size_t usual_memory = yarf::max_tuning_memory;
@@ -482,22 +487,30 @@ TEST_CASE("samples of the same size have equally many trees") {
   }
   options.grid.resize(3);
   const yarf::Tuning tuning = yarf::tune(*model, options, 1, ignore, no_poll);
-  CHECK(tuning.candidates[tuning.best].num_trees == 20);
+  for (const yarf::TuneCandidate& c : tuning.candidates) {
+    CHECK(c.num_trees == 5 << (c.round - 1));
+  }
   CHECK(tuning.model->tree(0).bootstrap_indices.size() == 90);
 }
 
 TEST_CASE("the race has fewer trees if there are not enough for large samples") {
-  const auto model = drawing_forest(data_to_tune(), 30);
+  const auto model = drawing_forest(data_to_tune(), 33);
   yarf::TuneOptions options;
-  options.grid = {{2, 5, 150, 0}, {2, 5, 300, 0}};
+  options.grid = {{2, 5, 150, 0}};
+  options.first_is_default = true;  // so that it stays
+  for (int leaves : {0, 4, 6, 8, 12, 16, 24}) {
+    options.grid.push_back({2, 5, 300, leaves});
+  }
   options.first_trees = 5;
   options.last_trees = 20;
   std::vector<int> steps;
   const yarf::Tuning tuning = yarf::tune(*model, options, 1, [&](int trees, int) { steps.push_back(trees); }, no_poll);
-  CHECK(steps == std::vector<int>{5, 10, 11, 30});  // 11 * 2.7 = 30
-  CHECK(tuning.candidates[0].num_trees == 11);
-  CHECK(tuning.candidates[1].num_trees == 30);
-  options.grid[1].sample_size = 450;  // 5% of 30 trees are too few
+  CHECK(steps == std::vector<int>{5, 10, 12, 33});  // 12 * 2.7 = 33
+  CHECK(tuning.candidates[0].num_trees == 12);
+  for (const yarf::TuneCandidate& c : tuning.candidates) {
+    CHECK((c.round < 3 || c.settings.sample_size == 150 || c.num_trees == 33));
+  }
+  options.grid[1].sample_size = 450;  // 5% of 33 trees are too few
   CHECK_THROWS_WITH(yarf::tune(*model, options, 1, ignore, no_poll), Catch::Matchers::ContainsSubstring("too few to judge"));
 }
 
@@ -506,10 +519,10 @@ TEST_CASE("the size of samples that are given or changed cannot be tuned") {
   options.grid = {{2, 5, 0, 0}, {2, 5, 75, 0}};
   CHECK_THROWS_WITH(yarf::tune(*example_forest(data_to_tune(), 30, 1, false), options, 1, ignore, no_poll), Catch::Matchers::ContainsSubstring("are given"));
   const auto model = drawing_forest(data_to_tune(), 30);
-  model->set_hooks([](yarf::Hooks& hooks) { hooks.prepare_tree = [](yarf::Tree& tree, yarf::Forest&, std::string&) { tree.bootstrap_indices.resize(50); }; });
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.prepare_tree = &fewer_rows; });
   CHECK_THROWS_WITH(yarf::tune(*model, options, 1, ignore, no_poll), Catch::Matchers::ContainsSubstring("changes the samples"));
   // but a hook that changes other things is fine
-  model->set_hooks([](yarf::Hooks& hooks) { hooks.prepare_tree = [](yarf::Tree& tree, yarf::Forest&, std::string&) { tree.weights.assign(150, 1); }; });
+  model->set_hooks([](yarf::Hooks& hooks) { hooks.prepare_tree = &equal_weights; });
   CHECK_NOTHROW(yarf::tune(*model, options, 1, ignore, no_poll));
 }
 
