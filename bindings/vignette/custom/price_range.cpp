@@ -1,4 +1,4 @@
-// the 10%, 50% and 90% quantiles of the training prices, weighted by how often each car shares a leaf with this one
+// the 10%, 50% and 90% quantiles of the training prices, weighted by how often each home shares a leaf with this one
 std::vector<double> aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf) {
   const VectorXd w = query.weights();
   const VectorXd& y = yarf.data.y;

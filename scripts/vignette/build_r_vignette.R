@@ -7,7 +7,7 @@
 #   Rscript scripts/vignette/build_r_vignette.R [part...]
 #
 # It uses the YARF that library(YARF) finds: install the working tree first. The parts (<!-- part NAME -->) are run at the same time, each in a session
-# of its own, 3 at once with 4 threads each (YARF_VIGNETTE_JOBS changes the 3). With names of parts, only these are run again, and the results of the
+# of its own, after the code of the part `homes`, whose data they all use, 3 at once with 4 threads each (YARF_VIGNETTE_JOBS changes the 3). With names of parts, only these are run again, and the results of the
 # others are taken from the last time, which are in YARF_VIGNETTE_WORK (default: a directory in TMPDIR), with the compiled custom functions.
 args = commandArgs(trailingOnly = TRUE)
 self = normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1]))
@@ -40,6 +40,12 @@ run_part = function(name){
 		}, "") else v)
 		utils::write.csv(table, file.path(work, "data", paste0(data_name[1], ".csv")), row.names = FALSE, na = "", quote = which(sapply(table, is.factor)))
 	}
+	if (!name %in% c("introduction", "homes")){ #the data set that all sections use: the chunk of the part `homes`
+		code = readLines(file.path(work, "homes.Rmd"), encoding = "UTF-8")
+		begin = which(code == "```{r homes}")
+		end = begin + which(code[-seq_len(begin)] == "```")[1]
+		eval(parse(text = code[(begin + 1) : (end - 1)], encoding = "UTF-8"), env)
+	}
 	env$data = function(..., envir = env) utils::data(..., envir = envir)
 	knitr::knit(file.path(work, paste0(name, ".Rmd")), file.path(work, paste0(name, ".md")), envir = env, quiet = TRUE, encoding = "UTF-8")
 	file.create(file.path(work, paste0(name, ".ok")))
@@ -62,6 +68,7 @@ to_run = names_of_parts[!file.exists(file.path(work, paste0(names_of_parts, ".ok
 for (k in seq_along(names_of_parts)){
 	file = file.path(work, paste0(names_of_parts[k], ".Rmd"))
 	text = lines[part == k - 1]
+	if (names_of_parts[k] == "homes" && !identical(text, if (file.exists(file)) readLines(file, encoding = "UTF-8"))) to_run = names_of_parts #the data of all
 	if (!names_of_parts[k] %in% to_run && !identical(text, if (file.exists(file)) readLines(file, encoding = "UTF-8"))) to_run = c(to_run, names_of_parts[k])
 	writeLines(text, file, useBytes = TRUE)
 }
@@ -88,6 +95,7 @@ dir.create(file.path(vignettes, "figures"))
 stopifnot(file.copy(file.path(work, used), file.path(vignettes, "figures")))
 data_directory = file.path(root, "bindings", "vignette", "data")
 dir.create(data_directory, showWarnings = FALSE)
+unlink(list.files(data_directory, "\\.csv$", full.names = TRUE)) #those of examples that are gone
 stopifnot(file.copy(list.files(file.path(work, "data"), full.names = TRUE), data_directory, overwrite = TRUE))
 
 # the code and its outputs, and the tables, without the prose

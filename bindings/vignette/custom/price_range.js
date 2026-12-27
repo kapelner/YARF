@@ -1,4 +1,4 @@
-// the 10%, 50% and 90% quantiles of the training prices, weighted by how often each car shares a leaf with this one
+// the 10%, 50% and 90% quantiles of the training prices, weighted by how often each home shares a leaf with this one
 function aggregateYhatsIntoOneYhat(y_hats, query, yarf) {
   const w = query.weights(), y = yarf.data.y;
   const order = Array.from(y.keys()).sort((i, j) => y[i] - y[j]);

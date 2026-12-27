@@ -21,10 +21,12 @@ YARF is "Yet Another Random Forests" package. It fits the random forests of Brei
 
 Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
 
+One data set runs through all of it: [the homes that were sold in a town](#the-data-homes-in-a-town). Each section asks something else about the same homes, as one would with data of one's own.
+
 This vignette has four parts:
 
-- **Using YARF** fits, checks, explains and saves forests for real data, without any code of your own.
-- **Functions of your own** goes through every step that can be replaced. Each example is a small data problem, with the function in both C++ and JavaScript.
+- **Using YARF** fits, checks, explains and saves forests, without any code of your own.
+- **Functions of your own** goes through every step that can be replaced. Each example is another question about the homes, with the function in both C++ and JavaScript.
 - **A bakeoff of split functions** is a simulation that asks when another split function pays off, by RMSE and MAE.
 - **Comparison with other packages** sets the accuracy, speed and memory of the usual forest next to those of six other implementations.
 
@@ -79,22 +81,78 @@ Code that several of your functions need goes into `shared_scripts`.
 
 # Using YARF
 
-The examples of each section stand by themselves: run the first two lines below, and then the section that you want.
+## The data: homes in a town
+<!-- part homes -->
+
+An estate agency has the records of 1,000 homes that were sold, or at least offered, in a town within a year. For each home it knows nine features:
+
+| Feature | |
+|---|---|
+| `size`, `rooms`, `built` | in square meters, their number, and the year |
+| `distance` | to the station, in km |
+| `energy` | what it needs for heating, in kWh per square meter and year. This is from a certificate, and many homes have none |
+| `garden`, `staged` | yes (1) or no (0). Staged homes were furnished for the visitors, for every other home by the toss of a coin |
+| `photos` | in the advertisement |
+| `area` | center, harbor, hills or suburb |
+
+and five outcomes: the `price` (in thousand dollars), the monthly `rent` that it would bring (in dollars), whether it went `above` the asking price, the `weeks` that it was offered, and whether it was `sold` by then.
+
+The data are simulated, so that we can compare the forests with the truth. `value()` is the price of a home that has no hidden faults, and `pace()` how fast it finds a buyer. One home in five is damp. That lowers its price by 60, but the seller does not mention it, and usually "cannot find" the certificate.
+
+<!-- only r -->
+```{r homes}
+value = function(h) {
+  per_meter = c(center = 5.5, harbor = 4.5, hills = 3.5, suburb = 2.5)[as.character(h$area)]
+  unname(40 + per_meter * h$size + 25 * h$garden - 6 * h$distance - 0.4 * pmax(1970 - h$built, 0) +
+    h$staged * ifelse(h$size < 80, 40, 5))
+}
+pace = function(h) 0.06 * exp((h$area == "center") - 0.15 * h$distance)
+
+make_homes = function(n) {
+  area = factor(sample(c("center", "harbor", "hills", "suburb"), n, replace = TRUE, prob = c(0.2, 0.15, 0.25, 0.4)))
+  size = round(rlnorm(n, log(90), 0.35))
+  built = round(runif(n, 1900, 2022))
+  homes = data.frame(size, rooms = pmax(1, round(size / 25 + rnorm(n, sd = 0.9))), built, distance = round(rexp(n, 1 / 2), 1),
+    energy = round(pmax(30, 260 - 1.6 * (built - 1900) + rnorm(n, sd = 30))), garden = rbinom(n, 1, ifelse(area == "center", 0.1, 0.6)),
+    photos = sample(3:30, n, replace = TRUE), staged = rbinom(n, 1, 0.5), area)
+  damp = rbinom(n, 1, 0.2)
+  homes$energy[runif(n) < ifelse(damp == 1, 0.9, 0.1)] = NA
+
+  homes$price = round(value(homes) - 60 * damp + rnorm(n, sd = 20))
+  homes$rent = round(300 + size * c(center = 13, harbor = 12, hills = 8, suburb = 7)[as.character(area)] + 100 * homes$garden + rnorm(n, sd = 80))
+  homes$above = factor(ifelse(runif(n) < plogis((size / homes$rooms - 32) / 2), "above", "below"))
+  needed = ceiling(rexp(n, pace(homes)))               # the weeks until somebody buys it
+  offered = pmin(sample(4:40, n, replace = TRUE), 26)  # the weeks that the seller waits. Our records end after 26
+  homes$weeks = pmin(needed, offered)
+  homes$sold = as.numeric(needed <= offered)
+  homes
+}
+
+set.seed(1)
+homes = make_homes(1000)
+new_homes = make_homes(2000)      # of the next year: we pretend not to know their outcomes yet
+X = homes[, 1:9]
+new = new_homes[, 1:9]
+rmse = function(model) sqrt(mean((predict(model, new) - new_homes$price)^2))   # the error of a forest for them
+head(homes, 3)
+```
+<!-- end only -->
+<!-- data homes -->
+<!-- data new_homes -->
+
+The sections below use `homes`, `X`, `new_homes`, `new` and `rmse()`, but nothing of each other. So run this block and the first two lines of the next one, and then the section that you want.
 
 ## Fitting a regression forest
 <!-- part regression -->
 
-`automobile` has the specifications of 201 cars of 1985 and the logarithm of their price in dollars. It has factors and 49 missing values, and needs no preparation for either.
+What is a home worth? The features have a factor and missing values, and need no preparation for either.
 
 <!-- only r -->
 ```{r fit}
 library(YARF)
 set_YARF_num_cores(4)
-data(automobile)
 
-X = subset(automobile, select = -log_price)
-y = automobile$log_price
-fit = YARF(X, y, num_trees = 500, seed = 1, verbose = FALSE)
+fit = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
 fit
 ```
 <!-- end only -->
@@ -104,13 +162,14 @@ The errors are out of bag. {{r: The model is a list, and the errors and out-of-b
 <!-- only r -->
 ```{r predict}
 c(rmse = fit$rmse_oob, mae = fit$mae_oob, r_squared = fit$pseudo_rsq_oob)
-exp(predict(fit, X[1:4, ]))       # dollars; these cars were in the training data, so this looks too good
-exp(fit$y_oob[1:4])               # the same cars, only by trees that did not see them
-exp(y[1:4])                       # their prices
+rmse(fit)                         # the error for the homes of the next year
+round(predict(fit, X[1:4, ]))     # these homes were in the training data, so this looks too good
+round(fit$y_oob[1:4])             # the same homes, only by trees that did not see them
+homes$price[1:4]
 ```
 <!-- end only -->
 
-Do not judge a forest by its predictions for the data that it was trained on. Use the out-of-bag ones, as here.
+Do not judge a forest by its predictions for the data that it was trained on. The out-of-bag error is an honest one, and close to that for new homes.
 
 ### Settings
 
@@ -124,20 +183,19 @@ Data can also come as one table whose last column is the response{{r:, the argum
 
 <!-- only r -->
 ```{r special}
-bag = YARFBAG(Xy = automobile, num_trees = 500, seed = 1, verbose = FALSE)
-small = YARF(X, y, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
-recent = YARF(X, y, num_trees = 500, n_max_per_tree = 100, mtry = 12, nodesize = 3, seed = 1,
-  weights = ifelse(X$fuel_type == "gas", 1, 2), verbose = FALSE)
+prices = cbind(X, price = homes$price)
+bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
+small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
+new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
+  weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
 c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
 
-tree = YARFCART(Xy = automobile, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
 ```
 <!-- end only -->
 
-(The error of `recent` is weighted, so it cannot be compared with the others.)
-
-<!-- data automobile -->
+Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
 
 ### Validation and test
 
@@ -145,7 +203,7 @@ If you compare many models by their out-of-bag errors and keep the best one, its
 
 <!-- only r -->
 ```{r validation}
-candidate = YARF(X, y, num_trees = 500, mtry = 12, seed = 1, verbose = FALSE)
+candidate = YARF(X, homes$price, num_trees = 500, mtry = 6, seed = 1, verbose = FALSE)
 candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
 candidate = YARF_update_with_oob_test_results(candidate)
 ```
@@ -159,9 +217,9 @@ The predictions of the single trees, for new data and out of bag, are there for 
 ```{r all-trees}
 each = YARF_predict_all_trees(fit, X[1:3, ])
 dim(each)
-round(apply(each, 1, sd), 3)      # how much the trees disagree about each car
+round(apply(each, 1, sd))          # how much the trees disagree about each home
 out_of_bag = YARF_all_oob_results_matrix(fit)
-round(mean(!is.na(out_of_bag)), 3) # the share of trees for which a car is out of bag
+round(mean(!is.na(out_of_bag)), 3) # the share of trees for which a home is out of bag
 ```
 <!-- end only -->
 
@@ -174,8 +232,7 @@ Such a forest is built in the background, while you go on working. [Asynchronous
 
 <!-- only r -->
 ```{r convergence, fig.show="hide"}
-data(automobile)
-until_good = YARF(Xy = automobile, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
+until_good = YARF(X, homes$price, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
 errors = YARF_convergence(until_good, time_delay_in_seconds = 0.5)   # plots the error until the forest has converged
 YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 ```
@@ -206,39 +263,50 @@ These are the functions for it, in the order in which you may need them:
 | {{wait_for}} | waits until the forest is complete |
 | {{convergence}} | waits too, and plots how the error falls in the meantime |
 
-**Start.** With {{no_wait}} the forest comes back after a moment, long before its trees are built. The same holds for {{until_convergence}}. Here are 20,000 observations and more trees than we want to wait for:
+We build the same forest twice: once we let it end by itself, and once we stop it by hand. It is to be a very exact one, with a gap to infinitely many trees of at most 0.00001 in $R^2$. That is far more than anybody needs, and gives us some seconds to watch.
+
+### A natural end
+
+**Start.** The forest comes back after a moment, long before its trees are built:
 
 <!-- only r -->
 ```{r async-start}
-set.seed(1)
-n = 20000
-houses = as.data.frame(matrix(runif(n * 6), n))
-names(houses) = c("size", "light", "age", "garden", "distance", "noise")
-price = function(h) with(h, 100 + 60 * sin(pi * size * light) + 80 * (age - 0.5)^2 + 40 * garden - 20 * distance)
-houses$price = price(houses) + rnorm(n, sd = 6)
-
-seconds = system.time({forest = YARF(Xy = houses, num_trees = 50000, wait = FALSE, seed = 1, verbose = FALSE)})
+start = function() YARF(X, homes$price, fit_until_convergence = TRUE, tolerance = 0.00001, num_trees = 1e6, seed = 1, verbose = FALSE)
+seconds = system.time({natural = start()})
 seconds[["elapsed"]] < 1
 ```
 <!-- end only -->
 
-**Look at the progress.** {{progress}} can be called at any time. It prints a message and also returns the numbers, for example to decide in your own code what to do next:
+**Look at the progress.** {{progress}} can be called at any time. It prints a message and also returns the numbers. Here we look every second, until the gap is small enough. No one stops this forest: it ends by itself.
 
 <!-- only r -->
 ```{r async-progress}
-Sys.sleep(2)                                # ... do something else ...
-progress = YARF_progress(forest)
-progress$done
+repeat {
+  Sys.sleep(1)                    # ... do something else ...
+  progress = YARF_progress(natural)
+  if (isTRUE(progress$gap <= 0.00001)) break
+}
 ```
 <!-- end only -->
 
-**Use the trees that there are.** The functions that use a forest work with its completed trees. Each call may find some more of them, so the predictions still change a little:
+**Wait.** Instead of looking again and again, {{wait_for}} returns when the forest is there, and adds its out-of-bag errors. As ours has converged already, it does only the latter. If you interrupt it, only the waiting ends: the forest is still built.
+
+<!-- only r -->
+```{r async-wait}
+natural = YARF_wait(natural)
+```
+<!-- end only -->
+
+### A manual stop
+
+**Use the trees that there are.** The same forest again, but now we do not have the patience. The functions that use a forest work with its completed trees. Each call may find some more of them, so the predictions still change a little:
 
 <!-- only r -->
 ```{r async-predict}
-new_houses = data.frame(size = c(0.3, 0.9), light = 0.5, age = 0.5, garden = c(0, 1), distance = 0.2, noise = 0.5)
-round(predict(forest, new_houses))
-round(price(new_houses))                    # the true values
+manual = start()
+Sys.sleep(1)
+progress = YARF_progress(manual)
+rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 ```
 <!-- end only -->
 
@@ -246,50 +314,35 @@ round(price(new_houses))                    # the true values
 
 <!-- only r -->
 ```{r async-oob}
-forest = YARF_update_with_oob_results(forest)
-round(forest$rmse_oob, 1)                   # the noise alone has 6
+manual = YARF_update_with_oob_results(manual)
+round(manual$rmse_oob, 1)
 ```
 <!-- end only -->
 
-**Stop.** When that is good enough, {{stop}} halts the forest. The completed trees stay, and it is a forest like any other from then on:
+**Stop.** That is good enough. {{stop}} halts the forest. The completed trees stay, and it is a forest like any other from then on:
 
 <!-- only r -->
 ```{r async-stop}
-YARF_stop(forest)
-YARF_stop(forest, verbose = FALSE)          # without the message. To stop twice does no harm
-forest = YARF_update_with_oob_results(forest)
-round(forest$rmse_oob, 1)
+YARF_stop(manual)
+YARF_stop(manual, verbose = FALSE)          # without the message. To stop twice does no harm
+manual = YARF_update_with_oob_results(manual)
 ```
 <!-- end only -->
 
-**Wait.** If you have done everything else and need the complete forest now, {{wait_for}} returns when it is there, with its out-of-bag errors. It is the same forest, tree by tree, that you get without {{no_wait}}:
+### The two forests
 
 <!-- only r -->
-```{r async-wait}
-smaller = YARF(Xy = houses, num_trees = 100, wait = FALSE, seed = 1, verbose = FALSE)
-                                            # ... do something else ...
-smaller = YARF_wait(smaller)
-at_once = YARF(Xy = houses, num_trees = 100, seed = 1, verbose = FALSE)
-identical(predict(smaller, new_houses), predict(at_once, new_houses))
+```{r async-compare}
+trees = function(model) YARF_progress(model, console_message = FALSE)$num_trees_completed
+data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), trees(manual)),
+  out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
+trees(manual) < trees(natural)
 ```
 <!-- end only -->
 
-If you interrupt it, only the waiting ends. The forest is still built until you stop it.
+The one that we stopped has only a part of the trees, and predicts just as well. The number of trees at the natural end is always the same, for this seed and on any computer. The number at a manual stop is not: it depends on how fast the computer is and on when you stop. So only the first forest can be reproduced from its seed.
 
-**Watch it converge.** {{convergence}} waits too, but draws the out-of-bag error after each tree in the meantime, every few seconds. It is best with {{until_convergence}}, where these errors are known for all trees:
-
-<!-- only r -->
-```{r async-convergence, fig.show="hide", results="hide"}
-until_good = YARF(Xy = houses, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
-errors = YARF_convergence(until_good, time_delay_in_seconds = 1)
-```
-
-```{r async-errors}
-round(errors$oob_cost_by_iteration[c(1, 10, 50)], 3)    # 1 - R^2 after 1, 10 and 50 trees
-length(errors$oob_cost_by_iteration)        # it converged with this many trees
-until_good = YARF_wait(until_good)          # it has converged, so this only adds the out-of-bag errors
-```
-<!-- end only -->
+{{r: `YARF_convergence()` waits too, but draws the out-of-bag error after each tree in the meantime, every few seconds. [How many trees?](#how-many-trees) has an example.}}
 
 Three more things are good to know:
 
@@ -304,49 +357,37 @@ The usual forest is good for most data without any choice of yours. But sometime
 
 {{tune}} looks for good values. It takes any of three settings: `mtry`, `nodesize` and the number of trees. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
 
-Here, 500 apartments are described by five features that matter for their price and 15 sensors that do not.
+For the homes, size and area matter most, while the photos do not matter at all.
 
 <!-- only r -->
 ```{r tuning}
-set.seed(1)
-n = 500
-apartments = as.data.frame(matrix(round(runif(n * 20), 3), n))
-names(apartments) = c("size", "light", "age", "garden", "distance", paste0("sensor_", 1:15))
-value = function(h) with(h, 100 + 60 * sin(pi * size * light) + 80 * (age - 0.5)^2 + 40 * garden - 20 * distance)
-apartments$price = round(value(apartments) + rnorm(n, sd = 6), 1)
-
-tuned = YARF_tune(Xy = apartments, tune = c("mtry", "nodesize"), num_trees = 500, seed = 1)
+tuned = YARF_tune(X = X, y = homes$price, tune = c("mtry", "nodesize"), num_trees = 500, seed = 1)
 tuned
 ```
-<!-- data apartments -->
 <!-- end only -->
 
 The best of many combinations was also lucky, so its error looks a little too good. For the corrected error, one half of the observations chooses and the other half judges, and the other way round. It leans to the cautious side. Errors in the table can be compared only between forests with the same number of trees. The plot has the first round, where all have 25:
 
 <!-- only r -->
-```{r tuning-plot, fig.width=7, fig.height=3.5, fig.alt="The out-of-bag RMSE with 25 trees against mtry, a line for each nodesize. It falls steeply from mtry 2 to about 10 and is flat from there. Large nodesizes are worse."}
+```{r tuning-plot, fig.width=7, fig.height=3.5, fig.alt="The out-of-bag RMSE with 25 trees against mtry, a line for each nodesize. It falls steeply for small mtry and is nearly flat from there. Large nodesizes are worse."}
 plot(tuned)
 ```
 <!-- end only -->
 
-The result has the forest itself, ready to use. As these apartments are simulated, we can check it against the true values of 1,000 new ones:
+The result has the forest itself, ready to use. This is how both do for the homes of the next year:
 
 <!-- only r -->
 ```{r tuning-check}
-new_apartments = as.data.frame(matrix(round(runif(1000 * 20), 3), 1000))
-names(new_apartments) = names(apartments)[1:20]
-usual = YARF(Xy = apartments, num_trees = 500, seed = 1, verbose = FALSE)
-distance_to_truth = function(forest) sqrt(mean((predict(forest, new_apartments) - value(new_apartments))^2))
-c(usual = distance_to_truth(usual), tuned = distance_to_truth(tuned$model))
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+c(usual = rmse(usual), tuned = rmse(tuned$model))
 ```
-<!-- data new_apartments -->
 <!-- end only -->
 
 All three settings can be tuned in one go. The number of trees is not a part of the race, because more trees do not make a forest worse on average. Instead, the best forest grows until it has converged, as in [How many trees?](#how-many-trees)
 
 <!-- only r -->
 ```{r tuning-all}
-all_three = YARF_tune(Xy = apartments, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
+all_three = YARF_tune(X = X, y = homes$price, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
 unlist(all_three$best)
 ```
 <!-- end only -->
@@ -358,72 +399,64 @@ Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/be
 
 YARF does not impute. For each split, missing values are tried on both sides, and whether the value is missing is tried as a split of its own: *missingness incorporated in attributes* (Twala et al., 2008; Kapelner and Bleich, 2015). So a value that is missing for a reason helps to predict.
 
-Here is such a reason. In these simulated loan applications, people with irregular income tend to leave out their income, and they fall behind with payments more often.
+Sellers of damp homes have such a reason to leave out the energy certificate. We compare three forests: one that uses the missingness, one for which the missing values are replaced by the mean, and one without the energy at all.
 
 <!-- only r -->
 ```{r missing}
-set.seed(1)
-n = 600
-irregular = rbinom(n, 1, 0.3)
-applications = data.frame(income = rlnorm(n, 10.5, 0.4), age = round(runif(n, 21, 70)))
-days_late = 20 + 25 * irregular - 8 * log(applications$income / 36000) - 0.1 * applications$age + rnorm(n, sd = 5)
-applications$income[irregular == 1 & runif(n) < 0.8] = NA
-colSums(is.na(applications))
+colSums(is.na(X))
+inside = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+imputed = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE, replace_missing_data_with_x_j_bar = TRUE)
+left_out = YARF(subset(X, select = -energy), homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+c(missingness_used = inside$rmse_oob, mean_filled_in = imputed$rmse_oob, left_out = left_out$rmse_oob)
 
-inside = YARF(applications, days_late, num_trees = 300, seed = 1, verbose = FALSE)
-imputed = YARF(applications, days_late, num_trees = 300, seed = 1, verbose = FALSE,
-  replace_missing_data_with_x_j_bar = TRUE)
-c(missingness_used = inside$rmse_oob, mean_filled_in = imputed$rmse_oob)
-predict(inside, data.frame(income = c(30000, NA), age = 40))
+# the same home with and without a certificate
+one = X[c(1, 1), ]
+one$energy = c(100, NA)
+round(predict(inside, one))
 ```
 <!-- end only -->
-<!-- data applications days_late -->
 
-Filling in the mean does nearly as well here, but only because so many incomes that are equal to the last digit give themselves away: the trees find them. The forest that uses the missingness needs no such luck.
+The forest has found out by itself that no certificate is bad news. Filling in the mean does not lose all of this, but only because so many values that are equal to the last digit give themselves away: the trees find them. The forest that uses the missingness needs no such luck.
 
 A new observation can have a missing value where no training observation had one. Then the node was given a direction at random when the tree was grown, or, with `no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE"`, left with the probability that the training data went left. `use_missing_data = FALSE` makes missing values an error. Responses must be known, unless you set `allow_missingness_in_y` and all of your own functions can handle it.
 
 ## Classification
 <!-- part classification -->
 
-A response with classes gives a classification. Of the 1,599 red wines of `wine.red`, tasters gave 217 a grade of 7 or more. Which ones?
+A response with classes gives a classification. Which homes will be sold for more than the seller asks?
 
 <!-- only r -->
 ```{r classification}
-data(benchmark_datasets)
-wine = subset(wine.red, select = -quality)
-good = factor(ifelse(wine.red$quality >= 7, "good", "other"))
-fit = YARF(wine, good, num_trees = 500, seed = 1, verbose = FALSE)
+table(homes$above)
+fit = YARF(X, homes$above, num_trees = 500, seed = 1, verbose = FALSE)
 fit$confusion_matrix
 ```
 <!-- end only -->
-<!-- data wine.red -->
 
-The accuracy is high, but only because most wines are not good: more than two in five of the good ones are missed. If a missed good wine is worse than a false hope, let each tree see as many good wines as others. The samples of the trees are yours to give.
+The accuracy is high, but that is easy, as most homes stay below. The rows tell more: the forest misses many of the homes that go above, and is seldom wrong about the others. If a missed chance is worse than a false hope, let each tree see as many homes of one kind as of the other. The samples of the trees are yours to give.
 
 <!-- only r -->
 ```{r balanced}
 set.seed(1)
-balanced = lapply(1:500, function(t) c(sample(which(good == "good"), 200, replace = TRUE),
-  sample(which(good == "other"), 200, replace = TRUE)))
-fit_balanced = YARF(wine, good, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+balanced = lapply(1:500, function(t) c(sample(which(homes$above == "above"), 200, replace = TRUE),
+  sample(which(homes$above == "below"), 200, replace = TRUE)))
+fit_balanced = YARF(X, homes$above, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
 fit_balanced$confusion_matrix
 ```
 <!-- end only -->
 
-{{roc}} does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and {{auc}} gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.54 has an area of at most 0.54. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).
+{{roc}} does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and {{auc}} gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.9 has an area of at most 0.9. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).
 
 <!-- only r -->
-```{r roc, fig.width=4.5, fig.height=4.5, fig.alt="The ROC curve of the forest for good red wines, far above the diagonal."}
-set.seed(1)
-roc = YARFROC(wine, good, num_trees = 200, desired_interval = 0.1, plot = FALSE, verbose = FALSE)
+```{r roc, fig.width=4.5, fig.height=4.5, fig.alt="The ROC curve of the forest for homes that go above the asking price, far above the diagonal."}
+roc = YARFROC(X, homes$above, num_trees = 200, desired_interval = 0.1, seed = 1, plot = FALSE, verbose = FALSE)
 roc[seq(1, nrow(roc), length.out = 5), ]
 calcAUC(roc, plot = FALSE)
 library(ggplot2)
 ggplot(roc, aes(fpr, tpr)) +
   geom_abline(color = "grey70") + geom_line(color = "#2a78d6") + geom_point(color = "#2a78d6") +
   coord_equal(xlim = 0:1, ylim = 0:1) + theme_minimal() +
-  labs(x = "other wines called good", y = "good wines found")
+  labs(x = "homes below, called above", y = "homes above, found")
 ```
 <!-- end only -->
 
@@ -431,8 +464,9 @@ The votes of the trees say how sure the forest is:
 
 <!-- only r -->
 ```{r votes}
-votes = YARF_predict_all_trees(fit, wine[c(8, 9, 1), ])
-rowMeans(matrix(as.character(votes), nrow(votes)) == "good")
+some = c(1:3, which(new_homes$above == "above")[1:3])
+votes = YARF_predict_all_trees(fit, new[some, ])
+data.frame(votes_for_above = rowMeans(matrix(as.character(votes), nrow(votes)) == "above"), truth = new_homes$above[some])
 ```
 <!-- end only -->
 
@@ -443,36 +477,36 @@ rowMeans(matrix(as.character(votes), nrow(votes)) == "good")
 
 <!-- only r -->
 ```{r counts}
-data(automobile)
-X = subset(automobile, select = -log_price)
-y = automobile$log_price
-fit = YARF(X, y, num_trees = 200, seed = 1, verbose = FALSE)
+fit = YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE)
 head(sort(query_variable_counts(fit), decreasing = TRUE), 5)
-head(sort(query_variable_proportions_across_trees(fit, type = "trees"), decreasing = TRUE), 5)
+round(head(sort(query_variable_proportions_across_trees(fit), decreasing = TRUE), 5), 2)
 ```
 <!-- end only -->
 
-Counts say what a forest uses, not what matters: a variable with many values offers more splits. (A factor has a feature for each of its levels.) Two variables of which one is often split below the other *may* interact. Shallow trees show this best:
+Counts say what a forest uses, not what matters: the photos are split often, only because they have many values and so offer many splits. They have nothing to do with the price. (A factor has a feature for each of its levels.) Two variables of which one is often split below the other *may* interact. Shallow trees show this best:
 
 <!-- only r -->
 ```{r interactions}
-shallow = YARF(X, y, num_trees = 200, max_leaves = 5, seed = 1, verbose = FALSE)
+shallow = YARF(X, homes$price, num_trees = 200, mtry = "all", max_leaves = 5, seed = 1, verbose = FALSE)
 pairs = first_order_interaction_investigator(shallow, plot = FALSE, only_non_self_interactions = TRUE, num_var_plot = 4)
 pairs$sorted_counts
 ```
 <!-- end only -->
+
+This is right: a square meter costs more in the center than in the suburbs.
 
 ### Does a variable matter?
 
 {{importance_test}} answers this with a permutation test. It shuffles the variable, builds the forest again, and repeats this. If the variable matters, the real forest beats nearly all of the shuffled ones. Several variables can be shuffled as one block, and without any the test is about all of them together.
 
 <!-- only r -->
-```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled width and horsepower, all below that of the real forest, a blue line."}
-cov_importance_test(fit, c("width", "horsepower"), num_permutation_samples = 100)
+```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled distance and garden, all below that of the real forest, a blue line."}
+cov_importance_test(fit, c("distance", "garden"), num_permutation_samples = 100)
+cov_importance_test(fit, "photos", num_permutation_samples = 100, plot = FALSE)
 ```
 <!-- end only -->
 
-The $p$-value is the smallest that 100 permutations can give. It says that these variables help to predict, not by how much: how far the blue line is from most of the histogram shows that.
+The first $p$-value is the smallest that 100 permutations can give. It says that the distance and the garden help to predict, not by how much: how far the blue line is from most of the histogram shows that. The photos do not help, in spite of all their splits.
 
 ### Is a simpler model enough?
 
@@ -480,14 +514,15 @@ The $p$-value is the smallest that 100 permutations can give. It says that these
 
 <!-- only r -->
 ```{r model-fit}
-complete = na.omit(automobile[, c("horsepower", "curb_weight", "width", "log_price")])
-covariates = complete[, 1:3]
-model_fit_test(covariates, complete$log_price, num_permutation_samples = 100, plot = FALSE,
+known = subset(X, select = -energy)               # a linear model cannot use missing values
+linear = lm(homes$price ~ ., known)
+summary(linear)$r.squared
+model_fit_test(known, homes$price, linear, num_permutation_samples = 100, plot = FALSE,
   num_trees = 100, seed = 1, verbose = FALSE)
 ```
 <!-- end only -->
 
-So a linear model of these three variables leaves something out.
+The linear model explains a lot, but it leaves something out: that the price of a square meter depends on the area.
 
 ### Looking at trees and nodes
 
@@ -498,26 +533,25 @@ So a linear model of these three variables leaves something out.
 sizes = get_tree_num_nodes_leaves_max_depths(fit)
 c(leaves = median(sizes$num_leaves), depth = median(sizes$max_depths))
 
-leaf = prediction_nodes(fit, X[1, ])[[1]][[1]]    # the first car in the first tree
+larger_leaves = YARF(X, homes$price, num_trees = 200, mtry = 6, nodesize = 20, seed = 1, verbose = FALSE)
+leaf = prediction_nodes(larger_leaves, X[1, ])[[1]][[1]]    # the first home in the first tree
 c(leaf$location, leaf$size)
-unique(leaf$indices)                              # the cars that share its leaf
+unique(leaf$indices)                              # the homes that share its leaf
 ```
 <!-- end only -->
 
 ### Which observations are alike?
 
-Two cars are alike, for the forest, if they often share a leaf. The proportion of trees where they do is their *proximity* (Shi and Horvath, 2006).
+Two homes are alike, for the forest, if they often share a leaf. The proportion of trees where they do is their *proximity* (Shi and Horvath, 2006).
 
 <!-- only r -->
 ```{r proximity}
-# the cars that are most like the sixth one, an Audi
-raw = compute_raw_proximity_info(fit, X[6, ], X[-6, ], verbose = FALSE)
-raw[[1]][[1]][[1]]$shared_node_location       # where it parts from the first car in the first tree ("P" is the root)
+# the homes that are most like the first one: what an agent would call the comparables
+raw = compute_raw_proximity_info(larger_leaves, X[1, ], X[-1, ], verbose = FALSE)
+raw[[1]][[1]][[1]]$shared_node_location       # where it parts from the second home in the first tree ("P" is the root)
 average = tree_average_proximity_info(raw)
-cars = cbind(X[-6, c("body_style", "horsepower", "curb_weight")], price = round(exp(y[-6])),
-  proximity = sapply(average[[1]], function(pair) pair$same_node))
-rbind(this_car = cbind(X[6, names(cars)[1:3]], price = round(exp(y[6])), proximity = 1),
-  head(cars[order(-cars$proximity), ], 4))
+others = cbind(homes[-1, c("size", "rooms", "built", "area", "price")], proximity = sapply(average[[1]], function(pair) pair$same_node))
+rbind(this_home = cbind(homes[1, names(others)[1:5]], proximity = 1), head(others[order(-others$proximity), ], 4))
 ```
 
 `proximity_info()` gives the way of each observation through each tree, with a value for every node on it, for proximities of your own.
@@ -530,12 +564,11 @@ rbind(this_car = cbind(X[6, names(cars)[1:3]], price = round(exp(y[6])), proximi
 
 <!-- only r -->
 ```{r saving}
-data(automobile)
-fit = YARF(Xy = automobile, num_trees = 100, seed = 1, verbose = FALSE)
+fit = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
 file = tempfile(fileext = ".yarf")
 YARF_export(fit, file)
 again = YARF_import(file)
-identical(predict(again, automobile[, -25]), predict(fit, automobile[, -25]))
+identical(predict(again, new), predict(fit, new))
 ```
 
 The usual `saveRDS()` and `save()` work after `YARF_serialize(fit)`, or with `YARF(..., serialize = TRUE)`: the trees live in C++, and this puts a copy of them into the R object.
@@ -543,10 +576,10 @@ The usual `saveRDS()` and `save()` work after `YARF_serialize(fit)`, or with `YA
 `yarf_duplicate()` builds a model again with the same settings, samples and functions, if you like for other data. Here the information in one variable is taken away:
 
 ```{r duplicate}
-X = fit$X
+shuffled = X
 set.seed(1)
-X$curb_weight = sample(X$curb_weight)
-c(original = fit$rmse_oob, shuffled = yarf_duplicate(fit, X = X)$rmse_oob)
+shuffled$size = sample(shuffled$size)
+c(original = fit$rmse_oob, shuffled = yarf_duplicate(fit, X = shuffled)$rmse_oob)
 ```
 <!-- end only -->
 
@@ -582,348 +615,255 @@ What a function gets is a `node`: its responses `node.node_ys()`, features `node
 
 In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. The numbers are the same on every system. Only `log()`, `exp()` and the like come from the system, and may differ in the last digit.
 
-## A cost of your own: how much to bake
-<!-- part bakery -->
+## A cost of your own: what should we offer?
+<!-- part offer -->
 
 *`cost_single_node_calc_script`, `node_assign_script`, `oob_cost_calculation_script`, `shared_scripts`*
 
-A bakery decides each evening how many loaves to bake. A loaf that is left over costs 1, a customer who is sent away costs 3. The mean demand is the wrong answer: the bakery should bake for the 75th percentile, and the forest should look for days that are alike *in this cost*. We simulate two years. On weekends and holidays, more people come, and it is much less certain how many.
+The agency also buys homes itself, to sell them again. If it offers less than the price, somebody else gets the home, and it loses a little business. If it offers more, it has paid too much, which hurts three times as much. The mean price is the wrong offer then: the best one is the 25th percentile, and the forest should look for homes that are alike *in this cost*. The cost of one offer is shared by the split function and the out-of-bag error:
+
+<!-- custom offer_shared offer -->
 
 <!-- only r -->
-```{r bakery-data}
-set.seed(1)
-n = 730
-bakery = data.frame(weekday = factor(rep(c("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"), length.out = n)),
-  temperature = round(12 - 10 * cos(2 * pi * (1:n) / 365) + rnorm(n, sd = 3), 1),
-  rain = rbinom(n, 1, 0.3), holiday = rbinom(n, 1, 0.05))
-weekend = bakery$weekday %in% c("Sat", "Sun")
-bakery$demand = round(200 + 80 * weekend - 40 * bakery$rain - 2 * bakery$temperature + 60 * bakery$holiday +
-  rnorm(n, sd = ifelse(weekend | bakery$holiday == 1, 50, 15)))
-train = 1:500
-days = subset(bakery, select = -demand)
-```
-<!-- end only -->
-<!-- data bakery -->
-
-The cost of one day is shared by the split function and the out-of-bag error:
-
-<!-- custom bakery_shared bakery -->
-
-<!-- only r -->
-```{r bakery-fit}
-usual = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
-in_cpp = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
-  shared_scripts = "bakery_shared.cpp", cost_single_node_calc_script = "bakery.cpp",
-  node_assign_script = "bakery.cpp", oob_cost_calculation_script = "bakery.cpp")
-in_js = YARF(days[train, ], bakery$demand[train], num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
-  shared_scripts = js("bakery_shared.js"), cost_single_node_calc_script = js("bakery.js"),
-  node_assign_script = js("bakery.js"), oob_cost_calculation_script = js("bakery.js"))
+```{r offer-fit}
+usual = YARF(X, homes$price, num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
+offers = function(shared, file) YARF(X, homes$price, num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE,
+  shared_scripts = shared, cost_single_node_calc_script = file, node_assign_script = file, oob_cost_calculation_script = file)
+in_cpp = offers("offer_shared.cpp", "offer.cpp")
+in_js = offers(js("offer_shared.js"), js("offer.js"))
 in_cpp
 
-# what 230 new days would have cost
-cost = function(baked, demand) mean(ifelse(demand > baked, 3 * (demand - baked), baked - demand))
-new = days[-train, ]
-actual = bakery$demand[-train]
-round(c(mean_forest = cost(predict(usual, new), actual), bakery_forest = cost(predict(in_cpp, new), actual)), 1)
+# what the offers for the homes of the next year would cost, on average
+cost = function(offer, price) mean(ifelse(offer > price, 3 * (offer - price), price - offer))
+round(c(usual_forest = cost(predict(usual, new), new_homes$price), offer_forest = cost(predict(in_cpp, new), new_homes$price)), 1)
 all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-The out-of-bag cost is now in the bakery's own money. `cost_single_node_calc_script` should return a total over the observations of the node, not a mean, as the costs of the two daughters are added up.
+The out-of-bag cost is now in the agency's own money. `cost_single_node_calc_script` should return a total over the observations of the node, not a mean, as the costs of the two daughters are added up.
 
 ## Another aggregation: price ranges instead of prices
-<!-- part prices -->
+<!-- part ranges -->
 
 *`aggregation_script`*
 
-What should a used car of 1985 cost? A seller wants a range, not a number. A quantile regression forest (Meinshausen, 2006) looks at the *training observations* that share leaves with the new car. Each gets a weight, `query.weights()`, and the quantiles are those of the training prices with these weights. The trees themselves are the usual ones.
+A seller wants to hear a range, not a number. A quantile regression forest (Meinshausen, 2006) looks at the *training observations* that share leaves with the new home. Each gets a weight, `query.weights()`, and the quantiles are those of the training prices with these weights. The trees themselves are the usual ones.
 
 <!-- custom price_range -->
 
 <!-- only r -->
-```{r prices}
-data(automobile)
-X = subset(automobile, select = -log_price)
-price = exp(automobile$log_price)
-in_cpp = YARF(X, price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE,
-  aggregation_script = "price_range.cpp")
-cars = c(19, 30, 70)
-range = in_cpp$y_oob                              # out of bag: a matrix with a column for each quantile
+```{r ranges-fit}
+in_cpp = YARF(X, homes$price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE, aggregation_script = "price_range.cpp")
+range = predict(in_cpp, new)                      # a matrix with a column for each quantile
 colnames(range) = c("low", "median", "high")
-cbind(X[cars, c("body_style", "horsepower")], round(range[cars, ]), price = price[cars])
-mean(price >= range[, 1] & price <= range[, 3])
+cbind(round(range[1:4, ]), price = new_homes$price[1:4])
+mean(new_homes$price >= range[, "low"] & new_homes$price <= range[, "high"])
 
-in_js = YARF(X, price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE)
+in_js = YARF(X, homes$price, num_trees = 500, nodesize = 10, seed = 1, verbose = FALSE)
 YARF_set_aggregation_method(in_js, js("price_range.js"))
-all.equal(predict(in_cpp, X), predict(in_js, X))
+all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-The ranges are made to hold 80% of the prices. Note the last lines: {{set_aggregation}} changes the aggregation of a forest that is built already.
+The ranges are made to hold 80% of the prices. They hold more, so they are on the safe side here. Note the last lines: {{set_aggregation}} changes the aggregation of a forest that is built already.
 
-## Another split function: who benefits from a drug?
-<!-- part trial -->
+## Another split function: which homes gain from staging?
+<!-- part staging -->
 
 *`cost_both_children_calc_script`, `choose_split_script`, `other_indices`, `Xother`*
 
-In a clinical trial, 1,000 patients got a drug or a placebo at random, and $y$ is how much their blood pressure fell. The question is not who has a large $y$, but for whom the *difference* between drug and placebo is large. No patient shows this difference, so there is nothing to compute a squared error with. But a split can be scored by how far apart the effects in its two daughters are.
+Furniture for the visitors costs money. The agency staged every other home, by the toss of a coin. The question is not which homes are expensive, but for which the *difference* between staged and not is large. No home shows this difference, so there is nothing to compute a squared error with. But a split can be scored by how far apart the effects in its two daughters are.
 
-One more thing is needed. If the same patients choose the splits and estimate the effects, the leaves with the largest effects are those with the luckiest noise. *Honest* trees (Wager and Athey, 2018) use one half of a sample for the splits and the other half, the `other_indices`, for the leaves.
+Two more things are needed. The price depends on much else, which would drown the effect. So a first forest predicts the price without knowing about the staging, and we look at what it leaves over, out of bag. And if the same homes choose the splits and estimate the effects, the leaves with the largest effects are those with the luckiest noise. *Honest* trees (Wager and Athey, 2018) use one half of a sample for the splits and the other half, the `other_indices`, for the leaves.
+
+<!-- custom staging -->
 
 <!-- only r -->
-```{r trial-data}
+```{r staging-fit}
+features = subset(X, select = -staged)
+first = YARF(features, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+left_over = homes$price - first$y_oob
+
 set.seed(1)
-n = 1000
-trial = data.frame(age = round(runif(n, 30, 80)), bmi = round(rnorm(n, 28, 4), 1),
-  salt = round(runif(n, 2, 14), 1), smoker = rbinom(n, 1, 0.25), exercise = round(rexp(n, 1 / 2), 1))
-drug = rbinom(n, 1, 0.5)
-true_effect = ifelse(trial$salt > 8, 12, 2)       # it works for those who eat much salt
-fall = 0.2 * (trial$age - 55) - 0.5 * (trial$bmi - 28) + true_effect * drug + rnorm(n, sd = 8)
-```
-<!-- end only -->
-<!-- data trial drug true_effect fall -->
-
-<!-- custom trial -->
-
-<!-- only r -->
-```{r trial-fit}
-halves = lapply(1:200, function(t) sample(n, 700))
-arguments = list(X = trial, y = fall, Xother = data.frame(drug = drug), num_trees = 200, mtry = 3, seed = 1, verbose = FALSE,
-  bootstrap_indices = lapply(halves, function(half) half[1:350]),
-  other_indices = lapply(halves, function(half) half[351:700]), calculate_oob_error = FALSE)
-in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "trial.cpp",
-  choose_split_script = "trial.cpp", node_assign_script = "trial.cpp"))
-estimate = predict(in_cpp, trial)
-round(tapply(estimate, ifelse(trial$salt > 8, "much salt", "little salt"), mean), 1)
-round(cor(estimate, true_effect), 2)
+samples = lapply(1:200, function(t) sample(1000, 700))
+arguments = list(X = features, y = left_over, Xother = homes["staged"], num_trees = 200, mtry = 4, seed = 1, verbose = FALSE,
+  bootstrap_indices = lapply(samples, function(rows) rows[1:350]),
+  other_indices = lapply(samples, function(rows) rows[351:700]), calculate_oob_error = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "staging.cpp",
+  choose_split_script = "staging.cpp", node_assign_script = "staging.cpp"))
+effect = predict(in_cpp, features)
+round(tapply(effect, ifelse(homes$size < 80, "under 80 square meters", "larger"), mean))
 
 # what does the first split of each tree use?
-first_split = sapply(prediction_nodes(in_cpp, trial[1, ])[[1]], function(node) {
+first_split = sapply(prediction_nodes(in_cpp, features[1, ])[[1]], function(node) {
   while (!is.null(node$parent)) node = node$parent
   node$split_attribute
 })
-table(names(trial)[first_split])
+head(sort(table(in_cpp$training_data_features[first_split]), decreasing = TRUE), 3)
 
-in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("trial.js"),
-  choose_split_script = js("trial.js"), node_assign_script = js("trial.js")))
-all.equal(estimate, predict(in_js, trial))
+in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("staging.js"),
+  choose_split_script = js("staging.js"), node_assign_script = js("staging.js")))
+all.equal(effect, predict(in_js, features))
 ```
 <!-- end only -->
 
-The true effects are 12 and 2. The forest was never told that salt matters, but almost whenever salt is among the three features that the first split may use, it is chosen. Age and BMI change the blood pressure, but not what the drug does, and the forest is not misled by them. The averages are pulled towards each other, as leaves near the cutoff mix both kinds of patients.
+The true effects are 40 for homes under 80 square meters and 5 for the others. The forest was never told that the size matters for this, but uses it most often for the first split. The averages are pulled towards each other, as leaves near the cutoff mix both kinds of homes, and only one split in three may use the size.
 
-## Curves instead of numbers: when do machines fail?
-<!-- part survival -->
+## Curves instead of numbers: how long until it is sold?
+<!-- part weeks -->
 
 *`cost_both_children_calc_script`, `choose_split_script`, `node_assign_script` with several numbers, `output_names`*
 
-A factory follows 800 machines for up to 36 months. Those that still run at the end, or that were sold before, are *censored*: we only know that they lasted at least so long. Leaving them out would make machines look worse than they are. A random survival forest (Ishwaran et al., 2008) splits where the log-rank test finds the largest difference between the lifetimes on both sides, and each leaf predicts a Kaplan-Meier curve.
+Some homes found no buyer before their seller gave up or our records ended. They are *censored*: we only know that it takes at least so long. Leaving them out would make the town look faster than it is. A random survival forest (Ishwaran et al., 2008) splits where the log-rank test finds the largest difference between the times on both sides, and each leaf predicts a Kaplan-Meier curve.
+
+<!-- custom time_to_sell -->
 
 <!-- only r -->
-```{r survival-data}
-set.seed(1)
-n = 800
-machines = data.frame(load = round(runif(n, 20, 100)), temperature = round(rnorm(n, 60, 10)),
-  serviced = rbinom(n, 1, 0.5), age = round(runif(n, 0, 15)))
-rate = 0.03 * exp(0.03 * (machines$load - 60) - 1 * machines$serviced)
-lifetime = ceiling(rexp(n, rate))
-sold = sample(6:60, n, replace = TRUE)
-months = pmin(lifetime, sold, 36)
-failed = as.numeric(lifetime <= pmin(sold, 36))
-mean(failed)
-```
-<!-- end only -->
-<!-- data machines months failed rate -->
+```{r weeks-fit}
+mean(homes$sold)                                  # the others are censored
+arguments = list(X = X, y = homes$weeks, Xother = homes["sold"], num_trees = 100, mtry = 4, nodesize = 80,
+  output_names = c("4 weeks", "13 weeks", "26 weeks"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "time_to_sell.cpp",
+  choose_split_script = "time_to_sell.cpp", node_assign_script = "time_to_sell.cpp"))
+three = X[c(1, 1, 1), ]                           # one home in three places
+three$area[] = c("center", "suburb", "suburb")
+three$distance = c(0.5, 0.5, 6)
+cbind(three[, c("area", "distance")], round(predict(in_cpp, three), 2))
+round(exp(-pace(three) %o% c(4, 13, 26)), 2)      # the truth
 
-<!-- custom survival -->
-
-<!-- only r -->
-```{r survival-fit}
-arguments = list(X = machines, y = months, Xother = data.frame(failed = failed), num_trees = 200, mtry = 2,
-  nodesize = 80, output_names = c("12 months", "24 months", "36 months"), seed = 1, verbose = FALSE)
-in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "survival.cpp",
-  choose_split_script = "survival.cpp", node_assign_script = "survival.cpp"))
-new = data.frame(load = c(30, 90, 90), temperature = 60, serviced = c(1, 1, 0), age = 5)
-cbind(new[, c("load", "serviced")], round(predict(in_cpp, new), 2))
-round(exp(-0.03 * exp(0.03 * (new$load - 60) - new$serviced) %o% c(12, 24, 36)), 2) # the truth
-
-in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("survival.js"),
-  choose_split_script = js("survival.js"), node_assign_script = js("survival.js")))
+in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("time_to_sell.js"),
+  choose_split_script = js("time_to_sell.js"), node_assign_script = js("time_to_sell.js")))
 all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-If the leaves return several numbers, predictions are a matrix with a column for each. The curves are close to the truth, though six in ten machines never failed while they were watched.
+The numbers are the shares of homes that are still for sale. If the leaves return several numbers, predictions are a matrix with a column for each.
 
-## Two outcomes at once: yield and protein of wheat
-<!-- part wheat -->
+## Two outcomes at once: price and rent
+<!-- part rent -->
 
 *`cost_single_node_calc_script`, `node_assign_script`, and `oob_cost_calculation_script` with the row and the data*
 
-Wheat is paid by weight and by protein, and the two pull against each other: more rain gives more grain with less protein in it. One forest for both finds fields that are alike in both. The second outcome comes in `Xother`, where functions can see it but trees cannot split on it.
+Sell it or let it? One forest for both the price and the rent finds homes that are alike in both, so that the two numbers come from the same comparable homes. The second outcome comes in `Xother`, where functions can see it but trees cannot split on it.
+
+<!-- custom price_and_rent -->
 
 <!-- only r -->
-```{r wheat-data}
-set.seed(1)
-n = 500
-fields = data.frame(nitrogen = round(runif(n, 0, 200)), rain = round(runif(n, 200, 700)), clay = round(runif(n, 5, 50)))
-yield = 3 + 3 * (1 - exp(-fields$nitrogen / 60)) + 0.005 * (fields$rain - 450) + rnorm(n, sd = 0.5)
-protein = 11 + 0.015 * fields$nitrogen - 0.005 * (fields$rain - 450) + rnorm(n, sd = 0.5)
-```
-<!-- end only -->
-<!-- data fields yield protein -->
-
-<!-- custom wheat -->
-
-<!-- only r -->
-```{r wheat-fit}
-arguments = list(X = fields, y = yield, Xother = data.frame(protein = protein), num_trees = 100,
-  output_names = c("yield", "protein"), seed = 1, verbose = FALSE)
-in_cpp = do.call(YARF, c(arguments, cost_single_node_calc_script = "wheat.cpp", node_assign_script = "wheat.cpp",
-  oob_cost_calculation_script = "wheat.cpp"))
-new = data.frame(nitrogen = c(20, 180, 180), rain = c(450, 300, 600), clay = 25)
-cbind(new, round(predict(in_cpp, new), 1))
+```{r rent-fit}
+arguments = list(X = X, y = homes$price, Xother = homes["rent"], num_trees = 50, nodesize = 20,
+  output_names = c("price", "rent"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_single_node_calc_script = "price_and_rent.cpp", node_assign_script = "price_and_rent.cpp",
+  oob_cost_calculation_script = "price_and_rent.cpp"))
+both = predict(in_cpp, new)
+head(cbind(round(both), new_homes[, c("price", "rent")]), 3)
 in_cpp$y_oob_average_cost
-c(yield = cor(in_cpp$y_oob[, 1], yield)^2, protein = cor(in_cpp$y_oob[, 2], protein)^2)
+c(price = cor(both[, 1], new_homes$price)^2, rent = cor(both[, 2], new_homes$rent)^2)
 
-in_js = do.call(YARF, c(arguments, cost_single_node_calc_script = js("wheat.js"), node_assign_script = js("wheat.js"),
-  oob_cost_calculation_script = js("wheat.js")))
+in_js = do.call(YARF, c(arguments, cost_single_node_calc_script = js("price_and_rent.js"), node_assign_script = js("price_and_rent.js"),
+  oob_cost_calculation_script = js("price_and_rent.js")))
 all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-## Lines in the leaves: heating a house
-<!-- part heating -->
+## Lines in the leaves: the price of a square meter
+<!-- part meter -->
 
 *`cost_single_node_calc_script`, `node_assign_script`, `leaf_predict_script`*
 
-The colder it is, the more a house needs for heating, in a straight line, up to about 16 degrees. How steep the line is depends on the house. A tree has to draw this line as a staircase, and for a night that is colder than all that it has seen, it is flat. So let each leaf keep a line instead of a mean: `assignYhatToNode` fits it and stores it with the node, and `predictAtLeaf` uses it for each observation.
+The larger a home, the more it costs, in a straight line. How steep the line is depends on the area: this is the price of a square meter. A tree has to draw this line as a staircase, and for a home that is larger than all that it has seen, it is flat. So let each leaf keep a line instead of a mean: `assignYhatToNode` fits it and stores it with the node, and `predictAtLeaf` uses it for each observation.
 
-The split function should know about this. The usual one looks for daughters whose *means* fit well, and so spends its splits on the temperature. This one looks for daughters where a *line* fits well, and so can split on what changes the line: insulation, area, and the 16 degrees.
+The split function should know about this. The usual one looks for daughters whose *means* fit well, and so spends its splits on the size. This one looks for daughters where a *line* fits well, and so can split on what changes the line, such as the area.
 
-<!-- only r -->
-```{r heating-data}
-set.seed(1)
-n = 400
-houses = data.frame(temperature = round(runif(n, -5, 25), 1), area = round(runif(n, 60, 200)), insulated = rbinom(n, 1, 0.5))
-kwh = function(h) 8 + 0.02 * h$area * ifelse(h$insulated == 1, 0.5, 1) * pmax(16 - h$temperature, 0)
-used = kwh(houses) + rnorm(n, sd = 2)
-```
-<!-- end only -->
-<!-- data houses used -->
-
-<!-- custom heating -->
+<!-- custom price_per_meter -->
 
 <!-- only r -->
-```{r heating-fit}
-usual = YARF(houses, used, num_trees = 200, mtry = "all", seed = 1, verbose = FALSE)
-lines = function(file) YARF(houses, used, num_trees = 200, mtry = "all", nodesize = 20, seed = 1, verbose = FALSE,
+```{r meter-fit}
+usual = YARF(X, homes$price, num_trees = 200, mtry = 6, seed = 1, verbose = FALSE)
+lines = function(file) YARF(X, homes$price, num_trees = 50, mtry = 6, nodesize = 40, seed = 1, verbose = FALSE,
   cost_single_node_calc_script = file, node_assign_script = file, leaf_predict_script = file)
-in_cpp = lines("heating.cpp")
-in_js = lines(js("heating.js"))
-round(c(means = usual$rmse_oob, lines = in_cpp$rmse_oob), 2)
-cold_night = data.frame(temperature = -12, area = 150, insulated = 0)   # colder than all of the data
-round(c(means = predict(usual, cold_night), lines = predict(in_cpp, cold_night), truth = kwh(cold_night)), 1)
-all.equal(predict(in_cpp, houses), predict(in_js, houses))
+in_cpp = lines("price_per_meter.cpp")
+in_js = lines(js("price_per_meter.js"))
+c(means = rmse(usual), lines = rmse(in_cpp))
+
+max(homes$size)
+villa = data.frame(size = 300, rooms = 10, built = 2010, distance = 1, energy = 80, garden = 1, photos = 20, staged = 0,
+  area = factor("center", levels(homes$area)))    # larger than all homes that were sold
+round(c(means = predict(usual, villa), lines = predict(in_cpp, villa), truth = value(villa)))
+all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-The noise has a standard deviation of 2, so no forest can have an error below that. Whether such a split function pays off in general is the question of [the bakeoff](#a-bakeoff-of-split-functions).
+With fewer trees and larger leaves, the lines are far better. Whether such a split function pays off in general is the question of [the bakeoff](#a-bakeoff-of-split-functions).
 
-## Splits of another form: loans and incomes
-<!-- part loans -->
+## Splits of another form: space per room
+<!-- part space -->
 
 *`split_candidates_script`, `split_direction_script`, `mtry = 0`*
 
-Whether someone can pay back a loan depends less on the loan or the income than on their ratio. A tree that splits on one of them at a time has to approximate the slanted border between safe and risky with many small steps. With `trySplits`, YARF also tries splits on the ratio, and they compete with the usual ones. `goesRight` says on which side an observation belongs, in training and in prediction. (With `mtry = 0`, only your own splits are tried.)
+Which homes go above the asking price? Buyers love large rooms. This is not about the size or the number of rooms, but about their ratio. A tree that splits on one of them at a time has to approximate the slanted border with many small steps. With `trySplits`, YARF also tries splits on the ratio, and they compete with the usual ones. `goesRight` says on which side an observation belongs, in training and in prediction. (With `mtry = 0`, only your own splits are tried.)
+
+<!-- custom space_per_room -->
 
 <!-- only r -->
-```{r loans-data}
-set.seed(1)
-n = 5000
-loans = data.frame(log_loan = rnorm(n, 11, 0.7), log_income = rnorm(n, 10.6, 0.5), age = round(runif(n, 21, 70)),
-  years_employed = round(rexp(n, 1 / 6), 1))
-risk = plogis(10 * (loans$log_loan - loans$log_income - 0.8))
-outcome = factor(ifelse(rbinom(n, 1, risk) == 1, "default", "repaid"))
-train = 1:500
-```
-<!-- end only -->
-<!-- data loans outcome -->
-
-<!-- custom loans -->
-
-<!-- only r -->
-```{r loans-fit}
-arguments = list(X = loans[train, ], y = outcome[train], num_trees = 300, nodesize = 10, seed = 1, verbose = FALSE)
+```{r space-fit}
+arguments = list(X = X, y = homes$above, num_trees = 300, nodesize = 10, seed = 1, verbose = FALSE)
 usual = do.call(YARF, arguments)
-in_cpp = do.call(YARF, c(arguments, split_candidates_script = "loans.cpp", split_direction_script = "loans.cpp"))
-in_js = do.call(YARF, c(arguments, split_candidates_script = js("loans.js"), split_direction_script = js("loans.js")))
-wrong = function(model) mean(predict(model, loans[-train, ]) != outcome[-train])
-round(c(usual_splits = wrong(usual), with_ratios = wrong(in_cpp),
-  true_border = mean(ifelse(risk > 0.5, "default", "repaid")[-train] != outcome[-train])), 3)
-all.equal(predict(in_cpp, loans), predict(in_js, loans))
+in_cpp = do.call(YARF, c(arguments, split_candidates_script = "space_per_room.cpp", split_direction_script = "space_per_room.cpp"))
+in_js = do.call(YARF, c(arguments, split_candidates_script = js("space_per_room.js"), split_direction_script = js("space_per_room.js")))
+wrong = function(model) mean(predict(model, new) != new_homes$above)
+true_border = ifelse(new$size / new$rooms > 32, "above", "below")
+round(c(usual_splits = wrong(usual), with_ratios = wrong(in_cpp), true_border = mean(true_border != new_homes$above)), 3)
+all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-`true_border` is the error of someone who knows the true risk and still cannot foresee the luck of each borrower. With the ratios, 500 loans are enough to come about as close as one can.
+`true_border` is the error of someone who knows the chances of each home and still cannot foresee its luck. The ratios close most of the distance to it.
 
-## What is tried, and where: a clinic's rules
-<!-- part clinic -->
+## What is tried, and where: an appraiser's rules
+<!-- part appraiser -->
 
 *`mtry_script`, `split_vals_script`, `make_node_to_leaf_script`, `missing_direction_script`, `after_node_birth_function_script`*
 
-A model that doctors are to use has to follow their rules. In this simulated clinic, we predict the days that patients with a risk of diabetes will spend in hospital:
+A bank wants the price too, but its appraisers have to defend every number. So the forest has to follow their rules:
 
-- Age, BMI and blood pressure are always at hand, but the blood test (HbA1c) costs money, so the trees should rely on it less.
-- Cutoffs should be those that doctors know, such as a BMI of 30, and not 29.35.
-- A leaf should stand for at least 15 different patients.
-- The blood test is missing mostly for patients who look healthy, so a missing value belongs with the low ones.
+- What anybody can see may always be used. The energy certificate costs money, so the trees should rely on it less. The photos and the staging are only a show, and must not count.
+- Cutoffs should be those that appraisers use, such as 100 square meters or the year 1945, and not 97.5 or 1943.5.
+- A leaf should not be split if it stands for fewer than 10 different homes.
+- Who does not show the certificate has a reason, so a missing value belongs with the high ones.
 
-<!-- only r -->
-```{r clinic-data}
-set.seed(1)
-n = 600
-patients = data.frame(age = round(runif(n, 30, 85)), bmi = round(rnorm(n, 29, 5), 1),
-  pressure = round(rnorm(n, 135, 18)), hba1c = round(rgamma(n, 30, 5), 1))
-hospital_days = pmax(0, 1 + 0.05 * (patients$age - 50) + 2 * (patients$bmi > 35) + 3 * (patients$hba1c > 6.5) + rnorm(n))
-patients$hba1c[patients$hba1c < 6 & runif(n) < 0.7] = NA
-```
-<!-- end only -->
-<!-- data patients hospital_days -->
-
-<!-- custom clinic -->
+<!-- custom appraiser -->
 
 <!-- only r -->
-```{r clinic-fit}
+```{r appraiser-fit}
 rules = function(file) list(mtry_script = file, split_vals_script = file, make_node_to_leaf_script = file,
   missing_direction_script = file, after_node_birth_function_script = file)
-arguments = list(X = patients, y = hospital_days, num_trees = 200, seed = 1, verbose = FALSE)
+arguments = list(X = X, y = homes$price, num_trees = 200, seed = 1, verbose = FALSE)
 usual = do.call(YARF, arguments)
-in_cpp = do.call(YARF, c(arguments, rules("clinic.cpp")))
-in_js = do.call(YARF, c(arguments, rules(js("clinic.js"))))
-round(c(usual = usual$rmse_oob, clinic_rules = in_cpp$rmse_oob), 2)
+in_cpp = do.call(YARF, c(arguments, rules("appraiser.cpp")))
+in_js = do.call(YARF, c(arguments, rules(js("appraiser.js"))))
+c(usual = rmse(usual), with_rules = rmse(in_cpp))
 
-# every cutoff that the forest uses for the BMI (column 2)
+# every cutoff that the forest uses for the year (column 3)
 cutoffs = function(model) {
-  nodes = unlist(lapply(prediction_nodes(model, patients[1:20, ]), function(trees) lapply(trees, function(leaf) leaf$parent)), recursive = FALSE)
-  sort(unique(unlist(lapply(nodes, function(node) if (isTRUE(node$split_attribute == 2)) node$split_value))))
+  nodes = unlist(lapply(prediction_nodes(model, X[1:20, ]), function(trees) lapply(trees, function(leaf) leaf$parent)), recursive = FALSE)
+  sort(unique(unlist(lapply(nodes, function(node) if (isTRUE(node$split_attribute == 3)) node$split_value))))
 }
 cutoffs(in_cpp)
 length(cutoffs(usual))
-all.equal(predict(in_cpp, patients), predict(in_js, patients))
+all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-What `nodeAfterNodeBirth` stored with the nodes can be used by functions that run later. Here, only trees that put a patient into a leaf where the outcomes are close to each other may predict:
+The rules cost some accuracy, and every number can be explained. What `nodeAfterNodeBirth` stored with the nodes can be used by functions that run later. Here, only trees that put a home into a leaf where the prices are close to each other may predict:
 
 <!-- only r -->
-```{r clinic-info}
-predict_if(in_cpp, patients[1:3, ], "bool predictIf(Node& leaf) { return leaf.other_info.at(\"sd\")[0] < 1.2; }")
-predict_if(in_js, patients[1:3, ], js("function predictIf(leaf) { return leaf.get_other_info('sd')[0] < 1.2; }"))
+```{r appraiser-info}
+round(predict_if(in_cpp, new[1:3, ], "bool predictIf(Node& leaf) { return leaf.other_info.at(\"sd\")[0] < 30; }"))
+round(predict_if(in_js, new[1:3, ], js("function predictIf(leaf) { return leaf.get_other_info('sd')[0] < 30; }")))
 ```
 <!-- end only -->
 
-## The order of growth: short rules for wine
+## The order of growth: short rules
 <!-- part priority -->
 
 *`split_priority_script`, `max_leaves`*
@@ -933,17 +873,14 @@ With `max_leaves`, a tree is a short list of rules, and the order in which nodes
 <!-- custom short_rules -->
 
 <!-- only r -->
-```{r priority}
-data(benchmark_datasets)
-wine = subset(wine.red, select = -quality)
-grade = as.numeric(wine.red$quality)
-arguments = list(X = wine, y = grade, num_trees = 200, max_leaves = 12, seed = 1, verbose = FALSE)
+```{r priority-fit}
+arguments = list(X = X, y = homes$price, num_trees = 200, max_leaves = 12, seed = 1, verbose = FALSE)
 usual = do.call(YARF, arguments)
 in_cpp = do.call(YARF, c(arguments, split_priority_script = "short_rules.cpp"))
 in_js = do.call(YARF, c(arguments, split_priority_script = js("short_rules.js")))
 depth = function(model) mean(get_tree_num_nodes_leaves_max_depths(model)$max_depths)
-rbind(usual = c(depth = depth(usual), rmse = usual$rmse_oob), short_rules = c(depth(in_cpp), in_cpp$rmse_oob))
-all.equal(predict(in_cpp, wine), predict(in_js, wine))
+rbind(usual = c(depth = depth(usual), rmse = rmse(usual)), short_rules = c(depth(in_cpp), rmse(in_cpp)))
+all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
@@ -957,24 +894,19 @@ The trees of a random forest do not know of each other. `prepareTree` is called 
 <!-- custom boosting -->
 
 <!-- only r -->
-```{r boosting}
-data(automobile)
-set.seed(1)
-train = sample(nrow(automobile), 150)
-X = subset(automobile, select = -log_price)
-y = automobile$log_price
-arguments = list(X = X[train, ], y = y[train], num_trees = 150, max_leaves = 6, seed = 1, verbose = FALSE,
-  bootstrap_indices = rep(list(seq_along(train)), 150), calculate_oob_error = FALSE) # each tree sees all, so nothing is out of bag
+```{r boosting-fit}
+arguments = list(X = X, y = homes$price, num_trees = 200, max_leaves = 6, seed = 1, verbose = FALSE,
+  bootstrap_indices = rep(list(1:1000), 200), calculate_oob_error = FALSE)    # each tree sees all, so nothing is out of bag
 in_cpp = do.call(YARF, c(arguments, prepare_tree_script = "boosting.cpp", aggregation_script = "boosting.cpp"))
 in_js = do.call(YARF, c(arguments, prepare_tree_script = js("boosting.js"), aggregation_script = js("boosting.js")))
-single_trees = do.call(YARF, arguments)
-rmse = function(model) sqrt(mean((predict(model, X[-train, ]) - y[-train])^2))
-round(c(averaged = rmse(single_trees), boosted = rmse(in_cpp)), 3)
-all.equal(predict(in_cpp, X), predict(in_js, X))
+averaged = do.call(YARF, arguments)
+usual = YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE)
+c(small_trees_averaged = rmse(averaged), small_trees_boosted = rmse(in_cpp), usual_forest = rmse(usual))
+all.equal(predict(in_cpp, new), predict(in_js, new))
 ```
 <!-- end only -->
 
-The same small trees are of more use when they build on each other. `trees_per_round` prepares several trees at once, which can then be built on several cores but cannot learn from each other.
+The same small trees are of much more use when they build on each other. `trees_per_round` prepares several trees at once, which can then be built on several cores but cannot learn from each other.
 
 ## Enough trees
 <!-- part patience -->
@@ -986,18 +918,12 @@ With {{until_convergence}}, your own rule can decide when to stop. This one has 
 <!-- custom patience -->
 
 <!-- only r -->
-```{r patience}
-library(YARF)
-data(benchmark_datasets)
-wine = subset(wine.red, select = -quality)
-grade = as.numeric(wine.red$quality)
-finish = function(model) {
-  model = YARF_wait(model)        # until it has converged
+```{r patience-fit}
+finish = function(rule) {
+  model = YARF_wait(YARF(X, homes$price, fit_until_convergence = TRUE, convergence_script = rule, seed = 1, verbose = FALSE))
   c(trees = YARF_progress(model, console_message = FALSE)$num_trees_completed, rmse = model$rmse_oob)
 }
-in_cpp = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = "patience.cpp", seed = 1, verbose = FALSE))
-in_js = finish(YARF(wine, grade, fit_until_convergence = TRUE, convergence_script = js("patience.js"), seed = 1, verbose = FALSE))
-rbind(in_cpp, in_js)
+rbind(in_cpp = finish("patience.cpp"), in_js = finish(js("patience.js")))
 ```
 <!-- end only -->
 
@@ -1006,27 +932,24 @@ rbind(in_cpp, in_js)
 
 *`predict_if_script`, `prune_if_script`, `prox_single_node_calc_script`, `print_at_split_node_script`, `print_at_leaf_script`*
 
-Some functions work on a forest that is built already. Here are five for the prices of cars, all in one file:
+Some functions work on a forest that is built already. Here are five for the prices, all in one file:
 
 <!-- custom after_the_fit -->
 
 <!-- only r -->
-```{r after}
-data(automobile)
-X = subset(automobile, select = -log_price)
-y = automobile$log_price
-grow = function() YARF(X, y, num_trees = 200, seed = 1, verbose = FALSE)
+```{r after-fit}
+grow = function(...) YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE, ...)
 fit = grow()
 
-# only trees where the car is among at least 8 others
-large_leaves = YARF(X, y, num_trees = 200, nodesize = 20, seed = 1, verbose = FALSE)
-round(exp(predict_if(large_leaves, X[1:3, ], "after_the_fit.cpp")))
-round(exp(predict_if(large_leaves, X[1:3, ], js("after_the_fit.js"))))
+# only trees where the home is among at least 8 others
+large_leaves = grow(nodesize = 20)
+round(predict_if(large_leaves, new[1:3, ], "after_the_fit.cpp"))
+round(predict_if(large_leaves, new[1:3, ], js("after_the_fit.js")))
 
-# how the spread of prices falls on the way of the first car through the first tree
+# how the spread of prices falls on the way of the first home through the first tree
 way = proximity_info(fit, X[1, ], "after_the_fit.cpp")
 way$path[, 1]
-round(way$vals[[1]][[1]], 2)
+round(way$vals[[1]][[1]])
 all.equal(way, proximity_info(fit, X[1, ], js("after_the_fit.js")))
 ```
 <!-- end only -->
@@ -1038,22 +961,23 @@ Pruning changes the model itself, and all copies of it. {{r: `yarf_duplicate()` 
 leaves = function(model) mean(get_tree_num_nodes_leaves_max_depths(model)$num_leaves)
 pruned = grow()
 prune_YARF_model(pruned, "after_the_fit.cpp")
-pruned = YARF_update_with_oob_results(pruned)
-rbind(full = c(leaves = leaves(fit), rmse = fit$rmse_oob), pruned = c(leaves(pruned), pruned$rmse_oob))
+rbind(full = c(leaves = leaves(fit), rmse = rmse(fit)), pruned = c(leaves(pruned), rmse(pruned)))
 pruned_js = grow()
 prune_YARF_model(pruned_js, js("after_the_fit.js"))
-all.equal(predict(pruned, X), predict(pruned_js, X))
+all.equal(predict(pruned, new), predict(pruned_js, new))
 ```
 
-And a drawing of a tree, with prices in dollars at the leaves and what each split explains:
+The pruned trees are easier to read, but the forest has become worse: the average of many trees gains from trees that go into detail.
+
+And a drawing of a tree, with the prices at the leaves and what each split explains:
 
 ```{r draw}
-small = YARFCART(X, y, max_leaves = 6, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
-illustrate_trees(small, trees = 1, title = "car_tree", font_family = "sans", length_in_px_per_half_split = 45,
+small = YARFCART(X, homes$price, max_leaves = 6, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
+illustrate_trees(small, trees = 1, title = "home_tree", font_family = "sans", length_in_px_per_half_split = 45,
   print_at_split_node_script = js("after_the_fit.js"), print_at_leaf_script = js("after_the_fit.js"))
 ```
 <!-- end only -->
-<!-- figure car_tree A regression tree for the logarithm of the price of a car, with six leaves. Each split shows its rule and how much it explains, and each leaf a price in dollars. -->
+<!-- figure home_tree A regression tree for the price of a home, with six leaves. Each split shows its rule and how much it explains, and each leaf a price in thousand dollars. -->
 
 # A bakeoff of split functions
 <!-- part bakeoff -->
@@ -1061,61 +985,58 @@ illustrate_trees(small, trees = 1, title = "car_tree", font_family = "sans", len
 Does it pay to replace the split function? That depends on the data, so here are three split functions and three kinds of data. The split functions are
 
 - *squared error*, the usual one: daughters whose means fit well;
-- *line*: daughters where a line on the temperature fits well, with lines in the leaves. This is [the file of the heating example](#lines-in-the-leaves-heating-a-house), unchanged;
+- *line*: daughters where a line on the size fits well, with lines in the leaves. This is [the file for the price of a square meter](#lines-in-the-leaves-the-price-of-a-square-meter), unchanged;
 - *absolute error*: daughters whose medians fit well, in the sum of the absolute errors, with medians in the leaves. One wild response then counts by its distance and not by the square of it.
 
 <!-- custom absolute_error -->
 
 A fourth forest has lines in its leaves but the usual split function. It tells what is due to the splits and what to the leaves.
 
-The data are heating bills again, with two features that do not matter, the number of people and the wind. In each replication, all forests get the same 300 houses and the same random numbers:
+In each replication, all forests get the features of the same 300 new homes and the same random numbers. Three towns set their prices in different ways:
 
-- *lines*: the energy used is a line up to 16 degrees, as before;
-- *steps*: the heating is off, on, or on full, so that there is no line at all;
-- *bad records*: lines, but one meter in twenty was read wrongly, with an error of standard deviation 60.
+- *lines*: our town, where the price is a line on the size, whose slope depends on the area;
+- *steps*: a town with a price list. All homes of a class cost the same, so that there is no line at all;
+- *bad records*: our town, but one price in twenty was typed in wrongly, with an error of standard deviation 600.
 
-Each forest chooses its `nodesize`, 5 or 20, by its own out-of-bag error, as one would do with real data. The errors are those from the true energy use at 1,000 new houses.
+Each forest chooses its `nodesize`, 5 or 30, by its own out-of-bag error, as one would do with real data. The errors are those from the true prices of 1,000 other homes.
 
 <!-- only r -->
 ```{r bakeoff-code}
-new_houses = function(n) data.frame(temperature = round(runif(n, -5, 25), 1), area = round(runif(n, 60, 200)),
-  insulated = rbinom(n, 1, 0.5), people = sample(1:5, n, replace = TRUE), wind = round(rexp(n, 1 / 10)))
-line_use = function(h) 8 + 0.02 * h$area * ifelse(h$insulated == 1, 0.5, 1) * pmax(16 - h$temperature, 0)
-step_use = function(h) 8 + 20 * (h$temperature < 16) + 15 * (h$temperature < 8 & h$area > 120 & h$insulated == 0)
-worlds = list(
-  "lines" = list(use = line_use, noise = function(n) rnorm(n, sd = 2)),
-  "steps" = list(use = step_use, noise = function(n) rnorm(n, sd = 2)),
-  "bad records" = list(use = line_use, noise = function(n) rnorm(n, sd = 2) + rbinom(n, 1, 0.05) * rnorm(n, sd = 60)))
+price_list = function(h) 200 + 120 * (h$size >= 75) + 150 * (h$size >= 110) + 150 * (h$size >= 75 & h$area == "center")
+towns = list(
+  "lines" = list(price = value, noise = function(n) rnorm(n, sd = 25)),
+  "steps" = list(price = price_list, noise = function(n) rnorm(n, sd = 25)),
+  "bad records" = list(price = value, noise = function(n) rnorm(n, sd = 25) + rbinom(n, 1, 0.05) * rnorm(n, sd = 600)))
 
-line_leaves = list(node_assign_script = "heating.cpp", leaf_predict_script = "heating.cpp")
+line_leaves = list(node_assign_script = "price_per_meter.cpp", leaf_predict_script = "price_per_meter.cpp")
 forests = list(
   "squared error (usual)" = list(),
   "squared error, line leaves" = line_leaves,
-  "line" = c(line_leaves, cost_single_node_calc_script = "heating.cpp"),
+  "line" = c(line_leaves, cost_single_node_calc_script = "price_per_meter.cpp"),
   "absolute error" = list(cost_single_node_calc_script = "absolute_error.cpp", node_assign_script = "absolute_error.cpp"))
 
-one_replication = function(r, world) {
+one_replication = function(r, town) {
   set.seed(r)
-  X = new_houses(300)
-  y = worlds[[world]]$use(X) + worlds[[world]]$noise(300)
-  X_new = new_houses(1000)
+  X = make_homes(300)[, 1:9]
+  y = towns[[town]]$price(X) + towns[[town]]$noise(300)
+  others = make_homes(1000)[, 1:9]
   do.call(rbind, lapply(names(forests), function(name) {
-    fits = lapply(c(5, 20), function(nodesize) do.call(YARF, c(list(X = X, y = y, num_trees = 100, mtry = 3,
+    fits = lapply(c(5, 30), function(nodesize) do.call(YARF, c(list(X = X, y = y, num_trees = 100, mtry = 6,
       nodesize = nodesize, seed = r, verbose = FALSE), forests[[name]])))
     best = fits[[which.min(sapply(fits, function(fit) fit$rmse_oob))]]
-    off = predict(best, X_new) - worlds[[world]]$use(X_new)
-    data.frame(r, world, forest = name, RMSE = sqrt(mean(off^2)), MAE = mean(abs(off)))
+    off = predict(best, others) - towns[[town]]$price(others)
+    data.frame(r, town, forest = name, RMSE = sqrt(mean(off^2)), MAE = mean(abs(off)))
   }))
 }
-results = do.call(rbind, lapply(names(worlds), function(world) do.call(rbind, lapply(1:25, one_replication, world = world))))
+results = do.call(rbind, lapply(names(towns), function(town) do.call(rbind, lapply(1:25, one_replication, town = town))))
 ```
 
 The means over 25 replications:
 
 ```{r bakeoff-table, results="asis"}
-results$world = factor(results$world, names(worlds))
+results$town = factor(results$town, names(towns))
 results$forest = factor(results$forest, names(forests))
-table_of = function(measure) knitr::kable(tapply(results[[measure]], results[c("forest", "world")], mean), digits = 2, caption = measure)
+table_of = function(measure) knitr::kable(tapply(results[[measure]], results[c("forest", "town")], mean), digits = 2, caption = measure)
 table_of("RMSE")
 table_of("MAE")
 ```
@@ -1124,7 +1045,7 @@ All forests see the same data, so they can be compared within each replication. 
 
 ```{r bakeoff-difference, results="asis"}
 change = function(measure) {
-  error = tapply(results[[measure]], results[c("r", "forest", "world")], mean)
+  error = tapply(results[[measure]], results[c("r", "forest", "town")], mean)
   percent = 100 * (error[, -1, ] / error[, c(1, 1, 1), ] - 1)
   text = sprintf("%+.0f ± %.0f", round(apply(percent, 2:3, mean)) + 0, 2 * apply(percent, 2:3, sd) / sqrt(nrow(percent)))
   knitr::kable(matrix(text, 3, dimnames = dimnames(percent)[2:3]), align = "r", caption = paste("Change of the", measure, "in percent"))
@@ -1134,16 +1055,16 @@ change("MAE")
 ```
 
 ```{r bakeoff-plot, echo=FALSE, fig.width=7.5, fig.height=5, fig.alt="The errors of the four forests in the 25 replications, for lines, steps and bad records. The tables above have their means."}
-long = rbind(data.frame(results[c("world", "forest")], measure = "RMSE", error = results$RMSE),
-  data.frame(results[c("world", "forest")], measure = "MAE", error = results$MAE))
+long = rbind(data.frame(results[c("town", "forest")], measure = "RMSE", error = results$RMSE),
+  data.frame(results[c("town", "forest")], measure = "MAE", error = results$MAE))
 long$measure = factor(long$measure, c("RMSE", "MAE"))
 ggplot2::ggplot(long, ggplot2::aes(forest, error, fill = forest)) +
   ggplot2::geom_boxplot(outlier.size = 0.6, linewidth = 0.3) +
-  ggplot2::facet_grid(measure ~ world, scales = "free_y") +
+  ggplot2::facet_grid(measure ~ town, scales = "free_y") +
   ggplot2::scale_fill_manual(values = c("#2a78d6", "#a9cbf2", "#1baf7a", "#eb6834"), name = NULL) +
   ggplot2::guides(fill = ggplot2::guide_legend(nrow = 1)) +
   ggplot2::expand_limits(y = 0) +
-  ggplot2::labs(x = NULL, y = "error (kWh)") +
+  ggplot2::labs(x = NULL, y = "error (thousand dollars)") +
   ggplot2::theme_minimal() +
   ggplot2::theme(axis.text.x = ggplot2::element_blank(), panel.grid.major.x = ggplot2::element_blank(), legend.position = "bottom")
 ```
@@ -1151,10 +1072,10 @@ ggplot2::ggplot(long, ggplot2::aes(forest, error, fill = forest)) +
 
 What the bakeoff says:
 
-- **Where the data have the shape that a split function looks for, it pays off well.** With lines, the line split function lowers the RMSE by 29% and the MAE by 27%. This is due to the splits and not to the leaves: with lines in the leaves but the usual splits, nothing is gained.
-- **It cost nothing here where that shape is missing.** With steps, the line forest is still a little better than the usual one.
-- **Robustness has a price.** With one bad record in twenty, absolute errors lower the RMSE by 9% and the MAE by 11%. Without bad records they are worse, and with steps by a third. The line split function did as well on the bad records.
-- **RMSE and MAE agree** on all of this, so it does not depend on how the errors are measured.
+- **Where the data have the shape that a split function looks for, it pays off well.** With lines, the line split function halves the RMSE and lowers the MAE by 40%. Most of this is due to the splits and not to the leaves: lines in the leaves with the usual splits lower the RMSE by only 10%.
+- **Where that shape is missing, it costs something.** With the price list, the line forest has an RMSE that is 8% higher.
+- **It also helps with bad records**, as its larger leaves dilute them: the errors are about a quarter lower.
+- **Absolute errors hardly matter here.** They are made for wild responses, and with one bad record in twenty they lower the MAE by 7%. The RMSE is not clearly different, and nor is anything without bad records.
 
 This is one kind of problem at one sample size. The code above is all that it takes to run the bakeoff for yours: put in your own data and your own split function.
 
@@ -1279,6 +1200,8 @@ The benchmark can be run on your own computer: see its [README](https://github.c
 # Discussion
 
 Everything here is the same algorithm with some steps exchanged. That is the idea of YARF: when a problem does not fit the usual forest, change the step that does not fit and keep the rest, with its out-of-bag errors, missing values, parallel trees, tests and drawings. The files of all functions of this vignette are in the folder [`bindings/vignette/custom`](https://github.com/kapelner/YARF/tree/master/bindings/vignette/custom) of the repository, as starting points for your own.
+
+The homes were made up. {{r: For real data to try things on, the package has `automobile`, with the prices of 201 cars, and `benchmark_datasets`.}}
 
 {{r: The vignette "Getting started with YARF" has short versions of honest trees, linear leaves, oblique splits and boosting. The help pages of each function have more examples and all details.}} If you write a function that others could use, or miss a step that cannot be replaced, please open an [issue](https://github.com/kapelner/YARF/issues).
 

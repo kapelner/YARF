@@ -1,4 +1,4 @@
-// feature 0 is the temperature outside. The best line through the observations of a node: intercept, slope, and what it leaves over
+// feature 0 is the size. The best line through the observations of a node: intercept, slope, and what it leaves over
 function line_through(node) {
   const x = node.node_Xs_by_feature(0), y = node.node_ys();
   const n = x.length;
@@ -9,7 +9,7 @@ function line_through(node) {
     sxy += (x[i] - x_bar) * (y[i] - y_bar);
     syy += (y[i] - y_bar) * (y[i] - y_bar);
   }
-  const slope = n >= 10 && sxx > 1 ? sxy / sxx : 0;  // too little to go by: a flat line
+  const slope = n >= 10 && sxx > 1 ? sxy / sxx : 0;  // too few homes or sizes to go by: a flat line
   return [y_bar - slope * x_bar, slope, syy - slope * sxy];
 }
 

@@ -9,7 +9,7 @@ The idea and the markup are those of [bartMachine](https://github.com/kapelner/b
 | `vignette.src.md` | the master. The head of `scripts/vignette/vignette_source.py` describes its markup |
 | `vignette_names.json` | how each language spells the names that the prose uses. A language takes part once it is here |
 | `custom/` | the custom functions of the examples, each in C++ and in JavaScript. They are the same for all languages, as the engine gets them as text |
-| `data/` | the data of the examples as CSV, written by the builder of R: the packaged data and those that R simulates. An empty field is a missing value |
+| `data/` | the one data set of all examples as CSV, written by the builder of R: `homes.csv`, and `new_homes.csv` for the year after. An empty field is a missing value |
 | `r_outputs.txt` | the code of R's vignette and what it printed: the numbers that the other languages must give |
 
 ## Changing the vignette
@@ -21,7 +21,9 @@ Rscript scripts/vignette/build_r_vignette.R                          # runs it -
 python3 scripts/vignette/vignette_source.py check
 ```
 
-The builder takes about a minute on 12 cores, and needs a C++ compiler. With the names of parts (`build_r_vignette.R bakery trial`), it runs only these again, and the
+All examples use the homes that the part `homes` simulates: a new example should ask another question about them. The builder runs that part's code before every other part.
+
+The builder takes two to three minutes on 12 cores, and needs a C++ compiler. With the names of parts (`build_r_vignette.R offer staging`), it runs only these again, and the
 others if they changed. Commit everything that it writes: `R/vignettes/YARF.Rmd` has the outputs in it, so building or checking the package runs none of the code. Never edit
 `YARF.Rmd` or `YARF.Rmd.orig`.
 
@@ -37,6 +39,6 @@ checked: read them again after a change of the engine or of an example.
 3. `assemble` writes the input of its builder, in the file that `LANGUAGES` names. Write the builder, as `build_r_vignette.R` is for R, and let it compare the numbers with `r_outputs.txt`.
 
 The engine and its random numbers are the same in every language, so the same settings and seeds give the same forests. These numbers cannot be compared, as they depend on R's
-own random numbers or on time: the balanced samples and ROC curve of the classification, the halves of the clinical trial, the shuffled
-variable, the forests that are built asynchronously, and the bakeoff. Nor can the comparison with other packages: its tables are typed in, from the run of the CI workflow
+own random numbers or on time: the balanced samples of the classification, the samples for the staging, the shuffled
+variable, the forest that is stopped by hand, and the bakeoff. Nor can the comparison with other packages: its tables are typed in, from the run of the CI workflow
 `package-benchmark` that it names. After a new run, renew all of its numbers together, also those in the text.
