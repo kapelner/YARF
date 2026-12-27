@@ -398,6 +398,23 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
   return result;
 }
 
+std::vector<MedianAt> medians_by_value(const std::vector<double>& values, const std::vector<double>& errors) {
+  if (values.size() != errors.size()) {
+    throw std::invalid_argument("medians_by_value: there must be an error for each value");
+  }
+  std::map<double, std::vector<double>> errors_at;
+  for (std::size_t c = 0; c < values.size(); c++) {
+    if (!is_missing(values[c]) && !is_missing(errors[c])) {
+      errors_at[values[c]].push_back(errors[c]);
+    }
+  }
+  std::vector<MedianAt> result;
+  for (const auto& at : errors_at) {
+    result.push_back({at.first, median_of(at.second)});
+  }
+  return result;
+}
+
 double metric(const std::vector<int>& confusion, Metric m) {
   if (confusion.size() != 4) {
     throw std::invalid_argument("metric: the confusion matrix must be 2 x 2");

@@ -320,14 +320,14 @@ plot.YARF_tune = function(x, ...){
 	settings = settings[vapply(results[settings], function(values) length(unique(values)) > 1, logical(1))]
 	#as text, in the order of the numbers: one of the values may be "none"
 	as_steps = function(values) factor(limits_as_text(values), limits_as_text(sort(unique(values))))
-	won = 1
+	won = 1 #the first row
 	if (length(settings) <= 2){
 		along = settings[1]
 		results$along = if (along == "max_leaves") as_steps(results[[along]]) else results[[along]]
+		if (length(settings) == 2) results$as_color = as_steps(results[[settings[2]]])
 		picture = ggplot(results, aes(x = .data[["along"]], y = .data[["first_error"]]))
 		if (length(settings) == 2){
-			results$as_color = as_steps(results[[settings[2]]])
-			picture = ggplot(results, aes(x = .data[["along"]], y = .data[["first_error"]])) + geom_line(aes(color = .data[["as_color"]], group = .data[["as_color"]])) +
+			picture = picture + geom_line(aes(color = .data[["as_color"]], group = .data[["as_color"]])) +
 				geom_point(aes(color = .data[["as_color"]])) + scale_color_viridis_d(end = 0.9) + labs(color = settings[2])
 		} else {
 			picture = picture + geom_line(color = "#257de0", group = 1) + geom_point(color = "#257de0")
@@ -337,12 +337,15 @@ plot.YARF_tune = function(x, ...){
 	} else {
 		#a panel for each setting: every combination is in all of them
 		steps = sort(unique(unlist(results[settings])))
-		long = do.call(rbind, lapply(settings, function(setting) data.frame(setting = setting, value = factor(limits_as_text(results[[setting]]), limits_as_text(steps)),
-			first_error = results$first_error, won = seq_len(nrow(results)) == won)))
-		long$setting = factor(long$setting, settings)
+		panel = function(setting, values, first_error) data.frame(setting = factor(setting, settings), value = factor(limits_as_text(values), limits_as_text(steps)), first_error = first_error)
+		long = do.call(rbind, lapply(settings, function(setting) panel(setting, results[[setting]], results$first_error)))
+		lines = do.call(rbind, lapply(settings, function(setting){
+			medians = cpp_medians_by_value(results[[setting]], results$first_error)
+			panel(setting, medians$value, medians$median)
+		}))
+		winner = do.call(rbind, lapply(settings, function(setting) panel(setting, results[[setting]][won], results$first_error[won])))
 		picture = ggplot(long, aes(x = .data[["value"]], y = .data[["first_error"]])) + geom_point(color = "#257de0", alpha = 0.4, size = 1) +
-			stat_summary(aes(group = 1), fun = stats::median, geom = "line", color = "#257de0") +
-			geom_point(data = long[long$won, ], shape = 1, size = 5, stroke = 1) + facet_wrap(~ setting, scales = "free_x") + labs(x = NULL)
+			geom_line(data = lines, group = 1, color = "#257de0") + geom_point(data = winner, shape = 1, size = 5, stroke = 1) + facet_wrap(~ setting, scales = "free_x") + labs(x = NULL)
 	}
 	#samples of different sizes have different numbers of trees
 	when = if (is.null(results$round)) paste("with", min(25, x$model$num_trees), "trees") else "in the first round"
@@ -353,4 +356,4 @@ plot.YARF_tune = function(x, ...){
 }
 
 ##private: a limit of Inf is none
-limits_as_text = function(limits) ifelse(is.infinite(limits), "none", format(limits, trim = TRUE, drop0trailing = TRUE, scientific = FALSE))
+limits_as_text = function(limits) vapply(limits, function(limit) if (is.infinite(limit)) "none" else format(limit, scientific = FALSE), character(1))

@@ -30,12 +30,24 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Tuning
 
+- Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305.
+  [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
+  — `num_combinations` of `YARF_tune()`: random combinations instead of a grid
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence
   and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
   — the race of `YARF_tune()`: successive halving
+- Kaźmierczak, S. and Mańdziuk, J. (2024). Bootstrap sampling rate greater than 1.0 may improve random forest performance. Preprint.
+  [arXiv:2410.04297](https://arxiv.org/abs/2410.04297)
+  — `"sample_fraction"` of `YARF_tune()`: values above 1
+- Martínez-Muñoz, G. and Suárez, A. (2010). Out-of-bag estimation of the optimal sample size in bagging. *Pattern Recognition* 43(1), 143-152.
+  [doi:10.1016/j.patcog.2009.05.010](https://doi.org/10.1016/j.patcog.2009.05.010)
+  — `"sample_fraction"` of `YARF_tune()`
 - Probst, P., Wright, M. N. and Boulesteix, A.-L. (2019). Hyperparameters and tuning strategies for random forest. *WIREs Data Mining and Knowledge Discovery* 9(3), e1301.
   [doi:10.1002/widm.1301](https://doi.org/10.1002/widm.1301)
   — `YARF_tune()`: what to tune, and out-of-bag errors for it
+- Zhou, S. and Mentch, L. (2023). Trees, forests, chickens, and eggs: when and why to prune trees in a random forest. *Statistical Analysis and Data Mining* 16(1), 45-64.
+  [doi:10.1002/sam.11594](https://doi.org/10.1002/sam.11594)
+  — `"max_leaves"` of `YARF_tune()`
 
 ## Custom functions
 

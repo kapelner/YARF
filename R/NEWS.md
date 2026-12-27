@@ -53,6 +53,8 @@ constant nodes below. Only then were the random numbers and the regression split
 
 * `YARF_tune()` tunes any of `mtry`, `nodesize` and the number of trees by out-of-bag errors, without cross-validation, and returns the best forest. Combinations with a high error drop
   out early, and the error of the best one is also given corrected for the choice. `benchmarking/tuning` compares it with the default forest.
+* `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
+  compared fairly: each gets as many trees as make the out-of-bag forests equally large. Random combinations are tried, as many as `num_combinations`. @@NEWS@@
 * `YARF_wait()` waits for a model that is built in the background, and returns it with its out-of-bag results, as if `YARF()` had waited. Interrupting it does not halt the model.
 * `YARF_stop()` has an argument `verbose`: with `FALSE` it prints no message.
 * `predict_if()` predicts with only the trees that pass a test of your own in C++, for example those where the row lands in a leaf with at least 10

@@ -555,3 +555,12 @@ TEST_CASE("the combinations are all or a random part, and the default is the fir
   values.mtrys.clear();
   CHECK_THROWS(yarf::combinations_to_try(values, 20, 1));
 }
+
+TEST_CASE("the medians of the errors for each value of a setting") {
+  const double none = std::numeric_limits<double>::infinity();
+  const auto medians = yarf::medians_by_value({none, 8, 8, none, 8, 16, none}, {5, 1, 4, 7, 2, yarf::MISSING, yarf::MISSING});
+  REQUIRE(medians.size() == 2);
+  CHECK((medians[0].value == 8 && medians[0].median == 2));
+  CHECK((medians[1].value == none && medians[1].median == 6));
+  CHECK_THROWS(yarf::medians_by_value({1}, {}));
+}

@@ -130,3 +130,14 @@ Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodes
   }
   return Rcpp::List::create(Rcpp::_["mtry"] = mtrys, Rcpp::_["nodesize"] = nodesizes, Rcpp::_["sample_size"] = sample_sizes, Rcpp::_["max_leaves"] = all_max_leaves);
 }
+
+// the values of a setting (Inf: no limit), each once and in ascending order, and the median of the errors of each
+// [[Rcpp::export(rng = false)]]
+Rcpp::DataFrame cpp_medians_by_value(std::vector<double> values, std::vector<double> errors) {
+  std::vector<double> value, median;
+  for (const yarf::MedianAt& at : yarf::medians_by_value(values, errors)) {
+    value.push_back(at.value);
+    median.push_back(at.median);
+  }
+  return Rcpp::DataFrame::create(Rcpp::_["value"] = value, Rcpp::_["median"] = median);
+}

@@ -117,6 +117,12 @@ double oob_share(int n, int size);
 // forest gets more trees than the model has. If this is not enough for the largest samples, all have fewer.
 Tuning tune(const ForestModel& model, const TuneOptions& options, int num_threads, const std::function<void(int, int)>& on_step, const Poll& poll);
 
+// For a plot of the race against one of several settings: each value of the setting, in ascending order, and the median of the errors that go with it. Missing errors are left out.
+struct MedianAt {
+  double value = 0, median = MISSING;
+};
+std::vector<MedianAt> medians_by_value(const std::vector<double>& values, const std::vector<double>& errors);
+
 // The area under the curve through these points, in any order, by Simpson's rule on the linear interpolation. Tied x: the mean of y. Points with a
 // missing number are left out; std::invalid_argument if fewer than two different x remain.
 double simpson_auc(const std::vector<double>& x, const std::vector<double>& y);
