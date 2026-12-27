@@ -107,8 +107,9 @@ YARFROC = function(X, y,
 		stop("Your response must be a factor with two levels.")
 	}
 	
-	if ("bootstrap_indices" %in% ...names()){
-		stop("YARFROC() draws the samples of the trees itself: 'bootstrap_indices' cannot be given.")
+	given = intersect(...names(), c("bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters"))
+	if (length(given) > 0){
+		stop("YARFROC() draws the samples of the trees itself: '", given[1], "' cannot be given.")
 	}
 	
 	#the engine fits this model for each proportion of the first class

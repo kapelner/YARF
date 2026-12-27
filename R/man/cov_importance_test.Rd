@@ -42,6 +42,9 @@ The p-value is (1 + b) / (1 + m), where b of the m permuted models are at least 
 
 The permutations are drawn from the seed of the model, so the same test of the same model gives the same result, on every computer. Give another \code{seed} to see how much
 the result depends on the permutations. The test is not for forests that predict several numbers.
+
+The test takes the observations as exchangeable. Those of a cluster are usually alike, so for models with \code{clusters} the p-values can be too small, and there is a warning. If the
+\code{strata} of the model are the classes of \code{y}, they are permuted with \code{y}.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)

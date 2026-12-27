@@ -78,6 +78,12 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
     : settings_(settings), seed_(seed), tree_seeds_(tree_seeds) {
   forest_.data = std::move(data);
   const bool given = settings_.sample_size <= 0;
+  if (!settings_.clusters.empty()) {
+    check_groups(settings_.clusters, forest_.data.n, "a cluster");
+  }
+  if (!given) {
+    sampler_.reset(new Sampler(forest_.data, settings_));
+  }
   forest_.num_trees = static_cast<int>(given ? bootstrap_indices.size() : tree_seeds_.size());
   const TrainingData& d = forest_.data;
   std::vector<double> ys(d.y.data(), d.y.data() + d.y.size());
@@ -123,8 +129,8 @@ double ForestModel::null_model_cost(const Tree& tree) const {
 }
 
 void ForestModel::draw_sample(Tree& tree) const {
-  if (settings_.sample_size > 0 && tree.bootstrap_indices.empty()) {
-    tree.bootstrap_indices = bootstrap_sample(n(), settings_.sample_size, tree_seeds_[tree.tree_num]);
+  if (sampler_ != nullptr && tree.bootstrap_indices.empty()) {
+    tree.bootstrap_indices = sampler_->draw(tree_seeds_[tree.tree_num]);
     check_samples(tree);
   }
 }
@@ -143,6 +149,18 @@ void ForestModel::check_samples(Tree& tree) const {
   }
   if (tree.bootstrap_indices.empty()) {
     throw std::invalid_argument(name + " has no observations");
+  }
+  const std::vector<int>& clusters = settings_.clusters;
+  if (!clusters.empty()) {
+    std::vector<char> used(num_groups(clusters), 0);
+    for (int i = 0; i < n(); i++) {
+      if (!tree.is_oob[i]) {
+        used[clusters[i]] = 1;
+      }
+    }
+    for (int i = 0; i < n(); i++) {
+      tree.is_oob[i] = !used[clusters[i]];
+    }
   }
 }
 
@@ -177,7 +195,10 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   }
   const bool drawn = settings_.sample_size > 0 && change.bootstrap_indices.empty();
   if (drawn && !change.tree_seeds.empty()) {  // other seeds would give other samples
-    samples = bootstrap(n(), settings_.sample_size, tree_seeds_);
+    const Sampler sampler(data, settings);
+    for (std::int64_t seed : tree_seeds_) {
+      samples.push_back(sampler.draw(seed));
+    }
   }
   if (!samples.empty()) {
     settings.sample_size = 0;

@@ -37,9 +37,6 @@ Small changes that other packages have and that later versions build on. Class p
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Subsampling and sampling rate** [1, 2, 3] | Samples without replacement, or smaller or larger than n. The best rate depends on the data: on 39 regression data sets, a rate of 1 was best in only 4 | `bootstrap_indices`, `n_max_per_tree` | `replace = FALSE`, `sample_fraction`, which may be above 1 | S |
-| **Balanced and stratified samples** [4] | Each tree gets as many observations of the rare class as of the others | `bootstrap_indices`; `YARFROC()` does it for two classes | `strata`, `sample_sizes` for any number of classes | S |
-| **Samples of whole clusters** [5] | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic | `bootstrap_indices` | `clusters` | S |
 | **Extremely randomized trees** [6] | Random split values instead of the best ones. Fast, and less variance | `split_vals_script` | `split_rule = "extratrees"`, `num_random_splits` in the engine, without sorting. Compare with ranger | S |
 | **Splits on groups of categories** [7, 8] | Levels are ordered by the response and split as a number, k - 1 splits instead of 2^(k-1) - 1. Now each level is a 0/1 column, so only one level is split off at a time and factors with many levels get more chances in `mtry` | `split_candidates_script`, `feature_groups` | `factors = "ordered"`, with a rule for levels that a node has not seen | M |
 | **More split rules** [9, 10] | Poisson deviance for counts, absolute error for heavy tails, ranks (Wilcoxon) for outliers and mixed scales | Custom cost | `split_rule = "poisson"`, `"absolute"`, `"rank"` in the engine | M |
@@ -275,6 +272,9 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **The same results everywhere** | Compensated sums in `double`; no fused multiply-adds, also in custom functions; all random numbers from the engine and the seed of the model; convergence judged in the order of the trees | One forest for a seed, bit for bit, whatever the system, the compiler, its flags and the number of cores. `cpp_tests/test_reference.cpp` compares checksums |
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 | **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
+| **Subsampling and sampling rate** [1, 2, 3] | `replace = FALSE`, `sample_fraction` | Samples without replacement, or smaller or larger than n. The best rate depends on the data: on 39 regression data sets, a rate of 1 was best in only 4 |
+| **Balanced and stratified samples** [4] | `strata`, `sample_sizes`, with `"balanced"` | Each tree gets as many observations of the rare class as of the others, or any numbers of each group |
+| **Samples of whole clusters** [5] | `clusters` | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods

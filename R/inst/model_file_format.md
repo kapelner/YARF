@@ -7,7 +7,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 
 | Part | Type |
 |---|---|
-| `YARFMOD2` | 8 bytes |
+| `YARFMOD3` | 8 bytes |
 | response: a number, or the number of the class | list of `f64`; its length is n |
 | names of the classes; none for a regression | list of text |
 | columns of `X` | list of column, at least one |
@@ -17,6 +17,10 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | does the side for missing values, where a node has none, depend on the share of the observations on each side? | `u8` |
 | the most leaves of a tree; 0: no limit | `i32` |
 | trees of a round, if a custom function `prepare_tree` prepares them; otherwise 1 | `i32` |
+| observations in the sample of a tree; 0: the samples were given, not drawn | `i32` |
+| drawn with replacement? are the classes the strata? | `u8`, `u8` |
+| observations drawn from each stratum; none if there are no strata, or if they get their shares | list of `i32` |
+| strata; clusters: a factor without missing values each, or none | list of column, list of column |
 | weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
@@ -31,6 +35,9 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 
 A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
 its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.
+
+How the samples were drawn is only needed to draw others: the samples themselves are in the file. Only the clusters matter without that, as they are in or out of bag together.
+The format `YARFMOD2` of YARF 2.0 is the same without the four rows from "observations in the sample of a tree" to "strata; clusters". YARF still reads it.
 
 The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors, then for each factor a dummy for each level.
 

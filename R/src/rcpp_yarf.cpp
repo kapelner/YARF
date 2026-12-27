@@ -36,6 +36,21 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
   }
 }
 
+// How samples are drawn, from what sampling_of() returns: replace, strata, by_class, stratum_sizes and clusters. Strata and clusters are counted from 1.
+void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& sampling) {
+  settings.sample_size = sample_size;
+  settings.replace = Rcpp::as<bool>(sampling["replace"]);
+  settings.stratify_by_class = Rcpp::as<bool>(sampling["by_class"]);
+  settings.strata = Rcpp::as<std::vector<int>>(sampling["strata"]);
+  settings.stratum_sizes = Rcpp::as<std::vector<int>>(sampling["stratum_sizes"]);
+  settings.clusters = Rcpp::as<std::vector<int>>(sampling["clusters"]);
+  for (std::vector<int>* groups : {&settings.strata, &settings.clusters}) {
+    for (int& group : *groups) {
+      group--;
+    }
+  }
+}
+
 }  // namespace
 
 // A forest without trees. feature_columns: for each column of X the column of the original data it comes from (from 1). other_indices: an empty list if
@@ -46,7 +61,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size) {
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -80,7 +95,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.missing_by_quantile = missing_by_quantile;
   settings.max_leaves = max_leaves;
   settings.trees_per_round = trees_per_round;
-  settings.sample_size = sample_size;
+  set_sampling(settings, sample_size, sampling);
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed))));
@@ -100,10 +115,20 @@ Rcpp::IntegerVector cpp_validation_order(int n, double seed) {
   return Rcpp::IntegerVector(order.begin(), order.end()) + 1;
 }
 
-// a list with the rows (from 1) of the sample of each tree
+// a list with the rows (from 1) of the sample of each tree. sampling: as for cpp_forest_new()
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds) {
-  const auto samples = yarf::bootstrap(n, size, std::vector<std::int64_t>(tree_seeds.begin(), tree_seeds.end()));
+Rcpp::List cpp_draw_samples(Rcpp::NumericVector y, bool is_a_regression, int sample_size, Rcpp::List sampling, Rcpp::NumericVector tree_seeds) {
+  yarf::TrainingData data;
+  data.n = static_cast<int>(y.size());
+  data.is_a_regression = is_a_regression;
+  data.y = Eigen::Map<const yarf::VectorXd>(y.begin(), y.size());
+  yarf::Settings settings;
+  set_sampling(settings, sample_size, sampling);
+  const yarf::Sampler sampler(data, settings);
+  std::vector<std::vector<int>> samples;
+  for (double seed : tree_seeds) {
+    samples.push_back(sampler.draw(static_cast<std::int64_t>(seed)));
+  }
   return yarf_r::list_of(samples);
 }
 

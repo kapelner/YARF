@@ -216,6 +216,29 @@ TEST_CASE("forests without custom functions") {
   check_forest("a classification with weights", classes);
 }
 
+TEST_CASE("forests with other samples") {
+  Example without;
+  without.set = [](Settings& settings) {
+    settings.replace = false;
+    settings.sample_size = 190;
+  };
+  check_forest("a regression without replacement", without);
+  Example clusters;
+  clusters.set = [](Settings& settings) {
+    for (int i = 0; i < 300; i++) {
+      settings.clusters.push_back(i / 7);
+    }
+  };
+  check_forest("a regression with clusters", clusters);
+  Example balanced;
+  balanced.num_classes = 3;
+  balanced.set = [](Settings& settings) {
+    settings.stratify_by_class = true;
+    settings.stratum_sizes = {20, 20, 20};
+  };
+  check_forest("a classification with balanced samples", balanced);
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;

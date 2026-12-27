@@ -51,6 +51,11 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:
+    * `replace = FALSE` draws without replacement, and `sample_fraction` sets the size of the samples as a share of n, which may be above 1 with replacement.
+    * `strata` and `sample_sizes` draw so many observations of each group. `sample_sizes = "balanced"` gives each tree as many of a rare class as of the others.
+    * `clusters` keeps observations that belong together, such as those of a patient, in or out of bag together, so that the out-of-bag error is that for new clusters.
+* The format of model files is now `YARFMOD3`, as it has these settings too. Files with `YARFMOD2` can still be read.
 * `YARF_tune()` tunes any of `mtry`, `nodesize` and the number of trees by out-of-bag errors, without cross-validation, and returns the best forest. Combinations with a high error drop
   out early, and the error of the best one is also given corrected for the choice. `benchmarking/tuning` compares it with the default forest.
 * `YARF_wait()` waits for a model that is built in the background, and returns it with its out-of-bag results, as if `YARF()` had waited. Interrupting it does not halt the model.

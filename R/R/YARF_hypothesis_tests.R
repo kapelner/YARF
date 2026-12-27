@@ -10,6 +10,9 @@
 #' The permutations are drawn from the seed of the model, so the same test of the same model gives the same result, on every computer. Give another \code{seed} to see how much
 #' the result depends on the permutations. The test is not for forests that predict several numbers.
 #'
+#' The test takes the observations as exchangeable. Those of a cluster are usually alike, so for models with \code{clusters} the p-values can be too small, and there is a warning. If the
+#' \code{strata} of the model are the classes of \code{y}, they are permuted with \code{y}.
+#'
 #' @param yarf_mod 		The fitted model
 #' @param covariates 		The covariates to permute, as numbers or names of columns of \code{X}. Several are
 #'   permuted together as one block, so that their relation to each other is kept. The default, \code{NULL}, tests
@@ -47,6 +50,9 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	assertCount(num_permutation_samples, positive = TRUE)
 	assertLogical(plot)
 	assertNumber(seed, finite = TRUE, null.ok = TRUE)
+	if (!is.null(yarf_mod$clusters)){
+		warning("The observations are permuted as if they had no clusters, so the p-value can be too small.")
+	}
 	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
 	
 	if (is.null(covariates)){
@@ -199,7 +205,12 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
 		num_trees = yarf_mod$num_trees,
 		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
-		n_max_per_tree = if (draw) yarf_mod$forest$settings$sample_size,
+		n_max_per_tree = if (draw && is.null(yarf_mod$sample_sizes) && is.null(yarf_mod$sample_fraction)) yarf_mod$forest$settings$sample_size,
+		replace = !draw || sampling_of(yarf_mod)$replace,
+		sample_fraction = if (draw && is.null(yarf_mod$sample_sizes)) yarf_mod$sample_fraction,
+		strata = if (draw) yarf_mod$strata,
+		sample_sizes = if (draw) yarf_mod$sample_sizes,
+		clusters = yarf_mod$clusters,
 		other_indices = yarf_mod$other_indices,
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,

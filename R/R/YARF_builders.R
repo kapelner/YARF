@@ -43,6 +43,19 @@
 #' 											this parameter is specified, there is no need to specify \code{n_max_per_tree}.
 #' @param n_max_per_tree					The number of observations drawn, with replacement, for each tree. If this parameter is specified,
 #' 											there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.
+#' 											With \code{replace = FALSE}, they are drawn without replacement.
+#' @param replace							Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
+#' 											the share \code{sample_fraction} of them, by default 0.632. The part that a bootstrap sample has at least once is as large on average.
+#' @param sample_fraction					The number of observations of each tree, as a share of \code{n}. It may be above 1 if they are drawn with replacement. The best value depends on the data
+#' 											(Probst et al., 2019). The default is \code{NULL} for 1, and for 0.632 with \code{replace = FALSE}. Near 1 without replacement, few observations are out of bag, and with 1 none.
+#' @param strata							A vector or factor that puts each observation into a group. Each tree gets the same number of observations from a group: \code{sample_sizes}, or by default the
+#' 											share \code{sample_fraction} (at least one). The default is \code{NULL} for no groups, or for the classes if there are \code{sample_sizes} and \code{y} is a factor.
+#' @param sample_sizes						How many observations each tree gets of each of the \code{strata}: a number for each, in the order of the levels or with their names. \code{"balanced"} takes as
+#' 											many of each as there are in the smallest (Chen et al., 2004), times \code{sample_fraction}, so that a rare class counts as much as the others. The out-of-bag predictions are then
+#' 											those of trees that saw balanced classes: more observations are predicted to be in the rare class. The default is \code{NULL}.
+#' @param clusters							A vector or factor with the cluster of each observation, such as a patient with several measurements. A tree gets whole clusters, about the share
+#' 											\code{sample_fraction} of them, each equally likely, and an observation is out of bag only if nothing of its cluster was used. So the out-of-bag error is that for new clusters; without this
+#' 											argument, it is too low if observations of a cluster are alike. With \code{bootstrap_indices}, the clusters only decide what is out of bag. The default is \code{NULL} for none.
 #' @param other_indices						An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 #' 											you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
 #' 											from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
@@ -361,11 +374,17 @@
 #'   Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). Classification and Regression Trees. Wadsworth,
 #'   \doi{10.1201/9781315139470}.
 #'
+#'   Chen, C., Liaw, A. and Breiman, L. (2004). Using random forest to learn imbalanced data. Technical report 666, Department of Statistics,
+#'   University of California, Berkeley.
+#'
 #'   Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. Canadian Journal of
 #'   Statistics 43(2), 224-239, \doi{10.1002/cjs.11248}.
 #'
 #'   Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
 #'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
+#'
+#'   Probst, P., Wright, M. N. and Boulesteix, A.-L. (2019). Hyperparameters and tuning strategies for random forest. WIREs Data Mining
+#'   and Knowledge Discovery 9(3), e1301, \doi{10.1002/widm.1301}.
 #'
 #'   Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. Pattern
 #'   Recognition Letters 29(7), 950-956, \doi{10.1016/j.patrec.2008.01.010}.
@@ -382,6 +401,22 @@
 #' # classification
 #' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
 #' fit$confusion_matrix
+#'
+#' # each tree gets half of the flowers, none of them twice
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, replace = FALSE, sample_fraction = 0.5, num_trees = 50,
+#'   seed = 1, verbose = FALSE)
+#' fit$rmse_oob
+#'
+#' # as many flowers of the rare kind as of the others
+#' few = iris[c(1:50, 51:60, 101:150), ]
+#' fit = YARF(few[, 1:4], few$Species, sample_sizes = "balanced", num_trees = 50, seed = 1,
+#'   verbose = FALSE)
+#' table(few$Species[fit$bootstrap_indices[[1]]])
+#'
+#' # the measurements of a tree of the forest are in or out of bag together
+#' fit = YARF(data.frame(age = Orange$age), Orange$circumference, clusters = Orange$Tree,
+#'   num_trees = 50, seed = 1, verbose = FALSE)
+#' fit$rmse_oob
 #'
 #' # missing values and factors
 #' data(automobile)
@@ -428,6 +463,11 @@ YARF = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		replace = TRUE,
+		sample_fraction = NULL,
+		strata = NULL,
+		sample_sizes = NULL,
+		clusters = NULL,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = NULL,
 		nodesize = NULL,
@@ -477,6 +517,11 @@ YARF = function(
 		num_trees = num_trees,
 		bootstrap_indices = bootstrap_indices,
 		n_max_per_tree = n_max_per_tree,
+		replace = replace,
+		sample_fraction = sample_fraction,
+		strata = strata,
+		sample_sizes = sample_sizes,
+		clusters = clusters,
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
@@ -557,6 +602,11 @@ prepare_YARF = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		replace = TRUE,
+		sample_fraction = NULL,
+		strata = NULL,
+		sample_sizes = NULL,
+		clusters = NULL,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = NULL,
 		nodesize = NULL,
@@ -611,6 +661,8 @@ prepare_YARF = function(
 	assertCount(num_trees, positive = TRUE, null.ok = TRUE)
 	assertList(bootstrap_indices, null.ok = TRUE)
 	assertCount(n_max_per_tree, positive = TRUE, null.ok = TRUE)
+	assertFlag(replace)
+	assertNumber(sample_fraction, lower = .Machine$double.xmin, finite = TRUE, null.ok = TRUE)
 	#mtry assert handled later
 	assertCount(nodesize, positive = TRUE, null.ok = TRUE)
 	assertCharacter(mtry_script, null.ok = TRUE)
@@ -797,9 +849,10 @@ prepare_YARF = function(
 	#without a seed, R's random numbers decide, so that set.seed() makes models reproducible
 	model_seed = if (is.null(seed)) floor(runif(1, 0, 2^31)) else as.integer(seed)
 	tree_seeds = cpp_tree_seeds(model_seed, num_trees) #every tree has random numbers of its own
-	if (is.null(bootstrap_indices)){ #the user wants the standard non-parametric bootstrap sampling with replacement
+	groups = sampling_groups(y, n, strata, sample_sizes, clusters, sample_fraction, replace)
+	if (is.null(bootstrap_indices)){
 		#the engine draws the sample of a tree when it builds the tree: see `$.YARF`
-		sample_size = as.integer(if (is.null(n_max_per_tree)) n else n_max_per_tree)
+		sample_size = sample_size_of(n, n_max_per_tree, sample_fraction, replace, groups$stratum_sizes)
 	} else {
 		sample_size = NULL
 		#ensure the indicies is the correct format
@@ -814,6 +867,10 @@ prepare_YARF = function(
 		}
 		if (!is.null(n_max_per_tree)){
 			warning("Argument \"n_max_per_tree\" ignored since \"bootstrap_indices\" was specified.")
+		}
+		without_effect = c("replace", "sample_fraction", "strata", "sample_sizes")[c(!replace, !is.null(sample_fraction), !is.null(strata), !is.null(sample_sizes))]
+		if (length(without_effect) > 0){
+			stop("'", without_effect[1], "' says how samples are drawn, but 'bootstrap_indices' gives them.")
 		}
 	}
 
@@ -914,6 +971,11 @@ prepare_YARF = function(
 		allow_missingness_in_y = allow_missingness_in_y,		
 		num_trees = num_trees,
 		bootstrap_indices = bootstrap_indices,
+		replace = replace,
+		sample_fraction = sample_fraction,
+		strata = groups$strata,
+		sample_sizes = groups$sample_sizes,
+		clusters = groups$clusters,
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
@@ -970,11 +1032,16 @@ prepare_YARF = function(
 		nodesize = as.integer(nodesize_used),
 		tree_seeds = tree_seeds,
 		seed = model_seed,
-		sample_size = sample_size
+		sample_size = sample_size,
+		stratify_by_class = groups$by_class,
+		stratum_sizes = groups$stratum_sizes
 	)
 	yarf_mod$forest = forest
 	#use R's S3 object orientation for convenience
 	class(yarf_mod) = "YARF"
+	if (fit_until_convergence && !replace && is.null(convergence_script) && length(unique(drawn_samples(yarf_mod, 1)[[1]])) == n){
+		stop("Convergence is judged out of bag, but each tree gets all observations. Take a smaller 'sample_fraction' or smaller 'sample_sizes'.")
+	}
 	forest$pointer = new_forest_pointer(yarf_mod)
 	
 	yarf_mod
@@ -1066,11 +1133,120 @@ samples_are_drawn = function(yarf_mod) is.null(.subset2(yarf_mod, "bootstrap_ind
 	if (is.null(value) && identical(i, "bootstrap_indices")) drawn_samples(x) else value
 }
 
-##private: the samples of all trees that a model may have
-drawn_samples = function(yarf_mod){
+##private: the samples of the first trees that a model may have, by default of all
+drawn_samples = function(yarf_mod, num_trees = Inf){
 	if (!samples_are_drawn(yarf_mod)){
 		return(NULL)
 	}
 	settings = .subset2(yarf_mod, "forest")$settings
-	cpp_bootstrap(.subset2(yarf_mod, "n"), settings$sample_size, settings$tree_seeds)
+	cpp_draw_samples(.subset2(yarf_mod, "y"), .subset2(yarf_mod, "pred_type") == "regression", settings$sample_size, sampling_of(yarf_mod), 
+		utils::head(settings$tree_seeds, num_trees))
+}
+
+##private: how the engine draws the samples of a model, besides their size: see Sampler in yarf_options.h
+sampling_of = function(yarf_mod){
+	settings = .subset2(yarf_mod, "forest")$settings
+	by_class = isTRUE(settings$stratify_by_class)
+	list(
+		replace = !isFALSE(.subset2(yarf_mod, "replace")),
+		by_class = by_class,
+		strata = if (by_class) integer() else as.integer(.subset2(yarf_mod, "strata")),
+		stratum_sizes = as.integer(settings$stratum_sizes),
+		clusters = as.integer(.subset2(yarf_mod, "clusters"))
+	)
+}
+
+##private: how many observations a tree gets. With strata or clusters, about so many: the engine takes this share of each stratum, or of the clusters
+sample_size_of = function(n, n_max_per_tree, sample_fraction, replace, stratum_sizes){
+	if (!is.null(stratum_sizes)){
+		if (!is.null(n_max_per_tree)){
+			stop("Give either 'n_max_per_tree' or 'sample_sizes', not both.")
+		}
+		size = sum(stratum_sizes)
+	} else if (!is.null(n_max_per_tree)){
+		if (!is.null(sample_fraction)){
+			stop("Give either 'n_max_per_tree' or 'sample_fraction', not both.")
+		}
+		size = n_max_per_tree
+	} else {
+		size = max(1, round(fraction_or_default(sample_fraction, replace) * n))
+	}
+	if (!replace && size > n){
+		stop("Without replacement, a tree cannot have more than all ", n, " observations: 'sample_fraction' must be at most 1, and 'n_max_per_tree' at most ", n, ".")
+	}
+	if (size > .Machine$integer.max){
+		stop("The samples are too large.")
+	}
+	as.integer(size)
+}
+
+##private: without replacement as many as there are different ones in a bootstrap sample, on average: 1 - 1 / e
+fraction_or_default = function(sample_fraction, replace) if (!is.null(sample_fraction)) sample_fraction else if (replace) 1 else 0.632
+
+##private: checks strata, sample_sizes and clusters. Strata and clusters become factors. stratum_sizes has a number for each stratum, or for each level of y if
+##the strata are the classes (by_class); NULL: the strata get their shares.
+sampling_groups = function(y, n, strata, sample_sizes, clusters, sample_fraction, replace){
+	as_groups = function(groups, name){
+		if (is.null(groups)){
+			return(NULL)
+		}
+		if (!is.atomic(groups) && !is.factor(groups) || length(groups) != n || anyNA(groups)){
+			stop("'", name, "' must be a vector or factor with a value for each of the ", n, " observations, none of them missing.")
+		}
+		factor(groups)
+	}
+	strata = as_groups(strata, "strata")
+	clusters = as_groups(clusters, "clusters")
+	if (!is.null(clusters) && (!is.null(strata) || !is.null(sample_sizes))){
+		stop("'clusters' cannot be used together with 'strata' or 'sample_sizes'.")
+	}
+	if (nlevels(clusters) == 1){
+		stop("There must be at least two 'clusters'.")
+	}
+	if (is.null(sample_sizes) && is.null(strata)){
+		return(list(clusters = clusters, by_class = FALSE))
+	}
+	if (is.null(strata) && !is.factor(y)){
+		stop("'sample_sizes' needs 'strata', unless y is a factor, whose classes are the strata then.")
+	}
+	if (is.null(strata) && anyNA(y)){
+		stop("The classes cannot be the strata if some responses are missing. Please give 'strata'.")
+	}
+	#strata that are the classes follow the responses if these are permuted
+	by_class = is.factor(y) && (is.null(strata) || identical(as.character(strata), as.character(y)))
+	numbers = table(if (is.null(strata)) factor(y) else strata)
+	stratum_sizes = NULL
+	if (!is.null(sample_sizes)){
+		if (identical(sample_sizes, "balanced")){
+			fraction = fraction_or_default(sample_fraction, replace)
+			if (!replace && fraction > 1){
+				stop("Without replacement, 'sample_fraction' must be at most 1.")
+			}
+			sample_sizes = rep(max(1, round(fraction * min(numbers))), length(numbers))
+		} else {
+			sample_sizes = if (is.table(sample_sizes)) c(sample_sizes) else sample_sizes
+			if (!is.null(sample_fraction)){
+				stop("'sample_fraction' and numbers in 'sample_sizes' cannot be used together.")
+			}
+			if (!testIntegerish(sample_sizes, lower = 0, upper = .Machine$integer.max, any.missing = FALSE, len = length(numbers)) || sum(sample_sizes) == 0){
+				stop("'sample_sizes' must be \"balanced\", or a number of observations for each of the ", length(numbers), " strata: ", paste(names(numbers), collapse = ", "), ".")
+			}
+			if (!is.null(names(sample_sizes))){
+				if (!setequal(names(sample_sizes), names(numbers))){
+					stop("The names of 'sample_sizes' must be those of the strata: ", paste(names(numbers), collapse = ", "), ".")
+				}
+				sample_sizes = sample_sizes[names(numbers)]
+			}
+			if (!replace && any(sample_sizes > numbers)){
+				stop("Without replacement, 'sample_sizes' cannot be larger than the strata: ", paste0(names(numbers), " has ", numbers, collapse = ", "), ".")
+			}
+		}
+		sample_sizes = stats::setNames(as.integer(sample_sizes), names(numbers))
+		stratum_sizes = unname(sample_sizes)
+		if (by_class){ #a level of y without observations has the size 0
+			stratum_sizes = unname(sample_sizes[levels(y)])
+			stratum_sizes[is.na(stratum_sizes)] = 0L
+		}
+	}
+	list(strata = strata, sample_sizes = sample_sizes, stratum_sizes = stratum_sizes, by_class = by_class)
 }

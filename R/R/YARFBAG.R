@@ -41,6 +41,11 @@ YARFBAG = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		replace = TRUE,
+		sample_fraction = NULL,
+		strata = NULL,
+		sample_sizes = NULL,
+		clusters = NULL,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		nodesize = NULL,
 		#all custom scripts/functions
@@ -89,6 +94,11 @@ YARFBAG = function(
 		#customizable bootstrap
 		bootstrap_indices = bootstrap_indices, #if you want to specify data indices for the trees
 		n_max_per_tree = n_max_per_tree,
+		replace = replace,
+		sample_fraction = sample_fraction,
+		strata = strata,
+		sample_sizes = sample_sizes,
+		clusters = clusters,
 		other_indices = other_indices, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = "all",
 		nodesize = nodesize,

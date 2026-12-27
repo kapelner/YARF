@@ -19,6 +19,12 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   file.settings.missing_by_quantile = Rcpp::as<bool>(model["missing_by_quantile"]);
   file.settings.max_leaves = Rcpp::as<int>(model["max_leaves"]);
   file.settings.trees_per_round = Rcpp::as<int>(model["trees_per_round"]);
+  file.settings.sample_size = Rcpp::as<int>(model["sample_size"]);
+  file.settings.replace = Rcpp::as<bool>(model["replace"]);
+  file.settings.stratify_by_class = Rcpp::as<bool>(model["stratify_by_class"]);
+  file.settings.stratum_sizes = Rcpp::as<std::vector<int>>(model["stratum_sizes"]);
+  file.strata = yarf_r::columns_from(model["strata"]);
+  file.clusters = yarf_r::columns_from(model["clusters"]);
   file.weights = Rcpp::as<std::vector<double>>(model["weights"]);
   file.seed = static_cast<std::int64_t>(Rcpp::as<double>(model["seed"]));
   const std::vector<double> seeds = Rcpp::as<std::vector<double>>(model["tree_seeds"]);
@@ -70,6 +76,12 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["missing_by_quantile"] = file.settings.missing_by_quantile;
   result["max_leaves"] = file.settings.max_leaves;
   result["trees_per_round"] = file.settings.trees_per_round;
+  result["sample_size"] = file.settings.sample_size;
+  result["replace"] = file.settings.replace;
+  result["stratify_by_class"] = file.settings.stratify_by_class;
+  result["stratum_sizes"] = file.settings.stratum_sizes;
+  result["strata"] = yarf_r::list_of(file.strata);
+  result["clusters"] = yarf_r::list_of(file.clusters);
   result["weights"] = file.weights;
   result["seed"] = static_cast<double>(file.seed);
   result["tree_seeds"] = Rcpp::NumericVector(file.tree_seeds.begin(), file.tree_seeds.end());

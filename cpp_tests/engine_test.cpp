@@ -246,6 +246,30 @@ void test_stopping() {
   CHECK(message.find("as expected") != std::string::npos);
 }
 
+// samples that the engine draws while the trees grow: without replacement, by class and by cluster
+void test_sampling() {
+  for (int kind = 0; kind < 3; kind++) {
+    const TrainingData data = make_model(false)->data();
+    Settings settings;
+    settings.mtry = 2;
+    settings.sample_size = N / 2;
+    settings.replace = kind != 0;
+    settings.stratify_by_class = kind == 1;
+    for (int i = 0; i < N && kind == 2; i++) {
+      settings.clusters.push_back(i / 6);
+    }
+    std::vector<std::vector<double>> y_hats;
+    for (int num_threads : {1, 4}) {
+      ForestModel model(data, settings, {}, {}, std::vector<std::int64_t>(TREES, 5), 3);
+      model.track_oob_costs(true);
+      model.build(num_threads);
+      model.wait(NO_POLL);
+      y_hats.push_back(model.predict_out_of_bag(num_threads, NO_POLL));
+    }
+    CHECK(same(y_hats[0], y_hats[1]));
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -257,5 +281,6 @@ int main() {
     }
   }
   test_stopping();
+  test_sampling();
   std::printf("all tests of the engine passed (kernels: %s)\n", kernels().name);
 }

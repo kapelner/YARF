@@ -26,7 +26,8 @@
 // Nothing in the files yarf_* may use R: this code runs on worker threads. Only rcpp_*.cpp of the R package do.
 namespace yarf {
 
-class Writer;  // yarf_bytes.h
+class Writer;   // yarf_bytes.h
+class Sampler;  // yarf_options.h
 
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
@@ -41,6 +42,12 @@ struct Settings {
   int max_leaves = 0;  // of a tree; 0: no limit
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
+  // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
+  bool replace = true;
+  std::vector<int> strata;         // for each row its stratum 0, 1, ...; empty: none
+  bool stratify_by_class = false;  // the strata are the classes instead. A refit for other responses then has other samples.
+  std::vector<int> stratum_sizes;  // how many rows of each stratum, or class 1, 2, ...; empty: their shares of sample_size
+  std::vector<int> clusters;       // for each row its cluster 0, 1, ...; empty: none. The rows of a cluster are in or out of bag together.
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
@@ -297,6 +304,7 @@ class ForestModel {
 
   Forest forest_;
   Settings settings_;
+  std::unique_ptr<const Sampler> sampler_;  // nullptr: the samples were given
   FeatureRanks ranks_;
   std::vector<FlatTree> flat_;  // for each tree, set before it is completed
   // Does the tree have no Node objects now? They are made again for whoever asks for them. A mutex for each tree.
