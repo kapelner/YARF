@@ -155,6 +155,7 @@ test_that("what does not fit together is an error", {
 	expect_error(fit(X_reg, y_reg, bootstrap_indices = same_rows(20), replace = FALSE), "'bootstrap_indices' gives them")
 	expect_error(fit(X_reg, y_reg, bootstrap_indices = same_rows(20), sample_fraction = 1), "'bootstrap_indices' gives them")
 	expect_error(quiet(YARFROC(X_reg, factor(y_reg > 0), clusters = 1 : n)), "draws the samples")
+	expect_error(quiet(YARFROC(X_reg, factor(y_reg > 0), n_max_per_tree = 20)), "use_prop_data")
 })
 
 test_that("a model from before these arguments still works", {
