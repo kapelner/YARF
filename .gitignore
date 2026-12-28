@@ -128,3 +128,6 @@ vignettes/*.pdf
 /.vscode
 /.zprofile
 /.zshrc
+
+# notes for agents, also of other packages, that are not a part of YARF
+/agent_notes/

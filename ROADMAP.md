@@ -256,7 +256,7 @@ results and sets no compiler flags that change numbers. What is left:
 ## FINISHED
 
 Each of these can be replaced by C++ code of your own, or be set by an argument. `?YARF_custom_functions` describes the functions, and the vignette
-"Getting started with YARF" has examples.
+has an example of each.
 
 | Part | How | What it allows |
 |---|---|---|

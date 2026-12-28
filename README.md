@@ -57,8 +57,8 @@ fit <- YARF(
 predict(fit, iris[, 1:4])
 ```
 
-See the [package website](https://kapelner.github.io/YARF/) for the getting-started
-guide and function reference, or visit the
+See the [package website](https://kapelner.github.io/YARF/) for the [vignette](https://kapelner.github.io/YARF/articles/YARF.html)
+and function reference, or visit the
 [R-universe package page](https://kapelner.r-universe.dev/YARF) for builds and
 binaries.
 

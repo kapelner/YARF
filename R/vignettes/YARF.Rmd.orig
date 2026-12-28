@@ -1764,7 +1764,7 @@ Everything here is the same algorithm with some steps exchanged. That is the ide
 
 The homes were made up. For real data to try things on, the package has `automobile`, with the prices of 201 cars, and `benchmark_datasets`.
 
-The vignette "Getting started with YARF" has short versions of honest trees, linear leaves, oblique splits and boosting. The help pages of each function have more examples and all details. If you write a function that others could use, or miss a step that cannot be replaced, please open an [issue](https://github.com/kapelner/YARF/issues).
+The help pages of each function have more examples and all details. If you write a function that others could use, or miss a step that cannot be replaced, please open an [issue](https://github.com/kapelner/YARF/issues).
 
 # References
 
