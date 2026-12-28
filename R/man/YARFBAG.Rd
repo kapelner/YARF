@@ -265,8 +265,9 @@ bootstrap samples do not depend on the weights, and neither does the confusion m
 \item{class_weights}{For a classification, how much each class counts when the trees are grown: positive numbers with the names of the levels, such as \code{c(sick = 5)}; levels that are left out have 1.
 \code{"balanced"} gives each class the same total weight: the number of observations, divided by the number of classes and by the number in the class (with \code{weights}, their totals
 instead of numbers). An observation counts with the weight of its class times its own of \code{weights}, in the costs of splits and in the votes of the leaves. The out-of-bag errors and class
-probabilities do \emph{not} count the classes differently, so models with different \code{class_weights} can be compared; an \code{oob_cost_calculation_script} can. The default is
-\code{NULL} for equal weights.}
+probabilities do \emph{not} count the classes differently, so models with different \code{class_weights} can be compared; an \code{oob_cost_calculation_script} can. Trees that are grown
+until their leaves have one class only, as with the default \code{nodesize} of 1, hardly change. A larger \code{nodesize}, such as 30, gives the weights their effect. The
+default is \code{NULL} for equal weights.}
 
 \item{feature_weights}{A number for each column of \code{X}, or numbers with the names of some of them, as in \code{\link{YARF}}. As all features are tried at each split, only a weight of 0 has an effect: the column is
 never tried. The default is \code{NULL} for none.}
