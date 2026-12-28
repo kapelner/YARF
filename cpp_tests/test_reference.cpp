@@ -118,6 +118,7 @@ struct Example {
   bool weighted = false;
   std::vector<double> class_weights;
   std::function<void(Settings&)> set = [](Settings&) {};
+  std::function<void(TrainingData&)> change_data = [](TrainingData&) {};
   std::vector<std::pair<std::string, std::string>> scripts;  // hooks in JavaScript
 };
 
@@ -130,6 +131,7 @@ std::unique_ptr<ForestModel> build(const Example& example, int num_threads) {
     }
   }
   data.class_weights = example.class_weights;
+  example.change_data(data);
   Settings settings;
   settings.mtry = 2;
   settings.nodesize = default_nodesize(data.is_a_regression);
@@ -293,6 +295,12 @@ TEST_CASE("forests with other split rules") {
       settings.split_rule = SplitRule::EXTRATREES;
       settings.num_random_splits = 2;
     };
+    Example grouped = random;
+    grouped.set = [](Settings&) {};
+    grouped.change_data = [](TrainingData& data) {  // feature 1 has the values 0, ..., 5
+      data.levels = {{}, {"a", "b", "c", "d", "e"}, {}, {}, {}};
+    };
+    check_forest(num_classes == 0 ? "groups of levels" : "groups of levels in a classification with weights", grouped);
     check_forest(num_classes == 0 ? "extremely randomized trees" : "extremely randomized trees of a classification with weights", random);
   }
 }

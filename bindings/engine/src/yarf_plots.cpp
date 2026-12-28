@@ -408,6 +408,19 @@ std::string label_of(const Node& node, const TrainingData& data, bool real_names
   if (node.split_on_missing) {
     return name(node.split_attribute) + " missing ->" + size;
   }
+  if (!node.left_levels.empty()) {
+    const std::vector<std::string>& levels = data.levels[static_cast<std::size_t>(node.split_attribute)];
+    const std::vector<int> left = node.left_levels.levels();
+    const std::size_t MOST = 4;  // more would not fit
+    std::vector<std::string> names;
+    for (std::size_t k = 0; k < std::min(left.size(), MOST); k++) {
+      names.push_back(real_names ? levels[static_cast<std::size_t>(left[k]) - 1] : std::to_string(left[k]));
+    }
+    if (left.size() > MOST) {
+      names.push_back("... (" + std::to_string(left.size()) + " of " + std::to_string(levels.size()) + ")");
+    }
+    return name(node.split_attribute) + " in {" + joined(names) + "}" + (node.send_missing_data_right ? " M->" : " <-M") + size + " " + two_digits(node.y_pred);
+  }
   return name(node.split_attribute) + " <= " + two_digits(node.split_value) + (node.send_missing_data_right ? " M->" : " <-M") + size + " " + two_digits(node.y_pred);
 }
 

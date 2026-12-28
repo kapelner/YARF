@@ -78,7 +78,7 @@ std::uint32_t ForestModel::walk(int t, const double* x, const Hooks& hooks, Visi
     const FlatNode& node = nodes[at];
     const std::uint32_t j = node.attribute_and_missing >> 1;
     visit(static_cast<int>(j));
-    const bool right = is_missing(x[j]) ? (node.attribute_and_missing & 1) != 0 : x[j] > node.split_value;
+    const bool right = flat_[t].goes_right(at, x[j]);
     at = node.left + (right ? 1 : 0);
   }
   return at;

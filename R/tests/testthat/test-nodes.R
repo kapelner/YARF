@@ -69,7 +69,7 @@ test_that("nodes made together are those made one by one", {
 	one_by_one = function(mod, t, id){
 		table = YARF:::cpp_tree_nodes(mod$forest$pointer, t - 1L)
 		row = match(id, table$id)
-		fields = setdiff(names(table), c("parent", "left", "right", if (is.null(table$custom_features[[row]])) c("custom_features", "custom_values")))
+		fields = setdiff(names(table), c("parent", "left", "right", if (is.null(table$left_levels[[row]])) "left_levels", if (is.null(table$custom_features[[row]])) c("custom_features", "custom_values")))
 		structure(c(list(tree = t), lapply(table[fields], function(column) column[[row]])), class = "YARFNode", forest = mod$forest)
 	}
 	expect_same = function(mod, X = X_reg[1 : 30, ]){

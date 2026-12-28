@@ -127,6 +127,20 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
 
 void ForestModel::check_settings() const {
   const std::size_t p = static_cast<std::size_t>(this->p());
+  if (!forest_.data.levels.empty()) {
+    if (forest_.data.levels.size() != static_cast<std::size_t>(forest_.data.p)) {
+      throw std::invalid_argument("there must be levels, or none, for each feature");
+    }
+    for (int j = 0; j < forest_.data.p; j++) {
+      const double num = static_cast<double>(forest_.data.levels[j].size());
+      for (int i = 0; i < forest_.data.n && num > 0; i++) {
+        const double x = forest_.data.X(i, j);
+        if (!is_missing(x) && !(x >= 0 && x <= num && x == std::floor(x))) {
+          throw std::invalid_argument("feature " + std::to_string(j + 1) + " has a value that is none of its levels");
+        }
+      }
+    }
+  }
   if (settings_.max_depth < 0 || settings_.min_leaf_size < 1) {
     throw std::invalid_argument("max_depth must not be negative, and min_leaf_size at least 1");
   }
@@ -426,6 +440,9 @@ void ForestModel::check_split_rule(const Hooks& hooks) const {
   if (settings_.num_random_splits < 1) {
     throw std::invalid_argument("num_random_splits must be at least 1");
   }
+  if (hooks.split_vals != nullptr && std::any_of(forest_.data.levels.begin(), forest_.data.levels.end(), [](const std::vector<std::string>& levels) { return !levels.empty(); })) {
+    throw std::invalid_argument("a split_vals_script returns numbers, which factors whose levels are split in groups do not have");
+  }
   if (settings_.split_rule == SplitRule::EXTRATREES && hooks.split_vals != nullptr) {
     throw std::invalid_argument("the split values are either random, as the split rule says, or those of a split_vals_script");
   }
@@ -666,6 +683,11 @@ void ForestModel::flatten(int t) {
       }
     } else {
       custom_splits = custom_splits || node.custom_split != nullptr;
+      if (!node.left_levels.empty()) {
+        flat.set_of_node.resize(tree.nodes.size(), 0);
+        flat.level_sets.push_back(node.left_levels);
+        flat.set_of_node[i] = static_cast<std::uint32_t>(flat.level_sets.size());
+      }
       f.split_value = node.split_on_missing ? (node.send_missing_data_right ? INF : -INF) : node.split_value;
       f.left = static_cast<std::uint32_t>(node.left->id);
       f.attribute_and_missing = 2 * static_cast<std::uint32_t>(node.split_attribute) + (node.send_missing_data_right ? 1 : 0);
@@ -756,6 +778,9 @@ std::vector<std::unique_ptr<Node>> ForestModel::make_nodes(int t) const {
     node.split_value = node.split_on_missing ? MISSING : f.split_value;
     node.split_attribute = static_cast<int>(f.attribute_and_missing >> 1);
     node.send_missing_data_right = (f.attribute_and_missing & 1) != 0;
+    if (!flat.set_of_node.empty() && flat.set_of_node[i] != 0) {
+      node.left_levels = flat.level_sets[flat.set_of_node[i] - 1];
+    }
     node.left = nodes[f.left].get();
     node.right = nodes[f.left + 1].get();
     node.left->parent = node.right->parent = &node;
@@ -796,6 +821,18 @@ void ForestModel::with_nodes(int t, const std::function<void(Node&)>& f) const {
 }
 
 void ForestModel::locate(int t, const double* rows, int num_rows, std::uint32_t* leaves) const {
+  const FlatTree& flat = flat_[t];
+  if (!flat.set_of_node.empty()) {
+    for (int i = 0; i < num_rows; i++) {
+      const double* x = rows + static_cast<std::size_t>(i) * static_cast<std::size_t>(p());
+      std::uint32_t at = 0;
+      while (flat.nodes[at].left != at) {
+        at = flat.nodes[at].left + (flat.goes_right(at, x[flat.nodes[at].attribute_and_missing >> 1]) ? 1 : 0);
+      }
+      leaves[i] = at;
+    }
+    return;
+  }
   kernels().locate(flat_[t].nodes.data(), rows, static_cast<std::size_t>(p()), num_rows, leaves);
 }
 
@@ -2334,9 +2371,13 @@ bool ForestModel::write_flat(int t, Writer& out) const {
     const FlatNode& f = flat.nodes[i];
     const bool leaf = f.left == i, on_missing = (flat.sizes[i] & ON_MISSING) != 0, right = !leaf && (f.attribute_and_missing & 1) != 0;
     const std::int32_t size = static_cast<std::int32_t>(flat.sizes[i] & ~ON_MISSING);
-    out.put<std::uint8_t>((leaf ? 1 : 0) | (on_missing ? 2 : 0) | (right ? 4 : 0));
+    const LevelSet* levels = !leaf && !flat.set_of_node.empty() && flat.set_of_node[i] != 0 ? &flat.level_sets[flat.set_of_node[i] - 1] : nullptr;
+    out.put<std::uint8_t>((leaf ? 1 : 0) | (on_missing ? 2 : 0) | (right ? 4 : 0) | (levels != nullptr ? 32 : 0));
     out.put<std::int32_t>(leaf ? -1 : static_cast<std::int32_t>(f.attribute_and_missing >> 1));
     out.put<double>(leaf || on_missing ? MISSING : f.split_value);
+    if (levels != nullptr) {
+      out.put_all(levels->bits);
+    }
     out.put<double>(flat.y_preds[i]);
     out.put<double>(flat.costs[i]);
     out.put<std::int32_t>(size);
@@ -2387,9 +2428,12 @@ void ForestModel::write_tree(int t, Writer& out) const {
   out.put(num_nodes);
   visit_nodes(tree.root, [&](Node& node) {
     out.put<std::uint8_t>((node.is_leaf ? 1 : 0) | (node.split_on_missing ? 2 : 0) |
-                          (node.send_missing_data_right ? 4 : 0) | (node.y_preds.empty() ? 0 : 8) | (node.custom_split && !node.is_leaf ? 16 : 0));
+                          (node.send_missing_data_right ? 4 : 0) | (node.y_preds.empty() ? 0 : 8) | (node.custom_split && !node.is_leaf ? 16 : 0) | (!node.left_levels.empty() && !node.is_leaf ? 32 : 0));
     out.put<std::int32_t>(node.split_attribute);
     out.put<double>(node.split_value);
+    if (!node.left_levels.empty() && !node.is_leaf) {
+      out.put_all(node.left_levels.bits);
+    }
     if (node.custom_split && !node.is_leaf) {
       out.put_all(node.custom_split->features);
       out.put_all(node.custom_split->values);
@@ -2490,6 +2534,13 @@ void ForestModel::read_tree(int t, Reader& in, const Hooks& hooks) {
     node.send_missing_data_right = (flags & 4) != 0;
     node.split_attribute = in.get<std::int32_t>();
     node.split_value = in.get<double>();
+    if ((flags & 32) != 0) {
+      node.left_levels.bits = in.get_all<std::uint64_t>();
+      const int j = node.split_attribute;
+      if (node.is_leaf || j < 0 || j >= p() || !forest_.data.is_grouped(j) || node.left_levels.bits.size() != LevelSet::num_words(forest_.data.levels[static_cast<std::size_t>(j)].size())) {
+        throw std::runtime_error("the saved forest is damaged: it splits levels that the model has not");
+      }
+    }
     if ((flags & 16) != 0) {
       node.custom_split.reset(new CustomSplit());
       node.custom_split->features = in.get_all<int>();

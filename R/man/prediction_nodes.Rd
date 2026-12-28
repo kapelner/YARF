@@ -25,7 +25,7 @@ Returns, for each observation and each tree, the leaf where the observation land
 \details{
 A \code{YARFNode} is a list with the \code{tree} number, the \code{id} of the node in the tree, \code{location} (\code{"P"} for the root, otherwise the way from
 the root such as \code{"LRL"}), \code{depth} (the root has 1), \code{is_leaf}, \code{split_attribute} (the column number in
-\code{model_matrix_training_data}), \code{split_value} (at most this value goes left), \code{split_on_missing}, \code{send_missing_data_right}, \code{y_pred},
+\code{model_matrix_training_data}), \code{split_value} (at most this value goes left; with \code{factors = "ordered"}, a split of a factor has \code{left_levels} instead, the levels that go left), \code{split_on_missing}, \code{send_missing_data_right}, \code{y_pred},
 \code{cost}, \code{parent_cost} and \code{size}, the number of observations of the sample of the tree in it. For a classification, \code{y_pred} is the number of the class. A node with a split of your own (see \code{split_candidates_script} of \code{\link{YARF}}) has \code{NA} as its
 \code{split_attribute}, and the numbers of its columns and its values in \code{custom_features} and \code{custom_values}. Also, \code{node$parent}, \code{node$left} and \code{node$right} are the nodes
 around it (\code{NULL} if there is none) and \code{node$indices} the rows of the training data in it. A row that the bootstrap sample has twice is there twice.

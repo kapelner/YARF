@@ -69,6 +69,7 @@
 #'   \code{node.parent}, \code{node.left}, \code{node.right} \tab pointers to other nodes, \code{nullptr} if there is none \cr
 #'   \code{node.split_attribute}, \code{node.split_value} \tab the rule of a split node: at most this value goes left \cr
 #'   \code{node.split_on_missing}, \code{node.send_missing_data_right} \tab is the rule whether the value is missing; do missing values go right \cr
+#'   \code{node.left_levels} \tab with \code{factors = "ordered"}, the levels that go left in a split of a factor: \code{node.left_levels.levels()}, numbers from 1; \code{node.left_levels} is a list of them in JavaScript. There is no \code{split_value} then \cr
 #'   \code{node.custom_split} \tab a pointer to the split of your own that the node has instead (\code{split_attribute} is -1 then), otherwise \code{nullptr} \cr
 #'   \code{node.other_info["name"]} \tab a \code{std::vector<double>} of your own, kept with the node; \code{leaf.other_info.at("name")} where the node is \code{const} \cr
 #'   \code{node.data()} \tab all training data: \code{n}, \code{p}, \code{X}, \code{y}, \code{Xother}, \code{weights} (may be empty), \code{feature_names}, \code{other_data_names}, 
@@ -402,7 +403,9 @@ new_forest_pointer = function(yarf_mod){
 		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth,
 		min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
 		class_weights = as.numeric(settings$class_weights), feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try),
-		splitting = splitting_of(yarf_mod)
+		splitting = splitting_of(yarf_mod),
+		feature_levels = if (any(vapply(training, function(column) isTRUE(column$grouped), logical(1))))
+			lapply(training[cpp_feature_columns(training)], function(column) if (isTRUE(column$grouped)) column$levels else character()) else list()
 	)
 	scripts = Filter(Negate(is.null), yarf_mod$forest$scripts)
 	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compile_custom_functions(scripts, yarf_mod$shared_scripts))

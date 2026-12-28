@@ -491,8 +491,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_new
-SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, std::vector<int> feature_columns, std::vector<std::string> feature_group_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance, bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds, double trim_alpha, double shrink_lambda, int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try, Rcpp::List splitting);
-RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP feature_columnsSEXP, SEXP feature_group_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP, SEXP missing_by_quantileSEXP, SEXP max_leavesSEXP, SEXP trees_per_roundSEXP, SEXP weightsSEXP, SEXP sample_sizeSEXP, SEXP samplingSEXP, SEXP max_secondsSEXP, SEXP trim_alphaSEXP, SEXP shrink_lambdaSEXP, SEXP max_depthSEXP, SEXP min_leaf_sizeSEXP, SEXP class_weightsSEXP, SEXP feature_weightsSEXP, SEXP always_trySEXP, SEXP splittingSEXP) {
+SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, std::vector<int> feature_columns, std::vector<std::string> feature_group_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance, bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds, double trim_alpha, double shrink_lambda, int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try, Rcpp::List splitting, Rcpp::List feature_levels);
+RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP feature_columnsSEXP, SEXP feature_group_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP, SEXP missing_by_quantileSEXP, SEXP max_leavesSEXP, SEXP trees_per_roundSEXP, SEXP weightsSEXP, SEXP sample_sizeSEXP, SEXP samplingSEXP, SEXP max_secondsSEXP, SEXP trim_alphaSEXP, SEXP shrink_lambdaSEXP, SEXP max_depthSEXP, SEXP min_leaf_sizeSEXP, SEXP class_weightsSEXP, SEXP feature_weightsSEXP, SEXP always_trySEXP, SEXP splittingSEXP, SEXP feature_levelsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
@@ -526,7 +526,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<double> >::type feature_weights(feature_weightsSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type always_try(always_trySEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type splitting(splittingSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_forest_new(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda, max_depth, min_leaf_size, class_weights, feature_weights, always_try, splitting));
+    Rcpp::traits::input_parameter< Rcpp::List >::type feature_levels(feature_levelsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_new(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda, max_depth, min_leaf_size, class_weights, feature_weights, always_try, splitting, feature_levels));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1008,7 +1009,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 10},
     {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 4},
     {"_YARF_cpp_combinations_to_try", (DL_FUNC) &_YARF_cpp_combinations_to_try, 7},
-    {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 31},
+    {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 32},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 3},
     {"_YARF_cpp_validation_size", (DL_FUNC) &_YARF_cpp_validation_size, 3},

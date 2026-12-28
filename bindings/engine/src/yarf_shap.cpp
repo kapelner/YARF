@@ -63,7 +63,7 @@ struct ShapTree {
     int attribute = -1;
     bool on_missing = false, missing_right = false;
     double split_value = 0;
-    const Node* custom = nullptr;  // for custom splits
+    const Node* custom = nullptr;  // for custom splits, and those of the levels of a factor in groups
   };
   std::vector<Split> nodes;
   std::vector<double> values;    // of the leaves, num_outputs for each
@@ -173,7 +173,7 @@ class Shap {
     split.on_missing = node.split_on_missing;
     split.missing_right = node.send_missing_data_right;
     split.split_value = node.split_value;
-    split.custom = node.custom_split ? &node : nullptr;
+    split.custom = node.custom_split || !node.left_levels.empty() ? &node : nullptr;
     const double left = weight_of(*node.left), right = weight_of(*node.right), both = left + right;
     // if nothing in the node has a weight, no observation can tell the shares
     tree.nodes[k].left_share = both > 0 ? left / both : 0.5;

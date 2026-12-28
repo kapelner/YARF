@@ -43,13 +43,13 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 
 Files that begin with `YARFMOD2` do not have the six rows from the largest depth to the split rule: there were no such settings. They can still be read.
 
-A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
+A column is its name (text), whether it is a factor (`u8`: 0 no, 1 yes, 2 yes, and its levels are split in groups), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
 its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.
 
 How the samples were drawn is only needed to draw others: the samples themselves are in the file. Only the clusters matter without that, as they are in or out of bag together.
 The format `YARFMOD2` of YARF 2.0 is the same without the six rows from "observations in the sample of a tree" to "alpha with which". YARF still reads it.
 
-The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors, then for each factor a dummy for each level.
+The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors and the numbers of the levels of those that are split in groups, then for each other factor a dummy for each level.
 
 The values of the options are a type of R, a colon and values with commas, such as `integer:3,1,2`. Other languages may write none and ignore them.
 

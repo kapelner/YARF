@@ -166,6 +166,9 @@ inline bool goes_right(const Node& node, double x) {
   if (node.split_on_missing) {
     return !node.send_missing_data_right;
   }
+  if (!node.left_levels.empty()) {
+    return !node.left_levels.has(x);
+  }
   return !(x <= node.split_value);
 }
 
@@ -358,6 +361,17 @@ class ForestModel {
   struct FlatTree {
     std::vector<FlatNode> nodes;  // in the order of Tree::nodes. Empty if the tree has custom splits: it must be walked node by node.
     std::vector<double> y_preds;  // Node::y_pred of each
+    // Only if the tree has splits of levels in groups: for each node 1 + the place in level_sets of its set, 0: none. The nodes are not enough to find a leaf then.
+    std::vector<std::uint32_t> set_of_node;
+    std::vector<LevelSet> level_sets;
+    // which way does this value of the feature of node i go?
+    bool goes_right(std::uint32_t i, double x) const {
+      const FlatNode& node = nodes[i];
+      if (is_missing(x)) {
+        return (node.attribute_and_missing & 1) != 0;
+      }
+      return !set_of_node.empty() && set_of_node[i] != 0 ? !level_sets[set_of_node[i] - 1].has(x) : !(x <= node.split_value);
+    }
     // The rest of what is known of the nodes, while the tree has no Node objects: see drop_nodes()
     std::vector<double> costs;
     std::vector<std::uint32_t> sizes;  // the highest bit: Node::split_on_missing

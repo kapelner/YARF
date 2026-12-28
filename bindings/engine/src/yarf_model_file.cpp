@@ -15,7 +15,7 @@ void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
   out.put<std::uint32_t>(static_cast<std::uint32_t>(columns.size()));
   for (const DataColumn& column : columns) {
     out.put_text(column.name);
-    out.put<std::uint8_t>(column.is_factor ? 1 : 0);
+    out.put<std::uint8_t>(!column.is_factor ? 0 : column.grouped ? 2 : 1);
     out.put<std::uint32_t>(static_cast<std::uint32_t>(column.levels.size()));
     for (const std::string& level : column.levels) {
       out.put_text(level);
@@ -38,7 +38,9 @@ std::vector<DataColumn> get_columns(Reader& in, std::size_t n) {
   for (std::uint32_t j = in.get<std::uint32_t>(); j > 0; j--) {
     DataColumn column;
     column.name = in.get_text();
-    column.is_factor = in.get<std::uint8_t>() != 0;
+    const std::uint8_t kind = in.get<std::uint8_t>();
+    column.is_factor = kind != 0;
+    column.grouped = kind == 2;
     column.levels = get_texts(in);
     column.values = in.get_all<double>();
     if (column.values.size() != n) {

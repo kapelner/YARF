@@ -25,10 +25,12 @@ class NodeMaker {
  public:
   explicit NodeMaker(SEXP forest)
       : forest_(forest), class_(Rcpp::CharacterVector::create("YARFNode")), forest_symbol_(Rf_install("forest")),
-        names_(texts(NAMES)), names_of_custom_(NUM + 2) {
+        names_(texts(NAMES)), names_of_custom_(NUM + 2), names_of_levels_(NUM + 1) {
     for (int k = 0; k < NUM; k++) {
       names_of_custom_[k] = NAMES[k];
+      names_of_levels_[k] = NAMES[k];
     }
+    names_of_levels_[NUM] = "left_levels";
     names_of_custom_[NUM] = "custom_features";
     names_of_custom_[NUM + 1] = "custom_values";
   }
@@ -38,7 +40,8 @@ class NodeMaker {
   // t from 0. The result is not protected.
   SEXP make(int t, const Node& node) const {
     const bool custom = !node.is_leaf && node.custom_split != nullptr;
-    Rcpp::Shield<SEXP> object(Rf_allocVector(VECSXP, NUM + (custom ? 2 : 0)));
+    const bool levels = !node.is_leaf && !node.left_levels.empty();
+    Rcpp::Shield<SEXP> object(Rf_allocVector(VECSXP, NUM + (custom ? 2 : levels ? 1 : 0)));
     int k = 0;
     const auto add = [&](SEXP value) { SET_VECTOR_ELT(object, k++, value); };
     add(Rf_ScalarInteger(t + 1));
@@ -59,7 +62,10 @@ class NodeMaker {
       add(Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1));
       add(Rcpp::NumericVector(node.custom_split->values.begin(), node.custom_split->values.end()));
     }
-    Rf_setAttrib(object, R_NamesSymbol, custom ? names_of_custom_ : names_);
+    if (levels) {
+      add(yarf_r::names_of_levels(*node.tree->data, node.split_attribute, node.left_levels));
+    }
+    Rf_setAttrib(object, R_NamesSymbol, custom ? names_of_custom_ : levels ? names_of_levels_ : names_);
     Rf_setAttrib(object, R_ClassSymbol, class_);
     Rf_setAttrib(object, forest_symbol_, forest_);
     return object;
@@ -72,7 +78,7 @@ class NodeMaker {
   SEXP forest_;  // an argument of the call, which R protects
   Rcpp::CharacterVector class_;
   SEXP forest_symbol_;
-  Rcpp::CharacterVector names_, names_of_custom_;
+  Rcpp::CharacterVector names_, names_of_custom_, names_of_levels_;
 };
 
 // Pairs of observations in the same two leaves share one R object, and so do observations in the same leaf. The number of

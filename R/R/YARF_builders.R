@@ -233,6 +233,14 @@
 #' @param min_leaf_size						The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 #' 											tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
 #' 											\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.
+#' @param factors							How factors and characters are split. With \code{"dummies"}, the default, each level is a feature of its own, 0 or 1, so a node can split off only one level at a time, and a factor with many levels has
+#' 											many chances to be tried. With \code{"ordered"}, a factor is one feature, and its levels are split into two groups: they are put in the order of their mean response and
+#' 											split as if they were numbers. This is done once for each tree, with the observations of its sample only, so the out-of-bag errors stay honest. In this order, the first split of a tree is the best of
+#' 											all groups for a regression and for two classes (Breiman et al., 1984). For more classes, the levels are ordered by the share of each class in turn. An order for each node would let factors with many
+#' 											levels fit noise (Wright and Koenig, 2019). A level that a node has not seen goes by its place in the order, and one that is not in the sample of the tree, or not in the training data, goes where
+#' 											most observations of the node went. With \code{split_rule = "extratrees"}, the order is split at random places, for more than two classes that by a class drawn at random.
+#' 											Custom functions see the number of the level, 1, 2, ..., and \code{node.left_levels}; a \code{split_vals_script} cannot be used. Ordered
+#' 											factors are always numbers.
 #' @param split_rule						Which splits are tried, and which of them is the best. The default is \code{NULL} for all splits between two neighboring values, and the lowest sum of squared errors (regression) or
 #' 											Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest
 #' 											value in the node (extremely randomized trees; Geurts et al., 2006). Nothing is sorted, so this is faster for large data, and the trees are more different from each other. The split on whether
@@ -438,6 +446,8 @@
 #'   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the
 #'   American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}.
 #'
+#'   Wright, M. N. and Koenig, I. R. (2019). Splitting on categorical predictors in random forests. PeerJ 7, e6339, \doi{10.7717/peerj.6339}.
+#'
 #' @examples
 #' # regression
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
@@ -555,6 +565,7 @@ YARF = function(
 		max_leaves = NULL,
 		max_depth = NULL,
 		min_leaf_size = NULL,
+		factors = "dummies",
 		split_rule = NULL,
 		num_random_splits = NULL,
 		weights = NULL,
@@ -618,6 +629,7 @@ YARF = function(
 		max_leaves = max_leaves,
 		max_depth = max_depth,
 		min_leaf_size = min_leaf_size,
+		factors = factors,
 		split_rule = split_rule,
 		num_random_splits = num_random_splits,
 		weights = weights,
@@ -726,6 +738,7 @@ prepare_YARF = function(
 		max_leaves = NULL,
 		max_depth = NULL,
 		min_leaf_size = NULL,
+		factors = "dummies",
 		split_rule = NULL,
 		num_random_splits = NULL,
 		weights = NULL,
@@ -810,6 +823,7 @@ prepare_YARF = function(
 	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
 	assertCount(max_depth, positive = TRUE, null.ok = TRUE)
 	assertCount(min_leaf_size, positive = TRUE, null.ok = TRUE)
+	assertChoice(factors, c("dummies", "ordered"))
 	assertChoice(split_rule, names(split_rules), null.ok = TRUE)
 	assertCount(num_random_splits, positive = TRUE, null.ok = TRUE)
 	if (!is.null(mtry_script) && !(is.null(feature_weights) && is.null(always_try))){
@@ -1078,7 +1092,13 @@ prepare_YARF = function(
 		}
 	}
 	
-	model_matrix_training_data = pre_process_data(X)$data
+	grouped = factors == "ordered"
+	if (grouped && !any(vapply(data_columns(X, values = FALSE, grouped = TRUE), `[[`, logical(1), "grouped"))){
+		warning("factors = \"ordered\" has no effect, as there are no factors among the features.", call. = FALSE)
+	} else if (grouped && !is.null(split_vals_script)){
+		stop("With factors = \"ordered\", the levels of factors are split in groups, so 'split_vals_script' has no numbers to return for them.")
+	}
+	model_matrix_training_data = pre_process_data(X, grouped)$data
 
 	p = ncol(model_matrix_training_data) # we subtract one because we tacked on the response as the last column
 
@@ -1107,7 +1127,7 @@ prepare_YARF = function(
 	nodesize_used = if (is.null(nodesize)) defaults$nodesize else nodesize
 	check_split_rule(split_rule, num_random_splits, split_vals_script)
 	
-	of_column = cpp_feature_columns(data_columns(X, values = FALSE)) #the column of X for each feature
+	of_column = cpp_feature_columns(data_columns(X, values = FALSE, grouped = grouped)) #the column of X for each feature
 	feature_weights = weights_of_columns(feature_weights, X)
 	if (!is.null(always_try)){
 		always_try = names(X)[sort(columns_of_X(always_try, X, "always_try"))]
@@ -1163,6 +1183,7 @@ prepare_YARF = function(
 		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
 		max_depth = if (!is.null(max_depth)) as.integer(min(max_depth, .Machine$integer.max)),
 		min_leaf_size = if (!is.null(min_leaf_size)) as.integer(min(min_leaf_size, .Machine$integer.max)),
+		factors = factors,
 		split_rule = split_rule,
 		num_random_splits = if (!is.null(num_random_splits)) as.integer(num_random_splits),
 		weights = weights,
@@ -1192,7 +1213,7 @@ prepare_YARF = function(
 		p = p,
 		model_matrix_training_data = model_matrix_training_data,
 		training_data_features = colnames(model_matrix_training_data),
-		training_columns = data_columns(X, values = FALSE),
+		training_columns = data_columns(X, values = FALSE, grouped = grouped),
 		predictors_which_are_factors = predictors_which_are_factors,
 		validation_test_indices = cpp_validation_order(n, model_seed, as.integer(groups$clusters)),
 		fit_until_convergence = fit_until_convergence,

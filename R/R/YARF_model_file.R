@@ -157,6 +157,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
 	yarf_mod["max_depth"] = list(if (model$max_depth > 0) model$max_depth)
 	yarf_mod["min_leaf_size"] = list(if (model$min_leaf_size > 1) model$min_leaf_size)
+	yarf_mod$factors = if (is.null(options$factors)) "dummies" else options$factors
 	yarf_mod["split_rule"] = list(if (model$splitting$split_rule > 0) names(split_rules)[match(model$splitting$split_rule, split_rules)])
 	yarf_mod["num_random_splits"] = list(if (model$splitting$num_random_splits > 1) model$splitting$num_random_splits)
 	#those that were given: for each class and column of X
@@ -197,7 +198,7 @@ YARF_import = function(file, custom_functions = FALSE){
 
 ##private: components of a model that only R needs
 model_file_options = c("allow_missingness_in_y", "num_trees", "sample_fraction", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
-	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices", "poisson_bootstrap")
+	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices", "poisson_bootstrap", "factors")
 
 ##private: the argument sample_sizes of a model in a file, whose numbers belong to the levels of y if these are the strata
 sizes_of_strata = function(model, strata){

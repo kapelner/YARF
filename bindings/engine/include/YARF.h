@@ -148,6 +148,10 @@ struct TrainingData {
   // for each column of the original X its columns in the matrix X: more than one for a factor, whose levels are dummies
   std::vector<std::vector<int>> feature_groups;
   std::vector<std::string> feature_group_names;
+  // The levels of each feature that is a factor whose levels are split in groups. In X it has the numbers of the levels, 1, 2, ..., and 0 for a level of new data that is not among them.
+  // Empty for all others, and altogether if there is none.
+  std::vector<std::vector<std::string>> levels;
+  bool is_grouped(int j) const { return !levels.empty() && !levels[static_cast<std::size_t>(j)].empty(); }
   std::vector<double> weights;  // of the observations; empty: all count the same
   // Of the classes 1, 2, ...; empty: all count the same. The trees are grown with the product of both weights, but the out-of-bag errors have only the first.
   std::vector<double> class_weights;
@@ -160,6 +164,29 @@ struct TrainingData {
 struct CustomSplit {
   std::vector<int> features;
   std::vector<double> values;
+};
+
+// Some of the levels of a factor: bit l is for level l, and bit 0 for a level that the training data do not have
+struct LevelSet {
+  std::vector<std::uint64_t> bits;
+
+  static std::size_t num_words(std::size_t num_levels) { return num_levels / 64 + 1; }
+  bool empty() const { return bits.empty(); }  // is this no set at all?
+  bool has(double level) const {
+    const std::size_t l = level >= 1 && level < 64.0 * static_cast<double>(bits.size()) ? static_cast<std::size_t>(level) : 0;
+    return ((bits[l / 64] >> (l % 64)) & 1) != 0;
+  }
+  void set(std::size_t l, bool in) { bits[l / 64] = in ? bits[l / 64] | (std::uint64_t(1) << (l % 64)) : bits[l / 64] & ~(std::uint64_t(1) << (l % 64)); }
+  // their numbers, without 0
+  std::vector<int> levels() const {
+    std::vector<int> result;
+    for (std::size_t l = 1; l < 64 * bits.size(); l++) {
+      if (((bits[l / 64] >> (l % 64)) & 1) != 0) {
+        result.push_back(static_cast<int>(l));
+      }
+    }
+    return result;
+  }
 };
 
 struct Node;
@@ -213,6 +240,9 @@ struct Node {
   double split_value = MISSING;
   bool split_on_missing = false;
   bool send_missing_data_right = false;
+  // If split_attribute is a factor whose levels are split in groups (see TrainingData::levels): those that go left. There is no split_value then. Levels that are
+  // not in the sample of the tree are on the side with more observations. Empty for all other splits.
+  LevelSet left_levels;
   std::unique_ptr<CustomSplit> custom_split;  // a rule of your own instead; split_attribute is -1 then
 
   double y_pred = MISSING;     // the prediction; may be set by a custom cost function
@@ -426,6 +456,7 @@ struct Candidate {
   bool on_missing = false;
   bool missing_right = false;           // do missing values go right?
   const CustomSplit* custom = nullptr;  // nullptr for the usual splits
+  const LevelSet* left_levels = nullptr;  // of a factor whose levels are split in groups: see Node. `value` is MISSING then.
   double cost = MISSING, left_cost = MISSING, right_cost = MISSING;
   int num_left = 0, num_right = 0;  // all observations, those with a missing value too
 };

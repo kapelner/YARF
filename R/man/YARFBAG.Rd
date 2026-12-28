@@ -39,6 +39,7 @@ YARFBAG(
   max_leaves = NULL,
   max_depth = NULL,
   min_leaf_size = NULL,
+  factors = "dummies",
   split_rule = NULL,
   num_random_splits = NULL,
   weights = NULL,
@@ -299,6 +300,15 @@ at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \co
 \item{min_leaf_size}{The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
 \code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
+
+\item{factors}{How factors and characters are split. With \code{"dummies"}, the default, each level is a feature of its own, 0 or 1, so a node can split off only one level at a time, and a factor with many levels has
+many chances to be tried. With \code{"ordered"}, a factor is one feature, and its levels are split into two groups: they are put in the order of their mean response and
+split as if they were numbers. This is done once for each tree, with the observations of its sample only, so the out-of-bag errors stay honest. In this order, the first split of a tree is the best of
+all groups for a regression and for two classes (Breiman et al., 1984). For more classes, the levels are ordered by the share of each class in turn. An order for each node would let factors with many
+levels fit noise (Wright and Koenig, 2019). A level that a node has not seen goes by its place in the order, and one that is not in the sample of the tree, or not in the training data, goes where
+most observations of the node went. With \code{split_rule = "extratrees"}, the order is split at random places, for more than two classes that by a class drawn at random.
+Custom functions see the number of the level, 1, 2, ..., and \code{node.left_levels}; a \code{split_vals_script} cannot be used. Ordered
+factors are always numbers.}
 
 \item{split_rule}{Which splits are tried, and which of them is the best. The default is \code{NULL} for all splits between two neighboring values, and the lowest sum of squared errors (regression) or
 Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest

@@ -78,6 +78,7 @@ The code in \code{shared_scripts} can be used by all of them.
   \code{node.parent}, \code{node.left}, \code{node.right} \tab pointers to other nodes, \code{nullptr} if there is none \cr
   \code{node.split_attribute}, \code{node.split_value} \tab the rule of a split node: at most this value goes left \cr
   \code{node.split_on_missing}, \code{node.send_missing_data_right} \tab is the rule whether the value is missing; do missing values go right \cr
+  \code{node.left_levels} \tab with \code{factors = "ordered"}, the levels that go left in a split of a factor: \code{node.left_levels.levels()}, numbers from 1; \code{node.left_levels} is a list of them in JavaScript. There is no \code{split_value} then \cr
   \code{node.custom_split} \tab a pointer to the split of your own that the node has instead (\code{split_attribute} is -1 then), otherwise \code{nullptr} \cr
   \code{node.other_info["name"]} \tab a \code{std::vector<double>} of your own, kept with the node; \code{leaf.other_info.at("name")} where the node is \code{const} \cr
   \code{node.data()} \tab all training data: \code{n}, \code{p}, \code{X}, \code{y}, \code{Xother}, \code{weights} (may be empty), \code{feature_names}, \code{other_data_names}, 

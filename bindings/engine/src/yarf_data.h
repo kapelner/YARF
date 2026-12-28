@@ -12,9 +12,11 @@ struct DataColumn {
   std::vector<double> values;       // numbers; of a factor the level, 1, 2, ...; NaN: missing
   bool is_factor = false;
   std::vector<std::string> levels;  // of a factor
+  bool grouped = false;             // a factor whose levels are split in groups: one feature with their numbers, not a dummy for each
 };
 
-// A column of the matrix: a numeric column of the data (level 0) or the dummy of a level (1, 2, ...) of a factor
+// A column of the matrix: a numeric column of the data (level 0), the dummy of a level (1, 2, ...) of a factor, or the numbers of its levels (GROUPED)
+constexpr int GROUPED = -1;
 struct Feature {
   int column = 0;  // of the data, from 0
   int level = 0;
@@ -41,11 +43,11 @@ struct NewData {
 // columns with the same types and levels.
 std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::vector<DataColumn>& reference);
 
-// The numeric columns, then for each factor a dummy "<column>_<level>" for each of its levels
+// The numeric columns and the grouped factors, then for each other factor a dummy "<column>_<level>" for each of its levels
 ModelMatrix model_matrix(const std::vector<DataColumn>& data, int n);
 
 // The same features for new data. Columns are matched by name and levels by their text, so neither their order nor the levels
-// that the new data have matter. A level that the training data do not have is 0 in all dummies. Of the training data
+// that the new data have matter. A level that the training data do not have is 0 in all dummies, and has the number 0 in a grouped factor. Of the training data
 // only the names, types and levels are used. Throws if a column of the training data is missing or has another type.
 NewData match_new_data(const std::vector<DataColumn>& data, int n, const std::vector<DataColumn>& training,
                        const std::vector<Feature>& features);

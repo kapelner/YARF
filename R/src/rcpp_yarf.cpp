@@ -57,6 +57,7 @@ void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& s
 
 // A forest without trees. feature_columns: for each column of X the column of the original data it comes from (from 1). other_indices: an empty list if
 // there are none. always_try: columns of X from 0. The seeds are whole numbers below 2^53, as R has no larger integers.
+// feature_levels: for each feature the levels, if it is a factor whose levels are split in groups; an empty list if there is none.
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
@@ -66,7 +67,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds,
                     double trim_alpha, double shrink_lambda,
                     int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try,
-                    Rcpp::List splitting) {
+                    Rcpp::List splitting, Rcpp::List feature_levels) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -78,6 +79,9 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   data.other_data_names = other_data_names;
   data.weights = weights;
   data.class_weights = class_weights;
+  for (R_xlen_t j = 0; j < feature_levels.size(); j++) {
+    data.levels.push_back(Rcpp::as<std::vector<std::string>>(feature_levels[j]));
+  }
   for (int& column : feature_columns) {
     column--;
   }
@@ -336,7 +340,7 @@ Rcpp::IntegerMatrix cpp_forest_node_ids(SEXP forest, Rcpp::NumericMatrix X, bool
 }
 
 // All nodes of tree t (from 0), parents first and left before right; ids are those of cpp_forest_node_ids(). Features are counted from 1.
-// custom_features and custom_values: of the custom splits, NULL for all other nodes. The split_attribute of a custom split is NA.
+// left_levels: the names of the levels that go left if those of a factor are split in groups, otherwise NULL. custom_features and custom_values: of the custom splits, NULL for all other nodes. The split_attribute of a custom split is NA.
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
   yarf::Tree& tree = get(forest).tree(t);
@@ -344,7 +348,7 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
   std::vector<std::string> location;
   std::vector<bool> is_leaf, split_on_missing, send_missing_data_right;
   std::vector<double> split_value, y_pred, cost, parent_cost;
-  Rcpp::List custom_features(tree.nodes.size()), custom_values(tree.nodes.size());
+  Rcpp::List custom_features(tree.nodes.size()), custom_values(tree.nodes.size()), left_levels(tree.nodes.size());
   R_xlen_t num = 0;
   std::vector<std::pair<const Node*, std::string>> todo(1, std::make_pair(tree.root, std::string()));
   while (!todo.empty()) {
@@ -366,6 +370,9 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
       custom_features[num] = Rcpp::IntegerVector(Rcpp::IntegerVector(features.begin(), features.end()) + 1);
       custom_values[num] = Rcpp::wrap(node.custom_split->values);
     }
+    if (!node.is_leaf && !node.left_levels.empty()) {
+      left_levels[num] = yarf_r::names_of_levels(*tree.data, node.split_attribute, node.left_levels);
+    }
     num++;
     split_on_missing.push_back(node.split_on_missing);
     send_missing_data_right.push_back(node.send_missing_data_right);
@@ -382,15 +389,16 @@ Rcpp::List cpp_tree_nodes(SEXP forest, int t) {
   if (num < custom_features.size()) {
     custom_features.erase(custom_features.begin() + num, custom_features.end());
     custom_values.erase(custom_values.begin() + num, custom_values.end());
+    left_levels.erase(left_levels.begin() + num, left_levels.end());
   }
-  custom_features.attr("class") = custom_values.attr("class") = "AsIs";
+  custom_features.attr("class") = custom_values.attr("class") = left_levels.attr("class") = "AsIs";
   return Rcpp::List::create(
       Rcpp::_["id"] = id, Rcpp::_["parent"] = parent, Rcpp::_["left"] = left, Rcpp::_["right"] = right,
       Rcpp::_["location"] = location, Rcpp::_["depth"] = depth, Rcpp::_["is_leaf"] = is_leaf,
       Rcpp::_["split_attribute"] = split_attribute, Rcpp::_["split_value"] = split_value,
       Rcpp::_["split_on_missing"] = split_on_missing, Rcpp::_["send_missing_data_right"] = send_missing_data_right,
       Rcpp::_["y_pred"] = y_pred, Rcpp::_["cost"] = cost, Rcpp::_["parent_cost"] = parent_cost, Rcpp::_["size"] = size,
-      Rcpp::_["custom_features"] = custom_features, Rcpp::_["custom_values"] = custom_values);
+      Rcpp::_["custom_features"] = custom_features, Rcpp::_["custom_values"] = custom_values, Rcpp::_["left_levels"] = left_levels);
 }
 
 // for each training observation, is it out of bag for tree t (from 0)?

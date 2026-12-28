@@ -14,6 +14,7 @@
 #include "yarf_custom_functions.h"
 #include "yarf_math.h"
 
+#include <deque>
 #include <iterator>
 
 namespace yarf {
@@ -232,6 +233,7 @@ struct SortedFeature {
   // the rank of the value above the position in the node, which breaks ties as a stable sort does
   std::vector<std::uint64_t> present;
   std::vector<int> missing;  // positions in the node
+  int order_class = 0;       // if it is a factor whose levels are split in groups: by the share of which class are they ordered?
   int size() const { return static_cast<int>(present.size()); }
   std::uint32_t rank(int i) const { return static_cast<std::uint32_t>(present[i] >> 32); }
   int position(int i) const { return static_cast<int>(present[i] & 0xFFFFFFFFu); }
@@ -277,7 +279,8 @@ void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>&
 struct Split {
   double cost = 0;  // to beat
   int attribute = -1;
-  double value = MISSING;
+  double value = MISSING;      // of a factor whose levels are split in groups: the last place in the order that goes left
+  int order_class = 0;         // the order: see SortedFeature
   bool on_missing = false;     // is the rule whether the value is missing?
   bool missing_right = false;  // do missing values go right?
   int num_left = 0;  // how many of the sorted, present observations go left
@@ -290,6 +293,7 @@ struct Split {
 struct FoundSplit {
   Candidate rule;
   std::unique_ptr<CustomSplit> custom;  // that of the rule
+  LevelSet left_levels;                 // that of the rule
   std::unique_ptr<Node> left, right;
 };
 
@@ -500,11 +504,20 @@ class TreeBuilder {
   RandomSide random_left_, random_all_, random_missing_;
   int num_random_missing_ = 0;
 
+  // of orders_of() and places_of()
+  const std::vector<int> ONE_ORDER = {0};
+  const Node* ordered_node_ = nullptr;  // the one that order_classes_ is for
+  std::vector<int> classes_in_tree_, order_classes_, random_order_;
+  std::map<std::pair<int, int>, std::vector<int>> places_;  // for a feature and a class
+  std::deque<LevelSet> candidate_levels_;  // of candidates_, which point to them
+  LevelSet trial_levels_;
+
   // If all splits of a node are listed: the splits, and where their observations are
   struct Source {
     int sorted;    // position in sorted_; for custom splits -1 - (position in custom_splits_)
     int num_left;  // how many of the sorted, present observations go left
     bool side_is_settled;  // is missing_right decided?
+    double value;          // Candidate::value, or for a factor whose levels are split in groups the last place in the order that goes left
   };
   std::vector<Candidate> candidates_;
   std::vector<Source> sources_;
@@ -725,6 +738,7 @@ class TreeBuilder {
     if (must_be_leaf(node)) {
       return false;
     }
+    ordered_node_ = nullptr;
     const std::vector<int> features = features_to_try(node);
     const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
     if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
@@ -746,16 +760,18 @@ class TreeBuilder {
     Split best;
     best.cost = node.node_cost;
     for (int j : features) {
-      if (stop_) {
-        return false;
-      }
-      sort_on(node, j);
-      if (weighted) {
-        score_with_weights(j, first_direction);
-      } else if (by_scores_) {
-        score(j, first_direction);
-      } else {
-        try_with_nodes(node, j, first_direction, best);
+      for (int order_class : orders_of(node, j)) {
+        if (stop_) {
+          return false;
+        }
+        sort_on(node, j, order_class);
+        if (weighted) {
+          score_with_weights(j, first_direction);
+        } else if (by_scores_) {
+          score(j, first_direction);
+        } else {
+          try_with_nodes(node, j, first_direction, best);
+        }
       }
     }
     const Contender* winner = !by_scores_ ? nullptr : weighted ? choose_with_weights(best) : choose(node, best);
@@ -776,7 +792,6 @@ class TreeBuilder {
       left->own_indices.reserve(best.num_left + (best.missing_right ? 0 : num_missing));
       right->own_indices.reserve(winner->sorted.present.size() - best.num_left + (best.missing_right ? num_missing : 0));
       distribute(node, winner->sorted, best, *left, *right);
-      send_others(node, rule_of(best), *left, *right);
       left->node_cost = best.left_cost;
       right->node_cost = best.right_cost;
     } else {
@@ -784,6 +799,14 @@ class TreeBuilder {
       right = std::move(best_right_);
     }
     Candidate& rule = found.rule = rule_of(best);
+    if (is_grouped(rule)) {
+      found.left_levels = left_levels_of(rule.feature, best.order_class, best.value, left->nodeSize() >= right->nodeSize());
+      rule.value = MISSING;
+      rule.left_levels = &found.left_levels;
+    }
+    if (by_scores_) {
+      send_others(node, rule, *left, *right);
+    }
     rule.cost = best.cost;
     rule.left_cost = left->node_cost;
     rule.right_cost = right->node_cost;
@@ -839,7 +862,7 @@ class TreeBuilder {
   // not for custom splits
   bool goes_right(const Candidate& rule, int row) const {
     const double x = data_.X(row, rule.feature);
-    return is_missing(x) ? rule.missing_right : !(rule.on_missing || x <= rule.value);
+    return is_missing(x) ? rule.missing_right : !(rule.on_missing || (rule.left_levels != nullptr ? rule.left_levels->has(x) : x <= rule.value));
   }
 
   // Splits the node for good
@@ -847,6 +870,7 @@ class TreeBuilder {
     node.split_attribute = found.rule.feature;
     node.custom_split = std::move(found.custom);
     node.split_value = found.rule.value;
+    node.left_levels = std::move(found.left_levels);
     node.split_on_missing = found.rule.on_missing;
     node.send_missing_data_right = found.rule.missing_right;
     node.left = adopt(std::move(found.left));
@@ -882,18 +906,28 @@ class TreeBuilder {
     Candidate best;
     double lowest = std::numeric_limits<double>::infinity();
     bool any_missing = false;  // of the feature of the best split
+    int best_class = 0;        // by which the levels of it are ordered
     for (int j : features) {
       if (stop_) {
         return false;
       }
-      const double score = score_random_splits(rows, j, first_direction, lowest, best);
+      const int order_class = orders_of(node, j)[0];
+      const double score = score_random_splits(rows, j, order_class, first_direction, lowest, best);
       if (score < lowest) {
         lowest = score;
         any_missing = num_random_missing_ > 0;
+        best_class = order_class;
       }
     }
     if (best.feature < 0) {
       return false;
+    }
+    if (is_grouped(best)) {
+      found.left_levels = left_levels_of(best.feature, best_class, best.value, true);
+      best.left_levels = &found.left_levels;
+      const auto num_left = std::count_if(rows.begin(), rows.end(), [&](int row) { return !goes_right(best, row); });
+      found.left_levels = left_levels_of(best.feature, best_class, best.value, 2 * num_left >= static_cast<std::ptrdiff_t>(rows.size()));
+      best.value = MISSING;
     }
     if (!any_missing) {
       const int num_left = static_cast<int>(std::count_if(rows.begin(), rows.end(), [&](int row) { return !goes_right(best, row); }));
@@ -957,7 +991,7 @@ class TreeBuilder {
 
   // Scores the random splits of a feature: the sums of squared errors less that of the squared responses, or the same for classes as 0 and 1. If one is below `lowest`, it becomes `best`. Returns
   // the lowest score.
-  double score_random_splits(const std::vector<int>& rows, int j, bool first_direction, double lowest, Candidate& best) {
+  double score_random_splits(const std::vector<int>& rows, int j, int order_class, bool first_direction, double lowest, Candidate& best) {
     const double INF = std::numeric_limits<double>::infinity();
     const std::size_t n = rows.size();
     const double* column = data_.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data_.n);
@@ -965,8 +999,13 @@ class TreeBuilder {
     double* xs = node_xs_.data();
     double low = INF, high = -INF;
     int num_present = 0;
+    const int* places = data_.is_grouped(j) ? places_of(j, order_class).data() : nullptr;
     for (std::size_t i = 0; i < n; i++) {
-      const double x = xs[i] = column[rows[i]];
+      double x = column[rows[i]];
+      if (places != nullptr && x == x) {
+        x = places[static_cast<std::size_t>(x)];
+      }
+      xs[i] = x;
       num_present += x == x;
       if (weights_ == nullptr || node_weights_[i] > 0) {  // comparisons with a missing value are false
         low = x < low ? x : low;
@@ -1040,11 +1079,18 @@ class TreeBuilder {
     if (sorted_.size() < features.size()) {
       sorted_.resize(features.size());
     }
+    candidate_levels_.clear();
     for (int j : features) {
-      if (stop_) {
-        return false;
+      const std::vector<int>& orders = orders_of(node, j);
+      if (sorted_.size() < static_cast<std::size_t>(num_sorted_) + orders.size()) {
+        sorted_.resize(static_cast<std::size_t>(num_sorted_) + orders.size() + features.size());
       }
-      list_candidates(node, j, first_direction);
+      for (int order_class : orders) {
+        if (stop_) {
+          return false;
+        }
+        list_candidates(node, j, first_direction, order_class, order_class == orders[0]);
+      }
     }
     if (hooks_.split_candidates != nullptr && !stop_) {
       list_custom_splits(node);
@@ -1068,6 +1114,12 @@ class TreeBuilder {
     found.right = make_daughter(node);
     list_rows(k, false, found.left->own_indices);
     list_rows(k, true, found.right->own_indices);
+    if (is_grouped(rule)) {
+      const Source& source = sources_[static_cast<std::size_t>(k)];
+      found.left_levels = left_levels_of(rule.feature, sorted_[static_cast<std::size_t>(source.sorted)].order_class, source.value, found.left->nodeSize() >= found.right->nodeSize());
+      rule.value = MISSING;
+      rule.left_levels = &found.left_levels;
+    }
     send_others(node, rule, *found.left, *found.right);
     found.rule.cost = daughters_cost(*found.left, *found.right);
     found.rule.left_cost = found.left->node_cost;
@@ -1077,8 +1129,9 @@ class TreeBuilder {
 
   // The splits on feature j: the values in ascending order, each with missing values in the first direction and then in the other
   // one; then the split on missingness
-  void list_candidates(Node& node, int j, bool first_direction) {
-    sort_on(node, j);
+  // For a factor whose levels are split in groups there can be several orders of the levels; the split on missingness is listed for the first one only.
+  void list_candidates(Node& node, int j, bool first_direction, int order_class, bool is_first_order) {
+    sort_on(node, j, order_class);
     const int m = current_.size();
     const int num_missing = static_cast<int>(current_.missing.size());
     const std::vector<double> values = split_values(node, j);
@@ -1122,7 +1175,7 @@ class TreeBuilder {
         add_candidate(node, c, num_left, num_missing > 0 || settle_now);
       }
     }
-    if (num_missing > 0) {
+    if (num_missing > 0 && is_first_order) {
       c.value = MISSING;
       c.on_missing = c.missing_right = true;
       add_candidate(node, c, m, true);
@@ -1147,7 +1200,7 @@ class TreeBuilder {
   // -1: left, 1: right, 0: undecided
   int missing_direction(Node& node, int j, double value) {
     int side = 0;
-    call_hook("missing_direction_script", hooks_.missing_direction, node, j, value, side);
+    call_hook("missing_direction_script", hooks_.missing_direction, node, j, data_.is_grouped(j) ? MISSING : value, side);
     if (side < -1 || side > 1) {
       throw std::runtime_error("the custom function of missing_direction_script returned " + std::to_string(side) +
                                ", which is none of -1 (left), 1 (right) and 0 (undecided)");
@@ -1214,7 +1267,7 @@ class TreeBuilder {
         c.right_cost = try_right_->node_cost;
       }
       candidates_.push_back(c);
-      sources_.push_back(Source{-1 - static_cast<int>(k), 0, true});
+      sources_.push_back(Source{-1 - static_cast<int>(k), 0, true, MISSING});
     }
   }
 
@@ -1231,6 +1284,12 @@ class TreeBuilder {
       if (left == 0 || left == num_weighted_.back() + num_weighted_missing_) {
         return;  // all weights are 0 on one side
       }
+    }
+    const double value = c.value;
+    if (is_grouped(c) && (hooks_.choose_split != nullptr || !node.own_other_indices.empty())) {  // somebody needs the rule
+      candidate_levels_.push_back(left_levels_of(c.feature, current_.order_class, value, c.num_left >= c.num_right));
+      c.left_levels = &candidate_levels_.back();
+      c.value = MISSING;
     }
     if (default_costs_) {
       const bool right = num_missing > 0 && c.missing_right;
@@ -1249,7 +1308,7 @@ class TreeBuilder {
       c.right_cost = try_right_->node_cost;
     }
     candidates_.push_back(c);
-    sources_.push_back(Source{num_sorted_, num_left, side_is_settled});
+    sources_.push_back(Source{num_sorted_, num_left, side_is_settled, value});
   }
 
   // the position in candidates_, -1: none
@@ -1515,8 +1574,107 @@ class TreeBuilder {
     return true;
   }
 
-  // fills current_
-  void sort_on(const Node& node, int j) {
+  // --- Factors whose levels are split in groups. The levels in the sample of the tree are put into an order, once, and in each node their places in it, 0, 1, ..., are split as numbers: k - 1 splits
+  // of k levels instead of 2^(k - 1) - 1. In the order of the mean response, the best of all groups for the whole sample is among these for a regression and for two classes (Fisher 1958, On grouping for
+  // maximum homogeneity, https://doi.org/10.1080/01621459.1958.10501479; Breiman, Friedman, Olshen and Stone 1984, section 4.2.2). For more classes there is no such order: that by the share of
+  // each class is tried.
+  // An order for each node would be better for its own observations, but factors with many levels would then fit noise. One order is as good or better in predictions (Wright and Koenig 2019, Splitting
+  // on categorical predictors in random forests, https://doi.org/10.7717/peerj.6339). They order once for all trees, which puts the responses of the out-of-bag observations into the trees. ---
+
+  bool is_grouped(const Candidate& rule) const { return rule.custom == nullptr && !rule.on_missing && rule.feature >= 0 && data_.is_grouped(rule.feature); }
+
+  // The places of the levels of feature j in the order for a class (0 for a regression): -1 for levels that are not in the sample of the tree
+  const std::vector<int>& places_of(int j, int order_class) {
+    std::vector<int>& places = places_[std::make_pair(j, order_class)];
+    if (!places.empty()) {
+      return places;
+    }
+    const std::size_t num_levels = data_.levels[static_cast<std::size_t>(j)].size() + 1;
+    std::vector<double> sums(num_levels, 0), sizes(num_levels, 0);
+    std::vector<int> levels;
+    std::vector<char> known(num_levels, 0);
+    for (int row : tree_.bootstrap_indices) {
+      const double level = data_.X(row, j);
+      if (is_missing(level)) {
+        continue;
+      }
+      const std::size_t l = static_cast<std::size_t>(level);
+      if (!known[l]) {
+        known[l] = 1;
+        levels.push_back(static_cast<int>(l));
+      }
+      const double weight = weights_ == nullptr ? 1 : (*weights_)[row];
+      sizes[l] += weight;
+      sums[l] += weight * (regression_ ? y_[row] : class_of(row) == order_class ? 1 : 0);
+    }
+    for (std::size_t l = 0; l < num_levels; l++) {
+      sums[l] = sizes[l] > 0 ? sums[l] / sizes[l] : std::numeric_limits<double>::infinity();  // those whose observations all have the weight 0 come last
+    }
+    std::sort(levels.begin(), levels.end(), [&](int a, int b) { return sums[a] < sums[b] || (sums[a] == sums[b] && a < b); });
+    places.assign(num_levels, -1);
+    for (std::size_t place = 0; place < levels.size(); place++) {
+      places[levels[place]] = static_cast<int>(place);
+    }
+    return places;
+  }
+
+  // The classes by whose shares the levels of feature j are ordered in this node, one after the other. {0} for a regression and for all other features
+  const std::vector<int>& orders_of(const Node& node, int j) {
+    if (!data_.is_grouped(j) || regression_) {
+      return ONE_ORDER;
+    }
+    if (ordered_node_ != &node) {
+      const auto classes_in = [this](const std::vector<int>& rows, std::vector<int>& classes) {
+        std::vector<char> known(static_cast<std::size_t>(num_classes_) + 1, 0);
+        classes.clear();
+        for (int row : rows) {
+          const std::size_t k = static_cast<std::size_t>(class_of(row));
+          if (weights_ == nullptr || (*weights_)[row] > 0) {
+            known.resize(std::max(known.size(), k + 1), 0);
+            known[k] = 1;
+          }
+        }
+        for (std::size_t k = 1; k < known.size(); k++) {
+          if (known[k]) {
+            classes.push_back(static_cast<int>(k));
+          }
+        }
+      };
+      if (classes_in_tree_.empty()) {
+        classes_in(tree_.bootstrap_indices, classes_in_tree_);
+      }
+      if (classes_in_tree_.size() <= 2) {  // the order for one is that for the other, backwards
+        order_classes_.assign(1, classes_in_tree_.empty() ? 0 : classes_in_tree_.back());
+      } else {
+        classes_in(node.own_indices, order_classes_);
+      }
+      ordered_node_ = &node;
+    }
+    if (settings_.split_rule == SplitRule::EXTRATREES && order_classes_.size() > 1) {  // one at random
+      random_order_.assign(1, order_classes_[static_cast<std::size_t>(tree_.rng.rand_int(static_cast<int>(order_classes_.size())))]);
+      return random_order_;
+    }
+    return order_classes_;
+  }
+
+  // The levels that go left if places in the order up to `value` do. Those that are not in the sample of the tree go to the daughter with more observations: a rule for the "absent levels" of Au (2018,
+  // Random forests, decision trees, and categorical predictors: the absent levels problem, https://jmlr.org/papers/v19/16-474.html)
+  LevelSet left_levels_of(int j, int order_class, double value, bool left_is_larger) {
+    const std::vector<int>& places = places_of(j, order_class);
+    LevelSet levels;
+    levels.bits.assign(LevelSet::num_words(places.size() - 1), 0);
+    for (std::size_t l = 0; l < places.size(); l++) {
+      levels.set(l, places[l] < 0 ? left_is_larger : places[l] <= value);
+    }
+    return levels;
+  }
+
+  // fills current_. order_class: for factors whose levels are split in groups, see orders_of()
+  void sort_on(const Node& node, int j, int order_class) {
+    if (data_.is_grouped(j)) {
+      sort_levels(node, j, order_class);
+      return;
+    }
     const std::uint32_t* ranks = ranks_.ranks(j);
     const std::vector<int>& rows = node.own_indices;
     sorted_rows_ = rows.data();
@@ -1539,6 +1697,25 @@ class TreeBuilder {
     }
     current_.present.resize(num_present);
     sort_on_ranks(current_.present, sort_buffer_, ranks_.num_values(j));
+  }
+
+  void sort_levels(const Node& node, int j, int order_class) {
+    const std::vector<int>& rows = node.own_indices;
+    const std::vector<int>& places = places_of(j, order_class);
+    sorted_rows_ = rows.data();
+    current_.order_class = order_class;
+    current_.present.clear();
+    current_.missing.clear();
+    const double* column = data_.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data_.n);
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      const double level = column[rows[i]];
+      if (is_missing(level)) {
+        current_.missing.push_back(static_cast<int>(i));
+      } else {
+        current_.present.push_back((static_cast<std::uint64_t>(places[static_cast<std::size_t>(level)]) << 32) | i);
+      }
+    }
+    sort_on_ranks(current_.present, sort_buffer_, static_cast<int>(places.size()));
   }
 
   // what all features need of a node
@@ -1641,9 +1818,10 @@ class TreeBuilder {
   }
 
   // the i-th smallest value of feature j in the node that was sorted last
-  double value_at(const SortedFeature& sorted, int j, int i) const { return data_.X(sorted_rows_[sorted.position(i)], j); }
+  // Of a factor whose levels are split in groups, a value is the place of the level in the order
+  double value_at(const SortedFeature& sorted, int j, int i) const { return value_of(sorted.present[static_cast<std::size_t>(i)], j); }
   // the value of feature j that belongs to a key of the sorted sample: a rank and a position
-  double value_of(std::uint64_t key, int j) const { return data_.X(sorted_rows_[key & 0xFFFFFFFFu], j); }
+  double value_of(std::uint64_t key, int j) const { return data_.is_grouped(j) ? static_cast<double>(key >> 32) : data_.X(sorted_rows_[key & 0xFFFFFFFFu], j); }
 
   // The split value between two neighbors in the sorted sample. It can be rounded to the larger one.
   double midpoint(const SortedFeature& sorted, int j, int i) const {
@@ -2085,6 +2263,7 @@ class TreeBuilder {
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;
+          best.order_class = contender.sorted.order_class;
           best.on_missing = is_missing(c.value);
           best.value = c.value;
           best.missing_right = c.missing_right;
@@ -2197,6 +2376,7 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;
+          best.order_class = contender.sorted.order_class;
           best.on_missing = c.i < 0;
           best.value = c.i < 0 ? MISSING : midpoint(sorted, contender.attribute, c.i);
           best.missing_right = c.missing_right;
@@ -2255,6 +2435,7 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
       }
       Split split;
       split.attribute = j;
+      split.order_class = current_.order_class;
       split.value = value;
       split.num_missing = num_missing;
       split.num_left = num_at_or_below(j, value);
@@ -2285,7 +2466,12 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
     if (!large_enough(left.nodeSize(), node.nodeSize())) {
       return true;
     }
-    send_others(node, rule_of(split), left, right);
+    Candidate rule = rule_of(split);
+    if (is_grouped(rule) && !node.own_other_indices.empty()) {
+      trial_levels_ = left_levels_of(rule.feature, split.order_class, split.value, left.nodeSize() >= right.nodeSize());
+      rule.left_levels = &trial_levels_;
+    }
+    send_others(node, rule, left, right);
     split.cost = daughters_cost(left, right);
     if (split.cost < best.cost) {
       best = split;

@@ -222,6 +222,222 @@ TEST_CASE("random splits of huge, infinite and touching values leave observation
   }
 }
 
+// --- Factors whose levels are split in groups ---
+
+namespace {
+
+// feature 1 is a factor with 7 levels, feature 2 one with 70, of which most nodes have only some
+TrainingData grouped_data(int num_classes, bool weighted, int n = 300) {
+  TrainingData data = mixed_data(num_classes, weighted, n);
+  Random rng(12);
+  data.levels.resize(4);
+  for (int j : {1, 2}) {
+    const int num = j == 1 ? 7 : 70;
+    std::vector<double> effects;
+    for (int l = 0; l < num; l++) {
+      data.levels[j].push_back("level" + std::to_string(l + 1));
+      effects.push_back(rng.rand());
+    }
+    for (int i = 0; i < n; i++) {
+      const int level = rng.rand_int(num);
+      data.X(i, j) = rng.rand() < 0.1 ? MISSING : level + 1;
+      if (num_classes == 0) {
+        data.y[i] += 3 * effects[level] + rng.rand();
+      } else if (rng.rand() < 0.5) {
+        data.y[i] = 1 + std::min(num_classes - 1, static_cast<int>(effects[level] * num_classes));
+      }
+    }
+  }
+  return data;
+}
+
+double cost_of_rows(const TrainingData& data, const std::vector<int>& rows, double* weight) {
+  std::vector<double> ys, ws;
+  *weight = 0;
+  for (int row : rows) {
+    ys.push_back(data.y[row]);
+    ws.push_back(data.weights.empty() ? 1 : data.weights[row]);
+    *weight += ws.back();
+  }
+  return !(*weight > 0) ? 0 : data.is_a_regression ? weighted_sum_sq_err(ys, ws) : weighted_gini(ys, ws);
+}
+
+double combined(const TrainingData& data, const std::vector<int>& left, const std::vector<int>& right) {
+  double l, r;
+  const double left_cost = cost_of_rows(data, left, &l), right_cost = cost_of_rows(data, right, &r);
+  if (!(l > 0 && r > 0)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return data.is_a_regression ? left_cost + right_cost : (l * left_cost + r * right_cost) / (l + r);
+}
+
+}  // namespace
+
+TEST_CASE("the best of all groups of levels is found at the root for a regression and two classes, and nearly always for more") {
+  for (int num_classes : {0, 2, 4}) {
+    for (bool weighted : {false, true}) {
+      const TrainingData data = grouped_data(num_classes, weighted);
+      for (const Scripts& way : num_classes == 0 ? std::vector<Scripts>{{}, LISTED, WITH_NODES} : std::vector<Scripts>{{}, LISTED}) {
+        const auto model = forest_of(data, [](Settings& s) { s.mtry = 1; s.always_try = {1}; s.feature_weights = {0, 1, 0, 0}; s.max_depth = 2; }, way, 2, 25);
+        int num_splits = 0, num_best = 0;
+        for (int t = 0; t < model->num_trees(); t++) {
+          const Node& node = *model->tree(t).root;
+          if (node.is_leaf || node.split_on_missing) {
+            continue;
+          }
+          REQUIRE_FALSE(node.left_levels.empty());
+          CHECK(is_missing(node.split_value));
+          const std::vector<int> rows = node.indices();
+          double best = std::numeric_limits<double>::infinity();
+          for (int group = 0; group < 1 << 7; group++) {
+            for (bool missing_left : {false, true}) {
+              std::vector<int> left, right;
+              for (int row : rows) {
+                const double x = data.X(row, 1);
+                ((is_missing(x) ? missing_left : ((group >> (static_cast<int>(x) - 1)) & 1) != 0) ? left : right).push_back(row);
+              }
+              best = std::min(best, combined(data, left, right));
+            }
+          }
+          const double found = combined(data, node.left->indices(), node.right->indices());
+          num_splits++;
+          num_best += found <= best * (1 + 1e-9);
+          CHECK(found <= best * 1.05);
+        }
+        CHECK(num_splits > 10);
+        CHECK(num_best >= (num_classes <= 2 ? 1.0 : 0.8) * num_splits);
+      }
+    }
+  }
+}
+
+TEST_CASE("in every node the levels are split in the order of the tree, at the best place, and all levels follow the rule") {
+  for (int num_classes : {0, 2, 3}) {
+    for (SplitRule rule : {SplitRule::USUAL, SplitRule::EXTRATREES}) {
+      const TrainingData data = grouped_data(num_classes, false);
+      const auto model = forest_of(data, [&](Settings& s) { s.split_rule = rule; });
+      int num_absent = 0, num_splits = 0;
+      for (int t = 0; t < model->num_trees(); t++) {
+        // for each grouped feature the orders of the levels in the sample: by the mean response, or by the share of each class
+        const std::vector<int>& sample = model->tree(t).bootstrap_indices;
+        std::map<int, std::vector<std::vector<int>>> orders;
+        std::map<int, std::vector<char>> in_sample;
+        for (int j : {1, 2}) {
+          const std::size_t num_levels = data.levels[j].size();
+          for (int k = num_classes == 0 ? 0 : num_classes == 2 ? 2 : 1; k <= num_classes; k++) {  // of two classes, the last one
+            std::vector<double> sums(num_levels + 1, 0), sizes(num_levels + 1, 0);
+            for (int row : sample) {
+              if (!is_missing(data.X(row, j))) {
+                const std::size_t l = static_cast<std::size_t>(data.X(row, j));
+                sizes[l]++;
+                sums[l] += num_classes == 0 ? data.y[row] : data.y[row] == k;
+              }
+            }
+            std::vector<int> order;
+            in_sample[j].assign(num_levels + 1, 0);
+            for (std::size_t l = 1; l <= num_levels; l++) {
+              if (sizes[l] > 0) {
+                order.push_back(static_cast<int>(l));
+                in_sample[j][l] = 1;
+              }
+            }
+            std::sort(order.begin(), order.end(), [&](int a, int b) { return std::make_pair(sums[a] / sizes[a], a) < std::make_pair(sums[b] / sizes[b], b); });
+            orders[j].push_back(order);
+          }
+        }
+        std::vector<const Node*> todo(1, model->tree(t).root);
+        while (!todo.empty()) {
+          const Node& node = *todo.back();
+          todo.pop_back();
+          if (node.is_leaf) {
+            continue;
+          }
+          todo.push_back(node.left);
+          todo.push_back(node.right);
+          const int j = node.split_attribute;
+          CHECK(node.left_levels.empty() == (!data.is_grouped(j) || node.split_on_missing));
+          for (const Node* daughter : {node.left, node.right}) {
+            for (int row : daughter->indices()) {
+              CHECK(goes_right(node, data.X(row, j)) == (daughter == node.right));
+            }
+          }
+          if (node.left_levels.empty()) {
+            continue;
+          }
+          num_splits++;
+          // some order has all of the left levels first
+          CHECK(std::any_of(orders[j].begin(), orders[j].end(), [&](const std::vector<int>& order) {
+            return std::is_partitioned(order.begin(), order.end(), [&](int l) { return node.left_levels.has(l); });
+          }));
+          for (std::size_t l = 0; l <= data.levels[j].size(); l++) {
+            if (!in_sample[j][l]) {
+              num_absent++;
+              CHECK(node.left_levels.has(static_cast<double>(l)) == (node.left->nodeSize() >= node.right->nodeSize()));
+            }
+          }
+          CHECK(node.left_levels.has(1000) == node.left_levels.has(0));
+          if (rule == SplitRule::USUAL) {
+            const std::vector<int> rows = node.indices();
+            double best = std::numeric_limits<double>::infinity();
+            for (std::size_t k = 0; k < orders[j].size(); k++) {
+              const std::vector<int>& order = orders[j][k];
+              if (num_classes > 2 && std::none_of(rows.begin(), rows.end(), [&](int row) { return data.y[row] == static_cast<double>(k + 1); })) {
+                continue;  // only the classes of the node have orders
+              }
+              for (std::size_t num = 1; num < order.size(); num++) {
+                for (bool missing_left : {false, true}) {
+                  std::vector<int> left, right;
+                  for (int row : rows) {
+                    const double x = data.X(row, j);
+                    ((is_missing(x) ? missing_left : std::find(order.begin(), order.begin() + num, static_cast<int>(x)) != order.begin() + num) ? left : right).push_back(row);
+                  }
+                  best = std::min(best, combined(data, left, right));
+                }
+              }
+            }
+            CHECK(combined(data, node.left->indices(), node.right->indices()) <= best * (1 + 1e-9) + 1e-12);
+          }
+        }
+      }
+      CHECK(num_splits > 50);
+      CHECK(num_absent > 500);
+      // all ways to a leaf, and a saved forest
+      const std::vector<double> y_hat = predictions(*model);
+      CHECK(y_hat == predictions(*forest_of(data, [&](Settings& s) { s.split_rule = rule; }, {}, 4)));
+      std::vector<int> ids(static_cast<std::size_t>(data.n) * 20);
+      model->predict_node_ids(data.X.data(), data.n, false, ids.data(), 1, no_poll);
+      for (int t = 0; t < 20; t++) {
+        for (int i = 0; i < data.n; i++) {
+          const Node* node = model->tree(t).root;
+          while (!node->is_leaf) {
+            node = next_node(*node, data.X.row(i).eval().data(), data.p, Hooks());
+          }
+          CHECK(node->id == ids[static_cast<std::size_t>(t) * data.n + i]);
+        }
+      }
+      for (bool with_nodes : {true, false}) {  // tree() above has made the Node objects again
+        const auto other = forest_of(data, [&](Settings& s) { s.split_rule = rule; });
+        const std::vector<unsigned char> bytes = (with_nodes ? model : other)->serialize();
+        ForestModel loaded(data, model->settings(), {}, {}, tree_seeds(3, 20), 3);
+        loaded.deserialize(bytes.data(), bytes.size());
+        CHECK(predictions(loaded) == y_hat);
+        CHECK(loaded.tree(3).nodes.size() == model->tree(3).nodes.size());
+        TrainingData plain = data;
+        plain.levels.clear();
+        ForestModel other_data(plain, model->settings(), {}, {}, tree_seeds(3, 20), 3);
+        CHECK_THROWS_WITH(other_data.deserialize(bytes.data(), bytes.size()), ContainsSubstring("levels"));
+      }
+    }
+  }
+}
+
+TEST_CASE("groups of levels need levels, and no split values of one's own") {
+  TrainingData data = grouped_data(0, false);
+  CHECK_THROWS_WITH(forest_of(data, [](Settings&) {}, {{"split_vals", "function tryVals(node, j) { return [0.5]; }"}}), ContainsSubstring("split in groups"));
+  data.X(3, 1) = 8;
+  CHECK_THROWS_WITH(forest_of(data, [](Settings&) {}), ContainsSubstring("none of its levels"));
+}
+
 TEST_CASE("split rules that do not fit the data or the custom functions are errors") {
   const TrainingData data = mixed_data(0, false);
   const auto build = [&](const std::function<void(Settings&)>& set, const Scripts& scripts) { forest_of(data, set, scripts); };

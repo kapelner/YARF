@@ -79,19 +79,19 @@ ModelMatrix model_matrix(const std::vector<DataColumn>& data, int n) {
   m.n = n;
   for (std::size_t j = 0; j < data.size(); j++) {
     check_column(data[j], n);
-    if (!data[j].is_factor) {
-      m.features.push_back(Feature{static_cast<int>(j), 0, data[j].name});
+    if (!data[j].is_factor || data[j].grouped) {
+      m.features.push_back(Feature{static_cast<int>(j), data[j].is_factor ? GROUPED : 0, data[j].name});
     }
   }
   for (std::size_t j = 0; j < data.size(); j++) {
-    for (std::size_t k = 0; data[j].is_factor && k < data[j].levels.size(); k++) {
+    for (std::size_t k = 0; data[j].is_factor && !data[j].grouped && k < data[j].levels.size(); k++) {
       m.features.push_back(Feature{static_cast<int>(j), static_cast<int>(k) + 1, dummy_name(data[j], k)});
     }
   }
   m.x.reserve(static_cast<std::size_t>(n) * m.features.size());
   for (const Feature& feature : m.features) {
     for (double value : data[feature.column].values) {
-      m.x.push_back(feature.level == 0 || is_missing(value) ? value : (value == feature.level ? 1 : 0));
+      m.x.push_back(feature.level <= 0 || is_missing(value) ? value : (value == feature.level ? 1 : 0));
     }
   }
   return m;
@@ -153,8 +153,12 @@ NewData match_new_data(const std::vector<DataColumn>& data, int n, const std::ve
   for (const Feature& feature : features) {
     const std::vector<int>& levels = level_of.at(feature.column);
     for (double value : matched[feature.column]->values) {
-      result.x.push_back(feature.level == 0 || is_missing(value) ? value
-                                                                 : (levels[static_cast<std::size_t>(value) - 1] == feature.level ? 1 : 0));
+      if (feature.level == 0 || is_missing(value)) {
+        result.x.push_back(value);
+        continue;
+      }
+      const int level = levels[static_cast<std::size_t>(value) - 1];
+      result.x.push_back(feature.level == GROUPED ? level : level == feature.level ? 1 : 0);
     }
   }
   return result;

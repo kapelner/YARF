@@ -42,6 +42,7 @@ inline std::vector<yarf::DataColumn> columns_from(const Rcpp::List& list) {
     if (!Rf_isNull(from["levels"])) {
       column.levels = Rcpp::as<std::vector<std::string>>(from["levels"]);
       column.is_factor = !Rcpp::as<bool>(from["ordered"]);
+      column.grouped = column.is_factor && from.containsElementNamed("grouped") && Rcpp::as<bool>(from["grouped"]);
     }
     columns.push_back(std::move(column));
   }
@@ -55,7 +56,7 @@ inline Rcpp::List list_of(const std::vector<yarf::DataColumn>& columns) {
     const bool has_levels = column.is_factor || !column.levels.empty();
     result[j] = Rcpp::List::create(Rcpp::_["name"] = utf8({column.name}), Rcpp::_["values"] = column.values,
                                    Rcpp::_["levels"] = has_levels ? Rcpp::RObject(utf8(column.levels)) : Rcpp::RObject(R_NilValue),
-                                   Rcpp::_["ordered"] = has_levels && !column.is_factor);
+                                   Rcpp::_["ordered"] = has_levels && !column.is_factor, Rcpp::_["grouped"] = column.grouped);
   }
   return result;
 }
@@ -79,6 +80,15 @@ inline Rcpp::List list_of(const std::vector<std::vector<int>>& rows) {
     result[t] = Rcpp::IntegerVector(from_0 + 1);
   }
   return result;
+}
+
+// the names of these levels of a feature
+inline Rcpp::CharacterVector names_of_levels(const yarf::TrainingData& data, int feature, const yarf::LevelSet& levels) {
+  std::vector<std::string> names;
+  for (int level : levels.levels()) {
+    names.push_back(data.levels.at(static_cast<std::size_t>(feature)).at(static_cast<std::size_t>(level) - 1));
+  }
+  return utf8(names);
 }
 
 // How nodes are split, from what splitting_of() in R returns, and back

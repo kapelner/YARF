@@ -37,7 +37,6 @@ Small changes that other packages have and that later versions build on.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Splits on groups of categories** [7, 8] | Levels are ordered by the response and split as a number, k - 1 splits instead of 2^(k-1) - 1. Now each level is a 0/1 column, so only one level is split off at a time and factors with many levels get more chances in `mtry` | `split_candidates_script`, `feature_groups` | `factors = "ordered"`, with a rule for levels that a node has not seen | M |
 | **More split rules** [9, 10] | Poisson deviance for counts, absolute error for heavy tails, ranks (Wilcoxon) for outliers and mixed scales | Custom cost | `split_rule = "poisson"`, `"absolute"`, `"rank"` in the engine | M |
 
 #### Plots
@@ -266,6 +265,7 @@ has an example of each.
 | **Adaptive pruning** [12, 13] | `prune_YARF_model(prune = "alpha")` | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. For regressions |
 | **More trees, and merged forests** | `YARF_add_trees()`, `YARF_merge()` | Adds trees to a finished forest, with the same trees as if all had been fitted at once, or joins forests that were fitted apart on the same data, say on several computers |
 | **SHAP values** [31] | `predict(type = "shap")` | How much each feature moved one prediction, exact for trees, with factors as one feature. For the classes of a classification, the probabilities are explained |
+| **Splits on groups of categories** [7, 8] | `factors = "ordered"` | Levels are put in the order of the response and split as a number, so a factor is one feature, not one for each level. The order comes from the sample of each tree, so out-of-bag errors stay honest, and levels that a tree has not seen go where most observations go. Compared with ranger |
 | **Extremely randomized trees** [6] | `split_rule = "extratrees"`, `num_random_splits` | Random split values instead of the best ones, without sorting. Faster, and the trees are more different from each other. Compared with ranger |
 | **Better proximities** [36] | `YARF_proximity(type = "gap")`, and the usual ones | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction |
 | **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |

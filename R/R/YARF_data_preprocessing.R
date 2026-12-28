@@ -1,6 +1,7 @@
 ##private: the columns of a data frame for the engine (see src/rcpp_convert.h): numbers, or the numbers of the levels and the levels.
 ##Characters become factors. Ordered factors are numbers, unless `ordered_as_factor`. Without `values`, only names and levels.
-data_columns = function(data, ordered_as_factor = FALSE, values = TRUE){
+##grouped: are the levels of factors split in groups, so that a factor is one feature?
+data_columns = function(data, ordered_as_factor = FALSE, values = TRUE, grouped = FALSE){
 	lapply(seq_along(data), function(j){
 		x = data[[j]]
 		if (is.character(x)){
@@ -10,7 +11,8 @@ data_columns = function(data, ordered_as_factor = FALSE, values = TRUE){
 			name = enc2utf8(names(data)[j]),
 			values = if (values) as.numeric(x) else numeric(),
 			levels = if (is.factor(x)) enc2utf8(levels(x)),
-			ordered = is.ordered(x) && !ordered_as_factor
+			ordered = is.ordered(x) && !ordered_as_factor,
+			grouped = grouped && is.factor(x) && (!is.ordered(x) || ordered_as_factor)
 		)
 	})
 }
@@ -39,9 +41,9 @@ training_columns = function(yarf_mod){
 }
 
 ##private function that handles all pre-processing (dummification, missing data, etc.)
-pre_process_data = function(data){
-	columns = data_columns(data)
-	factor_lengths = vapply(columns, function(column) if (column$ordered) 0L else length(column$levels), integer(1))
+pre_process_data = function(data, grouped = FALSE){
+	columns = data_columns(data, grouped = grouped)
+	factor_lengths = vapply(columns, function(column) if (column$ordered || column$grouped) 0L else length(column$levels), integer(1))
 	list(data = cpp_model_matrix(columns, nrow(data)), factor_lengths = factor_lengths[factor_lengths > 0])
 }
 
