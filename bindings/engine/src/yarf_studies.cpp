@@ -167,7 +167,7 @@ std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_
   return result;
 }
 
-double oob_share(int n, int size) { return std::pow(1 - 1.0 / n, size); }
+double oob_share(int n, int size) { return power_of(1 - 1.0 / n, size); }
 
 namespace {
 

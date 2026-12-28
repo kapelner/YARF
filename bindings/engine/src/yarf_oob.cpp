@@ -200,7 +200,7 @@ ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const 
       continue;
     }
     s.num_impossible += p == 0 ? 1 : 0;
-    log_scores.add(-weight * natural_log(std::max(p, LOWEST_PROBABILITY)));
+    log_scores.add(-weight * log_of(std::max(p, LOWEST_PROBABILITY)));
     brier_scores.add(weight * distance);
     sum_weights.add(weight);
   }

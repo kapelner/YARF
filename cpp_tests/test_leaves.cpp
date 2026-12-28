@@ -15,7 +15,6 @@
 using namespace yarf;
 using Catch::Matchers::ContainsSubstring;
 using Catch::Matchers::WithinAbs;
-using Catch::Matchers::WithinRel;
 
 namespace {
 
@@ -55,17 +54,6 @@ void below_2(Node& node, bool& result, std::string&) { result = node.depth > 2; 
 void constant_leaf(Node&, std::vector<double>& y_hat, std::string&) { y_hat = {1}; }
 
 }  // namespace
-
-TEST_CASE("the logarithm agrees with that of the library") {
-  Random rng(4);
-  for (int i = 0; i < 20000; i++) {
-    const double x = std::ldexp(0.5 + rng.rand() / 2, rng.rand_int(200) - 100);
-    CHECK_THAT(log_of(x), WithinRel(std::log(x), 1e-15) || WithinAbs(std::log(x), 1e-16));
-  }
-  CHECK(log_of(1) == 0);
-  CHECK(log_of(0) == -std::numeric_limits<double>::infinity());
-  CHECK(is_missing(log_of(-1)));
-}
 
 TEST_CASE("a shrunk leaf is the root plus the shrunk steps") {
   for (bool weights : {false, true}) {

@@ -68,14 +68,35 @@ double probability(ForestModel& model, int i, int k, bool only_oob) {
 TEST_CASE("the natural logarithm is that of the system, up to the last digit") {
   Random rng(8);
   for (int i = 0; i < 20000; i++) {
-    const double x = i < 10000 ? rng.rand() : rng.rand() * 1e10;
-    CHECK(std::abs(natural_log(x) - std::log(x)) <= 2.3e-16 * std::max(1e-3, std::abs(std::log(x))) * 2);
+    const double x = i < 10000 ? rng.rand() : std::ldexp(0.5 + rng.rand() / 2, rng.rand_int(200) - 100);
+    CHECK(std::abs(log_of(x) - std::log(x)) <= 2.3e-16 * std::max(1e-3, std::abs(std::log(x))) * 2);
   }
-  CHECK(natural_log(1) == 0);
-  CHECK(natural_log(0) == -std::numeric_limits<double>::infinity());
-  CHECK(natural_log(5e-324) == Approx(std::log(5e-324)));
-  CHECK(is_missing(natural_log(-1)));
-  CHECK(is_missing(natural_log(MISSING)));
+  CHECK(log_of(1) == 0);
+  CHECK(log_of(0) == -std::numeric_limits<double>::infinity());
+  CHECK(log_of(5e-324) == Approx(std::log(5e-324)));
+  CHECK(is_missing(log_of(-1)));
+  CHECK(is_missing(log_of(MISSING)));
+}
+
+TEST_CASE("the exponential function is that of the system, up to the last digit") {
+  Random rng(9);
+  for (int i = 0; i < 20000; i++) {
+    const double x = i < 10000 ? -16 * rng.rand() : 1400 * rng.rand() - 700, expected = std::exp(x);
+    CHECK(std::abs(exp_of(x) - expected) <= 2 * (std::nextafter(expected, HUGE_VAL) - expected));
+  }
+  CHECK(exp_of(0) == 1);
+  CHECK(exp_of(-745) == std::exp(-745));  // the smallest number
+  CHECK(exp_of(-746) == 0);
+  CHECK(exp_of(709.78) == Approx(std::exp(709.78)));
+  CHECK(exp_of(710) == HUGE_VAL);
+  CHECK(exp_of(-HUGE_VAL) == 0);
+  CHECK(is_missing(exp_of(MISSING)));
+}
+
+TEST_CASE("powers by products") {
+  CHECK(power_of(3, 0) == 1);
+  CHECK(power_of(3, 13) == 1594323);
+  CHECK(power_of(1 - 1.0 / 5000, 7500) == Approx(std::pow(1 - 1.0 / 5000, 7500)).epsilon(1e-12));
 }
 
 TEST_CASE("probabilities are the mean shares of the classes in the leaves") {

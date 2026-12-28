@@ -1,6 +1,7 @@
 // Defaults, seeds and samples: see yarf_options.h
 #include "yarf_forest.h"
 
+#include "yarf_math.h"
 #include "yarf_options.h"
 
 namespace yarf {
@@ -46,7 +47,7 @@ std::vector<double> sample_fractions_to_try(int num_trees) {
   std::vector<double> values = {1};
   for (double value : {0.2, 0.3, 0.5, 0.7, 1.5, 2.0}) {
     // a row should be out of bag for as many trees as it is in the first round of the race, with 25 trees and a fraction of 1
-    if (value <= 1 || num_trees * std::exp(-value) >= 25 * std::exp(-1.0)) {
+    if (value <= 1 || num_trees * exp_of(-value) >= 25 * exp_of(-1)) {
       values.push_back(value);
     }
   }
@@ -115,7 +116,7 @@ std::vector<int> poisson_bootstrap_sample(int n, int size, std::int64_t tree_see
   const double mean = static_cast<double>(size) / n;
   // a sum of Poisson numbers is one too
   const int num_parts = static_cast<int>(std::ceil(mean / 16));
-  const double mean_of_part = mean / num_parts, p_0 = std::exp(-mean_of_part);
+  const double mean_of_part = mean / num_parts, p_0 = exp_of(-mean_of_part);
   std::vector<int> sample;
   sample.reserve(static_cast<std::size_t>(size + 4 * std::sqrt(static_cast<double>(size))));
   while (sample.empty()) {

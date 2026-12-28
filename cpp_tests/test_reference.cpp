@@ -187,6 +187,20 @@ TEST_CASE("the numbers of a generator") {
   check("samples, seeds and the validation part", checksum);
 }
 
+TEST_CASE("logarithms, exponentials, powers and Poisson samples") {
+  Checksum numbers, samples;
+  Random rng(12);
+  for (int i = 0; i < 5000; i++) {
+    const double u = rng.rand();
+    numbers.add(log_of(u)).add(log_of(1e9 * u)).add(exp_of(-16 * u)).add(exp_of(1400 * u - 700)).add(power_of(u, i % 40));
+  }
+  check("logarithms, exponentials and powers", numbers);
+  for (int size : {30, 200, 5000}) {
+    samples.add(poisson_bootstrap_sample(200, size, 7));
+  }
+  check("Poisson samples", samples);
+}
+
 TEST_CASE("sums, means, medians and percentiles") {
   std::vector<double> values;
   Random rng(6);

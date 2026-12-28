@@ -71,7 +71,7 @@ inline double median_of(std::vector<double> values) {
 
 // The natural logarithm, to about the last digit. That of the system can differ in it between systems, so whatever is reported uses this one. With
 // x = m 2^e and s = (m - 1) / (m + 1) it is e log(2) + 2 (s + s^3 / 3 + s^5 / 5 + ...), where |s| < 0.172. -Inf for 0, NaN for negative numbers.
-inline double natural_log(double x) {
+inline double log_of(double x) {
   if (is_missing(x) || x < 0) {
     return MISSING;
   }
@@ -95,35 +95,45 @@ inline double natural_log(double x) {
   return e * LOG2_HIGH + (f - (s * f - (tail + e * LOG2_LOW)));
 }
 
+// The exponential function, to about the last digit, and the same on every system like log_of(). With x = k log(2) + r and |r| < 0.35 it is 2^k (1 + r + r^2 / 2 + ...).
+inline double exp_of(double x) {
+  if (is_missing(x)) {
+    return MISSING;
+  }
+  if (x > 709.782712893384) {  // above the largest number
+    return std::numeric_limits<double>::infinity();
+  }
+  if (x < -745.1332191019412) {
+    return 0;
+  }
+  const double k = std::floor(x * 1.4426950408889634 + 0.5);
+  const double LOG2_HIGH = 6.93147180369123816490e-01, LOG2_LOW = 1.90821492927058770002e-10;  // so that k times the first is exact
+  const double high = x - k * LOG2_HIGH, low = k * LOG2_LOW, r = high - low;
+  double series = 1;
+  for (int i = 14; i >= 3; i--) {
+    series = 1 + series * r / i;
+  }
+  // 1 + r + r^2 / 2 * series, with the digits that rounding r loses
+  return std::ldexp(1 + (high - (low - r * r * (series / 2))), static_cast<int>(k));
+}
+
+// x to a power that is not negative, by products only, so the same on every system
+inline double power_of(double x, int exponent) {
+  double result = 1;
+  for (; exponent > 0; exponent /= 2) {
+    if (exponent % 2 == 1) {
+      result *= x;
+    }
+    x *= x;
+  }
+  return result;
+}
+
 // A split value for two neighbors a < b: their mean, or a if the mean is not finite, as between -Inf and Inf (NaN), 0 and Inf (Inf) or two huge numbers.
 // So a is at or below it and b is not, except that the mean of numbers that nearly touch can be rounded to b.
 inline double between(double a, double b) {
   const double mean = (a + b) / 2;
   return std::isfinite(mean) ? mean : a;
-}
-
-// The natural logarithm, to within some units in the last digit. That of the C library differs in the last digit between systems, and results must not.
-// With x = m 2^e and m near 1, it is e log(2) + 2 artanh((m - 1) / (m + 1)), whose series ends quickly. -Inf for 0, NaN for negative numbers.
-inline double log_of(double x) {
-  if (!(x > 0)) {
-    return x == 0 ? -std::numeric_limits<double>::infinity() : MISSING;
-  }
-  if (std::isinf(x)) {
-    return x;
-  }
-  int e;
-  double m = std::frexp(x, &e);  // in [1/2, 1), exact
-  if (m < 0.70710678118654752) {
-    m *= 2;
-    e--;
-  }
-  const double s = (m - 1) / (m + 1), s2 = s * s;
-  double series = 0;
-  for (int k = 25; k >= 1; k -= 2) {
-    series = series * s2 + 1.0 / k;
-  }
-  // log(2) in two parts: the product of the first with e is exact
-  return e * 0x1.62e42fefa38p-1 + (2 * s * series + e * 0x1.ef35793c7673p-45);
 }
 
 }  // namespace yarf
