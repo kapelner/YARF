@@ -85,7 +85,24 @@ The gains are large because of these data: on four of the five regressions, a la
 
 ### Is it worth it?
 
-@@TABLE@@
+20 repetitions of the 21 data sets on 2026-12-28, as above. In each row, `mtry`, `nodesize` and the number of trees are tuned too. The first row has only these, and the others are compared with it as well.
+
+| task | also tuned | change against the default (95% interval) | change against tuning the three | better / worse / all, against the three | time / default | memory / default |
+|---|---|---|---|---|---|---|
+| regression | nothing | -1.03% of the RMSE (-1.26 to -0.80) | | | 10.9 | 3.1 |
+| regression | `sample_fraction` | -1.49 (-1.80 to -1.19) | **-0.46 (-0.75 to -0.17)** | 3 / 0 / 7 | 25.8 | 7.7 |
+| regression | `max_leaves` | -0.78 (-0.96 to -0.59) | **+0.26 (+0.08 to +0.44)** | 0 / 2 / 7 | 11.9 | 3.1 |
+| regression | both | -0.97 (-1.32 to -0.63) | +0.06 (-0.29 to +0.41) | 0 / 2 / 7 | 15.1 | 4.3 |
+| classification | nothing | -0.31 percentage points (-0.44 to -0.18) | | | 14.2 | 3.1 |
+| classification | `sample_fraction` | -0.41 (-0.62 to -0.20) | -0.10 (-0.28 to +0.08) | 1 / 0 / 14 | 29.9 | 5.8 |
+| classification | `max_leaves` | -0.26 (-0.44 to -0.08) | +0.05 (-0.05 to +0.14) | 0 / 0 / 14 | 20.7 | 4.2 |
+| classification | both | -0.30 (-0.54 to -0.07) | +0.01 (-0.17 to +0.18) | 0 / 0 / 14 | 26.0 | 5.4 |
+
+* **`max_leaves` does not help.** For regressions it does a little harm. This is probably because `nodesize` already limits the size of the trees, and because with one more setting, fewer of the 60 combinations have good values of those that matter.
+* **`sample_fraction` helps a little with regressions**, mostly with samples of 1.5 or 2 n: 2% on the automobile data, and 1% on the red wine data and the Friedman function, against tuning the three. For
+  classifications the gain may be chance. It takes about twice as long, as large samples need more trees and have larger ones.
+* **Both together are no better than the three settings alone.** So neither is in the default of `tune`. Try `sample_fraction` for a regression if time does not matter; tune `max_leaves` if you want small trees anyway.
+* `corrected_error` stays on the cautious side: with both, it is higher than the error on test data by 1.7% of the RMSE and 1.1 percentage points on average, much as with the three (1.6% and 1.0).
 
 ## The check
 
@@ -103,5 +120,5 @@ Rscript summarize.R --out report fits.csv
 
 `--data "Friedman;sonar"` chooses data sets. Every fit has a process of its own. Its memory is the peak during the fit minus what was in use before, so the data and R do not count.
 
-`--forests "default,two,three,fraction,leaves,five"` adds forests for which `sample_fraction`, `max_leaves` or both are tuned too. The workflow does not, as this takes three times as long, and the check does not
-look at them. `fairness.R` and `search.R` are only for the choices described above, and take about 15 and 80 minutes with some processors.
+`--forests "default,two,three,fraction,leaves,five"` adds forests for which `sample_fraction`, `max_leaves` or both are tuned too. The workflow does not, as this takes more than three times as long, and the check does not
+look at them. `fairness.R` and `search.R` are only for the choices described above, and take about 20 and 80 minutes with 7 and 5 processors.

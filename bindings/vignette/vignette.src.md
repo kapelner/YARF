@@ -403,7 +403,7 @@ c(tuned = rmse(tuned$model), more = rmse(more$model))
 ```
 <!-- end only -->
 
-@@VERDICT@@
+Here the two settings gain nothing, and this is so for most data. On the data sets of the benchmark below, tuning the size of the samples lowered the RMSE of regressions by another half a percent on average, in twice the time, and made no clear difference for classifications. Tuning the number of leaves did not help, probably because `nodesize` already limits the size of the trees. This is why {{tune}} tunes neither unless you ask for it.
 
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
 

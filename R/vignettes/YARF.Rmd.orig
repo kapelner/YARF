@@ -331,7 +331,7 @@ Three more things are good to know:
 
 The usual forest is good for most data without any choice of yours. But sometimes other settings are better, above all when only a few of many features matter. Then a split often gets no useful feature to choose from, and a larger `mtry` helps. With noisy responses, a larger `nodesize` can help.
 
-`YARF_tune()` looks for good values. It takes any of three settings: `mtry`, `nodesize` and the number of trees. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
+`YARF_tune()` looks for good values. It takes any of five settings: `mtry`, `nodesize` and the number of trees, and also the size of the bootstrap samples and the largest number of leaves. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
 
 For the homes, size and area matter most, while the photos do not matter at all.
 
@@ -353,12 +353,23 @@ usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
 c(usual = rmse(usual), tuned = rmse(tuned$model))
 ```
 
-All three settings can be tuned in one go. The number of trees is not a part of the race, because more trees do not make a forest worse on average. Instead, the best forest grows until it has converged, as in [How many trees?](#how-many-trees)
+The first three settings can be tuned in one go. The number of trees is not a part of the race, because more trees do not make a forest worse on average. Instead, the best forest grows until it has converged, as in [How many trees?](#how-many-trees)
 
 ```{r tuning-all}
 all_three = YARF_tune(X = X, y = homes$price, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
 unlist(all_three$best)
 ```
+
+The size of the samples (`"sample_fraction"`, as a part of the number of observations, which may exceed 1) and the largest number of leaves (`"max_leaves"`) can be tuned too. All combinations of four settings would be about 1,000, so 60 of them are drawn at random (Bergstra and Bengio, 2012), and the usual forest is always among them. The larger the samples, the fewer trees have not seen an observation. For a fair comparison, forests with larger samples get more trees in the race, so that all predictions out of bag come from equally many.
+
+```{r tuning-more}
+more = YARF_tune(X = X, y = homes$price, tune = c("mtry", "nodesize", "sample_fraction", "max_leaves"),
+  num_trees = 500, seed = 1, verbose = FALSE)
+more
+c(tuned = rmse(tuned$model), more = rmse(more$model))
+```
+
+Here the two settings gain nothing, and this is so for most data. On the data sets of the benchmark below, tuning the size of the samples lowered the RMSE of regressions by another half a percent on average, in twice the time, and made no clear difference for classifications. Tuning the number of leaves did not help, probably because `nodesize` already limits the size of the trees. This is why `YARF_tune()` tunes neither unless you ask for it.
 
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
 
@@ -1768,6 +1779,7 @@ The vignette "Getting started with YARF" has short versions of honest trees, lin
 
 # References
 
+- Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
