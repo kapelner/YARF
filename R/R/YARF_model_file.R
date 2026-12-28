@@ -167,7 +167,7 @@ YARF_import = function(file, custom_functions = FALSE){
 
 ##private: components of a model that only R needs
 model_file_options = c("allow_missingness_in_y", "num_trees", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
-	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices")
+	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices", "poisson_bootstrap")
 
 ##private: a vector without missing values as text, "type:value,value,...", and back. No text from a file is ever evaluated.
 option_to_text = function(x){

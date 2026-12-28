@@ -176,7 +176,8 @@ double ForestModel::null_model_cost(const Tree& tree) const {
 
 void ForestModel::draw_sample(Tree& tree) const {
   if (settings_.sample_size > 0 && tree.bootstrap_indices.empty()) {
-    tree.bootstrap_indices = bootstrap_sample(n(), settings_.sample_size, tree_seeds_[tree.tree_num]);
+    tree.bootstrap_indices = settings_.poisson_bootstrap ? poisson_bootstrap_sample(n(), settings_.sample_size, tree_seeds_[tree.tree_num])
+                                                         : bootstrap_sample(n(), settings_.sample_size, tree_seeds_[tree.tree_num]);
     check_samples(tree);
   }
 }
@@ -236,7 +237,7 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   }
   const bool drawn = settings.sample_size > 0 && change.bootstrap_indices.empty();
   if (drawn && !change.tree_seeds.empty()) {  // other seeds would give other samples
-    samples = bootstrap(n(), settings.sample_size, tree_seeds_);
+    samples = bootstrap(n(), settings.sample_size, tree_seeds_, settings.poisson_bootstrap);
   }
   if (!samples.empty()) {
     settings.sample_size = 0;

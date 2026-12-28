@@ -29,7 +29,7 @@
 #' @param y_axis_fine_resolution Whether to look for more points where neighbors are far apart on the y-axis too. The default is \code{FALSE}.
 #' @param plot 		Whether to draw the curve after each step, with its points joined by lines. The default is \code{TRUE}.
 #' @param verbose 		Whether to print the points after each step. The default is \code{TRUE}.
-#' @param ...			Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices}.
+#' @param ...			Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices} or \code{poisson_bootstrap}.
 #' @return 			A data frame with a row for each forest: the rate on the x-axis, the rate on the y-axis (both columns are named after the rate, in lower case),
 #'   and \code{p_pos}, the proportion of the positive class in the samples of its trees. To build the forest of a point again, draw samples with this
 #'   proportion and pass them to \code{\link{YARF}} as \code{bootstrap_indices}.
@@ -109,6 +109,9 @@ YARFROC = function(X, y,
 	
 	if ("bootstrap_indices" %in% ...names()){
 		stop("YARFROC() draws the samples of the trees itself: 'bootstrap_indices' cannot be given.")
+	}
+	if (isTRUE(list(...)$poisson_bootstrap)){
+		stop("YARFROC() draws samples with fixed numbers of both classes: 'poisson_bootstrap' cannot be given.")
 	}
 	
 	#the engine fits this model for each proportion of the first class

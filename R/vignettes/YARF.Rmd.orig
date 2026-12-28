@@ -26,7 +26,7 @@ One data set runs through all of it: [the homes that were sold in a town](#the-d
 This vignette has four parts:
 
 - **Using YARF** fits, checks, explains and saves forests, without any code of your own.
-- **Functions of your own** goes through every step that can be replaced. Each example is another question about the homes, with the function in both C++ and JavaScript.
+- **Functions of your own** goes through every step that can be replaced. Each example is another question about the homes, with the function in both C++ and JavaScript. A second vignette, [Custom Functions](custom-functions.html), sets each of these functions against the default.
 - **A bakeoff of split functions** is a simulation that asks when another split function pays off, by RMSE and MAE.
 - **Comparison with other packages** sets the accuracy, speed and memory of the usual forest next to those of six other implementations.
 
@@ -76,6 +76,8 @@ About 37% of the observations are not in the sample of a given tree: they are *o
 | What do drawings say? | `print_at_split_node_script`, `print_at_leaf_script` | `printAtSplitNode`, `printAtLeaf` |
 
 Code that several of your functions need goes into `shared_scripts`.
+
+Is it worth it? The vignette [Custom Functions](custom-functions.html) (`vignette("custom-functions", package = "YARF")`) takes these steps one at a time. For each it has a situation where the usual forest misses something, a small data set, and a comparison of the default with a custom function: which one is better, and why.
 
 # Using YARF
 
@@ -615,6 +617,8 @@ Write the function with the name and arguments of the table above, as text or in
 A good way to work is to try an idea in JavaScript on few trees, and to write it in C++ if it becomes slow. One model can have both.
 
 What a function gets is a `node`: its responses `node.node_ys()`, features `node.node_Xs_by_feature(j)`, `node.node_X_others()` for further columns that trees never split on (the argument `Xother`), `node.weights()`, `node.nodeSize()`, `node.depth`, `node.parent`, random numbers `node.rng()`, and more. `?YARF_custom_functions` lists all of it. Features, rows and trees are counted from 0, and classes from 1. In both languages, the names are the same. The functions run on several threads at once, so they must not change global variables.
+
+The examples here combine several functions to answer one question. For one function at a time, and what each gains over the default, see the vignette [Custom Functions](custom-functions.html).
 
 In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. The numbers are the same on every system. Only `log()`, `exp()` and the like come from the system, and may differ in the last digit.
 

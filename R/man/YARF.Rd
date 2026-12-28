@@ -13,6 +13,7 @@ YARF(
   num_trees = NULL,
   bootstrap_indices = NULL,
   n_max_per_tree = NULL,
+  poisson_bootstrap = FALSE,
   other_indices = NULL,
   mtry = NULL,
   nodesize = NULL,
@@ -91,6 +92,11 @@ this parameter is specified, there is no need to specify \code{n_max_per_tree}.}
 
 \item{n_max_per_tree}{The number of observations drawn, with replacement, for each tree. If this parameter is specified,
 there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.}
+
+\item{poisson_bootstrap}{If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or
+\code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
+\code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
+of the trees. The default is \code{FALSE} for samples of a fixed size. It has no effect if you specify \code{bootstrap_indices}.}
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
@@ -513,6 +519,9 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
+
+  Oza, N. C. and Russell, S. (2001). Online bagging and boosting. Proceedings of the Eighth International Workshop on Artificial
+  Intelligence and Statistics, PMLR R3, 229-236, \url{https://proceedings.mlr.press/r3/oza01a.html}.
 
   Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. Pattern
   Recognition Letters 29(7), 950-956, \doi{10.1016/j.patrec.2008.01.010}.

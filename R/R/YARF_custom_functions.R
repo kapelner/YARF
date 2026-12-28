@@ -152,7 +152,8 @@
 #'   \item Nodes, trees etc. can be used only during the call that they were given to. Do not keep numbers in global variables: every thread has its own.
 #' }
 #'
-#' @seealso \code{\link{js}}, and the vignette \code{vignette("YARF", package = "YARF")} for an example of every function in C++ and JavaScript
+#' @seealso \code{\link{js}}, and the vignette \code{vignette("YARF", package = "YARF")} for an example of every function in C++ and JavaScript, and
+#'   \code{vignette("custom-functions", package = "YARF")} for a comparison of each with the default
 #' @references Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. The Annals of Statistics 47(2), 1148-1178,
 #'   \doi{10.1214/18-AOS1709}. (Forest weights, as \code{query.weights()} and \code{query.other_weights()}.)
 #'
@@ -395,6 +396,7 @@ new_forest_pointer = function(yarf_mod){
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
 		weights = as.numeric(yarf_mod$weights),
 		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L,
+		poisson_bootstrap = isTRUE(yarf_mod$poisson_bootstrap),
 		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth,
 		min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
 		class_weights = as.numeric(settings$class_weights), feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try)

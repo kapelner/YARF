@@ -24,6 +24,9 @@
 #'   Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
 #'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
 #'
+#'   Oza, N. C. and Russell, S. (2001). Online bagging and boosting. Proceedings of the Eighth International Workshop on Artificial
+#'   Intelligence and Statistics, PMLR R3, 229-236, \url{https://proceedings.mlr.press/r3/oza01a.html}.
+#'
 #'   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the
 #'   American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}.
 #'
@@ -44,6 +47,7 @@ YARFBAG = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		nodesize = NULL,
 		#all custom scripts/functions
@@ -97,6 +101,7 @@ YARFBAG = function(
 		#customizable bootstrap
 		bootstrap_indices = bootstrap_indices, #if you want to specify data indices for the trees
 		n_max_per_tree = n_max_per_tree,
+		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = "all",
 		nodesize = nodesize,

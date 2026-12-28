@@ -43,6 +43,10 @@
 #' 											this parameter is specified, there is no need to specify \code{n_max_per_tree}.
 #' @param n_max_per_tree					The number of observations drawn, with replacement, for each tree. If this parameter is specified,
 #' 											there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.
+#' @param poisson_bootstrap				If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or
+#' 											\code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
+#' 											\code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
+#' 											of the trees. The default is \code{FALSE} for samples of a fixed size. It has no effect if you specify \code{bootstrap_indices}.
 #' @param other_indices						An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 #' 											you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
 #' 											from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
@@ -383,6 +387,9 @@
 #'   Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
 #'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
 #'
+#'   Oza, N. C. and Russell, S. (2001). Online bagging and boosting. Proceedings of the Eighth International Workshop on Artificial
+#'   Intelligence and Statistics, PMLR R3, 229-236, \url{https://proceedings.mlr.press/r3/oza01a.html}.
+#'
 #'   Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. Pattern
 #'   Recognition Letters 29(7), 950-956, \doi{10.1016/j.patrec.2008.01.010}.
 #'
@@ -444,6 +451,7 @@ YARF = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = NULL,
 		nodesize = NULL,
@@ -498,6 +506,7 @@ YARF = function(
 		num_trees = num_trees,
 		bootstrap_indices = bootstrap_indices,
 		n_max_per_tree = n_max_per_tree,
+		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
@@ -583,6 +592,7 @@ prepare_YARF = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = NULL,
 		nodesize = NULL,
@@ -642,6 +652,7 @@ prepare_YARF = function(
 	assertCount(num_trees, positive = TRUE, null.ok = TRUE)
 	assertList(bootstrap_indices, null.ok = TRUE)
 	assertCount(n_max_per_tree, positive = TRUE, null.ok = TRUE)
+	assertFlag(poisson_bootstrap)
 	#mtry assert handled later
 	assertCount(nodesize, positive = TRUE, null.ok = TRUE)
 	assertCharacter(mtry_script, null.ok = TRUE)
@@ -851,6 +862,10 @@ prepare_YARF = function(
 		if (!is.null(n_max_per_tree)){
 			warning("Argument \"n_max_per_tree\" ignored since \"bootstrap_indices\" was specified.")
 		}
+		if (poisson_bootstrap){
+			warning("Argument \"poisson_bootstrap\" ignored since \"bootstrap_indices\" was specified.")
+			poisson_bootstrap = FALSE
+		}
 	}
 
 	if (!is.null(other_indices)){
@@ -972,6 +987,7 @@ prepare_YARF = function(
 		allow_missingness_in_y = allow_missingness_in_y,		
 		num_trees = num_trees,
 		bootstrap_indices = bootstrap_indices,
+		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
@@ -1171,5 +1187,5 @@ drawn_samples = function(yarf_mod){
 		return(NULL)
 	}
 	settings = .subset2(yarf_mod, "forest")$settings
-	cpp_bootstrap(.subset2(yarf_mod, "n"), settings$sample_size, settings$tree_seeds)
+	cpp_bootstrap(.subset2(yarf_mod, "n"), settings$sample_size, settings$tree_seeds, isTRUE(.subset2(yarf_mod, "poisson_bootstrap")))
 }

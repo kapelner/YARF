@@ -47,7 +47,8 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
                     bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size,
-                    int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try) {
+                    int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try,
+                    bool poisson_bootstrap) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -83,6 +84,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.max_leaves = max_leaves;
   settings.trees_per_round = trees_per_round;
   settings.sample_size = sample_size;
+  settings.poisson_bootstrap = poisson_bootstrap;
   settings.max_depth = max_depth;
   settings.min_leaf_size = min_leaf_size;
   settings.feature_weights = feature_weights;
@@ -106,10 +108,10 @@ Rcpp::IntegerVector cpp_validation_order(int n, double seed) {
   return Rcpp::IntegerVector(order.begin(), order.end()) + 1;
 }
 
-// a list with the rows (from 1) of the sample of each tree
+// a list with the rows (from 1) of the sample of each tree. poisson: `size` is the expected size
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds) {
-  const auto samples = yarf::bootstrap(n, size, std::vector<std::int64_t>(tree_seeds.begin(), tree_seeds.end()));
+Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds, bool poisson = false) {
+  const auto samples = yarf::bootstrap(n, size, std::vector<std::int64_t>(tree_seeds.begin(), tree_seeds.end()), poisson);
   return yarf_r::list_of(samples);
 }
 

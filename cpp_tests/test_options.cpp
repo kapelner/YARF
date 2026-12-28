@@ -38,6 +38,61 @@ TEST_CASE("all rows are equally likely") {
   CHECK(chi_squared < 33.7);  // the 0.9999 quantile with 9 degrees of freedom
 }
 
+TEST_CASE("a Poisson bootstrap has independent Poisson counts") {
+  // 17 needs two parts, and 0.1 is for samples that are much smaller than n
+  for (const auto& [n, size] : std::vector<std::pair<int, int>>{{20, 20}, {200, 20}, {10, 170}}) {
+    const double mean = static_cast<double>(size) / n;
+    const int num = 20000;
+    std::vector<double> observed(60, 0);
+    double sum = 0, products = 0, total = 0, total_squares = 0;
+    for (const std::vector<int>& sample : yarf::bootstrap(n, size, yarf::tree_seeds(5, num), true)) {
+      CHECK(std::is_sorted(sample.begin(), sample.end()));
+      std::vector<int> counts(n, 0);
+      for (int row : sample) {
+        counts.at(row)++;
+      }
+      for (int count : counts) {
+        observed.at(count)++;
+      }
+      sum += counts[0];
+      products += (counts[0] - mean) * (counts[1] - mean);
+      total += static_cast<double>(sample.size());
+      total_squares += std::pow(static_cast<double>(sample.size()) - size, 2);
+    }
+    CHECK(std::abs(sum / num - mean) < 4.5 * std::sqrt(mean / num));
+    CHECK(std::abs(products / num) < 4.5 * mean / std::sqrt(num));
+    CHECK(std::abs(total / num - size) < 4.5 * std::sqrt(static_cast<double>(size) / num));
+    CHECK(total_squares / num == Catch::Approx(size).epsilon(0.05));  // the variance of a Poisson number is its mean
+    double chi_squared = 0, p = std::exp(-mean);
+    int cells = 0;
+    for (int k = 0; k < 60; p *= mean / ++k) {
+      const double expected = p * n * num;
+      if (expected >= 10) {
+        chi_squared += std::pow(observed[k] - expected, 2) / expected;
+        cells++;
+      }
+    }
+    CHECK(chi_squared < cells + 4.5 * std::sqrt(2.0 * cells) + 10);
+  }
+}
+
+TEST_CASE("more rows do not change a Poisson bootstrap of the first ones") {
+  for (std::int64_t seed : yarf::tree_seeds(2, 50)) {
+    const std::vector<int> few = yarf::poisson_bootstrap_sample(100, 100, seed), many = yarf::poisson_bootstrap_sample(130, 130, seed);
+    REQUIRE(many.size() >= few.size());
+    CHECK(std::equal(few.begin(), few.end(), many.begin()));
+    CHECK((many.size() == few.size() || many[few.size()] >= 100));
+  }
+}
+
+TEST_CASE("a Poisson bootstrap is never empty") {
+  for (const std::vector<int>& sample : yarf::bootstrap(1, 1, yarf::tree_seeds(3, 200), true)) {
+    CHECK_FALSE(sample.empty());
+  }
+  CHECK_THROWS(yarf::poisson_bootstrap_sample(0, 3, 1));
+  CHECK_THROWS(yarf::poisson_bootstrap_sample(3, 0, 1));
+}
+
 TEST_CASE("the sample uses other random numbers than the growth of the tree") {
   yarf::Random growth(123), sampling = yarf::sampling_rng(123);
   int same = 0;

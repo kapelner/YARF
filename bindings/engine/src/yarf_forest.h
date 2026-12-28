@@ -48,6 +48,7 @@ struct Settings {
   std::vector<int> always_try;  // features (from 0, ascending) that are tried in every node, besides mtry others
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
+  bool poisson_bootstrap = false;  // the samples that are drawn have this size only on average, see poisson_bootstrap_sample()
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
@@ -240,6 +241,7 @@ class ForestModel {
   // Are the samples of all trees drawn from their seeds?
   bool draws_samples() const { return settings_.sample_size > 0; }
   int sample_size() const { return settings_.sample_size; }  // of each tree; 0: they were given
+  bool poisson_bootstrap() const { return settings_.poisson_bootstrap; }
   bool samples_were_changed() const;                          // by the hook prepare_tree, of any completed tree
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
   int n() const { return forest_.data.n; }

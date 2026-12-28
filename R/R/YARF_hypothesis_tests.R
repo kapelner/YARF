@@ -174,6 +174,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		num_trees = yarf_mod$num_trees,
 		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
 		n_max_per_tree = if (draw) yarf_mod$forest$settings$sample_size,
+		poisson_bootstrap = draw && isTRUE(yarf_mod$poisson_bootstrap),
 		other_indices = yarf_mod$other_indices,
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,

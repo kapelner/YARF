@@ -26,7 +26,7 @@ One data set runs through all of it: [the homes that were sold in a town](#the-d
 This vignette has four parts:
 
 - **Using YARF** fits, checks, explains and saves forests, without any code of your own.
-- **Functions of your own** goes through every step that can be replaced. Each example is another question about the homes, with the function in both C++ and JavaScript.
+- **Functions of your own** goes through every step that can be replaced. Each example is another question about the homes, with the function in both C++ and JavaScript. A second vignette, [Custom Functions](custom-functions.html), sets each of these functions against the default.
 - **A bakeoff of split functions** is a simulation that asks when another split function pays off, by RMSE and MAE.
 - **Comparison with other packages** sets the accuracy, speed and memory of the usual forest next to those of six other implementations.
 
@@ -76,6 +76,8 @@ About 37% of the observations are not in the sample of a given tree: they are *o
 | What do drawings say? | `print_at_split_node_script`, `print_at_leaf_script` | `printAtSplitNode`, `printAtLeaf` |
 
 Code that several of your functions need goes into `shared_scripts`.
+
+Is it worth it? The vignette [Custom Functions](custom-functions.html) (`vignette("custom-functions", package = "YARF")`) takes these steps one at a time. For each it has a situation where the usual forest misses something, a small data set, and a comparison of the default with a custom function: which one is better, and why.
 
 # Using YARF
 
@@ -330,39 +332,39 @@ repeat {
   progress = YARF_progress(natural)
   if (isTRUE(progress$gap <= 0.00001)) break
 }
-#> 1231 / 1e+06 trees completed (0.1% done in 0min).
+#> 1109 / 1e+06 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 0.4min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00013. A tolerance of 1e-05 needs about 14618 trees.
+#> 2359 / 1e+06 trees completed (0.2% done in 0.1min).
 #> Estimated time until completion: 0.3min.
-#> Not converged: the estimated gap to infinitely many trees is 0.00012. A tolerance of 1e-05 needs about 14606 trees.
-#> 2489 / 1e+06 trees completed (0.2% done in 0min).
+#> Not converged: the estimated gap to infinitely many trees is 6.2e-05. A tolerance of 1e-05 needs about 14704 trees.
+#> 3439 / 1e+06 trees completed (0.3% done in 0.1min).
 #> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 5.9e-05. A tolerance of 1e-05 needs about 14676 trees.
-#> 3562 / 1e+06 trees completed (0.4% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 4.3e-05. A tolerance of 1e-05 needs about 14696 trees.
+#> 4447 / 1e+06 trees completed (0.4% done in 0.1min).
 #> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 4.1e-05. A tolerance of 1e-05 needs about 14677 trees.
-#> 4963 / 1e+06 trees completed (0.5% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 3.3e-05. A tolerance of 1e-05 needs about 14723 trees.
+#> 5558 / 1e+06 trees completed (0.6% done in 0.1min).
 #> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 3e-05. A tolerance of 1e-05 needs about 14757 trees.
-#> 6211 / 1e+06 trees completed (0.6% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 2.7e-05. A tolerance of 1e-05 needs about 14750 trees.
+#> 6783 / 1e+06 trees completed (0.7% done in 0.1min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 2.4e-05. A tolerance of 1e-05 needs about 14734 trees.
-#> 7483 / 1e+06 trees completed (0.7% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 2.2e-05. A tolerance of 1e-05 needs about 14743 trees.
+#> 8165 / 1e+06 trees completed (0.8% done in 0.1min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 2e-05. A tolerance of 1e-05 needs about 14761 trees.
-#> 8656 / 1e+06 trees completed (0.9% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 1.8e-05. A tolerance of 1e-05 needs about 14776 trees.
+#> 9695 / 1e+06 trees completed (1% done in 0.2min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.7e-05. A tolerance of 1e-05 needs about 14787 trees.
-#> 9847 / 1e+06 trees completed (1% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14813 trees.
+#> 11273 / 1e+06 trees completed (1.1% done in 0.2min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14816 trees.
-#> 11065 / 1e+06 trees completed (1.1% done in 0.2min).
-#> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14814 trees.
-#> 12116 / 1e+06 trees completed (1.2% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14816 trees.
+#> 12506 / 1e+06 trees completed (1.3% done in 0.2min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14816 trees.
-#> 13450 / 1e+06 trees completed (1.3% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14813 trees.
+#> 13584 / 1e+06 trees completed (1.4% done in 0.2min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14825 trees.
+#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14819 trees.
 #> This model converged in 14831 trees (estimated gap to infinitely many trees: 1e-05 with tolerance 1e-05)
 #> within 0.2 min.
 ```
@@ -381,12 +383,12 @@ natural = YARF_wait(natural)
 manual = start()
 Sys.sleep(1)
 progress = YARF_progress(manual)
-#> 1009 / 1e+06 trees completed (0.1% done in 0min).
-#> Estimated time until completion: 0.4min.
-#> Not converged: the estimated gap to infinitely many trees is 0.00015. A tolerance of 1e-05 needs about 14642 trees.
+#> 876 / 1e+06 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 0.5min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00017. A tolerance of 1e-05 needs about 14732 trees.
 rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 #>           [,1] [,2] [,3] [,4] [,5]
-#> predicted  264  392  631  358  205
+#> predicted  265  394  631  358  206
 #> price      268  408  634  319  196
 ```
 
@@ -415,7 +417,7 @@ data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), t
   out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
 #>        forest trees out_of_bag_rmse rmse_next_year
 #> 1 natural end 14831            41.8           43.3
-#> 2 manual stop  1525            42.0           43.3
+#> 2 manual stop  1455            42.0           43.3
 trees(manual) < trees(natural)
 #> [1] TRUE
 ```
@@ -860,6 +862,8 @@ A good way to work is to try an idea in JavaScript on few trees, and to write it
 
 What a function gets is a `node`: its responses `node.node_ys()`, features `node.node_Xs_by_feature(j)`, `node.node_X_others()` for further columns that trees never split on (the argument `Xother`), `node.weights()`, `node.nodeSize()`, `node.depth`, `node.parent`, random numbers `node.rng()`, and more. `?YARF_custom_functions` lists all of it. Features, rows and trees are counted from 0, and classes from 1. In both languages, the names are the same. The functions run on several threads at once, so they must not change global variables.
 
+The examples here combine several functions to answer one question. For one function at a time, and what each gains over the default, see the vignette [Custom Functions](custom-functions.html).
+
 In what follows, every model is built twice, once with each language, and the output checks that both give the same predictions. The numbers are the same on every system. Only `log()`, `exp()` and the like come from the system, and may differ in the last digit.
 
 ## A cost of your own: what should we offer?
@@ -930,7 +934,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0.27 minutes.
+#> Model construction completed within 0.46 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 53.259 
 #>   median cost: 40.778 

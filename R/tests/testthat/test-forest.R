@@ -467,3 +467,52 @@ test_that("the validation part and the permutations come from the seed of the mo
 	expect_false(identical(other$permutation_samples_of_error, first$permutation_samples_of_error))
 	expect_identical(other$observed_error_estimate, first$observed_error_estimate)
 })
+
+test_that("a Poisson bootstrap draws how often each observation is in a sample", {
+	mod = fit(X_miss, y_reg, num_trees = 300, poisson_bootstrap = TRUE, serialize = TRUE)
+	samples = mod$bootstrap_indices
+	expect_identical(samples, YARF:::cpp_bootstrap(n, n, mod$forest$settings$tree_seeds, TRUE))
+	expect_gt(length(unique(lengths(samples))), 10)
+	expect_lt(abs(mean(lengths(samples)) - n), 4 * sqrt(n / 300))
+	#the engine grew the trees on these samples
+	expect_equal(sort(YARF:::cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(samples[[4]]))
+	given = fit(X_miss, y_reg, num_trees = 300, bootstrap_indices = samples)
+	expect_identical(all_trees(given), all_trees(mod))
+	expect_identical(given$y_oob, mod$y_oob)
+	expect_identical(with_cores(4, fit(X_miss, y_reg, num_trees = 300, poisson_bootstrap = TRUE))$y_oob, mod$y_oob)
+	#the usual bootstrap is the default
+	expect_false(fit(X_miss, y_reg)$poisson_bootstrap)
+	expect_identical(unique(lengths(fit(X_miss, y_reg)$bootstrap_indices)), as.integer(n))
+	#saved and read
+	rds = tempfile()
+	saveRDS(mod, rds)
+	back = readRDS(rds)
+	expect_identical(back$bootstrap_indices, samples)
+	expect_identical(predict(back, X_miss), predict(mod, X_miss))
+	back = round_trip(mod)
+	expect_true(back$poisson_bootstrap)
+	expect_identical(back$bootstrap_indices, samples)
+	expect_identical(back$y_oob, mod$y_oob)
+	expect_identical(quiet(yarf_duplicate(back))$y_oob, mod$y_oob)
+})
+
+test_that("a Poisson bootstrap with other arguments and functions", {
+	small = fit(X_reg, y_reg, num_trees = 300, poisson_bootstrap = TRUE, n_max_per_tree = 30)
+	expect_lt(abs(mean(lengths(small$bootstrap_indices)) - 30), 4 * sqrt(30 / 300))
+	for (seed in list(4, NULL)){
+		mod = fit(X_reg, y_reg, seed = seed, poisson_bootstrap = TRUE, n_max_per_tree = 40)
+		expect_identical(quiet(yarf_duplicate(mod))$bootstrap_indices, mod$bootstrap_indices)
+	}
+	bag = quiet(YARFBAG(X_reg, y_reg, num_trees = 20, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE))
+	expect_identical(bag$bootstrap_indices, fit(X_reg, y_reg, poisson_bootstrap = TRUE)$bootstrap_indices)
+	expect_s3_class(YARF_importance(mod, num_subsamples = 5), "YARF_importance")
+	tuned = quiet(YARF_tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = c(0.5, 1), num_trees = 50, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE))$model
+	again = fit(X_reg, y_reg, num_trees = 50, poisson_bootstrap = TRUE, n_max_per_tree = tuned$forest$settings$sample_size)
+	expect_identical(tuned$bootstrap_indices, again$bootstrap_indices)
+	expect_identical(predict(tuned, X_reg), predict(again, X_reg))
+	expect_warning(ignored <- fit(X_reg, y_reg, poisson_bootstrap = TRUE, bootstrap_indices = same_rows(20)), "poisson_bootstrap.*ignored")
+	expect_identical(ignored$bootstrap_indices, same_rows(20))
+	expect_false(ignored$poisson_bootstrap)
+	expect_error(fit(X_reg, y_reg, poisson_bootstrap = NA), "poisson_bootstrap")
+	expect_error(YARFROC(X_reg, factor(y_reg > 1), poisson_bootstrap = TRUE), "poisson_bootstrap")
+})

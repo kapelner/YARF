@@ -129,8 +129,8 @@ cpp_combinations_to_try <- function(mtry, nodesize, sample_size, max_leaves, usu
     .Call(`_YARF_cpp_combinations_to_try`, mtry, nodesize, sample_size, max_leaves, usual, max_num, seed)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try, poisson_bootstrap) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try, poisson_bootstrap)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
@@ -141,8 +141,8 @@ cpp_validation_order <- function(n, seed) {
     .Call(`_YARF_cpp_validation_order`, n, seed)
 }
 
-cpp_bootstrap <- function(n, size, tree_seeds) {
-    .Call(`_YARF_cpp_bootstrap`, n, size, tree_seeds)
+cpp_bootstrap <- function(n, size, tree_seeds, poisson = FALSE) {
+    .Call(`_YARF_cpp_bootstrap`, n, size, tree_seeds, poisson)
 }
 
 cpp_defaults <- function(p, is_a_regression) {
