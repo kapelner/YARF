@@ -70,6 +70,11 @@
 #' @param clusters							A vector or factor with the cluster of each observation, such as a patient with several measurements. A tree gets whole clusters, about the share
 #' 											\code{sample_fraction} of them, each equally likely, and an observation is out of bag only if nothing of its cluster was used. So the out-of-bag error is that for new clusters; without this
 #' 											argument, it is too low if observations of a cluster are alike. With \code{bootstrap_indices}, the clusters only decide what is out of bag. The default is \code{NULL} for none.
+#' @param poisson_bootstrap				If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or \code{sample_fraction}, or
+#' 											\code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
+#' 											\code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
+#' 											of the trees. The default is \code{FALSE} for samples of a fixed size. It has no effect if you specify \code{bootstrap_indices},
+#' 											and cannot be used with \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.
 #' @param other_indices						An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 #' 											you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
 #' 											from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
@@ -413,6 +418,9 @@
 #'   Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
 #'   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
 #'
+#'   Oza, N. C. and Russell, S. (2001). Online bagging and boosting. Proceedings of the Eighth International Workshop on Artificial
+#'   Intelligence and Statistics, PMLR R3, 229-236, \url{https://proceedings.mlr.press/r3/oza01a.html}.
+#'
 #'   Probst, P., Wright, M. N. and Boulesteix, A.-L. (2019). Hyperparameters and tuning strategies for random forest. WIREs Data Mining
 #'   and Knowledge Discovery 9(3), e1301, \doi{10.1002/widm.1301}.
 #'
@@ -513,6 +521,7 @@ YARF = function(
 		strata = NULL,
 		sample_sizes = NULL,
 		clusters = NULL,
+		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = NULL,
 		nodesize = NULL,
@@ -574,6 +583,7 @@ YARF = function(
 		strata = strata,
 		sample_sizes = sample_sizes,
 		clusters = clusters,
+		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
@@ -678,6 +688,7 @@ prepare_YARF = function(
 		strata = NULL,
 		sample_sizes = NULL,
 		clusters = NULL,
+		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = NULL,
 		nodesize = NULL,
@@ -757,6 +768,7 @@ prepare_YARF = function(
 	assertCount(n_max_per_tree, positive = TRUE, null.ok = TRUE)
 	assertFlag(replace)
 	assertNumber(sample_fraction, lower = .Machine$double.xmin, finite = TRUE, null.ok = TRUE)
+	assertFlag(poisson_bootstrap)
 	#mtry assert handled later
 	assertCount(nodesize, positive = TRUE, null.ok = TRUE)
 	assertCharacter(mtry_script, null.ok = TRUE)
@@ -948,6 +960,12 @@ prepare_YARF = function(
 	#without a seed, R's random numbers decide, so that set.seed() makes models reproducible
 	model_seed = if (is.null(seed)) floor(runif(1, 0, 2^31)) else as.integer(seed)
 	tree_seeds = cpp_tree_seeds(model_seed, num_trees) #every tree has random numbers of its own
+	if (poisson_bootstrap && is.null(bootstrap_indices)){
+		fixed = c("replace = FALSE", "strata", "sample_sizes", "clusters")[c(!replace, !is.null(strata), !is.null(sample_sizes), !is.null(clusters))]
+		if (length(fixed) > 0){
+			stop("'poisson_bootstrap' draws each observation independently of the others, so it cannot be used together with '", fixed[1], "'.")
+		}
+	}
 	groups = sampling_groups(y, n, strata, sample_sizes, clusters, sample_fraction, replace)
 	if (is.null(bootstrap_indices)){
 		#the engine draws the sample of a tree when it builds the tree: see `$.YARF`
@@ -970,6 +988,10 @@ prepare_YARF = function(
 		without_effect = c("replace", "sample_fraction", "strata", "sample_sizes")[c(!replace, !is.null(sample_fraction), !is.null(strata), !is.null(sample_sizes))]
 		if (length(without_effect) > 0){
 			stop("'", without_effect[1], "' says how samples are drawn, but 'bootstrap_indices' gives them.")
+		}
+		if (poisson_bootstrap){
+			warning("Argument \"poisson_bootstrap\" ignored since \"bootstrap_indices\" was specified.")
+			poisson_bootstrap = FALSE
 		}
 	}
 
@@ -1100,6 +1122,7 @@ prepare_YARF = function(
 		strata = groups$strata,
 		sample_sizes = groups$sample_sizes,
 		clusters = groups$clusters,
+		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices,
 		mtry = mtry,
 		nodesize = nodesize,
@@ -1314,6 +1337,7 @@ sampling_of = function(yarf_mod){
 	by_class = isTRUE(settings$stratify_by_class)
 	list(
 		replace = !isFALSE(.subset2(yarf_mod, "replace")),
+		poisson = isTRUE(.subset2(yarf_mod, "poisson_bootstrap")),
 		by_class = by_class,
 		strata = if (by_class) integer() else as.integer(.subset2(yarf_mod, "strata")),
 		stratum_sizes = as.integer(settings$stratum_sizes),

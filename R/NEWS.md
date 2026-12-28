@@ -78,6 +78,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
 * `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.
+* `poisson_bootstrap = TRUE` draws how often each observation is in the sample of a tree as a Poisson random number, independent of the other observations, so the size of the samples is random.
 * Model files have these settings, so their format has a new version. Files of the version before can still be read.
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
   compared fairly: each gets as many trees as make the out-of-bag forests equally large. Random combinations are tried, as many as `num_combinations`. Neither
@@ -104,6 +105,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
 * The vignette "YARF: Fully Customizable and Fully Featured Random Forests Software" (`vignette("YARF")`) goes through all features. It replaces "Getting started with YARF". One data set, the homes that were sold in a town, runs through
   all of it, with an example for every custom function in both C++ and JavaScript, and a simulation that compares split functions.
+* The vignette "Custom Functions" (`vignette("custom-functions")`) compares every custom function with the default, each in a situation of its own: which one is better, by how much, and why.
 * The histogram of `cov_importance_test()` and `model_fit_test()` is drawn with ggplot2, and returned as `plot`. `YARFROC()` and `calcAUC()` join the points of a curve by lines.
   They drew a smooth curve through them, with many warnings while there were few points.
 * `YARF_export()` and `YARF_import()` write a whole model to a file and read it. The file does not depend on R and is checked when it is read; its

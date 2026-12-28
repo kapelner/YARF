@@ -33,7 +33,11 @@ Random sampling_rng(std::int64_t tree_seed);
 
 // For each tree, `size` of the rows 0, ..., n - 1 with replacement (Breiman 2001, Random forests, https://doi.org/10.1023/A:1010933404324)
 std::vector<int> bootstrap_sample(int n, int size, std::int64_t tree_seed);
-std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds);
+// Instead of a fixed size: how often each row is in the sample is a Poisson number with the mean size / n, independent of the other rows (Oza and Russell 2001,
+// Online bagging and boosting, https://proceedings.mlr.press/r3/oza01a.html). So `size` is only the expected size. The rows are in ascending order. A sample
+// without any row is drawn again. Otherwise, with the same seed and size / n, more rows do not change how often the first ones are in the sample.
+std::vector<int> poisson_bootstrap_sample(int n, int size, std::int64_t tree_seed);
+std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds, bool poisson = false);
 
 // Checks groups such as strata: a number from 0 for each of n rows. Throws std::invalid_argument, which begins with `what`.
 void check_groups(const std::vector<int>& groups, int n, const std::string& what);
@@ -52,7 +56,7 @@ class Sampler {
 
  private:
   int n_, size_;
-  bool replace_, whole_groups_;
+  bool replace_, poisson_, whole_groups_;
   std::vector<std::vector<int>> groups_;  // the rows of each stratum or cluster; empty: neither
   std::vector<int> group_sizes_;          // how many rows to draw from each stratum
 };

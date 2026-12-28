@@ -29,6 +29,9 @@ articles:
 - title: Get started
   contents:
   - YARF
+- title: Custom functions
+  contents:
+  - custom-functions
 
 reference:
 - title: Fit forest models

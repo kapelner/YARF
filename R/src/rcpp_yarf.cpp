@@ -41,6 +41,7 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
 void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& sampling) {
   settings.sample_size = sample_size;
   settings.replace = Rcpp::as<bool>(sampling["replace"]);
+  settings.poisson_bootstrap = Rcpp::as<bool>(sampling["poisson"]);
   settings.stratify_by_class = Rcpp::as<bool>(sampling["by_class"]);
   settings.strata = Rcpp::as<std::vector<int>>(sampling["strata"]);
   settings.stratum_sizes = Rcpp::as<std::vector<int>>(sampling["stratum_sizes"]);

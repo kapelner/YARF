@@ -193,6 +193,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		strata = if (draw) yarf_mod$strata,
 		sample_sizes = if (draw) yarf_mod$sample_sizes,
 		clusters = yarf_mod$clusters,
+		poisson_bootstrap = draw && isTRUE(yarf_mod$poisson_bootstrap),
 		other_indices = yarf_mod$other_indices,
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,

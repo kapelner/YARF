@@ -20,6 +20,7 @@ YARFBAG(
   strata = NULL,
   sample_sizes = NULL,
   clusters = NULL,
+  poisson_bootstrap = FALSE,
   other_indices = NULL,
   nodesize = NULL,
   mtry_script = NULL,
@@ -123,6 +124,12 @@ those of trees that saw balanced classes: more observations are predicted to be 
 \item{clusters}{A vector or factor with the cluster of each observation, such as a patient with several measurements. A tree gets whole clusters, about the share
 \code{sample_fraction} of them, each equally likely, and an observation is out of bag only if nothing of its cluster was used. So the out-of-bag error is that for new clusters; without this
 argument, it is too low if observations of a cluster are alike. With \code{bootstrap_indices}, the clusters only decide what is out of bag. The default is \code{NULL} for none.}
+
+\item{poisson_bootstrap}{If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or \code{sample_fraction}, or
+\code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
+\code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
+of the trees. The default is \code{FALSE} for samples of a fixed size. It has no effect if you specify \code{bootstrap_indices},
+and cannot be used with \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.}
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
@@ -508,6 +515,9 @@ Breiman, L. (1996). Bagging predictors. Machine Learning 24(2), 123-140, \doi{10
 
   Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. The Annals of Statistics
   47(2), 1088-1112, \doi{10.1214/18-AOS1707}.
+
+  Oza, N. C. and Russell, S. (2001). Online bagging and boosting. Proceedings of the Eighth International Workshop on Artificial
+  Intelligence and Statistics, PMLR R3, 229-236, \url{https://proceedings.mlr.press/r3/oza01a.html}.
 
   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the
   American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}.

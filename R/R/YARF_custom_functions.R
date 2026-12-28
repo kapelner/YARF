@@ -152,7 +152,8 @@
 #'   \item Nodes, trees etc. can be used only during the call that they were given to. Do not keep numbers in global variables: every thread has its own.
 #' }
 #'
-#' @seealso \code{\link{js}}, and the vignette \code{vignette("YARF", package = "YARF")} for an example of every function in C++ and JavaScript
+#' @seealso \code{\link{js}}, and the vignette \code{vignette("YARF", package = "YARF")} for an example of every function in C++ and JavaScript, and
+#'   \code{vignette("custom-functions", package = "YARF")} for a comparison of each with the default
 #' @references Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. The Annals of Statistics 47(2), 1148-1178,
 #'   \doi{10.1214/18-AOS1709}. (Forest weights, as \code{query.weights()} and \code{query.other_weights()}.)
 #'

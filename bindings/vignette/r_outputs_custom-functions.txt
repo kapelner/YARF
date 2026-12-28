@@ -1,0 +1,600 @@
+# How the comparisons work
+library(YARF)
+set_YARF_num_cores(4)
+#> YARF can now make use of 4 cores.
+
+forest = function(X, y, seed, ...) YARF(X, y, num_trees = 100, seed = seed, verbose = FALSE, ...)
+
+# the best of six forests by the out-of-bag error
+tuned = function(X, y, seed, ..., mtry = list(NULL, "all"), min_leaf_size = c(1, 5, 20)) {
+  fits = list()
+  for (m in mtry) for (size in min_leaf_size)
+    fits[[length(fits) + 1]] = forest(X, y, seed, mtry = m, min_leaf_size = size, ...)
+  fits[[which.min(sapply(fits, function(fit) fit$rmse_oob))]]
+}
+
+# one tree instead of a forest
+tree = function(X, y, seed, ...) YARFCART(X, y, seed = seed, verbose = FALSE, calculate_oob_error = FALSE, ...)
+
+# n observations of features between 0 and 1
+features = function(n, names) {
+  X = as.data.frame(matrix(runif(n * length(names)), n))
+  names(X) = names
+  X
+}
+rmse = function(a, b) sqrt(mean((a - b)^2))
+
+# run(seed) gives c(default = , custom = ) for one data set, and maybe more numbers to report
+scoreboard = NULL
+compare = function(step, measure, run, higher_is_better = FALSE) {
+  results = t(sapply(1:20, function(seed) { set.seed(seed); run(seed) }))
+  change = 100 * (results[, "custom"] / results[, "default"] - 1)
+  better = if (higher_is_better) change > 0 else change < 0
+  row = data.frame(t(signif(colMeans(results), 3)), change = sprintf("%+.0f%% ± %.0f", mean(change), 2 * sd(change) / sqrt(20)),
+    custom_better = paste(sum(better), "of 20"))
+  scoreboard <<- rbind(scoreboard, data.frame(step, measure, row[c("default", "custom", "change", "custom_better")]))
+  print(row, row.names = FALSE)
+}
+# Before a tree is grown
+## `prepareTree`: heating bills
+boosted = r"(
+// each tree is grown on what the forest so far leaves over. The forest predicts the mean of its 100 trees, so a tree
+// that is to add 0.1 of its own fit must be grown on 0.1 * 100 times the rest
+void prepareTree(Tree& tree, Forest& yarf) {
+  const double num_trees = 100;
+  VectorXd rest = yarf.data.y;
+  for (int t = 0; t < tree.tree_num; t++) rest -= yarf.fitted(t) / num_trees;
+  rest *= 0.1 * num_trees;
+  tree.y.assign(rest.data(), rest.data() + rest.size());
+}
+)"
+home = c("area", "age", "cold", "people", "insulation")
+bill = function(h) 40 + 30 * h$area + 20 * h$age + 20 * h$cold + 15 * h$people - 15 * h$insulation
+
+compare("prepareTree", "RMSE of the bill", function(seed) {
+  X = features(300, home)
+  y = bill(X) + rnorm(300, sd = 4)
+  new = features(1000, home)
+  default = tuned(X, y, seed)
+  custom = forest(X, y, seed, max_leaves = 8, prepare_tree_script = boosted, calculate_oob_error = FALSE)
+  c(default = rmse(predict(default, new), bill(new)), custom = rmse(predict(custom, new), bill(new)))
+})
+#>  default custom   change custom_better
+#>     4.43   3.02 -32% ± 2      20 of 20
+# How a node is split
+## `tryVars`: a drug that works in reverse
+variant_first = r"(
+// feature 0 is the variant of the enzyme, 0 or 1. As long as a node has patients of both, nothing else is tried
+std::vector<int> tryVars(Node& node) {
+  const double share = node.node_Xs_by_feature(0).mean();
+  if (share > 0 && share < 1) return {0};
+  std::vector<int> others;
+  for (int j = 1; j < node.data().p; j++) others.push_back(j);
+  node.rng().shuffle(others);  // a random order settles ties
+  return others;
+}
+)"
+measured = c("variant", "dose", paste0("marker", 1:18))
+volunteers = function(n) {
+  X = features(n, measured)
+  X$variant = rbinom(n, 1, 0.5)
+  X
+}
+response = function(p) 10 + ifelse(p$variant == 1, 6, -6) * (p$dose - 0.5)
+
+compare("tryVars", "RMSE of the response", function(seed) {
+  X = volunteers(200)
+  y = response(X) + rnorm(200)
+  new = volunteers(1000)
+  default = tuned(X, y, seed, always_try = c("variant", "dose"))
+  custom = tuned(X, y, seed, mtry = list(NULL), mtry_script = variant_first)
+  c(default = rmse(predict(default, new), response(new)), custom = rmse(predict(custom, new), response(new)))
+})
+#>  default custom   change custom_better
+#>     1.28  0.418 -67% ± 2      20 of 20
+## `tryVals`: charges that change by law
+legal_ages = r"(
+// the age (feature 0) matters only where the law says so. For all others, the midpoints as usual
+std::vector<double> tryVals(Node& node, int j) {
+  if (j == 0) return {17.5, 64.5};
+  const VectorXd x = node.uniqueXvals(j);
+  std::vector<double> midpoints;
+  for (int i = 1; i < x.size(); i++) midpoints.push_back((x[i - 1] + x[i]) / 2);
+  return midpoints;
+}
+)"
+visits = function(n) data.frame(age = sample(1:90, n, replace = TRUE), severity = runif(n))
+charge = function(v) ifelse(v$age < 18, 10, ifelse(v$age < 65, 20, 13)) + 4 * v$severity
+
+compare("tryVals", "RMSE of the charge", function(seed) {
+  X = visits(200)
+  y = charge(X) + rnorm(200, sd = 3)
+  new = visits(1000)
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, split_vals_script = legal_ages)
+  c(default = rmse(predict(default, new), charge(new)), custom = rmse(predict(custom, new), charge(new)))
+})
+#>  default custom    change custom_better
+#>     1.05  0.787 -20% ± 13      17 of 20
+## `trySplits` and `goesRight`: a chain of shops
+groups_of_shops = r"(
+// the columns of the 30 shops come last, after the 2 other features
+const int FIRST = 2, SHOPS = 30;
+
+// order the shops of the node by their mean sales, and try to cut this list at each place
+std::vector<CustomSplit> trySplits(Node& node) {
+  const VectorXd sales = node.node_ys();
+  std::vector<std::pair<double, int>> shops;
+  for (int j = FIRST; j < FIRST + SHOPS; j++) {
+    const VectorXd here = node.node_Xs_by_feature(j);  // 1 for the days of this shop, 0 for others
+    if (here.sum() > 0) shops.push_back({here.dot(sales) / here.sum(), j});
+  }
+  std::sort(shops.begin(), shops.end());
+  std::vector<CustomSplit> splits;
+  std::vector<double> best_shops;
+  for (int k = static_cast<int>(shops.size()) - 1; k > 0; k--) {
+    best_shops.push_back(shops[k].second);
+    splits.push_back({{FIRST}, best_shops});
+  }
+  return splits;
+}
+
+// the shops of the list go right
+bool goesRight(const VectorXd& x, const CustomSplit& split) {
+  for (double shop : split.values) {
+    if (x[static_cast<int>(shop)] == 1) return true;
+  }
+  return false;
+}
+)"
+days = function(n) data.frame(shop = factor(sample(30, n, replace = TRUE), 1:30), features(n, c("ads", "price")))
+
+compare("trySplits, goesRight", "RMSE of the sales", function(seed) {
+  busy = sample(rep(0:1, 15))
+  sales = function(d) 20 + 5 * busy[d$shop] * (1 + d$ads) - 5 * d$price
+  X = days(300)
+  y = sales(X) + rnorm(300, sd = 2)
+  new = days(1000)
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, split_candidates_script = groups_of_shops, split_direction_script = groups_of_shops)
+  c(default = rmse(predict(default, new), sales(new)), custom = rmse(predict(custom, new), sales(new)))
+})
+#>  default custom   change custom_better
+#>     1.99  0.805 -59% ± 3      20 of 20
+## `missingDirection`: below the detection limit
+below_detection = r"(
+// a missing concentration (feature 0) was too low to be measured: it goes left, with the low ones
+int missingDirection(Node& node, int j, double split_value) { return j == 0 ? -1 : 0; }
+)"
+blood = c("lead", "age", "income")
+symptoms = function(p) 10 * p$lead + 3 * p$age
+
+compare("missingDirection", "RMSE of the symptoms", function(seed) {
+  X = features(200, blood)
+  y = symptoms(X) + rnorm(200)
+  new = features(1000, blood)
+  truth = symptoms(new)
+  new$lead[new$lead < 0.2] = NA
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, missing_direction_script = below_detection)
+  c(default = rmse(predict(default, new), truth), custom = rmse(predict(custom, new), truth))
+})
+#>  default custom   change custom_better
+#>     1.81  0.593 -67% ± 3      20 of 20
+## `nodeCost`: from scratches to total losses
+proportional = r"(
+// minus the log-likelihood of a node if all costs have the same mean and spread in proportion to it (a gamma distribution),
+// without the terms that no split changes
+double nodeCost(Node& node) { return node.nodeSize() * std::log(node.y_mean()); }
+)"
+accident = c("speed", "truck", "old", "hour", "color")
+repair = function(a) exp(5 + 3 * a$speed + 1.2 * (a$truck > 0.5 & a$speed < 0.5))
+deviance_from = function(truth, predicted) 2 * mean(truth / predicted - 1 - log(truth / predicted))
+
+compare("nodeCost", "gamma deviance", function(seed) {
+  X = features(400, accident)
+  y = repair(X) * rgamma(400, shape = 2, rate = 2)
+  new = features(1000, accident)
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, cost_single_node_calc_script = proportional)
+  c(default = deviance_from(repair(new), predict(default, new)), custom = deviance_from(repair(new), predict(custom, new)))
+})
+#>  default custom  change custom_better
+#>   0.0628  0.057 -8% ± 5      17 of 20
+## `totalChildrenCost`: a rare group in a hospital
+price_of_a_split = r"(
+// the usual sum of the two costs, and 60 for the split itself. A split is made only if this is less than the cost of the node
+double totalChildrenCost(Node& left, Node& right) { return left.cost() + right.cost() + 60; }
+)"
+admission = c("age", "frail", "distance", "weekday", "income", "height")
+stay = function(p) 5 + 3 * (p$age > 0.5) + 15 * (p$age > 0.8 & p$frail > 0.8)
+
+compare("totalChildrenCost", "RMSE of the days", function(seed) {
+  X = features(400, admission)
+  y = stay(X) + rnorm(400, sd = 2)
+  new = features(1000, admission)
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, cost_both_children_calc_script = price_of_a_split)
+  c(default = rmse(predict(default, new), stay(new)), custom = rmse(predict(custom, new), stay(new)))
+})
+#>  default custom   change custom_better
+#>     1.16  0.988 -16% ± 4      20 of 20
+## `chooseSplit`: risk factors only raise the risk
+never_falls = r"(
+double mean_response(const std::vector<int>& rows, Node& node) {
+  double sum = 0;
+  for (int i : rows) sum += node.data().y[i];
+  return sum / rows.size();
+}
+
+// the split with the lowest cost, but on a risk factor (features 0 to 3) only if the higher values have the higher mean
+int chooseSplit(Node& node, const Candidates& candidates) {
+  int best = -1;
+  double lowest = node.cost();
+  for (int k = 0; k < candidates.size(); k++) {
+    if (candidates[k].cost >= lowest) continue;
+    if (candidates[k].feature <= 3 &&
+        mean_response(candidates.left_indices(k), node) > mean_response(candidates.right_indices(k), node)) continue;
+    best = k;
+    lowest = candidates[k].cost;
+  }
+  return best;
+}
+)"
+person = c("smoking", "pressure", "sugar", "weight", "height", "income")
+score = function(p) 10 + 2 * p$smoking + 2 * p$pressure + 2 * p$sugar + 2 * p$weight
+
+compare("chooseSplit", "RMSE of the score", function(seed) {
+  X = features(150, person)
+  y = score(X) + rnorm(150, sd = 4)
+  new = features(1000, person)
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, choose_split_script = never_falls)
+  c(default = rmse(predict(default, new), score(new)), custom = rmse(predict(custom, new), score(new)))
+})
+#>  default custom   change custom_better
+#>    0.874  0.759 -13% ± 3      20 of 20
+# How a tree grows
+## `makeNodeIntoLeaf`: a sensor with a data sheet
+only_error = r"(
+// the data sheet of the sensor: its error has a standard deviation of 3. Stop when a node varies hardly more than that
+bool makeNodeIntoLeaf(Node& node) {
+  const VectorXd y = node.node_ys();
+  if (y.size() < 5) return true;
+  const double variance = (y.array() - node.y_mean()).square().sum() / (y.size() - 1);
+  return variance < 1.2 * 3 * 3;
+}
+)"
+place = c("distance", "traffic", "wind", "temperature", "height")
+pollution = function(p) 10 + (p$distance < 0.2) * (15 + 15 * (p$traffic > 0.5) + 10 * (p$wind < 0.3))
+
+compare("makeNodeIntoLeaf", "RMSE of the pollution", function(seed) {
+  X = features(400, place)
+  y = pollution(X) + rnorm(400, sd = 3)
+  new = features(1000, place)
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, min_leaf_size = 1, make_node_to_leaf_script = only_error)
+  c(default = rmse(predict(default, new), pollution(new)), custom = rmse(predict(custom, new), pollution(new)))
+})
+#>  default custom   change custom_better
+#>     1.51   1.18 -24% ± 6      20 of 20
+## `splitPriority`: a card with eight rules
+elderly_first = r"(
+// what a split saves counts only as far as it is about patients of 65 and more (feature 0 is the age)
+double splitPriority(Node& node, const Candidate& split) {
+  const double elderly = (node.node_Xs_by_feature(0).array() >= 65).cast<double>().mean();
+  return elderly * (node.cost() - split.cost);
+}
+)"
+patients = function(n) data.frame(age = sample(18:90, n, replace = TRUE), features(n, c("pulse", "pressure", "fever", "injury")))
+urgency = function(p) ifelse(p$age >= 65, 50 + 8 * (p$pulse > 0.5) + 8 * (p$pressure > 0.5) + 8 * (p$fever > 0.5), 5 + 30 * p$injury)
+
+compare("splitPriority", "RMSE for the elderly", function(seed) {
+  X = patients(500)
+  y = urgency(X) + rnorm(500, sd = 3)
+  new = subset(patients(4000), age >= 65)
+  default = forest(X, y, seed, mtry = "all", max_leaves = 8)
+  custom = forest(X, y, seed, mtry = "all", max_leaves = 8, split_priority_script = elderly_first)
+  c(default = rmse(predict(default, new), urgency(new)), custom = rmse(predict(custom, new), urgency(new)))
+})
+#>  default custom   change custom_better
+#>      3.3   2.04 -38% ± 2      20 of 20
+## `nodeAfterNodeBirth`: a small study borrows strength
+borrowed = r"(
+// a node moves away from its parent's value by what its own mean says, but less so if the parent was small already
+void nodeAfterNodeBirth(Node& node) {
+  double value = node.y_mean();
+  if (node.parent != nullptr) {
+    const double step = node.y_mean() - node.parent->y_mean();
+    value = node.parent->other_info["value"][0] + step / (1 + 50.0 / node.parent->nodeSize());
+  }
+  node.other_info["value"] = {value};
+}
+
+double assignYhatToNode(Node& node) { return node.other_info["value"][0]; }
+)"
+sign_names = paste0("x", 1:6)
+outcome = function(p) 3 * (p$x1 + p$x2 + p$x3 + p$x4)
+
+compare("nodeAfterNodeBirth", "RMSE of one tree", function(seed) {
+  X = features(150, sign_names)
+  y = outcome(X) + rnorm(150, sd = 2.5)
+  new = features(1000, sign_names)
+  default = tree(X, y, seed, nodesize = 80)
+  custom = tree(X, y, seed, nodesize = 5, after_node_birth_function_script = borrowed, node_assign_script = borrowed)
+  c(default = rmse(predict(default, new), outcome(new)), custom = rmse(predict(custom, new), outcome(new)))
+})
+#>  default custom   change custom_better
+#>     1.63   1.43 -12% ± 4      18 of 20
+# What is predicted
+## `assignYhatToNode`: triage in three colors
+cheapest_answer = r"(
+// what it costs to answer (column) if the truth is (row): green, yellow, red
+const double COST[3][3] = {{0, 1, 4}, {2, 0, 1}, {20, 4, 0}};
+
+// the answer that would have cost least for the patients of the leaf. Classes are counted from 1
+double assignYhatToNode(Node& node) {
+  const VectorXd truth = node.node_ys();
+  double total[3] = {0, 0, 0};
+  for (double k : truth) {
+    for (int answer = 0; answer < 3; answer++) total[answer] += COST[static_cast<int>(k) - 1][answer];
+  }
+  return 1 + (std::min_element(total, total + 3) - total);
+}
+)"
+colors = c("green", "yellow", "red")
+costs = rbind(green = c(0, 1, 4), yellow = c(2, 0, 1), red = c(20, 4, 0))      # row: the truth, column: the answer
+arrivals = c("pulse", "pressure", "x3", "x4")
+chances = function(p) {
+  badly = 4 * p$pulse + 4 * p$pressure
+  cbind(1 - plogis(badly - 4), plogis(badly - 4) - plogis(badly - 6.5), plogis(badly - 6.5))
+}
+draw_color = function(p) {
+  chance = chances(p)
+  u = runif(nrow(p))
+  1 + (u > chance[, 1]) + (u > chance[, 1] + chance[, 2])
+}
+cost_of = function(answer, truth) mean(costs[cbind(truth, match(as.character(answer), colors))])
+
+compare("assignYhatToNode", "cost per patient", function(seed) {
+  X = features(800, arrivals)
+  truth = draw_color(X)
+  y = factor(colors[truth], colors)
+  new = features(4000, arrivals)
+  new_truth = draw_color(new)
+  grow = function(...) forest(X, y, seed, nodesize = 30, mtry = "all", ...)
+  weighted = lapply(list(NULL, "balanced", c(yellow = 2, red = 10), c(yellow = 3, red = 6)), function(w) grow(class_weights = w))
+  default = weighted[[which.min(sapply(weighted, function(fit) cost_of(fit$y_oob, truth)))]]
+  custom = grow(node_assign_script = cheapest_answer)
+  c(default = cost_of(predict(default, new), new_truth), custom = cost_of(predict(custom, new), new_truth),
+    unweighted = cost_of(predict(weighted[[1]], new), new_truth),
+    knows_the_chances = cost_of(colors[max.col(-chances(new) %*% costs)], new_truth))
+})
+#>  default custom unweighted knows_the_chances  change custom_better
+#>    0.955  0.875       1.19             0.769 -8% ± 2      20 of 20
+## `predictAtLeaf`: next year's sales
+trend = r"(
+// the line through the sales of the leaf over the months (feature 0), read off at the month that is asked for
+double predictAtLeaf(const Node& leaf, const VectorXd& x) {
+  const VectorXd month = leaf.node_Xs_by_feature(0), sales = leaf.node_ys();
+  const double mean_month = month.mean(), mean_sales = sales.mean();
+  const double spread = (month.array() - mean_month).square().sum();
+  if (spread == 0) return mean_sales;
+  const double slope = ((month.array() - mean_month) * (sales.array() - mean_sales)).sum() / spread;
+  return mean_sales + slope * (x[0] - mean_month);
+}
+)"
+sold = function(m) 100 + 2 * m$month + 10 * m$promotion
+records = function(month) data.frame(month, promotion = rbinom(length(month), 1, 0.5))
+
+compare("predictAtLeaf", "RMSE for next year", function(seed) {
+  X = records(rep(1:36, 4))             # four regions
+  y = sold(X) + rnorm(nrow(X), sd = 4)
+  new = records(rep(37:48, 20))
+  default = tuned(X, y, seed)
+  custom = tuned(X, y, seed, leaf_predict_script = trend)
+  c(default = rmse(predict(default, new), sold(new)), custom = rmse(predict(custom, new), sold(new)))
+})
+#>  default custom   change custom_better
+#>     15.3   4.74 -69% ± 7      20 of 20
+## `aggregateYhatsIntoOneYhat`: how many loaves to bake
+enough_loaves = r"(
+#include <numeric>
+
+// the 80% quantile of the demand on the training days, weighted by how often each shares a leaf with this day
+double aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf) {
+  const VectorXd weights = query.weights(), &demand = yarf.data.y;
+  std::vector<int> days(demand.size());
+  std::iota(days.begin(), days.end(), 0);
+  std::sort(days.begin(), days.end(), [&](int i, int j) { return demand[i] < demand[j]; });
+  double sum = 0;
+  for (int i : days) {
+    sum += weights[i];
+    if (sum >= 0.8) return demand[i];
+  }
+  return demand[days.back()];
+}
+)"
+mean_demand = function(d) 100 + 60 * d$weekend
+sd_demand = function(d) 5 + 20 * d$warm
+cost_of_baking = function(baked, demand) mean(ifelse(demand > baked, 4 * (demand - baked), baked - demand))
+
+compare("aggregateYhatsIntoOneYhat", "cost per day", function(seed) {
+  X = features(400, c("warm", "weekend"))
+  y = mean_demand(X) + rnorm(400) * sd_demand(X)
+  new = features(1000, c("warm", "weekend"))
+  demand = mean_demand(new) + rnorm(1000) * sd_demand(new)
+  default = forest(X, y, seed, nodesize = 20)
+  custom = forest(X, y, seed, nodesize = 20, aggregation_script = enough_loaves)
+  c(default = cost_of_baking(predict(default, new), demand), custom = cost_of_baking(predict(custom, new), demand),
+    knows_the_demand = cost_of_baking(mean_demand(new) + qnorm(0.8) * sd_demand(new), demand))
+})
+#>  default custom knows_the_demand   change custom_better
+#>     31.7   22.9             21.1 -28% ± 1      20 of 20
+# How a forest is judged and used
+## `oobCost`: choosing between forests
+cost_of_a_day = r"(
+// 4 for each loaf that was missing, 1 for each that was left over
+double oobCost(double baked, double demand) { return demand > baked ? 4 * (demand - baked) : baked - demand; }
+)"
+safety = r"(
+// SAFETY comes from shared_scripts
+double assignYhatToNode(Node& node) { return percentile(node.node_ys(), SAFETY); }
+)"
+quantiles = c(50, 65, 80, 95)
+
+compare("oobCost", "cost per day of the chosen", function(seed) {
+  X = features(400, c("warm", "weekend"))
+  y = mean_demand(X) + rnorm(400) * sd_demand(X)
+  new = features(1000, c("warm", "weekend"))
+  demand = mean_demand(new) + rnorm(1000) * sd_demand(new)
+  fits = lapply(quantiles, function(q) forest(X, y, seed, nodesize = 20, node_assign_script = safety,
+    shared_scripts = sprintf("const double SAFETY = %d;", q), oob_cost_calculation_script = cost_of_a_day))
+  by_error = which.min(sapply(fits, function(fit) rmse(fit$y_oob, y)))
+  by_cost = which.min(sapply(fits, function(fit) fit$y_oob_average_cost))
+  costs = sapply(fits, function(fit) cost_of_baking(predict(fit, new), demand))
+  c(default = costs[by_error], custom = costs[by_cost], best_of_four = min(costs),
+    quantile_by_error = quantiles[by_error], quantile_by_cost = quantiles[by_cost])
+})
+#>  default custom best_of_four quantile_by_error quantile_by_cost   change
+#>     31.8   23.2         22.8                50             85.2 -27% ± 1
+#>  custom_better
+#>       20 of 20
+## `hasConverged`: a model for every night
+flat_enough = r"(
+// stop when the last 50 trees have lowered the out-of-bag error by less than 1% of itself
+bool hasConverged(const VectorXd& oob_costs, Forest& yarf) {
+  const int n = oob_costs.size();
+  return n >= 100 && oob_costs[n - 51] - oob_costs[n - 1] < 0.01 * oob_costs[n - 1];
+}
+)"
+signals = paste0("x", 1:5)
+demand_of = function(p) 10 * sin(pi * p$x1 * p$x2) + 20 * (p$x3 - 0.5)^2 + 10 * p$x4 + 5 * p$x5
+
+compare("hasConverged", "trees that are built", function(seed) {
+  X = features(500, signals)
+  y = demand_of(X) + rnorm(500)
+  new = features(1000, signals)
+  fit = function(...) YARF_wait(YARF(X, y, fit_until_convergence = TRUE, seed = seed, verbose = FALSE, ...))
+  default = fit()
+  custom = fit(convergence_script = flat_enough)
+  trees = function(model) YARF_progress(model, console_message = FALSE)$num_trees_completed
+  c(default = trees(default), custom = trees(custom),
+    rmse_default = rmse(predict(default, new), demand_of(new)), rmse_custom = rmse(predict(custom, new), demand_of(new)))
+})
+#>  default custom rmse_default rmse_custom   change custom_better
+#>      466    171         1.92        1.93 -63% ± 4      20 of 20
+## `predictIf`: typing errors that are found too late
+plausible = r"(
+// no home of this kind costs more than 40, so a leaf with such a price holds a typing error
+bool predictIf(Node& leaf) { return leaf.node_ys().maxCoeff() < 40; }
+)"
+listed = c("size", "garden", "age", "photos", "distance")
+price = function(h) 10 + 10 * h$size + 5 * h$garden
+
+compare("predictIf", "RMSE of the price", function(seed) {
+  X = features(300, listed)
+  y = price(X) + rnorm(300)
+  typo = runif(300) < 0.05
+  y[typo] = 10 * y[typo]
+  new = features(1000, listed)
+  fit = forest(X, y, seed)
+  clean = forest(X[!typo, ], y[!typo], seed)
+  c(default = rmse(predict(fit, new), price(new)), custom = rmse(predict_if(fit, new, plausible), price(new)),
+    fitted_without_typos = rmse(predict(clean, new), price(new)))
+})
+#>  default custom fitted_without_typos   change custom_better
+#>     13.2   1.24                 1.16 -90% ± 1      20 of 20
+## `pruneIf`: one tree on paper
+earns_its_place = r"(
+// undo a split if it explains less than noise would: a gain in the log-likelihood below a penalty, as in the BIC
+bool pruneIf(Node& node) {
+  if (node.is_leaf) return false;
+  const double n = node.nodeSize(), after = node.left->cost() + node.right->cost();
+  return n * std::log(node.cost() / std::max(after, 1e-9)) < 4 * std::log(n);
+}
+)"
+customer = c("income", "age", "x3", "x4", "x5")
+limit = function(p) 20 + 5 * (p$income > 0.5) + 5 * (p$age > 0.5)
+
+compare("pruneIf", "RMSE of one tree", function(seed) {
+  X = features(300, customer)
+  y = limit(X) + rnorm(300, sd = 2)
+  new = features(1000, customer)
+  leaves = function(model) get_tree_num_nodes_leaves_max_depths(model)$num_leaves
+  full = tree(X, y, seed)
+  pruned = tree(X, y, seed)
+  prune_YARF_model(pruned, earns_its_place)       # changes the model itself
+  c(default = rmse(predict(full, new), limit(new)), custom = rmse(predict(pruned, new), limit(new)),
+    leaves_default = leaves(full), leaves_custom = leaves(pruned))
+})
+#>  default custom leaves_default leaves_custom   change custom_better
+#>     1.98  0.504            124          4.05 -75% ± 5      20 of 20
+## `proxNodeCost`: which deliveries are hard to predict?
+spread = r"(
+// the standard deviation of the node, not the sum of squares, which grows with the number of deliveries
+double proxNodeCost(Node& node) { return std::sqrt(node.cost() / node.nodeSize()); }
+)"
+delivery = c("distance", "rush", "weight")
+true_spread = function(d) 1 + 8 * d$distance * (d$rush > 0.5)
+
+compare("proxNodeCost", "rank correlation (higher is better)", higher_is_better = TRUE, function(seed) {
+  X = features(500, delivery)
+  y = 20 + 30 * X$distance + rnorm(500) * true_spread(X)
+  new = features(300, delivery)
+  fit = forest(X, y, seed, nodesize = 20)
+  in_last_node = function(...) sapply(proximity_info(fit, new, ...)$vals, function(ways) mean(sapply(ways, tail, 1)))
+  c(default = cor(in_last_node(), true_spread(new), method = "spearman"),
+    custom = cor(in_last_node(spread), true_spread(new), method = "spearman"))
+})
+#>  default custom  change custom_better
+#>    0.655  0.685 +5% ± 1      19 of 20
+## `printAtSplitNode` and `printAtLeaf`: a tree for its readers
+for_the_reader = r"(
+std::string rounded(double x) { return std::to_string(static_cast<int>(std::lround(x))); }
+
+// how much of the variation in the node its split explains
+std::string printAtSplitNode(Node& node) {
+  const double after = node.left->cost() + node.right->cost();
+  return "explains " + rounded(100 * (1 - after / node.cost())) + "%";
+}
+
+// a mean, with twice its standard error
+std::string printAtLeaf(Node& node) {
+  const double n = node.nodeSize();
+  return rounded(node.y_pred) + " +- " + rounded(2 * std::sqrt(node.cost() / (n - 1) / n));
+}
+)"
+set.seed(1)
+pupil = c("hours", "tutor", "age", "distance", "siblings", "class")
+ability = function(p) 50 + 20 * p$hours + 10 * (p$tutor > 0.5)
+X = features(400, pupil)
+y = ability(X) + rnorm(400, sd = 8)
+small = tree(X, y, seed = 1, max_leaves = 5)
+draw = function(title, ...) illustrate_trees(small, trees = 1, title = title, font_family = "sans", length_in_px_per_half_split = 45, ...)
+draw("scores_default")
+draw("scores_custom", print_at_split_node_script = for_the_reader, print_at_leaf_script = for_the_reader)
+# All comparisons together
+knitr::kable(scoreboard, row.names = FALSE, align = "llrrrr", col.names = c("Function", "Measure", "Default", "Custom", "Change", "Custom better"))
+|Function                  |Measure                             |  Default|  Custom|    Change| Custom better|
+|:-------------------------|:-----------------------------------|--------:|-------:|---------:|-------------:|
+|prepareTree               |RMSE of the bill                    |   4.4300|   3.020|  -32% ± 2|      20 of 20|
+|tryVars                   |RMSE of the response                |   1.2800|   0.418|  -67% ± 2|      20 of 20|
+|tryVals                   |RMSE of the charge                  |   1.0500|   0.787| -20% ± 13|      17 of 20|
+|trySplits, goesRight      |RMSE of the sales                   |   1.9900|   0.805|  -59% ± 3|      20 of 20|
+|missingDirection          |RMSE of the symptoms                |   1.8100|   0.593|  -67% ± 3|      20 of 20|
+|nodeCost                  |gamma deviance                      |   0.0628|   0.057|   -8% ± 5|      17 of 20|
+|totalChildrenCost         |RMSE of the days                    |   1.1600|   0.988|  -16% ± 4|      20 of 20|
+|chooseSplit               |RMSE of the score                   |   0.8740|   0.759|  -13% ± 3|      20 of 20|
+|makeNodeIntoLeaf          |RMSE of the pollution               |   1.5100|   1.180|  -24% ± 6|      20 of 20|
+|splitPriority             |RMSE for the elderly                |   3.3000|   2.040|  -38% ± 2|      20 of 20|
+|nodeAfterNodeBirth        |RMSE of one tree                    |   1.6300|   1.430|  -12% ± 4|      18 of 20|
+|assignYhatToNode          |cost per patient                    |   0.9550|   0.875|   -8% ± 2|      20 of 20|
+|predictAtLeaf             |RMSE for next year                  |  15.3000|   4.740|  -69% ± 7|      20 of 20|
+|aggregateYhatsIntoOneYhat |cost per day                        |  31.7000|  22.900|  -28% ± 1|      20 of 20|
+|oobCost                   |cost per day of the chosen          |  31.8000|  23.200|  -27% ± 1|      20 of 20|
+|hasConverged              |trees that are built                | 466.0000| 171.000|  -63% ± 4|      20 of 20|
+|predictIf                 |RMSE of the price                   |  13.2000|   1.240|  -90% ± 1|      20 of 20|
+|pruneIf                   |RMSE of one tree                    |   1.9800|   0.504|  -75% ± 5|      20 of 20|
+|proxNodeCost              |rank correlation (higher is better) |   0.6550|   0.685|   +5% ± 1|      19 of 20|
+# References

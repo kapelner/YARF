@@ -243,5 +243,6 @@ Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. The 
   American Statistical Association 113(523), 1228-1242, \doi{10.1080/01621459.2017.1319839}. (Honest trees, with \code{other_indices}.)
 }
 \seealso{
-\code{\link{js}}, and the vignette \code{vignette("YARF", package = "YARF")} for an example of every function in C++ and JavaScript
+\code{\link{js}}, and the vignette \code{vignette("YARF", package = "YARF")} for an example of every function in C++ and JavaScript, and
+  \code{vignette("custom-functions", package = "YARF")} for a comparison of each with the default
 }

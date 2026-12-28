@@ -194,7 +194,7 @@ YARF_import = function(file, custom_functions = FALSE){
 
 ##private: components of a model that only R needs
 model_file_options = c("allow_missingness_in_y", "num_trees", "sample_fraction", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
-	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices")
+	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices", "poisson_bootstrap")
 
 ##private: the argument sample_sizes of a model in a file, whose numbers belong to the levels of y if these are the strata
 sizes_of_strata = function(model, strata){

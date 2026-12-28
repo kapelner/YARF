@@ -53,6 +53,7 @@ struct Settings {
   int sample_size = 0;
   // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
   bool replace = true;
+  bool poisson_bootstrap = false;  // the samples that are drawn have this size only on average, see poisson_bootstrap_sample()
   std::vector<int> strata;         // for each row its stratum 0, 1, ...; empty: none
   bool stratify_by_class = false;  // the strata are the classes instead. A refit for other responses then has other samples.
   std::vector<int> stratum_sizes;  // how many rows of each stratum, or class 1, 2, ...; empty: their shares of sample_size
@@ -259,6 +260,7 @@ class ForestModel {
   // Are the samples of all trees drawn from their seeds?
   bool draws_samples() const { return settings_.sample_size > 0; }
   int sample_size() const { return settings_.sample_size; }  // of each tree; 0: they were given
+  bool poisson_bootstrap() const { return settings_.poisson_bootstrap; }
   bool samples_were_changed() const;                          // by the hook prepare_tree, of any completed tree
   Hooks current_hooks() const { return hooks(); }  // a copy
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
