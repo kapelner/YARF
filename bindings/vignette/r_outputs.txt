@@ -170,6 +170,15 @@ YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 library(ggplot2)
 ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
   geom_line(color = "#2a78d6") + theme_minimal() + labs(x = "trees", y = "1 - R^2, out of bag")
+few = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
+more = YARF_add_trees(few, 100)
+other = YARF(X, homes$price, num_trees = 100, seed = 2, verbose = FALSE)
+merged = YARF_merge(more, other)
+c(few = few$rmse_oob, more = more$rmse_oob, merged = merged$rmse_oob)
+#>    few   more merged 
+#> 43.394 42.352 42.476
+merged$num_trees
+#> [1] 300
 ## Asynchronous Building
 | Function | What it does |
 |---|---|
@@ -331,6 +340,18 @@ pairs$sorted_counts
 #>                      200                        9                        6 
 #> area_hills x area_suburb 
 #>                        6
+### What moved a prediction?
+shap = predict(fit, new[1:3, ], type = "shap")
+round(cbind(baseline = attr(shap, "baseline"), shap, prediction = predict(fit, new[1:3, ])))
+#>      baseline size rooms built distance energy garden photos staged area prediction
+#> [1,]      375    0    -5    -5       -5      7      5      0     -1 -101        269
+#> [2,]      375   29    -7    -7        7      6     -4      1     -1    2        400
+#> [3,]      375   44    36     1        5      3     -1      1      2  165        629
+new[1:3, ]
+#>   size rooms built distance energy garden photos staged   area
+#> 1   98     4  1924      3.4    183      1     13      0 suburb
+#> 2  107     4  1912      0.2    223      0     21      0  hills
+#> 3  116     5  1932      0.5    177      0     13      1 center
 ### Does a variable matter?
 cov_importance_test(fit, c("distance", "garden"), num_permutation_samples = 100)
 #> YARF test for importance of covariate(s): distance, garden 
@@ -381,6 +402,21 @@ rbind(this_home = cbind(homes[1, names(others)[1:5]], proximity = 1), head(other
 #> 288         87     4  1985 suburb   295     0.470
 #> 367         88     1  2001 suburb   271     0.440
 #> 192         88     4  2005 suburb   301     0.410
+gap = YARF_proximity(larger_leaves, new[1, ], type = "gap")
+c(weighted = sum(gap * homes$price), predicted = predict(larger_leaves, new[1, ]))
+#>  weighted predicted 
+#>    265.58    265.58
+homes[head(order(YARF_outliers(larger_leaves), decreasing = TRUE), 3), c("size", "rooms", "built", "area", "price")]
+#>     size rooms built   area price
+#> 573   86     3  1931 suburb   130
+#> 792   89     3  1975 suburb   169
+#> 433   85     3  1903 suburb   253
+map = YARF_map(larger_leaves)
+head(map$points, 3)
+#>      dimension 1 dimension 2
+#> [1,]   -0.089127   -0.045285
+#> [2,]   -0.083813   -0.042256
+#> [3,]    0.015995    0.091939
 ## Saving, copying and reproducing
 fit = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
 file = tempfile(fileext = ".yarf")
@@ -643,6 +679,15 @@ pruned_js = grow()
 prune_YARF_model(pruned_js, js("after_the_fit.js"))
 all.equal(predict(pruned, new), predict(pruned_js, new))
 #> [1] TRUE
+rent = YARF(X, homes$rent, num_trees = 200, seed = 1, verbose = FALSE)
+trimmed = prune_YARF_model(yarf_duplicate(rent), prune = "alpha")
+shrunk = YARF_shrink(yarf_duplicate(rent))
+c(alpha = trimmed$pruning$alpha, lambda = shrunk$shrinkage$lambda)
+#>  alpha lambda 
+#>    0.6    0.0
+c(rent = rent$rmse_oob, trimmed = trimmed$rmse_oob, shrunk = shrunk$rmse_oob)
+#>    rent trimmed  shrunk 
+#>  109.38  109.33  109.38
 small = YARFCART(X, homes$price, max_leaves = 6, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 illustrate_trees(small, trees = 1, title = "home_tree", font_family = "sans", length_in_px_per_half_split = 45,
   print_at_split_node_script = js("after_the_fit.js"), print_at_leaf_script = js("after_the_fit.js"))

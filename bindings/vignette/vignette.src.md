@@ -249,6 +249,19 @@ ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
 
 A rule of your own for when to stop is in [Enough trees](#enough-trees).
 
+{{r: If a forest turns out to have too few trees, `YARF_add_trees()` builds more, and `YARF_merge()` joins forests for the same data that were built apart, such as on several computers. Added trees are the same as if all had been built at once.}}
+
+<!-- only r -->
+```{r more-trees}
+few = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
+more = YARF_add_trees(few, 100)
+other = YARF(X, homes$price, num_trees = 100, seed = 2, verbose = FALSE)
+merged = YARF_merge(more, other)
+c(few = few$rmse_oob, more = more$rmse_oob, merged = merged$rmse_oob)
+merged$num_trees
+```
+<!-- end only -->
+
 ## Asynchronous Building
 <!-- part asynchronous -->
 
@@ -495,6 +508,18 @@ pairs$sorted_counts
 
 This is right: a square meter costs more in the center than in the suburbs.
 
+### What moved a prediction?
+
+SHAP values divide each prediction up among the features (Lundberg et al., 2020): how much more or less is this home worth than the average one, and why? The average, the baseline, and the values add up to the prediction.
+
+<!-- only r -->
+```{r shap}
+shap = predict(fit, new[1:3, ], type = "shap")
+round(cbind(baseline = attr(shap, "baseline"), shap, prediction = predict(fit, new[1:3, ])))
+new[1:3, ]
+```
+<!-- end only -->
+
 ### Does a variable matter?
 
 {{importance_test}} answers this with a permutation test. It shuffles the variable, builds the forest again, and repeats this. If the variable matters, the real forest beats nearly all of the shuffled ones. Several variables can be shuffled as one block, and without any the test is about all of them together.
@@ -555,6 +580,21 @@ rbind(this_home = cbind(homes[1, names(others)[1:5]], proximity = 1), head(other
 ```
 
 `proximity_info()` gives the way of each observation through each tree, with a value for every node on it, for proximities of your own.
+
+`YARF_proximity()` gives all proximities at once, as a matrix. With `type = "gap"`, a row tells how much each home of the training data counts for a prediction (Rhodes et al., 2023), so the average price with these weights is the prediction:
+
+```{r proximity-matrix}
+gap = YARF_proximity(larger_leaves, new[1, ], type = "gap")
+c(weighted = sum(gap * homes$price), predicted = predict(larger_leaves, new[1, ]))
+```
+
+`YARF_outliers()` finds the observations that are unlike all others, and `YARF_map()` gives each a place on a map, where those that are alike are neighbors:
+
+```{r outliers}
+homes[head(order(YARF_outliers(larger_leaves), decreasing = TRUE), 3), c("size", "rooms", "built", "area", "price")]
+map = YARF_map(larger_leaves)
+head(map$points, 3)
+```
 <!-- end only -->
 
 ## Saving, copying and reproducing
@@ -969,6 +1009,17 @@ all.equal(predict(pruned, new), predict(pruned_js, new))
 
 The pruned trees are easier to read, but the forest has become worse: the average of many trees gains from trees that go into detail.
 
+Two methods need no function. `prune = "alpha"` prunes a tree only where the data show little signal (Surjanovic et al., 2024), and `YARF_shrink()` keeps the trees and moves the predictions of small leaves towards those of the nodes above them (Agarwal et al., 2022). Both choose
+how much by the out-of-bag error, and leave the forest as it is if nothing helps. They are for noisy data. In our town the features explain the rent well, so there is hardly anything to gain:
+
+```{r shrink}
+rent = YARF(X, homes$rent, num_trees = 200, seed = 1, verbose = FALSE)
+trimmed = prune_YARF_model(yarf_duplicate(rent), prune = "alpha")
+shrunk = YARF_shrink(yarf_duplicate(rent))
+c(alpha = trimmed$pruning$alpha, lambda = shrunk$shrinkage$lambda)
+c(rent = rent$rmse_oob, trimmed = trimmed$rmse_oob, shrunk = shrunk$rmse_oob)
+```
+
 And a drawing of a tree, with the prices at the leaves and what each split explains:
 
 ```{r draw}
@@ -1207,6 +1258,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 
 # References
 
+- Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
@@ -1216,9 +1268,12 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
+- Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
+- Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
+- Surjanovic, N., Henrey, A. and Loughin, T. M. (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
