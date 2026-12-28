@@ -76,21 +76,47 @@ Rcpp::List cpp_importance_bars(std::vector<std::string> names, std::vector<doubl
   return list_of(yarf::importance_bars(names, values, standard_errors, type, unit, most));
 }
 
-// best: from 1. The points have the column `line`, the name of their line; NULL if there is only one
+namespace {
+
+// places from 0 as a factor
+Rcpp::IntegerVector factor_of(const std::vector<int>& places, const std::vector<std::string>& levels) {
+  Rcpp::IntegerVector codes(places.begin(), places.end());
+  codes = codes + 1;
+  codes.attr("levels") = yarf_r::utf8(levels);
+  codes.attr("class") = "factor";
+  return codes;
+}
+
+Rcpp::DataFrame table_of(const yarf::TuningPanels& panels, const yarf::TuningPanels::Points& points) {
+  return Rcpp::DataFrame::create(Rcpp::_["setting"] = factor_of(points.setting, panels.settings), Rcpp::_["x"] = factor_of(points.step, panels.steps),
+                                 Rcpp::_["y"] = points.y);
+}
+
+}  // namespace
+
+// values: for each setting its values in the combinations, Inf for no limit. best: from 1. num_trees: 0 if they differ. With `medians` if there is a panel for each setting
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_tuning_curves(std::vector<int> mtry, std::vector<int> nodesize, std::vector<double> error, int best, std::string error_name, int num_trees) {
-  const yarf::TuningCurves c = yarf::tuning_curves(mtry, nodesize, error, best - 1, error_name, num_trees);
-  Rcpp::IntegerVector line(c.line.begin(), c.line.end());
-  Rcpp::RObject lines = R_NilValue;
-  if (!c.line_names.empty()) {  // a factor
-    line = line + 1;
-    line.attr("levels") = yarf_r::utf8(c.line_names);
-    line.attr("class") = "factor";
-    lines = line;
+Rcpp::List cpp_tuning_plot(std::vector<std::string> names, Rcpp::List values, std::vector<double> error, int best, std::string error_name, int num_trees) {
+  std::vector<yarf::TunedSetting> settings;
+  for (std::size_t s = 0; s < names.size(); s++) {
+    settings.push_back({names[s], Rcpp::as<std::vector<double>>(values[static_cast<R_xlen_t>(s)])});
+  }
+  if (yarf::settings_that_differ(settings).size() > 2) {
+    const yarf::TuningPanels p = yarf::tuning_panels(settings, error, best - 1, error_name, num_trees);
+    return Rcpp::List::create(Rcpp::_["points"] = table_of(p, p.all), Rcpp::_["medians"] = table_of(p, p.medians), Rcpp::_["best"] = table_of(p, p.best),
+                              Rcpp::_["y_limits"] = range_of(p.y_limits), Rcpp::_["labels"] = list_of(p.labels));
+  }
+  const yarf::TuningCurves c = yarf::tuning_curves(settings, error, best - 1, error_name, num_trees);
+  Rcpp::RObject lines = R_NilValue, x_names = R_NilValue;
+  if (!c.line_names.empty()) {
+    lines = factor_of(c.line, c.line_names);
+  }
+  if (!c.x_names.empty()) {
+    x_names = yarf_r::utf8(c.x_names);
   }
   return Rcpp::List::create(Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["x"] = c.x, Rcpp::_["y"] = c.y), Rcpp::_["line"] = lines, Rcpp::_["legend"] = text_or_null(c.legend),
                             Rcpp::_["best"] = Rcpp::DataFrame::create(Rcpp::_["x"] = c.best_x, Rcpp::_["y"] = c.best_y), Rcpp::_["x_marks"] = c.x_marks,
-                            Rcpp::_["x_limits"] = range_of(c.x_limits), Rcpp::_["y_limits"] = range_of(c.y_limits), Rcpp::_["labels"] = list_of(c.labels));
+                            Rcpp::_["x_names"] = x_names, Rcpp::_["x_limits"] = range_of(c.x_limits), Rcpp::_["y_limits"] = range_of(c.y_limits), Rcpp::_["labels"] = list_of(c.labels));
 }
 
 // Tree t (from 0), in pixels from the upper left corner: the nodes and the lines

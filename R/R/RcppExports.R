@@ -73,8 +73,8 @@ cpp_importance_bars <- function(names, values, standard_errors, type, unit, most
     .Call(`_YARF_cpp_importance_bars`, names, values, standard_errors, type, unit, most)
 }
 
-cpp_tuning_curves <- function(mtry, nodesize, error, best, error_name, num_trees) {
-    .Call(`_YARF_cpp_tuning_curves`, mtry, nodesize, error, best, error_name, num_trees)
+cpp_tuning_plot <- function(names, values, error, best, error_name, num_trees) {
+    .Call(`_YARF_cpp_tuning_plot`, names, values, error, best, error_name, num_trees)
 }
 
 cpp_tree_drawing <- function(forest, t, max_depth, real_names, margin, leaf_distance, depth_distance, character_width, font_size) {
@@ -117,12 +117,16 @@ cpp_rank_interactions <- function(counts, p, without_self) {
     .Call(`_YARF_cpp_rank_interactions`, counts, p, without_self)
 }
 
-cpp_tune <- function(forest, mtrys, nodesizes, first_is_default, tolerance, seed, on_step, num_cores) {
-    .Call(`_YARF_cpp_tune`, forest, mtrys, nodesizes, first_is_default, tolerance, seed, on_step, num_cores)
+cpp_tune <- function(forest, mtrys, nodesizes, sample_sizes, max_leaves, first_is_default, tolerance, seed, on_step, num_cores) {
+    .Call(`_YARF_cpp_tune`, forest, mtrys, nodesizes, sample_sizes, max_leaves, first_is_default, tolerance, seed, on_step, num_cores)
 }
 
-cpp_values_to_try <- function(n, p, is_a_regression) {
-    .Call(`_YARF_cpp_values_to_try`, n, p, is_a_regression)
+cpp_values_to_try <- function(n, p, num_trees, is_a_regression) {
+    .Call(`_YARF_cpp_values_to_try`, n, p, num_trees, is_a_regression)
+}
+
+cpp_combinations_to_try <- function(mtry, nodesize, sample_size, max_leaves, usual, max_num, seed) {
+    .Call(`_YARF_cpp_combinations_to_try`, mtry, nodesize, sample_size, max_leaves, usual, max_num, seed)
 }
 
 cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, max_depth, min_leaf_size, class_weights, feature_weights, always_try) {

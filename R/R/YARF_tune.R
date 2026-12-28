@@ -1,10 +1,10 @@
 #' Tune a random forest
 #'
-#' Finds good values of \code{mtry} (how many features are tried at each split), \code{nodesize} (how many observations a node must have to be split) and the
-#' number of trees, and returns the forest that is built with them. It needs neither cross-validation nor a validation set, because all errors are out of bag.
+#' Finds good values of \code{mtry} (how many features are tried at each split), \code{nodesize} (how many observations a node must have to be split), the number of trees, the size of the
+#' samples of the trees and the largest number of leaves, and returns the forest that is built with them. It needs neither cross-validation nor a validation set, because all errors are out of bag.
 #'
 #' @section How it works:
-#' \code{mtry} and \code{nodesize} are tuned together by a race. A forest of 25 trees is built for each combination. The worse half drops out, the others grow to 50 trees, and so
+#' All settings but the number of trees are tuned together by a race. A forest of 25 trees is built for each combination. The worse half drops out, the others grow to 50 trees, and so
 #' on up to 200 trees. The best one grows to its full size. So most of the time goes into good combinations. All forests have the same bootstrap samples, which
 #' makes their errors comparable.
 #'
@@ -16,6 +16,21 @@
 #'
 #' With the same \code{seed}, the result does not depend on the number of cores.
 #'
+#' @section The size of the samples and the leaves:
+#' With \code{"sample_fraction"}, each tree gets a bootstrap sample of \code{round(sample_fraction * n)} of the n observations, drawn with replacement. Small samples make trees that differ more from each
+#' other, which can help with noisy responses. Samples of more than n observations leave fewer of them out, which can help if there is little noise. With \code{"max_leaves"}, the trees have a largest number of leaves,
+#' and the best splits are made first.
+#'
+#' The larger the samples, the fewer trees have not seen an observation: 61\% of the trees for a \code{sample_fraction} of 0.5, 37\% for 1 and 14\% for 2. So with equally many trees, large samples would look worse than
+#' they are, as their out-of-bag predictions come from fewer trees. Therefore each forest of the race gets as many trees as make these numbers equal: instead of 25, it is 15 for 0.5 and 68 for 2. No forest gets more trees than
+#' \code{num_trees}; if that is not enough, all of them have fewer. This also holds for classifications and with custom functions.
+#'
+#' All combinations of four settings would be about 1,000. With either of these two settings, \code{num_combinations} of them are drawn at random, and the default is always one of them.
+#'
+#' They are not tuned by default, as they rarely help. On 21 data sets, tuning \code{sample_fraction} besides \code{mtry}, \code{nodesize} and the number of trees lowered the RMSE of regressions by another 0.5\% on
+#' average (at most 2\%), and made no clear difference for classifications, in about twice the time. Tuning \code{max_leaves} made regressions worse by 0.3\%, probably because \code{nodesize} already limits the size of
+#' the trees, and one more setting to try leaves fewer combinations for those that matter. Tuning both was no better than tuning only the other three.
+#'
 #' @section The corrected error:
 #' The best of many combinations is also a lucky one: its out-of-bag error is a little too low, because the same observations chose it and judge it. For the corrected error, one random
 #' half of the observations chooses and the other half judges, and the other way round. What the error rises by that way is added to it. The difference is largest for few
@@ -25,7 +40,7 @@
 #' @param X				The data frame of training data
 #' @param y				The responses: numeric for a regression, a factor for a classification
 #' @param Xy				A data frame whose last column is the responses, instead of \code{X} and \code{y}
-#' @param tune				What to tune: one or more of \code{"mtry"}, \code{"nodesize"} and \code{"num_trees"}. The default is the first two.
+#' @param tune				What to tune: one or more of \code{"mtry"}, \code{"nodesize"}, \code{"num_trees"}, \code{"sample_fraction"} and \code{"max_leaves"}. The default is the first two.
 #' @param mtry				If it is tuned, the values to try. The default, \code{NULL}, is for the usual one of \code{\link{YARF}}, the square root of p and 10\%, 20\%, 33\%, 50\%, 75\% and 100\%
 #'   of p, the number of features, where a factor has one for each level. If it is not tuned, its value, as in \code{\link{YARF}}.
 #' @param nodesize			If it is tuned, the values to try. The default, \code{NULL}, is for the usual one of \code{\link{YARF}} and 1, 5, 10, 20, 40 and 80, up to a fifth of the number of
@@ -33,22 +48,42 @@
 #' @param num_trees			The number of trees of the final forest. If it is tuned, the largest number allowed. The default, \code{NULL}, is 500, or 10,000 if it is tuned.
 #' @param tolerance			If the number of trees is tuned, when to stop: see \code{\link{YARF}}
 #' @param verbose			Whether to print the progress. The default is \code{TRUE}.
+#' @param sample_fraction	If it is tuned, the values to try: the size of the sample of each tree as a part of n, which may exceed 1. The default, \code{NULL}, is for 0.2, 0.3, 0.5, 0.7, 1, 1.5 and 2, but without
+#'   those above 1 for which \code{num_trees} is too small: 2 needs 68 trees, and 1.5 needs 42. If it is not tuned, it must be \code{NULL}: give \code{n_max_per_tree} for the number of observations instead.
+#' @param max_leaves		If it is tuned, the values to try, where \code{Inf} is for no limit. The default, \code{NULL}, is for no limit and 8, 16, 32 and so on, up to a fifth of the number of observations. If it is not
+#'   tuned, its value, as in \code{\link{YARF}}.
+#' @param num_combinations	How many combinations to try at most. If there are more, the default and others at random are tried. The default, \code{NULL}, is 60 if \code{sample_fraction} or \code{max_leaves} is tuned,
+#'   and otherwise all.
 #' @param ...				Other arguments of \code{\link{YARF}}, such as \code{seed}, \code{weights} and custom functions. \code{wait}, \code{fit_until_convergence} and
-#'   \code{calculate_oob_error} are not allowed, since \code{tune} decides them, nor are custom functions that replace what is tuned.
+#'   \code{calculate_oob_error} are not allowed, since \code{tune} decides them, nor are custom functions that replace what is tuned. With \code{"sample_fraction"}, neither are \code{n_max_per_tree},
+#'   \code{bootstrap_indices}, \code{other_indices} and a \code{prepare_tree_script} that changes the samples.
 #' @return				A list of class \code{YARF_tune}:
 #'   \itemize{
 #'     \item \code{model}: the forest with the best values, a model as from \code{\link{YARF}}, for \code{predict()} etc.;
-#'     \item \code{best}: a list of its \code{mtry}, \code{nodesize} and \code{num_trees};
-#'     \item \code{results}: a data frame with a row for each combination, the best first: \code{mtry}, \code{nodesize}, \code{num_trees}, the number of trees with which it was compared
-#'       last, \code{error}, its out-of-bag error then, and \code{first_error}, that in the first round, when all had 25 trees (or \code{num_trees}, if that is less). Errors of different numbers of trees are not comparable. With only
-#'       one combination, there is no race, and these three are \code{NA};
+#'     \item \code{best}: a list of its \code{mtry}, \code{nodesize} and \code{num_trees}, and if they were tuned, \code{sample_fraction} and \code{max_leaves}, where \code{NULL} is for no limit;
+#'     \item \code{results}: a data frame with a row for each combination, the best first: \code{mtry}, \code{nodesize} and, if they were tuned, \code{sample_fraction} and \code{max_leaves}, where \code{Inf} is for no limit;
+#'       \code{num_trees}, the number of trees with which it was compared last, \code{error}, its out-of-bag error then, and \code{first_error}, that in the first round, when all had 25 trees (or \code{num_trees}, if that is
+#'       less). Errors of different numbers of trees are not comparable. If \code{sample_fraction} was tuned, there is also the \code{round} of the race in which it was compared last, and errors of the same round are
+#'       comparable, although the numbers of trees differ. With only one combination, there is no race, and these are \code{NA};
 #'     \item \code{error}: the out-of-bag error of the model;
 #'     \item \code{corrected_error}: the same, corrected for the choice (see above);
 #'     \item \code{error_type}: \code{"RMSE"}, \code{"misclassification rate"} or \code{"average cost"}, if there is an \code{oob_cost_calculation_script}.
 #'   }
 #'
 #' @seealso \code{\link{YARF}}, \code{\link{YARF_progress}}
-#' @references Probst, P., Wright, M. N. and Boulesteix, A.-L. (2019). Hyperparameters and tuning strategies for random forest. WIREs Data Mining and Knowledge Discovery
+#' @references Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. Journal of Machine Learning Research 13(10), 281-305,
+#'   \url{https://jmlr.org/papers/v13/bergstra12a.html}. (Why random combinations.)
+#'
+#'   Martínez-Muñoz, G. and Suárez, A. (2010). Out-of-bag estimation of the optimal sample size in bagging. Pattern Recognition 43(1), 143-152,
+#'   \doi{10.1016/j.patcog.2009.05.010}. (Choosing the size of the samples by out-of-bag errors.)
+#'
+#'   Kaźmierczak, S. and Mańdziuk, J. (2024). Bootstrap sampling rate greater than 1.0 may improve random forest performance. arXiv:2410.04297,
+#'   \url{https://arxiv.org/abs/2410.04297}. (Samples of more than n observations.)
+#'
+#'   Zhou, S. and Mentch, L. (2023). Trees, forests, chickens, and eggs: when and why to prune trees in a random forest. Statistical Analysis and Data Mining
+#'   16(1), 45-64, \doi{10.1002/sam.11594}. (When trees with fewer leaves help.)
+#'
+#'   Probst, P., Wright, M. N. and Boulesteix, A.-L. (2019). Hyperparameters and tuning strategies for random forest. WIREs Data Mining and Knowledge Discovery
 #'   9(3), e1301, \doi{10.1002/widm.1301}. (What to tune, and out-of-bag errors for it.)
 #'
 #'   Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. Proceedings of the 19th International Conference on
@@ -73,34 +108,59 @@
 #' tuned = YARF_tune(iris[, 1:4], iris$Species, tune = "mtry", mtry = 1:4, num_trees = 100, seed = 1,
 #'   verbose = FALSE)
 #' tuned$results
+#'
+#' # also the size of the samples and the number of leaves
+#' tuned = YARF_tune(iris[, 2:4], iris$Sepal.Length, num_trees = 100, seed = 1, verbose = FALSE,
+#'   tune = c("mtry", "nodesize", "sample_fraction", "max_leaves"), num_combinations = 20)
+#' tuned
+#' plot(tuned)
 #' @author Adam Kapelner
 #' @export
-YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize"), mtry = NULL, nodesize = NULL, num_trees = NULL, tolerance = NULL, verbose = TRUE, ...){
+YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize"), mtry = NULL, nodesize = NULL, num_trees = NULL, tolerance = NULL, verbose = TRUE, sample_fraction = NULL,
+		max_leaves = NULL, num_combinations = NULL, ...){
 	assertCharacter(tune, any.missing = FALSE, min.len = 1)
-	assertSubset(tune, c("mtry", "nodesize", "num_trees"))
+	assertSubset(tune, c("mtry", "nodesize", "num_trees", "sample_fraction", "max_leaves"))
 	assertFlag(verbose)
+	assertCount(num_combinations, positive = TRUE, null.ok = TRUE)
 	others = list(...)
 	decided = intersect(names(others), c("wait", "fit_until_convergence", "calculate_oob_error"))
 	if (length(decided) > 0){
 		stop("YARF_tune() decides '", decided[1], "' itself. To tune the number of trees, add \"num_trees\" to 'tune'.")
 	}
-	for (replaced in list(c("mtry", "mtry_script"), c("nodesize", "make_node_to_leaf_script"))){
-		if (replaced[1] %in% tune && !is.null(others[[replaced[2]]])){
-			stop("'", replaced[2], "' replaces '", replaced[1], "', which cannot be tuned then. Leave it out of 'tune'.")
+	#what is tuned, the argument that does not go with it, and why
+	for (forbidden in list(
+		c("mtry", "mtry_script", "replaces 'mtry'"),
+		c("nodesize", "make_node_to_leaf_script", "replaces 'nodesize'"),
+		c("sample_fraction", "bootstrap_indices", "replaces 'sample_fraction'"),
+		c("sample_fraction", "n_max_per_tree", "replaces 'sample_fraction'"),
+		c("sample_fraction", "other_indices", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know")
+	)){
+		if (forbidden[1] %in% tune && !is.null(others[[forbidden[2]]])){
+			stop("'", forbidden[2], "' ", forbidden[3], ". So '", forbidden[1], "' cannot be tuned: leave it out of 'tune'.")
 		}
 	}
-	if (!("mtry" %in% tune) && length(mtry) > 1 || !("nodesize" %in% tune) && length(nodesize) > 1){
-		stop("There are several values of ", if ("mtry" %in% tune) "'nodesize'" else "'mtry'", ", but it is not in 'tune'.")
+	if (!("sample_fraction" %in% tune) && !is.null(sample_fraction)){
+		stop("'sample_fraction' has the values to try, but it is not in 'tune'. For samples of one size, give 'n_max_per_tree'.")
+	}
+	for (setting in setdiff(c("mtry", "nodesize", "max_leaves"), tune)){
+		if (length(get(setting)) > 1){
+			stop("There are several values of '", setting, "', but it is not in 'tune'.")
+		}
 	}
 	if (!is.null(tolerance) && !("num_trees" %in% tune)){
 		stop("'tolerance' has no effect unless \"num_trees\" is in 'tune'.")
 	}
 	if ("nodesize" %in% tune) assertIntegerish(nodesize, lower = 1, any.missing = FALSE, min.len = 1, null.ok = TRUE)
+	assertNumeric(sample_fraction, lower = .Machine$double.xmin, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)
+	if ("max_leaves" %in% tune){
+		assertNumeric(max_leaves, lower = 1, any.missing = FALSE, min.len = 1, null.ok = TRUE)
+		assertIntegerish(as.numeric(max_leaves[is.finite(max_leaves)]), .var.name = "max_leaves") #Inf is for no limit
+	}
 
 	#a forest without trees, whose settings are those of all candidates
 	yarf_mod = prepare_YARF(X = X, y = y, Xy = Xy, mtry = if (!("mtry" %in% tune)) mtry, nodesize = if (!("nodesize" %in% tune)) nodesize, num_trees = num_trees,
-		fit_until_convergence = "num_trees" %in% tune, tolerance = tolerance, verbose = FALSE, ...)
-	values = cpp_values_to_try(yarf_mod$n, yarf_mod$p, yarf_mod$pred_type == "regression")
+		max_leaves = if (!("max_leaves" %in% tune)) max_leaves, fit_until_convergence = "num_trees" %in% tune, tolerance = tolerance, verbose = FALSE, ...)
+	values = cpp_values_to_try(yarf_mod$n, yarf_mod$p, yarf_mod$num_trees, yarf_mod$pred_type == "regression")
 	if ("mtry" %in% tune){
 		if (!is.null(mtry)){
 			values$mtry = unique(ifelse(mtry == "all", yarf_mod$p, suppressWarnings(as.numeric(mtry))))
@@ -114,11 +174,33 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	} else if (!is.null(nodesize)){
 		values$nodesize = unique(nodesize)
 	}
-	grid = expand.grid(mtry = as.integer(values$mtry), nodesize = as.integer(values$nodesize))
-	#the default first, if it is among them: it wins unless another combination is clearly better
+	#for the engine, sample_size 0 and max_leaves -1 are for what the forest has, and max_leaves 0 is for no limit
 	defaults = cpp_defaults(yarf_mod$p, yarf_mod$pred_type == "regression")
-	is_default = (!("mtry" %in% tune) | grid$mtry == defaults$mtry) & (!("nodesize" %in% tune) | grid$nodesize == defaults$nodesize)
-	grid = grid[order(!is_default), ]
+	usual = c(if ("mtry" %in% tune) defaults$mtry else values$mtry, if ("nodesize" %in% tune) defaults$nodesize else values$nodesize, 0L, -1L)
+	values$sample_size = 0L
+	if ("sample_fraction" %in% tune){
+		if (!is.null(sample_fraction)){
+			values$sample_fraction = sample_fraction
+		}
+		values$sample_size = as.integer(pmax(1, round(values$sample_fraction * yarf_mod$n)))
+		values$sample_fraction = values$sample_fraction[!duplicated(values$sample_size)]
+		values$sample_size = unique(values$sample_size)
+		usual[3] = yarf_mod$n
+	}
+	if ("max_leaves" %in% tune){
+		if (!is.null(max_leaves)){
+			values$max_leaves = as.integer(unique(ifelse(is.finite(max_leaves), pmin(max_leaves, .Machine$integer.max), 0)))
+		}
+		usual[4] = 0L
+	} else {
+		values$max_leaves = -1L
+	}
+	if (is.null(num_combinations)){
+		num_combinations = if (any(c("sample_fraction", "max_leaves") %in% tune)) 60 else Inf
+	}
+	#the default is the first, if it is among them: it wins unless another combination is clearly better
+	grid = as.data.frame(cpp_combinations_to_try(values$mtry, values$nodesize, values$sample_size, values$max_leaves, usual, min(num_combinations, .Machine$integer.max), yarf_mod$forest$settings$seed))
+	has_default = all(unlist(grid[1, ]) == usual)
 	if (verbose){
 		cat("YARF tunes ", paste(unique(tune), collapse = ", "), ": ", nrow(grid), if (nrow(grid) == 1) " combination\n" else " combinations\n", sep = "")
 	}
@@ -127,14 +209,14 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 			return(invisible())
 		}
 		if (forests > 1){
-			cat("  ", forests, " forests of ", trees, " trees\n", sep = "")
+			cat("  ", forests, " forests of ", trees, " trees", if ("sample_fraction" %in% tune) " (more for larger samples, fewer for smaller ones)", "\n", sep = "")
 		} else if ("num_trees" %in% tune){
 			cat("  the best forest, until it converges (at most ", trees, " trees)\n", sep = "")
 		} else {
 			cat("  the best forest, with ", trees, " trees\n", sep = "")
 		}
 	}
-	tuned = cpp_tune(yarf_mod$forest$pointer, grid$mtry, grid$nodesize, any(is_default),
+	tuned = cpp_tune(yarf_mod$forest$pointer, grid$mtry, grid$nodesize, grid$sample_size, grid$max_leaves, has_default,
 		#a convergence_script needs no tolerance
 		if (!("num_trees" %in% tune)) 0 else if (is.null(yarf_mod$tolerance)) 1 else yarf_mod$tolerance,
 		yarf_mod$forest$settings$seed, on_step, as.integer(get("YARF_NUM_CORES", YARF_globals)))
@@ -145,6 +227,8 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	yarf_mod["nodesize"] = list(if ("nodesize" %in% tune) best$nodesize else nodesize)
 	yarf_mod$forest$settings$mtry = best$mtry
 	yarf_mod$forest$settings$nodesize = best$nodesize
+	if ("sample_fraction" %in% tune) yarf_mod$forest$settings$sample_size = best$sample_size
+	if ("max_leaves" %in% tune) yarf_mod["max_leaves"] = list(if (best$max_leaves > 0) best$max_leaves)
 	yarf_mod$forest$pointer = tuned$forest
 	yarf_mod$verbose = verbose
 	check_output_names(yarf_mod)
@@ -156,15 +240,22 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	custom_cost = !is.null(yarf_mod$oob_cost_calculation_script)
 	regression = yarf_mod$pred_type == "regression" && !custom_cost
 	unit = if (regression) sqrt else identity
-	results = data.frame(grid, num_trees = tuned$num_trees, error = unit(tuned$errors), first_error = unit(tuned$first_errors))
-	results$num_trees[results$num_trees == 0] = NA
+	settings = grid[c("mtry", "nodesize")]
+	if ("sample_fraction" %in% tune) settings$sample_fraction = values$sample_fraction[match(grid$sample_size, values$sample_size)]
+	if ("max_leaves" %in% tune) settings$max_leaves = ifelse(grid$max_leaves > 0, grid$max_leaves, Inf)
+	results = settings
+	if ("sample_fraction" %in% tune) results$round = tuned$round
+	results = data.frame(results, num_trees = tuned$num_trees, error = unit(tuned$errors), first_error = unit(tuned$first_errors))
+	results[tuned$round == 0, intersect(c("round", "num_trees"), names(results))] = NA
 	results$error[is.nan(results$error)] = NA
 	results$first_error[is.nan(results$first_error)] = NA
-	results = results[order(seq_len(nrow(grid)) != tuned$best, -results$num_trees, results$error), ]
+	results = results[order(seq_len(nrow(grid)) != tuned$best, -tuned$round, results$error), ]
 	rownames(results) = NULL
+	best = as.list(settings[tuned$best, , drop = FALSE])
+	if ("max_leaves" %in% tune) best["max_leaves"] = list(yarf_mod$max_leaves)
 	structure(list(
 		model = yarf_mod,
-		best = list(mtry = best$mtry, nodesize = best$nodesize, num_trees = yarf_mod$num_trees_completed),
+		best = c(best, num_trees = yarf_mod$num_trees_completed),
 		results = results,
 		error = unit(tuned$error),
 		corrected_error = unit(tuned$error + tuned$optimism),
@@ -187,11 +278,15 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 #' @author Adam Kapelner
 #' @export
 print.YARF_tune = function(x, num_rows = 5, ...){
-	cat("The best forest has mtry = ", x$best$mtry, ", nodesize = ", x$best$nodesize, " and ", x$best$num_trees, " trees.\n", sep = "")
+	of_leaves = if (is.null(x$best$max_leaves)) "no limit of the leaves" else paste("max_leaves =", x$best$max_leaves)
+	cat("The best forest has mtry = ", x$best$mtry, ", nodesize = ", x$best$nodesize, if (!is.null(x$best$sample_fraction)) paste0(", sample_fraction = ", x$best$sample_fraction),
+		if ("max_leaves" %in% names(x$best)) paste0(", ", of_leaves), " and ", x$best$num_trees, " trees.\n", sep = "")
 	cat("Out-of-bag ", x$error_type, ": ", signif(x$error, 4), if (nrow(x$results) > 1) paste0(", or ", signif(x$corrected_error, 4), " corrected for the choice"), "\n", sep = "")
 	if (nrow(x$results) > 1){
-		cat("The race (errors with the same number of trees are comparable):\n")
-		print(utils::head(x$results[, c("mtry", "nodesize", "num_trees", "error")], num_rows), row.names = FALSE)
+		cat("The race (errors ", if (is.null(x$results$round)) "with the same number of trees" else "of the same round", " are comparable):\n", sep = "")
+		shown = utils::head(x$results[, setdiff(names(x$results), "first_error")], num_rows)
+		if (!is.null(shown$max_leaves)) shown$max_leaves = limits_as_text(shown$max_leaves)
+		print(shown, row.names = FALSE)
 		if (nrow(x$results) > num_rows){
 			cat("... and ", nrow(x$results) - num_rows, " more in $results\n", sep = "")
 		}
@@ -203,6 +298,9 @@ print.YARF_tune = function(x, num_rows = 5, ...){
 #'
 #' Shows how the error depends on what was tuned: the out-of-bag error of each combination in the first round of the race, where all forests have 25 trees. It is higher than that of a
 #' whole forest, and noisier, but can be compared between all combinations. The one that won the race is circled; its error need not be the lowest here.
+#'
+#' If three or four settings were tuned besides the number of trees, there is a panel for each. Each shows all combinations, with a line through the medians.
+#' If the size of the samples was tuned, the forests of the first round have different numbers of trees, so that their errors can be compared: see \code{\link{YARF_tune}}.
 #'
 #' @param x		The result of \code{\link{YARF_tune}}, with more than one combination
 #' @param ...		Not used
@@ -220,8 +318,13 @@ plot.YARF_tune = function(x, ...){
 	if (nrow(results) == 1){
 		stop("There is nothing to plot, as only one combination was tried. YARF_convergence() plots the error against the number of trees.")
 	}
-	#the results have the winner first
-	picture = tuning_picture(cpp_tuning_curves(results$mtry, results$nodesize, results$first_error, 1L, x$error_type, as.integer(min(25, x$model$num_trees))))
+	settings = intersect(c("mtry", "nodesize", "sample_fraction", "max_leaves"), names(results))
+	#the results have the winner first. Samples of different sizes have different numbers of trees
+	num_trees = if (is.null(results$round)) as.integer(min(25, x$model$num_trees)) else 0L
+	picture = tuning_picture(cpp_tuning_plot(settings, lapply(results[settings], as.double), results$first_error, 1L, x$error_type, num_trees))
 	print(picture)
 	invisible(picture)
 }
+
+##private: a limit of Inf is none
+limits_as_text = function(limits) vapply(limits, function(limit) if (is.infinite(limit)) "none" else format(limit, scientific = FALSE), character(1))

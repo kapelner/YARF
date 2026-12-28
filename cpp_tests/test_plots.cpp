@@ -6,6 +6,8 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <limits>
+
 #include <numeric>
 
 using Catch::Approx;
@@ -98,22 +100,53 @@ TEST_CASE("bars of interactions and of importance") {
   CHECK(without.labels.subtitle.empty());
 }
 
-TEST_CASE("the race of tuning has a line for each nodesize") {
-  const TuningCurves both = tuning_curves({4, 2, 4, 2}, {5, 5, 1, 1}, {0.4, 0.3, 0.2, 0.1}, 1, "RMSE", 25);
+TEST_CASE("the race of tuning has a line for each value of the second setting") {
+  const TuningCurves both = tuning_curves({{"mtry", {4, 2, 4, 2}}, {"nodesize", {5, 5, 1, 1}}, {"max_leaves", {8, 8, 8, 8}}}, {0.4, 0.3, 0.2, 0.1}, 1, "RMSE", 25);
   CHECK(both.along == "mtry");
   CHECK(both.x == std::vector<double>{2, 4, 2, 4});
   CHECK(both.y == std::vector<double>{0.1, 0.2, 0.3, 0.4});
   CHECK(both.line == std::vector<int>{0, 0, 1, 1});
   CHECK(both.line_names == std::vector<std::string>{"1", "5"});
+  CHECK(both.legend == "nodesize");
   CHECK(both.best_x == 2);
   CHECK(both.best_y == 0.3);
   CHECK(both.x_marks == std::vector<double>{2, 4});
+  CHECK(both.x_names.empty());
   CHECK(both.labels.y == "out-of-bag RMSE with 25 trees");
-  const TuningCurves one = tuning_curves({3, 3}, {5, 1}, {0.4, 0.3}, 0, "average cost", 10);
+  const TuningCurves one = tuning_curves({{"mtry", {3, 3}}, {"nodesize", {5, 1}}}, {0.4, 0.3}, 0, "average cost", 0);
   CHECK(one.along == "nodesize");
   CHECK(one.x == std::vector<double>{1, 5});
   CHECK(one.line_names.empty());
-  CHECK_THROWS_AS(tuning_curves({3}, {5}, {0.4}, 0, "RMSE", 25), std::invalid_argument);
+  CHECK(one.labels.y == "out-of-bag average cost in the first round");
+  CHECK_THROWS_AS(tuning_curves({{"mtry", {3}}}, {0.4}, 0, "RMSE", 25), std::invalid_argument);
+  CHECK_THROWS_AS(tuning_curves({{"mtry", {3, 4}}}, {0.4}, 0, "RMSE", 25), std::invalid_argument);
+}
+
+TEST_CASE("a setting without a limit has places and names on the axis") {
+  const double none = std::numeric_limits<double>::infinity();
+  const TuningCurves c = tuning_curves({{"max_leaves", {none, 8, 32}}, {"sample_fraction", {1, 1, 1}}}, {0.1, 0.3, 0.2}, 0, "RMSE", 25);
+  CHECK(c.x == std::vector<double>{1, 2, 3});
+  CHECK(c.y == std::vector<double>{0.3, 0.2, 0.1});
+  CHECK(c.x_marks == std::vector<double>{1, 2, 3});
+  CHECK(c.x_names == std::vector<std::string>{"8", "32", "none"});
+  CHECK(c.best_x == 3);
+}
+
+TEST_CASE("more than two settings that were tuned have a panel each") {
+  const double none = std::numeric_limits<double>::infinity();
+  const std::vector<TunedSetting> settings = {{"mtry", {2, 2, 4, 4, 4}}, {"nodesize", {5, 5, 5, 5, 5}}, {"sample_fraction", {0.632, 1, 1, 0.632, 1}}, {"max_leaves", {8, none, 8, none, none}}};
+  CHECK_THROWS_AS(tuning_curves(settings, {1, 2, 3, 4, 9}, 2, "RMSE", 0), std::invalid_argument);
+  const TuningPanels p = tuning_panels(settings, {1, 2, 3, 4, 9}, 2, "RMSE", 0);
+  CHECK(p.settings == std::vector<std::string>{"mtry", "sample_fraction", "max_leaves"});
+  CHECK(p.steps == std::vector<std::string>{"0.632", "1", "2", "4", "8", "none"});
+  CHECK(p.all.y.size() == 15);
+  CHECK(p.medians.setting == std::vector<int>{0, 0, 1, 1, 2, 2});
+  CHECK(p.medians.step == std::vector<int>{2, 3, 0, 1, 4, 5});
+  CHECK(p.medians.y == std::vector<double>{1.5, 4, 2.5, 3, 2, 4});
+  CHECK(p.best.step == std::vector<int>{3, 1, 4});
+  CHECK(p.best.y == std::vector<double>{3, 3, 3});
+  CHECK(p.y_limits.low == 1);
+  CHECK(p.y_limits.high == 9);
 }
 
 TEST_CASE("a tree is drawn with its leaves at equal distances and parents midway") {

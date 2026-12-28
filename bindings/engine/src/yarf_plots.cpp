@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_plots.h"
+#include "yarf_studies.h"
 
 #include <cstdio>
 #include <numeric>
@@ -263,43 +264,125 @@ Bars importance_bars(const std::vector<std::string>& names, const std::vector<do
   return result;
 }
 
-TuningCurves tuning_curves(const std::vector<int>& mtry, const std::vector<int>& nodesize, const std::vector<double>& error, int best, const std::string& error_name, int num_trees) {
-  if (error.size() < 2 || mtry.size() != error.size() || nodesize.size() != error.size() || best < 0 || static_cast<std::size_t>(best) >= error.size()) {
-    throw std::invalid_argument("tuning_curves: there must be at least two combinations, each with an error, and the best must be one of them");
+namespace {
+
+std::vector<double> distinct_values(std::vector<double> values) {
+  std::sort(values.begin(), values.end());
+  values.erase(std::unique(values.begin(), values.end()), values.end());
+  return values;
+}
+
+int place_of(const std::vector<double>& sorted, double value) { return static_cast<int>(std::lower_bound(sorted.begin(), sorted.end(), value) - sorted.begin()); }
+
+// a value of a setting: no limit, a whole number, or up to 6 digits
+std::string setting_text(double value) { return std::isinf(value) ? "none" : number_text(value == std::floor(value) ? "%.0f" : "%.6g", value); }
+
+std::vector<std::string> setting_texts(const std::vector<double>& values) {
+  std::vector<std::string> texts;
+  for (double value : values) {
+    texts.push_back(setting_text(value));
   }
-  const auto distinct = [](std::vector<int> values) {
-    std::sort(values.begin(), values.end());
-    values.erase(std::unique(values.begin(), values.end()), values.end());
-    return values;
-  };
-  const std::vector<int> mtrys = distinct(mtry), nodesizes = distinct(nodesize);
-  const bool along_mtry = mtrys.size() > 1, both = along_mtry && nodesizes.size() > 1;
-  const std::vector<int>& x = along_mtry ? mtry : nodesize;
+  return texts;
+}
+
+void check_tuning(const std::vector<TunedSetting>& settings, const std::vector<double>& error, int best) {
+  if (best < 0 || static_cast<std::size_t>(best) >= error.size() ||
+      std::any_of(settings.begin(), settings.end(), [&](const TunedSetting& setting) { return setting.values.size() != error.size(); })) {
+    throw std::invalid_argument("the plot of the tuning: each combination needs its settings and an error, and the best must be one of them");
+  }
+}
+
+Labels tuning_labels(const std::string& error_name, int num_trees) {
+  Labels labels;
+  labels.y = "out-of-bag " + error_name + (num_trees > 0 ? " with " + std::to_string(num_trees) + " trees" : " in the first round");
+  labels.subtitle = "Circled: the combination that won the race";
+  return labels;
+}
+
+}  // namespace
+
+std::vector<TunedSetting> settings_that_differ(const std::vector<TunedSetting>& settings) {
+  std::vector<TunedSetting> result;
+  for (const TunedSetting& setting : settings) {
+    if (distinct_values(setting.values).size() > 1) {
+      result.push_back(setting);
+    }
+  }
+  return result;
+}
+
+TuningCurves tuning_curves(const std::vector<TunedSetting>& all_settings, const std::vector<double>& error, int best, const std::string& error_name, int num_trees) {
+  check_tuning(all_settings, error, best);
+  const std::vector<TunedSetting> settings = settings_that_differ(all_settings);
+  if (settings.empty() || settings.size() > 2) {
+    throw std::invalid_argument("tuning_curves: one or two settings must differ between the combinations");
+  }
+  const bool both = settings.size() == 2;
+  const std::vector<double> marks = distinct_values(settings[0].values), lines = both ? distinct_values(settings[1].values) : std::vector<double>();
+  const bool by_place = std::isinf(marks.back());
   TuningCurves result;
-  result.along = along_mtry ? "mtry" : "nodesize";
-  std::vector<int> order(error.size());
+  result.along = settings[0].name;
+  std::vector<double> x = settings[0].values;
+  result.x_marks = marks;
+  if (by_place) {
+    for (double& value : x) {
+      value = 1 + place_of(marks, value);
+    }
+    result.x_names = setting_texts(marks);
+    std::iota(result.x_marks.begin(), result.x_marks.end(), 1.0);
+  }
+  std::vector<int> line(error.size(), 0), order(error.size());
+  for (std::size_t c = 0; both && c < error.size(); c++) {
+    line[c] = place_of(lines, settings[1].values[c]);
+  }
   std::iota(order.begin(), order.end(), 0);
-  std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return both && nodesize[a] != nodesize[b] ? nodesize[a] < nodesize[b] : x[a] < x[b]; });
-  for (int k : order) {
-    result.x.push_back(x[k]);
-    result.y.push_back(error[k]);
-    result.line.push_back(both ? static_cast<int>(std::find(nodesizes.begin(), nodesizes.end(), nodesize[k]) - nodesizes.begin()) : 0);
-    result.x_limits.include(x[k]);
-    result.y_limits.include(error[k]);
+  std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return line[a] != line[b] ? line[a] < line[b] : x[a] < x[b]; });
+  for (int c : order) {
+    result.x.push_back(x[c]);
+    result.y.push_back(error[c]);
+    result.line.push_back(line[c]);
+    result.x_limits.include(x[c]);
+    result.y_limits.include(error[c]);
   }
   if (both) {
-    for (int value : nodesizes) {
-      result.line_names.push_back(std::to_string(value));
-    }
-    result.legend = "nodesize";
+    result.line_names = setting_texts(lines);
+    result.legend = settings[1].name;
   }
   result.best_x = x[best];
   result.best_y = error[best];
-  const std::vector<int>& marks = along_mtry ? mtrys : nodesizes;
-  result.x_marks.assign(marks.begin(), marks.end());
+  result.labels = tuning_labels(error_name, num_trees);
   result.labels.x = result.along;
-  result.labels.y = "out-of-bag " + error_name + " with " + std::to_string(num_trees) + " trees";
-  result.labels.subtitle = "Circled: the combination that won the race";
+  return result;
+}
+
+TuningPanels tuning_panels(const std::vector<TunedSetting>& all_settings, const std::vector<double>& error, int best, const std::string& error_name, int num_trees) {
+  check_tuning(all_settings, error, best);
+  const std::vector<TunedSetting> settings = settings_that_differ(all_settings);
+  std::vector<double> steps;
+  for (const TunedSetting& setting : settings) {
+    steps.insert(steps.end(), setting.values.begin(), setting.values.end());
+  }
+  steps = distinct_values(steps);
+  TuningPanels result;
+  result.steps = setting_texts(steps);
+  const auto add = [&](TuningPanels::Points& points, std::size_t s, double value, double y) {
+    points.setting.push_back(static_cast<int>(s));
+    points.step.push_back(place_of(steps, value));
+    points.y.push_back(y);
+  };
+  for (std::size_t s = 0; s < settings.size(); s++) {
+    result.settings.push_back(settings[s].name);
+    for (std::size_t c = 0; c < error.size(); c++) {
+      add(result.all, s, settings[s].values[c], error[c]);
+      result.y_limits.include(error[c]);
+    }
+    for (const MedianAt& at : medians_by_value(settings[s].values, error)) {
+      add(result.medians, s, at.value, at.median);
+    }
+    add(result.best, s, settings[s].values[static_cast<std::size_t>(best)], error[static_cast<std::size_t>(best)]);
+  }
+  result.labels = tuning_labels(error_name, num_trees);
+  result.labels.subtitle += ". Lines: the medians";
   return result;
 }
 

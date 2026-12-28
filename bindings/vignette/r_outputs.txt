@@ -257,7 +257,23 @@ c(usual = rmse(usual), tuned = rmse(tuned$model))
 all_three = YARF_tune(X = X, y = homes$price, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
 unlist(all_three$best)
 #>      mtry  nodesize num_trees 
-#>        12         5       203
+#>        12         5       201
+more = YARF_tune(X = X, y = homes$price, tune = c("mtry", "nodesize", "sample_fraction", "max_leaves"),
+  num_trees = 500, seed = 1, verbose = FALSE)
+more
+#> The best forest has mtry = 12, nodesize = 5, sample_fraction = 2, max_leaves = 128 and 500 trees.
+#> Out-of-bag RMSE: 39.23, or 39.23 corrected for the choice
+#> The race (errors of the same round are comparable):
+#>  mtry nodesize sample_fraction max_leaves round num_trees  error
+#>    12        5             2.0        128     4       498 39.228
+#>    12       10             0.7        128     4       136 39.293
+#>     6        5             0.7        128     4       136 40.069
+#>     4        5             1.0       none     4       183 42.449
+#>     9       20             0.5       none     4       111 43.978
+#> ... and 55 more in $results
+c(tuned = rmse(tuned$model), more = rmse(more$model))
+#>  tuned   more 
+#> 39.108 39.145
 ## Missing values
 colSums(is.na(X))
 #>     size    rooms    built distance   energy   garden   photos   staged     area 

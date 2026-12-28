@@ -64,6 +64,10 @@ constant nodes below. Only then were the random numbers and the regression split
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
 * `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.
 * Model files have these settings, so their format has a new version. Files of the version before can still be read.
+* `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
+  compared fairly: each gets as many trees as make the out-of-bag forests equally large. Random combinations are tried, as many as `num_combinations`. Neither
+  is tuned by default: on the data sets of `benchmarking/tuning`, the first helped a little with regressions, and the second did not help.
+* The number of trees of `YARF_tune(tune = "num_trees")` could depend on the number of cores, by a few trees. It no longer does.
 * `YARF_wait()` waits for a model that is built in the background, and returns it with its out-of-bag results, as if `YARF()` had waited. Interrupting it does not halt the model.
 * `YARF_stop()` has an argument `verbose`: with `FALSE` it prints no message.
 * `predict_if()` predicts with only the trees that pass a test of your own in C++, for example those where the row lands in a leaf with at least 10

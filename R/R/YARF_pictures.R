@@ -6,7 +6,8 @@ picture_of = function(table, tables){
 	for (axis in c("x", "y")){
 		limits = tables[[paste0(axis, "_limits")]]
 		if (!is.null(limits) && !anyNA(limits)){
-			picture = picture + (if (axis == "x") scale_x_continuous(limits = limits, breaks = if (is.null(tables$x_marks)) waiver() else tables$x_marks) else scale_y_continuous(limits = limits))
+			picture = picture + (if (axis == "x") scale_x_continuous(limits = limits, breaks = if (is.null(tables$x_marks)) waiver() else tables$x_marks,
+				labels = if (is.null(tables$x_names)) waiver() else tables$x_names) else scale_y_continuous(limits = limits))
 		}
 	}
 	picture
@@ -73,8 +74,13 @@ importance_picture = function(tables){
 	picture
 }
 
-##private: the errors in the first round of YARF_tune(). tables: of cpp_tuning_curves()
+##private: the errors in the first round of YARF_tune(). tables: of cpp_tuning_plot()
 tuning_picture = function(tables){
+	if (!is.null(tables$medians)){ #more than two settings: a panel for each, with every combination in all of them
+		return(picture_of(tables$points, tables) + aes(x = .data[["x"]], y = .data[["y"]]) + geom_point(color = "#257de0", alpha = 0.4, size = 1) +
+			geom_line(data = tables$medians, group = 1, color = "#257de0") + geom_point(data = tables$best, shape = 1, size = 5, stroke = 1) +
+			facet_wrap(~ .data[["setting"]], scales = "free_x") + labs(x = NULL))
+	}
 	points = tables$points
 	picture = picture_of(points, tables) + aes(x = .data[["x"]], y = .data[["y"]])
 	if (is.null(tables$line)){

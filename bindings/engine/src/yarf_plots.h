@@ -83,21 +83,46 @@ Bars importance_bars(const std::vector<std::string>& names, const std::vector<do
 
 // --- The race of YARF_tune() ---
 
+// a setting and its value in each combination. Infinite: no limit
+struct TunedSetting {
+  std::string name;
+  std::vector<double> values;
+};
+
+// for one or two settings that were tuned
 struct TuningCurves {
-  std::string along;  // "mtry" or "nodesize": what is on the x axis
-  // One line for each nodesize if both were tuned, otherwise one. line: which one the point is on, from 0. The points of a line go from left to right.
+  std::string along;  // the first setting: what is on the x axis
+  // One line for each value of the second setting, if there is one, otherwise one. line: which one the point is on, from 0. The points of a line go from left to right.
   std::vector<double> x, y;
   std::vector<int> line;
   std::vector<std::string> line_names;  // empty if there is only one
   std::string legend;                   // the title of these names
   double best_x = MISSING, best_y = MISSING;  // the winner, which gets a circle
   std::vector<double> x_marks;                // the values that were tried, for the axis
+  std::vector<std::string> x_names;           // if one of them is infinite: x and the marks are the places 1, 2, ... of the values, and these their names. Otherwise empty
   Limits x_limits, y_limits;
   Labels labels;
 };
-// For each combination its settings and its error in the first round, where all have num_trees trees. best: the number of the winner. error_name: that of the unit. Throws
-// std::invalid_argument if there are not two combinations.
-TuningCurves tuning_curves(const std::vector<int>& mtry, const std::vector<int>& nodesize, const std::vector<double>& error, int best, const std::string& error_name, int num_trees);
+
+// For more settings: a panel for each, where every combination is a point. A step is a value, a place in `steps`, which is in the order of the numbers.
+struct TuningPanels {
+  struct Points {
+    std::vector<int> setting, step;  // from 0
+    std::vector<double> y;
+  };
+  std::vector<std::string> settings, steps;
+  Points all, medians, best;  // medians: of all combinations with the value, to be joined by a line in each panel
+  Limits y_limits;
+  Labels labels;
+};
+
+// the settings that have more than one value
+std::vector<TunedSetting> settings_that_differ(const std::vector<TunedSetting>& settings);
+
+// error: of each combination in the first round, where all have num_trees trees; 0: their numbers differ. best: the number of the winner. error_name: that of the unit. Both throw
+// std::invalid_argument if a setting has not as many values as there are errors, and tuning_curves() unless one or two settings differ.
+TuningCurves tuning_curves(const std::vector<TunedSetting>& settings, const std::vector<double>& error, int best, const std::string& error_name, int num_trees);
+TuningPanels tuning_panels(const std::vector<TunedSetting>& settings, const std::vector<double>& error, int best, const std::string& error_name, int num_trees);
 
 // --- The drawing of a tree ---
 

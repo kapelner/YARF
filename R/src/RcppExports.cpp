@@ -231,18 +231,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// cpp_tuning_curves
-Rcpp::List cpp_tuning_curves(std::vector<int> mtry, std::vector<int> nodesize, std::vector<double> error, int best, std::string error_name, int num_trees);
-RcppExport SEXP _YARF_cpp_tuning_curves(SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP errorSEXP, SEXP bestSEXP, SEXP error_nameSEXP, SEXP num_treesSEXP) {
+// cpp_tuning_plot
+Rcpp::List cpp_tuning_plot(std::vector<std::string> names, Rcpp::List values, std::vector<double> error, int best, std::string error_name, int num_trees);
+RcppExport SEXP _YARF_cpp_tuning_plot(SEXP namesSEXP, SEXP valuesSEXP, SEXP errorSEXP, SEXP bestSEXP, SEXP error_nameSEXP, SEXP num_treesSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
-    Rcpp::traits::input_parameter< std::vector<int> >::type mtry(mtrySEXP);
-    Rcpp::traits::input_parameter< std::vector<int> >::type nodesize(nodesizeSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type names(namesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type values(valuesSEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type error(errorSEXP);
     Rcpp::traits::input_parameter< int >::type best(bestSEXP);
     Rcpp::traits::input_parameter< std::string >::type error_name(error_nameSEXP);
     Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_tuning_curves(mtry, nodesize, error, best, error_name, num_trees));
+    rcpp_result_gen = Rcpp::wrap(cpp_tuning_plot(names, values, error, best, error_name, num_trees));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -390,31 +390,50 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_tune
-Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, bool first_is_default, double tolerance, double seed, Rcpp::Function on_step, int num_cores);
-RcppExport SEXP _YARF_cpp_tune(SEXP forestSEXP, SEXP mtrysSEXP, SEXP nodesizesSEXP, SEXP first_is_defaultSEXP, SEXP toleranceSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, bool first_is_default, double tolerance, double seed, Rcpp::Function on_step, int num_cores);
+RcppExport SEXP _YARF_cpp_tune(SEXP forestSEXP, SEXP mtrysSEXP, SEXP nodesizesSEXP, SEXP sample_sizesSEXP, SEXP max_leavesSEXP, SEXP first_is_defaultSEXP, SEXP toleranceSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type mtrys(mtrysSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type nodesizes(nodesizesSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type sample_sizes(sample_sizesSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type max_leaves(max_leavesSEXP);
     Rcpp::traits::input_parameter< bool >::type first_is_default(first_is_defaultSEXP);
     Rcpp::traits::input_parameter< double >::type tolerance(toleranceSEXP);
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_tune(forest, mtrys, nodesizes, first_is_default, tolerance, seed, on_step, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_tune(forest, mtrys, nodesizes, sample_sizes, max_leaves, first_is_default, tolerance, seed, on_step, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
 // cpp_values_to_try
-Rcpp::List cpp_values_to_try(int n, int p, bool is_a_regression);
-RcppExport SEXP _YARF_cpp_values_to_try(SEXP nSEXP, SEXP pSEXP, SEXP is_a_regressionSEXP) {
+Rcpp::List cpp_values_to_try(int n, int p, int num_trees, bool is_a_regression);
+RcppExport SEXP _YARF_cpp_values_to_try(SEXP nSEXP, SEXP pSEXP, SEXP num_treesSEXP, SEXP is_a_regressionSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< int >::type n(nSEXP);
     Rcpp::traits::input_parameter< int >::type p(pSEXP);
+    Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
     Rcpp::traits::input_parameter< bool >::type is_a_regression(is_a_regressionSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_values_to_try(n, p, is_a_regression));
+    rcpp_result_gen = Rcpp::wrap(cpp_values_to_try(n, p, num_trees, is_a_regression));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_combinations_to_try
+Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> usual, int max_num, double seed);
+RcppExport SEXP _YARF_cpp_combinations_to_try(SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP sample_sizeSEXP, SEXP max_leavesSEXP, SEXP usualSEXP, SEXP max_numSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<int> >::type mtry(mtrySEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type nodesize(nodesizeSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type sample_size(sample_sizeSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type max_leaves(max_leavesSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type usual(usualSEXP);
+    Rcpp::traits::input_parameter< int >::type max_num(max_numSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_combinations_to_try(mtry, nodesize, sample_size, max_leaves, usual, max_num, seed));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -861,7 +880,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_permutation_histogram", (DL_FUNC) &_YARF_cpp_permutation_histogram, 6},
     {"_YARF_cpp_interaction_bars", (DL_FUNC) &_YARF_cpp_interaction_bars, 5},
     {"_YARF_cpp_importance_bars", (DL_FUNC) &_YARF_cpp_importance_bars, 6},
-    {"_YARF_cpp_tuning_curves", (DL_FUNC) &_YARF_cpp_tuning_curves, 6},
+    {"_YARF_cpp_tuning_plot", (DL_FUNC) &_YARF_cpp_tuning_plot, 6},
     {"_YARF_cpp_tree_drawing", (DL_FUNC) &_YARF_cpp_tree_drawing, 9},
     {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
@@ -872,8 +891,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 8},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
-    {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 8},
-    {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 3},
+    {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 10},
+    {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 4},
+    {"_YARF_cpp_combinations_to_try", (DL_FUNC) &_YARF_cpp_combinations_to_try, 7},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 26},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 2},
