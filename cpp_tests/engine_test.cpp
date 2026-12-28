@@ -325,6 +325,25 @@ void test_finished() {
   CHECK(same(shap_values(*model, X, N, 0, 4, NO_POLL).values, shap_values(*other, X, N, 0, 1, NO_POLL).values));
 }
 
+// other ways to split a node, on several threads
+void test_split_rules() {
+  for (bool regression : {true, false}) {
+    std::vector<std::vector<double>> y_hats;
+    for (int num_threads : {1, 4}) {
+      Settings settings;
+      settings.mtry = 2;
+      settings.sample_size = N;
+      settings.split_rule = SplitRule::EXTRATREES;
+      settings.num_random_splits = 3;
+      ForestModel model(make_model(regression)->data(), settings, {}, {}, std::vector<std::int64_t>(TREES, 5), 3);
+      model.build(num_threads);
+      model.wait(NO_POLL);
+      y_hats.push_back(model.predict_out_of_bag(num_threads, NO_POLL));
+    }
+    CHECK(same(y_hats[0], y_hats[1]));
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -339,5 +358,6 @@ int main() {
   test_sampling();
   test_time_limit();
   test_finished();
+  test_split_rules();
   std::printf("all tests of the engine passed (kernels: %s)\n", kernels().name);
 }

@@ -19,6 +19,8 @@ a1d8411a32c314f2 absolute errors
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
 88ca4d4d935bc75c counts
+e5f9745fed030c07 extremely randomized trees
+082c008c10fffa0b extremely randomized trees of a classification with weights
 dedd6a31b935fc5a logarithms, exponentials and powers
 d0358eb37d455a99 permutation importance
 e27c4993e850bfac random numbers

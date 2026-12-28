@@ -377,6 +377,7 @@ void ForestModel::build(int num_threads, int num_trees) {
   if (hooks_.mtry != nullptr && !(settings_.feature_weights.empty() && settings_.always_try.empty())) {
     throw std::invalid_argument("an mtry_script chooses all features that are tried, so feature weights and features that are always tried have no effect");
   }
+  check_split_rule(hooks_);
   if (!threads_.empty()) {
     if (is_building() || stop_ || limit_ >= forest_.num_trees) {
       throw std::logic_error("the forest was built already");
@@ -400,7 +401,7 @@ void ForestModel::build(int num_threads, int num_trees) {
                 std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(std::min(settings_.max_seconds, most)));
   }
   limit_ = num_trees > 0 ? std::max(limit_, std::min(num_trees, forest_.num_trees)) : forest_.num_trees;
-  if (ranks_.empty()) {
+  if (ranks_.empty() && needs_ranks(settings_, hooks_)) {
     ranks_.compute(forest_.data, num_threads);
   }
   num_threads = std::max(1, std::min(num_threads, forest_.num_trees));
@@ -418,6 +419,15 @@ void ForestModel::build(int num_threads, int num_trees) {
       }
       break;
     }
+  }
+}
+
+void ForestModel::check_split_rule(const Hooks& hooks) const {
+  if (settings_.num_random_splits < 1) {
+    throw std::invalid_argument("num_random_splits must be at least 1");
+  }
+  if (settings_.split_rule == SplitRule::EXTRATREES && hooks.split_vals != nullptr) {
+    throw std::invalid_argument("the split values are either random, as the split rule says, or those of a split_vals_script");
   }
 }
 

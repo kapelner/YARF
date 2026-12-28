@@ -51,6 +51,7 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* `split_rule = "extratrees"` builds extremely randomized trees (Geurts et al., 2006): only `num_random_splits` random values of each feature are tried in a node, and nothing is sorted.
 * `YARF_shrink()` shrinks the leaves of a finished regression forest towards the nodes above them (hierarchical shrinkage; Agarwal et al., 2022), and `prune_YARF_model(prune = "alpha")` prunes its trees where there is little signal (alpha-trimming;
   Surjanovic et al., 2024). `lambda` and `alpha` are chosen by the out-of-bag error, without a new fit. Copies and permutation tests of such a model are changed in the same way.
 * Models pruned by a `prune_if_script` can no longer be tested with `cov_importance_test()`: it compared the pruned trees with full ones.

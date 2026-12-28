@@ -284,6 +284,19 @@ TEST_CASE("class probabilities") {
   }
 }
 
+TEST_CASE("forests with other split rules") {
+  for (int num_classes : {0, 3}) {
+    Example random;
+    random.num_classes = num_classes;
+    random.weighted = num_classes > 0;
+    random.set = [](Settings& settings) {
+      settings.split_rule = SplitRule::EXTRATREES;
+      settings.num_random_splits = 2;
+    };
+    check_forest(num_classes == 0 ? "extremely randomized trees" : "extremely randomized trees of a classification with weights", random);
+  }
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;

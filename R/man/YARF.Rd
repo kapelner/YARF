@@ -40,6 +40,8 @@ YARF(
   max_leaves = NULL,
   max_depth = NULL,
   min_leaf_size = NULL,
+  split_rule = NULL,
+  num_random_splits = NULL,
   weights = NULL,
   class_weights = NULL,
   feature_weights = NULL,
@@ -305,6 +307,14 @@ at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \co
 tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
 \code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
 
+\item{split_rule}{Which splits are tried, and which of them is the best. The default is \code{NULL} for all splits between two neighboring values, and the lowest sum of squared errors (regression) or
+Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest
+value in the node (extremely randomized trees; Geurts et al., 2006). Nothing is sorted, so this is faster for large data, and the trees are more different from each other. The split on whether
+a value is missing is tried as usual, and each other split with the missing values on both sides. Geurts et al. build each tree from all observations: add
+\code{replace = FALSE, sample_fraction = 1} for that, but then nothing is out of bag. Custom costs and other custom functions work with it, but not a \code{split_vals_script}.}
+
+\item{num_random_splits}{Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.}
+
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
 bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.}
@@ -536,6 +546,11 @@ fit = YARF(few[, 1:4], few$Species, sample_sizes = "balanced", num_trees = 50, s
   verbose = FALSE)
 table(few$Species[fit$bootstrap_indices[[1]]])
 
+# extremely randomized trees, with the best of 3 random splits of each feature
+fit = YARF(iris[, 2:4], iris$Sepal.Length, split_rule = "extratrees", num_random_splits = 3,
+  num_trees = 50, seed = 1, verbose = FALSE)
+fit$rmse_oob
+
 # the measurements of a tree of the forest are in or out of bag together
 fit = YARF(data.frame(age = Orange$age), Orange$circumference, clusters = Orange$Tree,
   num_trees = 50, seed = 1, verbose = FALSE)
@@ -591,6 +606,8 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Chen, C., Liaw, A. and Breiman, L. (2004). Using random forest to learn imbalanced data. Technical report 666, Department of Statistics,
   University of California, Berkeley.
+
+  Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. Machine Learning 63(1), 3-42, \doi{10.1007/s10994-006-6226-1}.
 
   Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. Canadian Journal of
   Statistics 43(2), 224-239, \doi{10.1002/cjs.11248}.

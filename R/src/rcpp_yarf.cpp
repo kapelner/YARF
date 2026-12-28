@@ -65,7 +65,8 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
                     bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds,
                     double trim_alpha, double shrink_lambda,
-                    int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try) {
+                    int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try,
+                    Rcpp::List splitting) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -108,6 +109,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.min_leaf_size = min_leaf_size;
   settings.feature_weights = feature_weights;
   settings.always_try = always_try;
+  yarf_r::set_splitting(settings, splitting);
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed))));

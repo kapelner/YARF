@@ -401,7 +401,8 @@ new_forest_pointer = function(yarf_mod){
 		trim_alpha = or_zero(settings$trim_alpha), shrink_lambda = or_zero(settings$shrink_lambda),
 		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth,
 		min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
-		class_weights = as.numeric(settings$class_weights), feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try)
+		class_weights = as.numeric(settings$class_weights), feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try),
+		splitting = splitting_of(yarf_mod)
 	)
 	scripts = Filter(Negate(is.null), yarf_mod$forest$scripts)
 	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compile_custom_functions(scripts, yarf_mod$shared_scripts))

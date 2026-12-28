@@ -39,6 +39,8 @@ YARFBAG(
   max_leaves = NULL,
   max_depth = NULL,
   min_leaf_size = NULL,
+  split_rule = NULL,
+  num_random_splits = NULL,
   weights = NULL,
   class_weights = NULL,
   feature_weights = NULL,
@@ -297,6 +299,14 @@ at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \co
 \item{min_leaf_size}{The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
 \code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
+
+\item{split_rule}{Which splits are tried, and which of them is the best. The default is \code{NULL} for all splits between two neighboring values, and the lowest sum of squared errors (regression) or
+Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest
+value in the node (extremely randomized trees; Geurts et al., 2006). Nothing is sorted, so this is faster for large data, and the trees are more different from each other. The split on whether
+a value is missing is tried as usual, and each other split with the missing values on both sides. Geurts et al. build each tree from all observations: add
+\code{replace = FALSE, sample_fraction = 1} for that, but then nothing is out of bag. Custom costs and other custom functions work with it, but not a \code{split_vals_script}.}
+
+\item{num_random_splits}{Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.}
 
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the

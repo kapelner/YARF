@@ -118,6 +118,8 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put_all(model.settings.feature_weights);
   out.put_all(model.settings.always_try);
   out.put_all(model.class_weights);
+  out.put<std::int32_t>(static_cast<std::int32_t>(model.settings.split_rule));
+  out.put<std::int32_t>(model.settings.num_random_splits);
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -214,6 +216,12 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     model.settings.feature_weights = in.get_all<double>();
     model.settings.always_try = in.get_all<int>();
     model.class_weights = in.get_all<double>();
+    const std::int32_t split_rule = in.get<std::int32_t>();
+    model.settings.num_random_splits = in.get<std::int32_t>();
+    if (split_rule < 0 || split_rule > static_cast<std::int32_t>(LAST_SPLIT_RULE) || model.settings.num_random_splits < 1) {
+      in.damaged("there is no such split rule, or the number of random splits is not positive");
+    }
+    model.settings.split_rule = static_cast<SplitRule>(split_rule);
     if (model.settings.max_depth < 0 || model.settings.min_leaf_size < 1) {
       in.damaged("the limit of the depth is negative or that of the leaf size is not positive");
     }

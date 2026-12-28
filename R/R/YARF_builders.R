@@ -233,6 +233,12 @@
 #' @param min_leaf_size						The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 #' 											tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
 #' 											\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.
+#' @param split_rule						Which splits are tried, and which of them is the best. The default is \code{NULL} for all splits between two neighboring values, and the lowest sum of squared errors (regression) or
+#' 											Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest
+#' 											value in the node (extremely randomized trees; Geurts et al., 2006). Nothing is sorted, so this is faster for large data, and the trees are more different from each other. The split on whether
+#' 											a value is missing is tried as usual, and each other split with the missing values on both sides. Geurts et al. build each tree from all observations: add
+#' 											\code{replace = FALSE, sample_fraction = 1} for that, but then nothing is out of bag. Custom costs and other custom functions work with it, but not a \code{split_vals_script}.
+#' @param num_random_splits				Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.
 #' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
 #' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
 #' 											that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
@@ -412,6 +418,8 @@
 #'   Chen, C., Liaw, A. and Breiman, L. (2004). Using random forest to learn imbalanced data. Technical report 666, Department of Statistics,
 #'   University of California, Berkeley.
 #'
+#'   Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. Machine Learning 63(1), 3-42, \doi{10.1007/s10994-006-6226-1}.
+#'
 #'   Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. Canadian Journal of
 #'   Statistics 43(2), 224-239, \doi{10.1002/cjs.11248}.
 #'
@@ -457,6 +465,11 @@
 #' fit = YARF(few[, 1:4], few$Species, sample_sizes = "balanced", num_trees = 50, seed = 1,
 #'   verbose = FALSE)
 #' table(few$Species[fit$bootstrap_indices[[1]]])
+#'
+#' # extremely randomized trees, with the best of 3 random splits of each feature
+#' fit = YARF(iris[, 2:4], iris$Sepal.Length, split_rule = "extratrees", num_random_splits = 3,
+#'   num_trees = 50, seed = 1, verbose = FALSE)
+#' fit$rmse_oob
 #'
 #' # the measurements of a tree of the forest are in or out of bag together
 #' fit = YARF(data.frame(age = Orange$age), Orange$circumference, clusters = Orange$Tree,
@@ -542,6 +555,8 @@ YARF = function(
 		max_leaves = NULL,
 		max_depth = NULL,
 		min_leaf_size = NULL,
+		split_rule = NULL,
+		num_random_splits = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -603,6 +618,8 @@ YARF = function(
 		max_leaves = max_leaves,
 		max_depth = max_depth,
 		min_leaf_size = min_leaf_size,
+		split_rule = split_rule,
+		num_random_splits = num_random_splits,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -709,6 +726,8 @@ prepare_YARF = function(
 		max_leaves = NULL,
 		max_depth = NULL,
 		min_leaf_size = NULL,
+		split_rule = NULL,
+		num_random_splits = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -791,6 +810,8 @@ prepare_YARF = function(
 	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
 	assertCount(max_depth, positive = TRUE, null.ok = TRUE)
 	assertCount(min_leaf_size, positive = TRUE, null.ok = TRUE)
+	assertChoice(split_rule, names(split_rules), null.ok = TRUE)
+	assertCount(num_random_splits, positive = TRUE, null.ok = TRUE)
 	if (!is.null(mtry_script) && !(is.null(feature_weights) && is.null(always_try))){
 		stop("Your 'mtry_script' chooses all features that are tried, so 'feature_weights' and 'always_try' have no effect.")
 	}
@@ -1084,6 +1105,7 @@ prepare_YARF = function(
 		mtry_used = mtry
 	}
 	nodesize_used = if (is.null(nodesize)) defaults$nodesize else nodesize
+	check_split_rule(split_rule, num_random_splits, split_vals_script)
 	
 	of_column = cpp_feature_columns(data_columns(X, values = FALSE)) #the column of X for each feature
 	feature_weights = weights_of_columns(feature_weights, X)
@@ -1141,6 +1163,8 @@ prepare_YARF = function(
 		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
 		max_depth = if (!is.null(max_depth)) as.integer(min(max_depth, .Machine$integer.max)),
 		min_leaf_size = if (!is.null(min_leaf_size)) as.integer(min(min_leaf_size, .Machine$integer.max)),
+		split_rule = split_rule,
+		num_random_splits = if (!is.null(num_random_splits)) as.integer(num_random_splits),
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -1438,4 +1462,27 @@ sampling_groups = function(y, n, strata, sample_sizes, clusters, sample_fraction
 		}
 	}
 	list(strata = strata, sample_sizes = sample_sizes, stratum_sizes = stratum_sizes, by_class = by_class)
+}
+
+##private: the values of the argument split_rule, and their numbers in the engine: see SplitRule in yarf_forest.h. NULL is 0.
+split_rules = c(extratrees = 1L)
+
+##private: stops if the split rule does not fit the other arguments
+check_split_rule = function(split_rule, num_random_splits, split_vals_script){
+	if (!is.null(num_random_splits) && !identical(split_rule, "extratrees")){
+		stop("'num_random_splits' has no effect without split_rule = \"extratrees\".", call. = FALSE)
+	}
+	if (identical(split_rule, "extratrees") && !is.null(split_vals_script)){
+		stop("With split_rule = \"extratrees\", the split values are random, so 'split_vals_script' cannot be given.", call. = FALSE)
+	}
+}
+
+##private: how the trees are split, for the engine
+splitting_of = function(yarf_mod){
+	rule = .subset2(yarf_mod, "split_rule")
+	num_random_splits = .subset2(yarf_mod, "num_random_splits")
+	list(
+		split_rule = if (is.null(rule)) 0L else split_rules[[rule]],
+		num_random_splits = if (is.null(num_random_splits)) 1L else num_random_splits
+	)
 }

@@ -5,11 +5,13 @@
 // attributes" (MIA: Twala, Jones and Hand 2008, Good methods for coping with missing data in decision trees,
 // https://doi.org/10.1016/j.patrec.2008.01.010): each split is tried with them on the left and on the right, and so is the split on whether the value is missing.
 //
-// There are three ways to find the split of a node, all with the same result where they overlap:
+// There are four ways to find the split of a node, all with the same result where they overlap:
 // - by scores, if costs, split values and the choice are the default: score() for each feature, then choose()
 // - with nodes, for custom costs or split values: try_with_nodes() makes both daughters for every split
+// - by scores of a few random splits, for extremely randomized trees with default costs: find_random_split()
 // - with candidates, if a custom function must see all splits, or with weights: find_candidate()
 #include "yarf_forest.h"
+#include "yarf_custom_functions.h"
 #include "yarf_math.h"
 
 #include <iterator>
@@ -487,6 +489,17 @@ class TreeBuilder {
   std::vector<double> sorted_weights_, sorted_tops_;
   std::vector<double> left_tops_[2], right_tops_[2], weighted_left_sizes_[2], weighted_right_sizes_[2];
 
+  // of score_random_splits(): the values of the feature in the node and the split values
+  std::vector<double> node_xs_, random_values_;
+  // the observations left of a split value, all of the node and those with a missing value: for each class its weight, or for a regression the sum of the responses (weighted and centered), and the total weight
+  struct RandomSide {
+    std::vector<double> tops;
+    double size = 0;
+    int num = 0;
+  };
+  RandomSide random_left_, random_all_, random_missing_;
+  int num_random_missing_ = 0;
+
   // If all splits of a node are listed: the splits, and where their observations are
   struct Source {
     int sorted;    // position in sorted_; for custom splits -1 - (position in custom_splits_)
@@ -720,6 +733,9 @@ class TreeBuilder {
     if (uses_candidates()) {
       return find_candidate(node, features, first_direction, found);
     }
+    if (by_scores_ && settings_.split_rule == SplitRule::EXTRATREES) {
+      return find_random_split(node, features, first_direction, found);
+    }
     const bool weighted = by_scores_ && weights_ != nullptr;
     if (by_scores_) {
       if (weighted && !(node.node_cost > 0)) {
@@ -842,6 +858,169 @@ class TreeBuilder {
     std::vector<int>().swap(node.own_other_indices);
     after_birth(*node.left);
     after_birth(*node.right);
+  }
+
+  // --- Extremely randomized trees ---
+
+  // Uniform between the smallest and the largest value in the node, which differ. At least one observation is on each side.
+  double random_value(double low, double high) {
+    double value = low + tree_.rng.rand() * (high - low);
+    if (!(std::isfinite(value) && value >= low)) {  // the difference may be infinite
+      value = between(low, high);
+    }
+    return value < high ? value : low;
+  }
+
+  // The best of the random splits of these features, found without sorting: with the splits, costs and random numbers of split_values() in the other ways
+  bool find_random_split(Node& node, const std::vector<int>& features, bool first_direction, FoundSplit& found) {
+    if (!(node.node_cost > 0)) {
+      return false;  // no split can be better
+    }
+    prepare(node);
+    const std::vector<int>& rows = node.own_indices;
+    add_up(rows.size(), [](std::size_t) { return true; }, random_all_);
+    Candidate best;
+    double lowest = std::numeric_limits<double>::infinity();
+    bool any_missing = false;  // of the feature of the best split
+    for (int j : features) {
+      if (stop_) {
+        return false;
+      }
+      const double score = score_random_splits(rows, j, first_direction, lowest, best);
+      if (score < lowest) {
+        lowest = score;
+        any_missing = num_random_missing_ > 0;
+      }
+    }
+    if (best.feature < 0) {
+      return false;
+    }
+    if (!any_missing) {
+      const int num_left = static_cast<int>(std::count_if(rows.begin(), rows.end(), [&](int row) { return !goes_right(best, row); }));
+      best.missing_right = side_without_missing(num_left, static_cast<int>(rows.size()), first_direction);
+    }
+    found.left = make_daughter(node);
+    found.right = make_daughter(node);
+    for (int row : rows) {
+      (goes_right(best, row) ? found.right : found.left)->own_indices.push_back(row);
+    }
+    best.left_cost = found.left->node_cost = default_cost(found.left->own_indices);
+    best.right_cost = found.right->node_cost = default_cost(found.right->own_indices);
+    best.cost = combine(best.left_cost, best.right_cost, weight_of(found.left->own_indices), weight_of(found.right->own_indices));
+    if (!(best.cost < node.node_cost)) {
+      return false;
+    }
+    best.num_left = found.left->nodeSize();
+    best.num_right = found.right->nodeSize();
+    send_others(node, best, *found.left, *found.right);
+    found.rule = best;
+    return true;
+  }
+
+  // of the observations of the node, by position, for which take() is true
+  template <class Take>
+  void add_up(std::size_t n, Take take, RandomSide& side) const {
+    int num = 0;
+    double size = 0;
+    if (regression_) {
+      const double* ys = weights_ == nullptr ? node_centered_ys_.data() : node_weighted_ys_.data();
+      double sum = 0;
+      if (weights_ == nullptr) {
+        for (std::size_t i = 0; i < n; i++) {
+          const bool in = take(i);
+          num += in;
+          sum += in ? ys[i] : 0.0;
+        }
+        size = num;
+      } else {
+        for (std::size_t i = 0; i < n; i++) {
+          const bool in = take(i);
+          num += in;
+          size += in ? node_weights_[i] : 0.0;
+          sum += in ? ys[i] : 0.0;
+        }
+      }
+      side.tops.assign(1, sum);
+    } else {
+      side.tops.assign(static_cast<std::size_t>(num_classes_), 0);
+      for (std::size_t i = 0; i < n; i++) {
+        const bool in = take(i);
+        const double weight = in ? (weights_ == nullptr ? 1.0 : node_weights_[i]) : 0.0;
+        num += in;
+        size += weight;
+        side.tops[static_cast<std::size_t>(node_classes_[i])] += weight;
+      }
+    }
+    side.size = size;
+    side.num = num;
+  }
+
+  // Scores the random splits of a feature: the sums of squared errors less that of the squared responses, or the same for classes as 0 and 1. If one is below `lowest`, it becomes `best`. Returns
+  // the lowest score.
+  double score_random_splits(const std::vector<int>& rows, int j, bool first_direction, double lowest, Candidate& best) {
+    const double INF = std::numeric_limits<double>::infinity();
+    const std::size_t n = rows.size();
+    const double* column = data_.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data_.n);
+    node_xs_.resize(n);
+    double* xs = node_xs_.data();
+    double low = INF, high = -INF;
+    int num_present = 0;
+    for (std::size_t i = 0; i < n; i++) {
+      const double x = xs[i] = column[rows[i]];
+      num_present += x == x;
+      if (weights_ == nullptr || node_weights_[i] > 0) {  // comparisons with a missing value are false
+        low = x < low ? x : low;
+        high = x > high ? x : high;
+      }
+    }
+    num_random_missing_ = static_cast<int>(n) - num_present;
+    if (num_random_missing_ > 0) {
+      add_up(n, [xs](std::size_t i) { return xs[i] != xs[i]; }, random_missing_);
+    }
+    double found = INF;
+    const auto try_split = [&](const RandomSide& left, bool with_missing, const Candidate& rule) {
+      const double size = left.size + (with_missing ? random_missing_.size : 0), right_size = random_all_.size - size;
+      const int num = left.num + (with_missing ? random_missing_.num : 0);
+      if (!(size > 0 && right_size > 0) || num == 0 || num == random_all_.num || !large_enough(num, random_all_.num)) {
+        return;
+      }
+      double left_top = 0, right_top = 0;
+      for (std::size_t c = 0; c < left.tops.size(); c++) {
+        const double top = left.tops[c] + (with_missing ? random_missing_.tops[c] : 0), rest = random_all_.tops[c] - top;
+        left_top += top * top;
+        right_top += rest * rest;
+      }
+      const double score = -(left_top / size + right_top / right_size);
+      // of splits that differ by rounding only, such as the same one on two features, the first
+      if (score < std::min(lowest, found) - 2 * tolerance_) {
+        found = score;
+        best = rule;
+      }
+    };
+    Candidate rule;
+    rule.feature = j;
+    if (low < high) {
+      random_values_.clear();
+      for (int k = 0; k < settings_.num_random_splits; k++) {
+        random_values_.push_back(random_value(low, high));
+      }
+      std::sort(random_values_.begin(), random_values_.end());
+      for (const double value : random_values_) {
+        add_up(n, [xs, value](std::size_t i) { return xs[i] <= value; }, random_left_);
+        rule.value = value;
+        for (int direction = 0; direction < (num_random_missing_ > 0 ? 2 : 1); direction++) {
+          rule.missing_right = direction == 0 ? first_direction : !first_direction;
+          try_split(random_left_, !rule.missing_right && num_random_missing_ > 0, rule);
+        }
+      }
+    }
+    if (num_random_missing_ > 0) {
+      rule.value = MISSING;
+      rule.on_missing = rule.missing_right = true;
+      add_up(n, [xs](std::size_t i) { return xs[i] == xs[i]; }, random_left_);
+      try_split(random_left_, false, rule);
+    }
+    return found;
   }
 
   // --- With all splits listed ---
@@ -1243,6 +1422,24 @@ class TreeBuilder {
     std::vector<double> values;
     if (hooks_.split_vals != nullptr) {
       call_hook("split_vals_script", hooks_.split_vals, node, j, values);
+      return values;
+    }
+    if (settings_.split_rule == SplitRule::EXTRATREES) {
+      int first = 0, last = current_.size() - 1;
+      const auto has_no_weight = [&](int i) { return weights_ != nullptr && !((*weights_)[node.own_indices[current_.position(i)]] > 0); };
+      while (first <= last && has_no_weight(first)) {
+        first++;
+      }
+      while (first <= last && has_no_weight(last)) {
+        last--;
+      }
+      if (first <= last && current_.rank(first) != current_.rank(last)) {
+        const double low = value_at(current_, j, first), high = value_at(current_, j, last);
+        for (int k = 0; k < settings_.num_random_splits; k++) {
+          values.push_back(random_value(low, high));
+        }
+        std::sort(values.begin(), values.end());
+      }
       return values;
     }
     if (weights_ != nullptr) {  // observations with weight 0 must not matter, so the values are between others
@@ -2100,6 +2297,10 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
 };
 
 }  // namespace
+
+bool needs_ranks(const Settings& settings, const Hooks& hooks) {
+  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks);
+}
 
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
                 const std::atomic<bool>& stop, SpareNodes& spare) {

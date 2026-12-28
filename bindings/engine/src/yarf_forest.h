@@ -36,9 +36,21 @@ struct ImportanceOptions;
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
 
+// Which splits are tried, and which of them is the best
+enum class SplitRule {
+  // the lowest sum of squared errors (regression) or Gini impurity (classification), between all neighboring values
+  USUAL = 0,
+  // the same costs, but only for num_random_splits values of each feature, uniform between its smallest and largest value in the node (Geurts, Ernst and Wehenkel 2006,
+  // Extremely randomized trees, https://doi.org/10.1007/s10994-006-6226-1). Nothing is sorted.
+  EXTRATREES = 1
+};
+constexpr SplitRule LAST_SPLIT_RULE = SplitRule::EXTRATREES;
+
 struct Settings {
   int mtry = 1;      // features that are tried in a node; 0: only custom splits. At most p.
   int nodesize = 1;  // a node with fewer observations (not weights) is not split
+  SplitRule split_rule = SplitRule::USUAL;
+  int num_random_splits = 1;  // of EXTRATREES: for each feature in each node
   bool stop_at_convergence = false;
   double tolerance = 0.001;  // converged: the gap is at most this, see Convergence
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
@@ -95,8 +107,11 @@ class FeatureRanks {
 // Nodes of finished trees that a thread uses again for its next tree, as allocating them takes about a tenth of the time of a tree
 typedef std::vector<std::unique_ptr<Node>> SpareNodes;
 
+// Does build_tree() look at the ranks of the values with these settings?
+bool needs_ranks(const Settings& settings, const Hooks& hooks);
+
 // Grows one tree from its samples, seed, responses and weights. Returns false if `stop` was set before the end; the tree is then of no use. Throws
-// std::runtime_error if a custom function fails or returns what makes no sense. `ranks` must have been computed from the same training data.
+// std::runtime_error if a custom function fails or returns what makes no sense. `ranks` must have been computed from the same training data, unless they are not needed.
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
                 const std::atomic<bool>& stop, SpareNodes& spare);
 
@@ -434,6 +449,7 @@ class ForestModel {
   int next_resampling_ = 0;  // the number of trees at which the gap is computed again
 
   Hooks hooks() const;  // a copy
+  void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
   void run_worker();    // what each thread does. Throws nothing.
   int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);

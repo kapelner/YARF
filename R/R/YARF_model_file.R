@@ -72,6 +72,7 @@ YARF_export = function(yarf_mod, file){
 		clusters = data_columns(Filter(Negate(is.null), list(clusters = yarf_mod$clusters))),
 		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth, min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
 		feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try), class_weights = as.numeric(settings$class_weights),
+		splitting = splitting_of(yarf_mod),
 		weights = as.numeric(yarf_mod$weights),
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
@@ -156,6 +157,8 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
 	yarf_mod["max_depth"] = list(if (model$max_depth > 0) model$max_depth)
 	yarf_mod["min_leaf_size"] = list(if (model$min_leaf_size > 1) model$min_leaf_size)
+	yarf_mod["split_rule"] = list(if (model$splitting$split_rule > 0) names(split_rules)[match(model$splitting$split_rule, split_rules)])
+	yarf_mod["num_random_splits"] = list(if (model$splitting$num_random_splits > 1) model$splitting$num_random_splits)
 	#those that were given: for each class and column of X
 	yarf_mod["class_weights"] = list(if (isTRUE(options$balanced_classes)) "balanced" else if (length(model$class_weights) > 0) stats::setNames(model$class_weights, model$y_levels))
 	first_features = match(seq_along(X), cpp_feature_columns(yarf_mod$training_columns)) #of each column; NA if it has none

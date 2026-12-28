@@ -81,6 +81,16 @@ inline Rcpp::List list_of(const std::vector<std::vector<int>>& rows) {
   return result;
 }
 
+// How nodes are split, from what splitting_of() in R returns, and back
+inline void set_splitting(yarf::Settings& settings, const Rcpp::List& splitting) {
+  settings.split_rule = static_cast<yarf::SplitRule>(Rcpp::as<int>(splitting["split_rule"]));
+  settings.num_random_splits = Rcpp::as<int>(splitting["num_random_splits"]);
+}
+
+inline Rcpp::List splitting_of(const yarf::Settings& settings) {
+  return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits);
+}
+
 }  // namespace yarf_r
 
 #endif

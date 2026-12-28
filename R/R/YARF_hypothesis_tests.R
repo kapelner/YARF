@@ -213,6 +213,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		max_leaves = yarf_mod$max_leaves,
 		max_depth = yarf_mod$max_depth,
 		min_leaf_size = yarf_mod$min_leaf_size,
+		split_rule = yarf_mod$split_rule,
+		num_random_splits = yarf_mod$num_random_splits,
 		weights = yarf_mod$weights,
 		class_weights = yarf_mod$class_weights,
 		feature_weights = yarf_mod$feature_weights,

@@ -125,6 +125,7 @@ YARF_merge = function(...){
 			"feature_weights" = as.numeric(settings$feature_weights), "always_try" = as.integer(settings$always_try), "no_missing_data_split_rule" = mod$no_missing_data_split_rule,
 			"samples" = c(sampling[c("replace", "poisson", "by_class", "strata", "stratum_sizes")], drawn = samples_are_drawn(mod), size = settings$sample_size), 
 			"other_indices" = is.null(mod$other_indices), "custom functions" = scripts[order(names(scripts))], "shared_scripts" = mod$shared_scripts, "output_names" = mod$output_names,
+			"split_rule" = splitting_of(mod)$split_rule, "num_random_splits" = splitting_of(mod)$num_random_splits,
 			"alpha of prune_YARF_model()" = or_zero(settings$trim_alpha), "lambda of YARF_shrink()" = or_zero(settings$shrink_lambda)
 		)
 	}
