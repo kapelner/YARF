@@ -19,6 +19,10 @@ int default_nodesize(bool is_a_regression);
 // for nodesize from 1 to 80, but at most a fifth of the n observations.
 std::vector<int> mtrys_to_try(int p, bool is_a_regression);
 std::vector<int> nodesizes_to_try(int n, bool is_a_regression);
+// The sizes of the bootstrap samples as parts of n: 1 and from 0.2 to 2, but larger than 1 only if num_trees trees are enough to compare the forests, see tune() in yarf_studies.h
+std::vector<double> sample_fractions_to_try(int num_trees);
+// 0 for no limit, and 8, 16, 32, ... up to a fifth of the n observations
+std::vector<int> max_leaves_to_try(int n);
 
 // A seed for each tree, from the seed of the model
 std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees);

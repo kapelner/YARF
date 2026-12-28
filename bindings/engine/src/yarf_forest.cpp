@@ -172,12 +172,19 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   Settings settings = settings_;
   settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
   settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
+  settings.max_leaves = change.max_leaves >= 0 ? change.max_leaves : settings.max_leaves;
   if (settings.mtry > p()) {
     throw std::invalid_argument("refit: mtry must be at most the number of features");
   }
-  const bool drawn = settings_.sample_size > 0 && change.bootstrap_indices.empty();
+  if (change.sample_size > 0) {
+    if (!change.bootstrap_indices.empty()) {
+      throw std::invalid_argument("refit: samples are either given or drawn");
+    }
+    settings.sample_size = change.sample_size;
+  }
+  const bool drawn = settings.sample_size > 0 && change.bootstrap_indices.empty();
   if (drawn && !change.tree_seeds.empty()) {  // other seeds would give other samples
-    samples = bootstrap(n(), settings_.sample_size, tree_seeds_);
+    samples = bootstrap(n(), settings.sample_size, tree_seeds_);
   }
   if (!samples.empty()) {
     settings.sample_size = 0;
@@ -216,6 +223,15 @@ std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_thr
 }
 
 bool ForestModel::has_custom_functions() const { return any_hook(hooks()); }
+
+bool ForestModel::samples_were_changed() const {
+  for (int t = 0; t < forest_.num_trees; t++) {
+    if (completed(t) && given_[t] && given_[t]->bootstrap_indices != forest_.trees[t]->bootstrap_indices) {
+      return true;
+    }
+  }
+  return false;
+}
 
 void ForestModel::set_hooks(const std::function<void(Hooks&)>& change) {
   std::unique_lock<std::mutex> lock(mutex_);
@@ -732,8 +748,10 @@ bool ForestModel::complete(int t) {
 // their numbers: a tree waits until all before it are completed.
 bool ForestModel::tree_completed(int completed_tree) {
   if (!settings_.stop_at_convergence && !track_oob_costs_) {
+    int missed = num_missed_;
+    while (missed <= completed_tree && !num_missed_.compare_exchange_weak(missed, completed_tree + 1)) {
+    }
     forest_.trees[completed_tree]->completed.store(true, std::memory_order_release);
-    oob_missed_ = true;
     return true;
   }
   const Hooks hooks = this->hooks();
@@ -814,10 +832,9 @@ std::vector<double> ForestModel::oob_features(const std::vector<int>& oob_rows) 
 
 // Counts all trees whose turn it is
 void ForestModel::count_trees(const Hooks& hooks) {
-  if (oob_missed_.exchange(false)) {
-    for (int t = num_oob_seen_; t < std::min<int>(next_tree_, forest_.num_trees); t++) {
-      num_oob_together_ = completed(t) ? t + 1 : num_oob_together_;
-    }
+  const int missed = num_missed_.exchange(0);
+  if (missed > 0) {  // not up to the last completed tree, which depends on the threads
+    num_oob_together_ = std::max(num_oob_together_, std::min(missed + 1, limit_));
   }
   const bool keep_all = hooks.aggregation != nullptr;
   const bool replicate = settings_.stop_at_convergence && hooks.converged == nullptr && !keep_all && needs_resamples(hooks);

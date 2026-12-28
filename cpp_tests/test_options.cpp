@@ -77,6 +77,11 @@ TEST_CASE("the values that tuning tries begin with the default") {
   CHECK(yarf::mtrys_to_try(1, true) == std::vector<int>{1});
   CHECK(yarf::nodesizes_to_try(1000, true) == std::vector<int>{5, 1, 10, 20, 40, 80});
   CHECK(yarf::nodesizes_to_try(100, false) == std::vector<int>{1, 5, 10, 20});
+  CHECK(yarf::sample_fractions_to_try(500) == std::vector<double>{1, 0.2, 0.3, 0.5, 0.7, 1.5, 2});
+  CHECK(yarf::sample_fractions_to_try(50) == std::vector<double>{1, 0.2, 0.3, 0.5, 0.7, 1.5});  // rows would be out of bag for too few trees
+  CHECK(yarf::sample_fractions_to_try(5) == std::vector<double>{1, 0.2, 0.3, 0.5, 0.7});
+  CHECK(yarf::max_leaves_to_try(500) == std::vector<int>{0, 8, 16, 32, 64});
+  CHECK(yarf::max_leaves_to_try(20) == std::vector<int>{0});
   for (int p = 1; p < 300; p++) {
     for (bool regression : {true, false}) {
       const std::vector<int> values = yarf::mtrys_to_try(p, regression);

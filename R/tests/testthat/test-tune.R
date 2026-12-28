@@ -39,7 +39,7 @@ test_that("any part of the three can be tuned", {
 	tuned = tune(X_reg, y_reg, tune = "nodesize", mtry = 3)
 	expect_true(all(tuned$results$mtry == 3))
 	expect_error(tune(X_reg, y_reg, tune = character()), "tune")
-	expect_error(tune(X_reg, y_reg, tune = "max_leaves"), "tune")
+	expect_error(tune(X_reg, y_reg, tune = "seed"), "tune")
 })
 
 test_that("own values are used, and wrong ones are errors", {
@@ -53,13 +53,84 @@ test_that("own values are used, and wrong ones are errors", {
 	expect_error(tune(X_reg, y_reg, tune = "mtry", nodesize = 1 : 2), "'nodesize', but it is not in 'tune'")
 	expect_error(tune(X_reg, y_reg, tolerance = 0.1), "no effect")
 	expect_error(tune(X_reg, y_reg, wait = FALSE), "itself")
-	expect_error(tune(X_reg, y_reg, mtry_script = js("function tryVars(node) { return [0]; }")), "mtry_script")
+	expect_error(tune(X_reg, y_reg, mtry_script = js("function tryVars(node) { return [0]; }")), "'mtry_script' replaces 'mtry'")
+})
+
+four = c("mtry", "nodesize", "sample_fraction", "max_leaves")
+
+test_that("the size of the samples and the leaves can be tuned, and give the model of YARF()", {
+	for (y in list(y_reg, y_cls)){
+		for (what in list("sample_fraction", "max_leaves", four)){
+			tuned = tune(X_miss, y, tune = what, num_trees = 80, num_combinations = 20)
+			best = tuned$best
+			size = if (is.null(best$sample_fraction)) NULL else round(best$sample_fraction * n)
+			mod = fit(X_miss, y, mtry = best$mtry, nodesize = best$nodesize, n_max_per_tree = size, max_leaves = best$max_leaves, num_trees = 80)
+			expect_identical(predict(tuned$model, X_miss), predict(mod, X_miss))
+			expect_identical(tuned$model$bootstrap_indices, mod$bootstrap_indices)
+			expect_equal(tuned$model$y_oob, mod$y_oob)
+			expect_identical(tuned$model$max_leaves, mod$max_leaves)
+			expect_equal(tuned$error, if (is.factor(y)) mod$misclassification_error else mod$rmse_oob)
+			expect_equal(tuned$results[1, what, drop = FALSE], as.data.frame(lapply(best[what], function(value) if (is.null(value)) Inf else value)))
+			expect_equal(setdiff(four, names(best)), setdiff(four[3 : 4], what))
+			expect_equal(predict(yarf_duplicate(tuned$model), X_miss), predict(mod, X_miss))
+			file = tempfile()
+			YARF_export(tuned$model, file)
+			expect_identical(predict(quiet(YARF_import(file)), X_miss), predict(mod, X_miss))
+		}
+	}
+})
+
+test_that("the default is among the combinations, and stays until the end", {
+	tuned = tune(X_reg, y_reg, tune = four, num_combinations = 15)
+	expect_equal(nrow(tuned$results), 15)
+	default = with(tuned$results, mtry == 1 & nodesize == 5 & sample_fraction == 1 & max_leaves == Inf)
+	expect_equal(sum(default), 1)
+	expect_equal(tuned$results$round[default], max(tuned$results$round))
+	expect_equal(nrow(unique(tuned$results[four])), 15)
+	expect_equal(nrow(tune(X_reg, y_reg, num_combinations = 4)$results), 4)
+	expect_error(tune(X_reg, y_reg, num_combinations = 0), "num_combinations")
+})
+
+test_that("larger samples get more trees, so that each observation is out of bag equally often", {
+	tuned = tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = c(0.5, 1, 2), num_trees = 300)
+	few = tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = c(0.5, 1, 2), num_trees = 70)
+	for (results in list(tuned$results, few$results)){
+		last = results[results$round == max(results$round), ]
+		oob_trees = last$num_trees * exp(-last$sample_fraction)
+		expect_lt(diff(range(oob_trees)) / mean(oob_trees), 0.1)
+	}
+	expect_true(all(few$results$num_trees <= 70))
+	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = c(1, 4)), "too few to judge")
+	#large samples are not tried by default if there are few trees
+	expect_equal(max(tune(X_reg, y_reg, tune = "sample_fraction", num_trees = 30)$results$sample_fraction), 1)
+})
+
+test_that("own values of the new settings are used, and wrong ones are errors", {
+	tuned = tune(X_reg, y_reg, tune = c("sample_fraction", "max_leaves"), sample_fraction = c(0.4, 1), max_leaves = c(5, Inf))
+	expect_setequal(tuned$results$sample_fraction, c(0.4, 1))
+	expect_setequal(tuned$results$max_leaves, c(5, Inf))
+	expect_output(print(tuned), "none")
+	expect_equal(nrow(tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = c(1, 1 + 1e-6))$results), 1) #the same samples
+	#without tuning it, a limit is that of YARF()
+	tuned = tune(X_reg, y_reg, tune = "mtry", max_leaves = 4)
+	expect_equal(tuned$model$max_leaves, 4)
+	expect_lte(max(get_tree_num_nodes_leaves_max_depths(tuned$model)$num_leaves), 4)
+	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = 0), "sample_fraction")
+	expect_error(tune(X_reg, y_reg, tune = "max_leaves", max_leaves = 2.5), "max_leaves")
+	expect_error(tune(X_reg, y_reg, max_leaves = c(4, 8)), "'max_leaves', but it is not in 'tune'")
+	expect_error(tune(X_reg, y_reg, sample_fraction = 0.5), "not in 'tune'.*n_max_per_tree")
+	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", n_max_per_tree = 50), "'n_max_per_tree' replaces 'sample_fraction'")
+	half = rep(list(seq_len(n / 2)), 40)
+	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", bootstrap_indices = half), "'bootstrap_indices' replaces 'sample_fraction'")
+	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", other_indices = half), "out of bag")
+	#but the leaves can be tuned with samples of your own
+	expect_equal(tune(X_reg, y_reg, tune = "max_leaves", bootstrap_indices = half)$model$bootstrap_indices, half)
 })
 
 test_that("the result can be plotted", {
 	grDevices::pdf(NULL)
 	on.exit(grDevices::dev.off())
-	for (what in list(c("mtry", "nodesize"), "mtry", "nodesize")){
+	for (what in list(c("mtry", "nodesize"), "mtry", "nodesize", "sample_fraction", "max_leaves", c("nodesize", "max_leaves"), four)){
 		tuned = tune(X_reg, y_reg, tune = what)
 		expect_false(anyNA(tuned$results$first_error))
 		expect_s3_class(plot(tuned), "ggplot")
@@ -68,11 +139,14 @@ test_that("the result can be plotted", {
 })
 
 test_that("tuning does not depend on the number of cores", {
-	one = tune(X_miss, y_reg)
-	four = with_cores(4, tune(X_miss, y_reg))
-	expect_identical(one$results, four$results)
-	expect_identical(one$corrected_error, four$corrected_error)
-	expect_identical(predict(one$model, X_miss), predict(four$model, X_miss))
+	for (what in list(c("mtry", "nodesize"), c(four, "num_trees"))){
+		few = if ("num_trees" %in% what) 20
+		one = tune(X_miss, y_reg, tune = what, num_trees = 200, num_combinations = few)
+		more = with_cores(4, tune(X_miss, y_reg, tune = what, num_trees = 200, num_combinations = few))
+		expect_identical(one$results, more$results)
+		expect_identical(one$corrected_error, more$corrected_error)
+		expect_identical(predict(one$model, X_miss), predict(more$model, X_miss))
+	}
 })
 
 test_that("tuning goes with weights and custom functions", {
@@ -86,4 +160,15 @@ test_that("tuning goes with weights and custom functions", {
 	medians = js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return median(y_hats); }")
 	tuned = tune(X_reg, y_reg, aggregation_script = medians, mtry = 1 : 3, nodesize = 5)
 	expect_equal(predict(tuned$model, X_reg), apply(YARF_predict_all_trees(tuned$model, X_reg), 1, median))
+	#the size of the samples and the leaves too
+	what = c("sample_fraction", "max_leaves")
+	tuned = tune(X_miss, y_reg, tune = what, weights = w)
+	expect_equal(tuned$error, tuned$model$rmse_oob)
+	tuned = tune(X_reg, y_reg, tune = what, oob_cost_calculation_script = absolute, num_combinations = 6)
+	expect_equal(tuned$error, tuned$model$y_oob_average_cost)
+	tuned = tune(X_reg, y_reg, tune = what, aggregation_script = medians, num_combinations = 6)
+	expect_equal(predict(tuned$model, X_reg), apply(YARF_predict_all_trees(tuned$model, X_reg), 1, median))
+	half = js("function prepareTree(tree, yarf) { tree.bootstrap_indices = tree.bootstrap_indices.slice(0, 20); }")
+	expect_error(tune(X_reg, y_reg, tune = what, prepare_tree_script = half, num_combinations = 6), "changes the samples")
+	expect_equal(nrow(tune(X_reg, y_reg, tune = "max_leaves", max_leaves = c(3, 6), prepare_tree_script = half)$results), 2)
 })

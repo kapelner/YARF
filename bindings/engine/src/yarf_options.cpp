@@ -42,6 +42,25 @@ std::vector<int> nodesizes_to_try(int n, bool is_a_regression) {
   return with_first(values, default_nodesize(is_a_regression));
 }
 
+std::vector<double> sample_fractions_to_try(int num_trees) {
+  std::vector<double> values = {1};
+  for (double value : {0.2, 0.3, 0.5, 0.7, 1.5, 2.0}) {
+    // a row should be out of bag for as many trees as it is in the first round of the race, with 25 trees and a fraction of 1
+    if (value <= 1 || num_trees * std::exp(-value) >= 25 * std::exp(-1.0)) {
+      values.push_back(value);
+    }
+  }
+  return values;
+}
+
+std::vector<int> max_leaves_to_try(int n) {
+  std::vector<int> values = {0};
+  for (int value = 8; value <= n / 5; value *= 2) {
+    values.push_back(value);
+  }
+  return values;
+}
+
 // They have 53 bits, so that a double (all that R has) holds them exactly. The seed is mixed first, so that the trees of
 // models with neighboring seeds have nothing in common.
 std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees) {
