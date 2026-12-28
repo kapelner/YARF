@@ -259,5 +259,11 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	copy["formula"] = list(yarf_mod$formula)
 	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
 	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
+	settings = yarf_mod$forest$settings
+	if (or_zero(settings$trim_alpha) > 0 || or_zero(settings$shrink_lambda) > 0){
+		change_leaves(copy, settings$trim_alpha, settings$shrink_lambda)
+		copy["pruning"] = list(yarf_mod$pruning)
+		copy["shrinkage"] = list(yarf_mod$shrinkage)
+	}
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }

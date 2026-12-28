@@ -27,7 +27,8 @@
 // Nothing in the files yarf_* may use R: this code runs on worker threads. Only rcpp_*.cpp of the R package do.
 namespace yarf {
 
-class Writer;   // yarf_bytes.h
+class Reader;   // yarf_bytes.h
+class Writer;
 class Sampler;  // yarf_options.h
 
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
@@ -52,6 +53,8 @@ struct Settings {
   // > 0: no tree is begun later than so many seconds after build(), but the first one always is. Trees that have begun are completed. If they were given up, slow trees,
   // which are the large ones, would be missing more often than others. So the forest has the first trees of its seeds, as many as there was time for.
   double max_seconds = 0;
+  // what is done to the leaves of each tree when it was grown: see yarf_leaves.h. 0: nothing
+  double trim_alpha = 0, shrink_lambda = 0;
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
 };
 
@@ -213,6 +216,10 @@ class ForestModel {
   // The same, but without trees
   std::unique_ptr<ForestModel> prepare_refit(const Refit& change) const;
 
+  // Copies a completed tree of another forest for the same data, with the same settings and custom functions, to the place `to`, where none is yet. Its seed there must be that
+  // of the tree, and so must its sample if they are given. build() then builds only the trees that are missing, as if it had built all.
+  void copy_tree(const ForestModel& from, int t, int to);
+
   // Starts the threads and returns. Only once for a model, unless num_trees > 0: then they build the trees up to this number, and after wait() the next call
   // goes on from there. The trees are the same as if all were built at once.
   void build(int num_threads, int num_trees = 0);
@@ -238,6 +245,7 @@ class ForestModel {
   int num_trees_of_last_cost() const;  // how many trees the last of them is for
 
   bool has_custom_functions() const;
+  Hooks current_hooks() const { return hooks(); }  // a copy
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
   int n() const { return forest_.data.n; }
   int p() const { return forest_.data.p; }
@@ -273,6 +281,16 @@ class ForestModel {
   // function if there is one
   void proximity(const double* X, int n_star, std::vector<std::string>& paths, std::vector<std::vector<double>>& costs,
                  int num_threads, const Poll& poll);
+
+  // Trims and shrinks all trees that there are, and from then on those of refits (see yarf_leaves.h). The predictions are computed anew from the samples, so shrinking replaces what
+  // was shrunk before, and lambda = 0 undoes it. Trimming cannot be undone. Throws std::invalid_argument if a result would not be that of trimming first and shrinking then:
+  // for alpha > 0 if the trees are shrunk or trimmed already.
+  void change_all_leaves(double alpha, double lambda, int num_threads);
+  bool pruned_by_hand() const { return pruned_by_hand_; }  // by prune(). Such a forest cannot be fitted again, as the new trees would not be pruned.
+  const Settings& settings() const { return settings_; }
+  // the predictions of tree t for each node (by id), of which those of leaves are used. Only for one number for each leaf
+  std::vector<double> leaf_predictions(int t) const { return flat_[t].y_preds; }
+  void set_leaf_predictions(int t, const std::vector<double>& y_preds);
 
   // Makes a leaf of the nodes of tree t for which hooks.prune_if says so, from the root on. If a custom function throws, the tree can be half pruned.
   void prune(int t);
@@ -341,6 +359,7 @@ class ForestModel {
   std::atomic<bool> stop_{false};
   std::atomic<bool> converged_{false};
   std::atomic<bool> out_of_time_{false};
+  bool pruned_by_hand_ = false;
   std::chrono::steady_clock::time_point deadline_;  // of max_seconds. Set before the threads start.
   std::atomic<double> completion_time_ms_{0};
   std::string error_;
@@ -420,6 +439,8 @@ class ForestModel {
   void flatten(int t);  // throws if its leaves have another number of values than those before
   void drop_nodes(int t, SpareNodes* spare = nullptr);  // unless they have something that flat_ has not, or there is a custom function
   bool write_flat(int t, Writer& out) const;
+  void write_tree(int t, Writer& out) const;
+  void read_tree(int t, Reader& in, const Hooks& hooks);  // throws if the bytes make no tree that can be used
   std::vector<std::unique_ptr<Node>> make_nodes(int t) const;
   void restore_nodes(int t) const;  // for good
   // the leaves (positions in flat_[t]) of num_rows rows of p() values each

@@ -242,6 +242,15 @@ struct Node {
     return all;
   }
 
+  // turns a split node into a leaf, whose prediction is still to be set. Its daughters stay in Tree::nodes.
+  void make_leaf() {
+    own_indices = indices();
+    own_other_indices = other_node_indices();
+    left = right = nullptr;
+    custom_split.reset();
+    is_leaf = true;
+  }
+
   VectorXd node_ys() const {  // those of the tree, if prepareTree() has changed them
     std::vector<int> gathered;
     return take(tree->responses(), rows(gathered));

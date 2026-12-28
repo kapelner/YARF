@@ -20,6 +20,8 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   file.settings.max_leaves = Rcpp::as<int>(model["max_leaves"]);
   file.settings.trees_per_round = Rcpp::as<int>(model["trees_per_round"]);
   file.settings.max_seconds = Rcpp::as<double>(model["max_seconds"]);
+  file.settings.trim_alpha = Rcpp::as<double>(model["trim_alpha"]);
+  file.settings.shrink_lambda = Rcpp::as<double>(model["shrink_lambda"]);
   file.settings.sample_size = Rcpp::as<int>(model["sample_size"]);
   file.settings.replace = Rcpp::as<bool>(model["replace"]);
   file.settings.stratify_by_class = Rcpp::as<bool>(model["stratify_by_class"]);
@@ -78,6 +80,8 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["max_leaves"] = file.settings.max_leaves;
   result["trees_per_round"] = file.settings.trees_per_round;
   result["max_seconds"] = file.settings.max_seconds;
+  result["trim_alpha"] = file.settings.trim_alpha;
+  result["shrink_lambda"] = file.settings.shrink_lambda;
   result["sample_size"] = file.settings.sample_size;
   result["replace"] = file.settings.replace;
   result["stratify_by_class"] = file.settings.stratify_by_class;

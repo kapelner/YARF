@@ -4,6 +4,9 @@
 
 #include "yarf_forest.h"
 
+#include <cmath>
+#include <limits>
+
 // Sums keep their rounding errors and add them at the end, so they are about as exact as with twice the digits. They use doubles only: a long double
 // has 80 bits on Intel processors with GCC but 64 on those of Apple and with Microsoft's compiler, and the results must be the same everywhere. All leave out
 // missing values.
@@ -71,6 +74,30 @@ inline double median_of(std::vector<double> values) {
 inline double between(double a, double b) {
   const double mean = (a + b) / 2;
   return std::isfinite(mean) ? mean : a;
+}
+
+// The natural logarithm, to within some units in the last digit. That of the C library differs in the last digit between systems, and results must not.
+// With x = m 2^e and m near 1, it is e log(2) + 2 artanh((m - 1) / (m + 1)), whose series ends quickly. -Inf for 0, NaN for negative numbers.
+inline double log_of(double x) {
+  if (!(x > 0)) {
+    return x == 0 ? -std::numeric_limits<double>::infinity() : MISSING;
+  }
+  if (std::isinf(x)) {
+    return x;
+  }
+  int e;
+  double m = std::frexp(x, &e);  // in [1/2, 1), exact
+  if (m < 0.70710678118654752) {
+    m *= 2;
+    e--;
+  }
+  const double s = (m - 1) / (m + 1), s2 = s * s;
+  double series = 0;
+  for (int k = 25; k >= 1; k -= 2) {
+    series = series * s2 + 1.0 / k;
+  }
+  // log(2) in two parts: the product of the first with e is exact
+  return e * 0x1.62e42fefa38p-1 + (2 * s * series + e * 0x1.ef35793c7673p-45);
 }
 
 }  // namespace yarf

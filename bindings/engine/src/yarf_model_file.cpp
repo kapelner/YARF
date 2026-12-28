@@ -112,6 +112,8 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   put_columns(out, model.strata);
   put_columns(out, model.clusters);
   out.put<double>(model.settings.max_seconds);
+  out.put<double>(model.settings.trim_alpha);
+  out.put<double>(model.settings.shrink_lambda);
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -189,13 +191,15 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     model.strata = get_columns(in, n);
     model.clusters = get_columns(in, n);
     model.settings.max_seconds = in.get<double>();
+    model.settings.trim_alpha = in.get<double>();
+    model.settings.shrink_lambda = in.get<double>();
     for (const std::vector<DataColumn>* groups : {&model.strata, &model.clusters}) {
       if (groups->size() > 1 || (groups->size() == 1 && (!(*groups)[0].is_factor || std::any_of((*groups)[0].values.begin(), (*groups)[0].values.end(), is_missing)))) {
         in.damaged("the strata or clusters are not a factor without missing values");
       }
     }
-    if (!(model.settings.max_seconds >= 0)) {
-      in.damaged("the time limit is negative");
+    if (!(model.settings.max_seconds >= 0 && model.settings.trim_alpha >= 0 && model.settings.shrink_lambda >= 0)) {
+      in.damaged("the time limit, alpha or lambda is negative");
     }
     if (model.settings.sample_size < 0 || std::any_of(model.settings.stratum_sizes.begin(), model.settings.stratum_sizes.end(), [](int size) { return size < 0; })) {
       in.damaged("the size of the samples is negative");

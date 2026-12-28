@@ -51,6 +51,9 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* `YARF_shrink()` shrinks the leaves of a finished regression forest towards the nodes above them (hierarchical shrinkage; Agarwal et al., 2022), and `prune_YARF_model(prune = "alpha")` prunes its trees where there is little signal (alpha-trimming;
+  Surjanovic et al., 2024). `lambda` and `alpha` are chosen by the out-of-bag error, without a new fit. Copies and permutation tests of such a model are changed in the same way.
+* Models pruned by a `prune_if_script` can no longer be tested with `cov_importance_test()`: it compared the pruned trees with full ones.
 * `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
   responses is exactly the out-of-bag prediction. `YARF_outliers()` finds observations that are far from their class, and `YARF_map()` gives each observation a place, such that those that are alike to the forest are close.
 * The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:

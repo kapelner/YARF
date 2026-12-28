@@ -64,6 +64,7 @@ YARF_export = function(yarf_mod, file){
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
 		max_seconds = if (is.null(yarf_mod$max_seconds)) 0 else yarf_mod$max_seconds,
+		trim_alpha = or_zero(settings$trim_alpha), shrink_lambda = or_zero(settings$shrink_lambda),
 		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L,
 		replace = sampling$replace, stratify_by_class = sampling$by_class, stratum_sizes = sampling$stratum_sizes,
 		strata = data_columns(Filter(Negate(is.null), list(strata = yarf_mod$strata))),
@@ -155,7 +156,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	
 	yarf_mod$forest = new.env(parent = emptyenv())
 	yarf_mod$forest$scripts = scripts
-	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed", "stratify_by_class", "stratum_sizes")]
+	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed", "stratify_by_class", "stratum_sizes", "trim_alpha", "shrink_lambda")]
 	yarf_mod$forest$bytes = model$trees #so the model can also be saved by saveRDS()
 	class(yarf_mod) = "YARF"
 	if (model$sample_size > 0){ #do not keep the samples if they can be drawn again

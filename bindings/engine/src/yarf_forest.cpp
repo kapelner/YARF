@@ -5,6 +5,7 @@
 
 #include "yarf_bytes.h"
 #include "yarf_javascript.h"
+#include "yarf_leaves.h"
 
 #include <array>
 #include <chrono>
@@ -184,6 +185,9 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
     }
     std::copy(change.y.begin(), change.y.end(), data.y.data());
   }
+  if (pruned_by_hand_) {
+    throw std::invalid_argument("the trees were pruned by a function of your own, which trees that are built again would not be. So they cannot be compared");
+  }
   const std::size_t all = forest_.trees.size();
   std::size_t num_trees = change.num_trees > 0 ? std::min<std::size_t>(change.num_trees, all) : all;
   std::vector<std::int64_t> seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
@@ -303,6 +307,14 @@ void ForestModel::build(int num_threads, int num_trees) {
     threads_.clear();
     next_tree_ = limit_;
   }
+  if (threads_.empty() && hooks_.prepare_tree != nullptr && progress() > 0) {  // go on after the rounds of trees that were copied
+    const int size = std::max(1, settings_.trees_per_round), num = progress();
+    if (num < forest_.num_trees && (num % size != 0 || !completed(num - 1))) {
+      throw std::invalid_argument("trees that a prepare_tree_script prepares can only be added after complete rounds");
+    }
+    num_trees_done_ = num;
+    num_rounds_prepared_ = num / size;
+  }
   if (settings_.max_seconds > 0) {
     const double most = 1e9;  // some 30 years: more might not fit into the clock
     deadline_ = std::chrono::steady_clock::now() +
@@ -354,12 +366,16 @@ void ForestModel::run_worker() {
     const bool in_rounds = hooks.prepare_tree != nullptr;
     SpareNodes spare;
     for (int t = take_tree(); t < limit_ && !stop_; t = take_tree()) {
+      if (completed(t)) {  // by copy_tree()
+        continue;
+      }
       if (in_rounds && !wait_for_round(t, hooks)) {
         break;
       }
       draw_sample(*forest_.trees[t]);
       bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, spare);
       if (is_completed) {
+        change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda});
         flatten(t);
         if (in_rounds) {
           compute_fitted(t, hooks);
@@ -1810,6 +1826,9 @@ void ForestModel::prune(int t) {
   if (is_building()) {
     throw std::runtime_error("the forest cannot be pruned while it is being built");
   }
+  if (settings_.shrink_lambda > 0) {
+    throw std::invalid_argument("prune before you shrink: undo the shrinkage first, with lambda = 0");
+  }
   Tree& tree = this->tree(t);
   // What pruned nodes were before. If a custom function fails, all of them become that again: the tree must stay the one that predicts.
   struct Before {
@@ -1832,6 +1851,7 @@ void ForestModel::prune(int t) {
     if (!tree.fitted_values.empty()) {
       compute_fitted(t, hooks);
     }
+    pruned_by_hand_ = true;
   } catch (...) {
     for (Before& before : pruned) {
       Node& node = *before.node;
@@ -1851,6 +1871,50 @@ void ForestModel::prune(int t) {
   }
 }
 
+void ForestModel::set_leaf_predictions(int t, const std::vector<double>& y_preds) {
+  std::lock_guard<std::mutex> lock(node_mutexes_[t]);
+  flat_[t].y_preds = y_preds;
+  for (const std::unique_ptr<Node>& node : forest_.trees[t]->nodes) {
+    node->y_pred = y_preds.at(static_cast<std::size_t>(node->id));
+  }
+}
+
+void ForestModel::change_all_leaves(double alpha, double lambda, int num_threads) {
+  if (!(alpha >= 0 && std::isfinite(alpha) && lambda >= 0 && std::isfinite(lambda))) {
+    throw std::invalid_argument("alpha and lambda must be finite and not negative");
+  }
+  if (is_building()) {
+    throw std::runtime_error("the leaves cannot change while the forest is being built");
+  }
+  if (alpha > 0 || lambda > 0) {
+    check_leaves_can_change(forest_.data, hooks());
+  }
+  if (alpha > 0 && (settings_.trim_alpha > 0 || settings_.shrink_lambda > 0)) {
+    throw std::invalid_argument(settings_.trim_alpha > 0 ? "the trees were trimmed already" : "trim before you shrink: undo the shrinkage first, with lambda = 0");
+  }
+  const bool undo = settings_.shrink_lambda > 0 && !(lambda > 0);
+  if (!(alpha > 0) && !(lambda > 0) && !undo) {
+    return;
+  }
+  // Nobody may interrupt this: some trees would be changed and others not
+  parallel_for(forest_.num_trees, num_threads, Poll([] {}), [&](int t) {
+    if (!completed(t)) {
+      return;
+    }
+    restore_nodes(t);
+    Tree& tree = *forest_.trees[t];
+    if (undo) {
+      set_leaf_predictions(t, GrownTree(*tree.root, tree.nodes.size()).leaves(LeafSettings()).y_pred);
+    } else {
+      change_leaves(tree, LeafSettings{alpha, lambda});
+    }
+    flatten(t);
+    drop_nodes(t);
+  });
+  settings_.trim_alpha = alpha > 0 ? alpha : settings_.trim_alpha;
+  settings_.shrink_lambda = lambda;
+}
+
 // Turns the nodes into leaves for which the custom function says so. about_to_prune(node) is called before a node is changed.
 void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune) {
   std::vector<Node*> todo(1, tree.root);
@@ -1868,11 +1932,7 @@ void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::functio
       continue;
     }
     about_to_prune(node);
-    node.own_indices = node.indices();
-    node.own_other_indices = node.other_node_indices();
-    node.left = node.right = nullptr;
-    node.custom_split.reset();
-    node.is_leaf = true;
+    node.make_leaf();
     node.y_preds.clear();
     if (hooks.node_assign != nullptr) {
       assign_custom_prediction(hooks, node);
@@ -2076,6 +2136,51 @@ ForestModel::TreeShape ForestModel::shape_of(int t) const {
   return shape;
 }
 
+void ForestModel::write_tree(int t, Writer& out) const {
+  // what a hook may have changed
+  const Tree& tree = *forest_.trees[t];
+  out.put<std::uint8_t>(given_[t] ? 1 : 0);
+  if (given_[t]) {
+    out.put<std::uint8_t>(tree.is_a_regression ? 1 : 0);
+    out.put_all(tree.y);
+    out.put_all(tree.weights);
+    out.put_all(tree.bootstrap_indices);
+    out.put_all(tree.other_indices);
+  }
+  // the nodes with parents first, left before right, so the structure follows from which are leaves
+  std::uint32_t num_nodes = 0;
+  if (write_flat(t, out)) {
+    return;
+  }
+  visit_nodes(tree.root, [&](Node&) { num_nodes++; });
+  out.put(num_nodes);
+  visit_nodes(tree.root, [&](Node& node) {
+    out.put<std::uint8_t>((node.is_leaf ? 1 : 0) | (node.split_on_missing ? 2 : 0) |
+                          (node.send_missing_data_right ? 4 : 0) | (node.y_preds.empty() ? 0 : 8) | (node.custom_split && !node.is_leaf ? 16 : 0));
+    out.put<std::int32_t>(node.split_attribute);
+    out.put<double>(node.split_value);
+    if (node.custom_split && !node.is_leaf) {
+      out.put_all(node.custom_split->features);
+      out.put_all(node.custom_split->values);
+    }
+    out.put<double>(node.y_pred);
+    if (!node.y_preds.empty()) {
+      out.put_all(node.y_preds);
+    }
+    out.put<double>(node.node_cost);
+    out.put<std::int32_t>(node.nodeSize());
+    if (node.is_leaf) {
+      out.put_all(node.own_indices);
+      out.put_all(node.own_other_indices);
+    }
+    out.put<std::uint32_t>(static_cast<std::uint32_t>(node.other_info.size()));
+    for (const auto& info : node.other_info) {
+      out.put_all(std::vector<char>(info.first.begin(), info.first.end()));
+      out.put_all(info.second);
+    }
+  });
+}
+
 std::vector<unsigned char> ForestModel::serialize() const {
   if (is_building()) {
     throw std::runtime_error("the forest cannot be saved while it is being built");
@@ -2085,7 +2190,7 @@ std::vector<unsigned char> ForestModel::serialize() const {
     out.put(c);
   }
   out.put<std::int32_t>(forest_.num_trees);
-  out.put<std::uint8_t>(out_of_time_ ? 3 : stop_ ? 1 : 0);
+  out.put<std::uint8_t>((stop_ ? 1 : 0) | (out_of_time_ ? 2 : 0) | (pruned_by_hand_ ? 4 : 0));
   out.put<std::uint8_t>(converged_);
   out.put<double>(completion_time_ms_);
   {
@@ -2094,56 +2199,133 @@ std::vector<unsigned char> ForestModel::serialize() const {
   }
   for (int t = 0; t < forest_.num_trees; t++) {
     out.put<std::uint8_t>(completed(t));
-    if (!completed(t)) {
-      continue;
+    if (completed(t)) {
+      write_tree(t, out);
     }
-    // what a hook may have changed
-    const Tree& tree = *forest_.trees[t];
-    out.put<std::uint8_t>(given_[t] ? 1 : 0);
-    if (given_[t]) {
-      out.put<std::uint8_t>(tree.is_a_regression ? 1 : 0);
-      out.put_all(tree.y);
-      out.put_all(tree.weights);
-      out.put_all(tree.bootstrap_indices);
-      out.put_all(tree.other_indices);
-    }
-    // the nodes with parents first, left before right, so the structure follows from which are leaves
-    std::uint32_t num_nodes = 0;
-    if (write_flat(t, out)) {
-      continue;
-    }
-    visit_nodes(tree.root, [&](Node&) { num_nodes++; });
-    out.put(num_nodes);
-    visit_nodes(tree.root, [&](Node& node) {
-      out.put<std::uint8_t>((node.is_leaf ? 1 : 0) | (node.split_on_missing ? 2 : 0) |
-                            (node.send_missing_data_right ? 4 : 0) | (node.y_preds.empty() ? 0 : 8) | (node.custom_split && !node.is_leaf ? 16 : 0));
-      out.put<std::int32_t>(node.split_attribute);
-      out.put<double>(node.split_value);
-      if (node.custom_split && !node.is_leaf) {
-        out.put_all(node.custom_split->features);
-        out.put_all(node.custom_split->values);
-      }
-      out.put<double>(node.y_pred);
-      if (!node.y_preds.empty()) {
-        out.put_all(node.y_preds);
-      }
-      out.put<double>(node.node_cost);
-      out.put<std::int32_t>(node.nodeSize());
-      if (node.is_leaf) {
-        out.put_all(node.own_indices);
-        out.put_all(node.own_other_indices);
-      }
-      out.put<std::uint32_t>(static_cast<std::uint32_t>(node.other_info.size()));
-      for (const auto& info : node.other_info) {
-        out.put_all(std::vector<char>(info.first.begin(), info.first.end()));
-        out.put_all(info.second);
-      }
-    });
   }
   return std::move(out.bytes);
 }
 
 // Checks whatever is used as an index or as a pointer. The sizes of nodes and the costs are taken as they are.
+void ForestModel::read_tree(int t, Reader& in, const Hooks& hooks) {
+  Tree& tree = *forest_.trees[t];
+  draw_sample(tree);
+  if (in.get<std::uint8_t>() != 0) {
+    if (!given_[t]) {
+      given_[t].reset(new Samples{tree.bootstrap_indices, tree.other_indices});
+    }
+    tree.is_a_regression = in.get<std::uint8_t>() != 0;
+    tree.y = in.get_all<double>();
+    tree.weights = in.get_all<double>();
+    tree.bootstrap_indices = in.get_all<int>();
+    tree.other_indices = in.get_all<int>();
+    const std::size_t num = static_cast<std::size_t>(n());
+    if ((!tree.y.empty() && tree.y.size() != num) || (!tree.weights.empty() && tree.weights.size() != num)) {
+      throw std::runtime_error("the saved forest is damaged: a tree has not one response or weight for each observation");
+    }
+    try {
+      check_samples(tree);
+      tree.null_model_cost = null_model_cost(tree);
+    } catch (const std::exception& e) {
+      throw std::runtime_error(std::string("the saved forest is damaged: ") + e.what());
+    }
+  }
+  tree.nodes.clear();
+  const std::uint32_t num_nodes = in.get<std::uint32_t>();
+  std::vector<Node*> open;  // split nodes that wait for a daughter
+  for (std::uint32_t i = 0; i < num_nodes; i++) {
+    tree.nodes.push_back(std::unique_ptr<Node>(new Node()));
+    Node& node = *tree.nodes.back();
+    node.id = static_cast<int>(i);
+    node.tree = &tree;
+    if (i == 0) {
+      tree.root = &node;
+    } else {
+      if (open.empty()) {
+        throw std::runtime_error("the saved forest is damaged: a node has no parent");
+      }
+      node.parent = open.back();
+      node.depth = node.parent->depth + 1;
+      if (node.parent->left == nullptr) {
+        node.parent->left = &node;
+      } else {
+        node.parent->right = &node;
+        open.pop_back();
+      }
+    }
+    const std::uint8_t flags = in.get<std::uint8_t>();
+    node.is_leaf = (flags & 1) != 0;
+    node.split_on_missing = (flags & 2) != 0;
+    node.send_missing_data_right = (flags & 4) != 0;
+    node.split_attribute = in.get<std::int32_t>();
+    node.split_value = in.get<double>();
+    if ((flags & 16) != 0) {
+      node.custom_split.reset(new CustomSplit());
+      node.custom_split->features = in.get_all<int>();
+      node.custom_split->values = in.get_all<double>();
+    }
+    node.y_pred = in.get<double>();
+    if ((flags & 8) != 0) {
+      node.y_preds = in.get_all<double>();
+    }
+    node.node_cost = in.get<double>();
+    node.size = in.get<std::int32_t>();
+    if (node.is_leaf) {
+      for (std::vector<int>* rows : {&node.own_indices, &node.own_other_indices}) {
+        *rows = in.get_all<int>();
+        for (int row : *rows) {
+          if (row < 0 || row >= n()) {
+            throw std::runtime_error("the saved forest is damaged: it has observations that the model has not");
+          }
+        }
+      }
+    } else {
+      const std::vector<int> features = features_of(node);
+      if (std::any_of(features.begin(), features.end(), [this](int j) { return j < 0 || j >= p(); })) {
+        throw std::runtime_error("the saved forest is damaged: it splits on a feature that the model has not");
+      }
+      open.push_back(&node);
+    }
+    for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
+      const std::vector<char> name = in.get_all<char>();
+      node.other_info[std::string(name.begin(), name.end())] = in.get_all<double>();
+    }
+  }
+  if (num_nodes == 0 || !open.empty()) {
+    throw std::runtime_error("the saved forest is damaged: a tree is incomplete");
+  }
+  // a custom function reads as many responses, weights etc. as the size of the node says
+  for (const std::unique_ptr<Node>& node : tree.nodes) {
+    const std::size_t size = node->is_leaf ? node->own_indices.size()
+                                           : static_cast<std::size_t>(std::max(0, node->left->size)) + static_cast<std::size_t>(std::max(0, node->right->size));
+    if (node->size < 0 || static_cast<std::size_t>(node->size) != size) {
+      throw std::runtime_error("the saved forest is damaged: the size of a node is not the number of its observations");
+    }
+  }
+  // daughters side by side, as the builder has them
+  std::vector<int> order(1, 0);
+  for (std::size_t i = 0; i < order.size(); i++) {
+    const Node& node = *tree.nodes[order[i]];
+    if (!node.is_leaf) {
+      order.push_back(node.left->id);
+      order.push_back(node.right->id);
+    }
+  }
+  std::vector<std::unique_ptr<Node>> in_order;
+  in_order.reserve(order.size());
+  for (int id : order) {
+    in_order.push_back(std::move(tree.nodes[id]));
+    in_order.back()->id = static_cast<int>(in_order.size()) - 1;
+  }
+  tree.nodes = std::move(in_order);
+  flatten(t);
+  if (hooks.prepare_tree != nullptr) {  // other custom functions may ask for the fitted values
+    compute_fitted(t, hooks);
+  }
+  drop_nodes(t);
+  tree.completed.store(true, std::memory_order_release);
+}
+
 void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
   Reader in(bytes, size, "saved forest");
   const Hooks hooks = this->hooks();
@@ -2155,133 +2337,30 @@ void ForestModel::deserialize(const unsigned char* bytes, std::size_t size) {
   if (in.get<std::int32_t>() != forest_.num_trees) {
     throw std::runtime_error("the saved forest does not belong to this model");
   }
-  const std::uint8_t how_it_ended = in.get<std::uint8_t>();
-  stop_ = how_it_ended != 0;
-  out_of_time_ = how_it_ended == 3;
+  const std::uint8_t flags = in.get<std::uint8_t>();
+  stop_ = (flags & 1) != 0;
+  out_of_time_ = (flags & 2) != 0;
+  pruned_by_hand_ = (flags & 4) != 0;
   converged_ = in.get<std::uint8_t>() != 0;
   completion_time_ms_ = in.get<double>();
   oob_costs_by_iteration_ = in.get_all<double>();
   for (int t = 0; t < forest_.num_trees; t++) {
-    if (in.get<std::uint8_t>() == 0) {
-      continue;
-    }
-    Tree& tree = *forest_.trees[t];
-    draw_sample(tree);
     if (in.get<std::uint8_t>() != 0) {
-      if (!given_[t]) {
-        given_[t].reset(new Samples{tree.bootstrap_indices, tree.other_indices});
-      }
-      tree.is_a_regression = in.get<std::uint8_t>() != 0;
-      tree.y = in.get_all<double>();
-      tree.weights = in.get_all<double>();
-      tree.bootstrap_indices = in.get_all<int>();
-      tree.other_indices = in.get_all<int>();
-      const std::size_t num = static_cast<std::size_t>(n());
-      if ((!tree.y.empty() && tree.y.size() != num) || (!tree.weights.empty() && tree.weights.size() != num)) {
-        throw std::runtime_error("the saved forest is damaged: a tree has not one response or weight for each observation");
-      }
-      try {
-        check_samples(tree);
-        tree.null_model_cost = null_model_cost(tree);
-      } catch (const std::exception& e) {
-        throw std::runtime_error(std::string("the saved forest is damaged: ") + e.what());
-      }
+      read_tree(t, in, hooks);
     }
-    tree.nodes.clear();
-    const std::uint32_t num_nodes = in.get<std::uint32_t>();
-    std::vector<Node*> open;  // split nodes that wait for a daughter
-    for (std::uint32_t i = 0; i < num_nodes; i++) {
-      tree.nodes.push_back(std::unique_ptr<Node>(new Node()));
-      Node& node = *tree.nodes.back();
-      node.id = static_cast<int>(i);
-      node.tree = &tree;
-      if (i == 0) {
-        tree.root = &node;
-      } else {
-        if (open.empty()) {
-          throw std::runtime_error("the saved forest is damaged: a node has no parent");
-        }
-        node.parent = open.back();
-        node.depth = node.parent->depth + 1;
-        if (node.parent->left == nullptr) {
-          node.parent->left = &node;
-        } else {
-          node.parent->right = &node;
-          open.pop_back();
-        }
-      }
-      const std::uint8_t flags = in.get<std::uint8_t>();
-      node.is_leaf = (flags & 1) != 0;
-      node.split_on_missing = (flags & 2) != 0;
-      node.send_missing_data_right = (flags & 4) != 0;
-      node.split_attribute = in.get<std::int32_t>();
-      node.split_value = in.get<double>();
-      if ((flags & 16) != 0) {
-        node.custom_split.reset(new CustomSplit());
-        node.custom_split->features = in.get_all<int>();
-        node.custom_split->values = in.get_all<double>();
-      }
-      node.y_pred = in.get<double>();
-      if ((flags & 8) != 0) {
-        node.y_preds = in.get_all<double>();
-      }
-      node.node_cost = in.get<double>();
-      node.size = in.get<std::int32_t>();
-      if (node.is_leaf) {
-        for (std::vector<int>* rows : {&node.own_indices, &node.own_other_indices}) {
-          *rows = in.get_all<int>();
-          for (int row : *rows) {
-            if (row < 0 || row >= n()) {
-              throw std::runtime_error("the saved forest is damaged: it has observations that the model has not");
-            }
-          }
-        }
-      } else {
-        const std::vector<int> features = features_of(node);
-        if (std::any_of(features.begin(), features.end(), [this](int j) { return j < 0 || j >= p(); })) {
-          throw std::runtime_error("the saved forest is damaged: it splits on a feature that the model has not");
-        }
-        open.push_back(&node);
-      }
-      for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
-        const std::vector<char> name = in.get_all<char>();
-        node.other_info[std::string(name.begin(), name.end())] = in.get_all<double>();
-      }
-    }
-    if (num_nodes == 0 || !open.empty()) {
-      throw std::runtime_error("the saved forest is damaged: a tree is incomplete");
-    }
-    // a custom function reads as many responses, weights etc. as the size of the node says
-    for (const std::unique_ptr<Node>& node : tree.nodes) {
-      const std::size_t size = node->is_leaf ? node->own_indices.size()
-                                             : static_cast<std::size_t>(std::max(0, node->left->size)) + static_cast<std::size_t>(std::max(0, node->right->size));
-      if (node->size < 0 || static_cast<std::size_t>(node->size) != size) {
-        throw std::runtime_error("the saved forest is damaged: the size of a node is not the number of its observations");
-      }
-    }
-    // daughters side by side, as the builder has them
-    std::vector<int> order(1, 0);
-    for (std::size_t i = 0; i < order.size(); i++) {
-      const Node& node = *tree.nodes[order[i]];
-      if (!node.is_leaf) {
-        order.push_back(node.left->id);
-        order.push_back(node.right->id);
-      }
-    }
-    std::vector<std::unique_ptr<Node>> in_order;
-    in_order.reserve(order.size());
-    for (int id : order) {
-      in_order.push_back(std::move(tree.nodes[id]));
-      in_order.back()->id = static_cast<int>(in_order.size()) - 1;
-    }
-    tree.nodes = std::move(in_order);
-    flatten(t);
-    if (hooks.prepare_tree != nullptr) {  // other custom functions may ask for the fitted values
-      compute_fitted(t, hooks);
-    }
-    drop_nodes(t);
-    tree.completed.store(true, std::memory_order_release);
   }
+}
+
+void ForestModel::copy_tree(const ForestModel& from, int t, int to) {
+  if (!from.completed(t) || completed(to) || is_building() || from.n() != n() || from.p() != p()) {
+    throw std::invalid_argument("a tree can only be copied if it is completed, to a place without a tree in a forest for the same data");
+  }
+  Writer out;
+  from.write_tree(t, out);
+  Reader in(out.bytes.data(), out.bytes.size(), "copy of a tree");
+  read_tree(to, in, hooks());
+  pruned_by_hand_ = pruned_by_hand_ || from.pruned_by_hand_;
+  oob_missed_ = true;
 }
 
 }  // namespace yarf

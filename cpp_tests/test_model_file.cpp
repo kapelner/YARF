@@ -36,6 +36,8 @@ yarf::ModelFile example_file() {
   m.settings.max_leaves = 9;
   m.settings.trees_per_round = 4;
   m.settings.max_seconds = 1.5;
+  m.settings.trim_alpha = 0.3;
+  m.settings.shrink_lambda = 10;
   m.settings.sample_size = 20;
   m.settings.replace = false;
   m.settings.stratify_by_class = true;
@@ -84,6 +86,8 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.settings.max_leaves == 9);
   CHECK(back.settings.trees_per_round == 4);
   CHECK(back.settings.max_seconds == 1.5);
+  CHECK(back.settings.trim_alpha == 0.3);
+  CHECK(back.settings.shrink_lambda == 10);
   CHECK(back.settings.sample_size == 20);
   CHECK_FALSE(back.settings.replace);
   CHECK(back.settings.stratify_by_class);
@@ -103,7 +107,7 @@ TEST_CASE("a model file gives back what was written") {
 TEST_CASE("a file of version 2, without the settings for the samples and the time, can still be read") {
   yarf::ModelFile m = example_file();
   m.settings.sample_size = 0;
-  m.settings.max_seconds = 0;
+  m.settings.max_seconds = m.settings.trim_alpha = m.settings.shrink_lambda = 0;
   m.settings.replace = true;
   m.settings.stratify_by_class = false;
   m.settings.stratum_sizes.clear();
@@ -116,7 +120,7 @@ TEST_CASE("a file of version 2, without the settings for the samples and the tim
   const std::vector<unsigned char> different = yarf::write_model(other);
   const auto at = std::mismatch(bytes.begin(), bytes.end(), different.begin()).first;
   std::vector<unsigned char> old(bytes.begin(), at);
-  old.insert(old.end(), at + 4 + 1 + 1 + 4 + 4 + 4 + 8, bytes.end());
+  old.insert(old.end(), at + 4 + 1 + 1 + 4 + 4 + 4 + 3 * 8, bytes.end());
   old[7] = '2';
   old = with_checksum(old);
   CHECK(yarf::write_model(yarf::read_model(old.data(), old.size())) == bytes);

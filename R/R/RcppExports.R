@@ -97,8 +97,8 @@ cpp_values_to_try <- function(n, p, is_a_regression) {
     .Call(`_YARF_cpp_values_to_try`, n, p, is_a_regression)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
@@ -123,6 +123,10 @@ cpp_forest_set_hooks <- function(forest, names, compiled) {
 
 cpp_forest_build <- function(forest, num_cores, wait) {
     invisible(.Call(`_YARF_cpp_forest_build`, forest, num_cores, wait))
+}
+
+cpp_forest_copy_trees <- function(forest, from, which, to) {
+    invisible(.Call(`_YARF_cpp_forest_copy_trees`, forest, from, which, to))
 }
 
 cpp_forest_wait <- function(forest) {
@@ -207,6 +211,14 @@ cpp_forest_interaction_counts <- function(forest) {
 
 cpp_forest_proximity <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_proximity`, forest, X, num_cores)
+}
+
+cpp_forest_change_leaves <- function(forest, alpha, lambda, num_cores) {
+    invisible(.Call(`_YARF_cpp_forest_change_leaves`, forest, alpha, lambda, num_cores))
+}
+
+cpp_forest_errors_of_leaves <- function(forest, alphas, lambdas, num_cores) {
+    .Call(`_YARF_cpp_forest_errors_of_leaves`, forest, alphas, lambdas, num_cores)
 }
 
 cpp_forest_prune <- function(forest, trees) {
