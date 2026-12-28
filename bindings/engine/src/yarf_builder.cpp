@@ -17,6 +17,13 @@
 #include <deque>
 #include <iterator>
 
+// For what only some forests need: kept out of the functions that all of them spend their time in
+#if defined(__GNUC__)
+#define YARF_COLD __attribute__((noinline))
+#else
+#define YARF_COLD
+#endif
+
 namespace yarf {
 
 double sum_sq_err(const std::vector<double>& ys) {
@@ -464,6 +471,7 @@ class TreeBuilder {
   const bool by_scores_;  // the fast way for the usual splits
   const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
+  const bool any_grouped_ = !data_.levels.empty();  // is there a factor whose levels are split in groups?
 
   std::vector<int> all_features_;  // in the order that the last draw left
   // of chosen_features()
@@ -624,7 +632,7 @@ class TreeBuilder {
   static double deviance(double weight, double sum, double sum_log) { return weight > 0 && sum > 0 ? std::max(0.0, 2 * (sum_log - sum * log_of(sum / weight))) : 0; }
 
   // Sets ranks_in_node_ for these rows: the share of the total weight below each response, with half of that of ties
-  void rank_in(const std::vector<int>& rows) {
+  YARF_COLD void rank_in(const std::vector<int>& rows) {
     std::vector<int> sorted = rows;
     std::sort(sorted.begin(), sorted.end(), [this](int a, int b) { return y_[a] < y_[b]; });
     const auto weight = [this](int row) { return weights_ == nullptr ? 1.0 : (*weights_)[static_cast<std::size_t>(row)]; };
@@ -661,6 +669,18 @@ class TreeBuilder {
 
   double default_cost(const std::vector<int>& rows) const {
     const std::vector<double> ys = ys_of(rows);
+    if (settings_.split_rule != SplitRule::USUAL && settings_.split_rule != SplitRule::EXTRATREES) {
+      return other_cost(rows, ys);
+    }
+    if (weights_ != nullptr) {
+      const std::vector<double> weights = weights_of(rows);
+      return regression_ ? weighted_sum_sq_err(ys, weights) : weighted_gini(ys, weights);
+    }
+    return regression_ ? sum_sq_err(ys) : gini(ys);
+  }
+
+  // that of ABSOLUTE and POISSON; ys: the responses. The ranks of RANK depend on the node: see cost_on_trial()
+  YARF_COLD double other_cost(const std::vector<int>& rows, const std::vector<double>& ys) const {
     if (settings_.split_rule == SplitRule::ABSOLUTE) {
       const std::vector<double> weights = weights_ == nullptr ? std::vector<double>() : weights_of(rows);
       const double median = weighted_median(ys, weights);
@@ -670,21 +690,14 @@ class TreeBuilder {
       }
       return sum;
     }
-    if (settings_.split_rule == SplitRule::POISSON) {
-      double total = 0, sum = 0, sum_log = 0;
-      for (int row : rows) {
-        const double weight = weights_ == nullptr ? 1 : (*weights_)[static_cast<std::size_t>(row)];
-        total += weight;
-        sum += weight * y_[row];
-        sum_log += weight * y_log_y_[static_cast<std::size_t>(row)];
-      }
-      return deviance(total, sum, sum_log);
+    double total = 0, sum = 0, sum_log = 0;  // POISSON
+    for (int row : rows) {
+      const double weight = weights_ == nullptr ? 1 : (*weights_)[static_cast<std::size_t>(row)];
+      total += weight;
+      sum += weight * y_[row];
+      sum_log += weight * y_log_y_[static_cast<std::size_t>(row)];
     }
-    if (weights_ != nullptr) {
-      const std::vector<double> weights = weights_of(rows);
-      return regression_ ? weighted_sum_sq_err(ys, weights) : weighted_gini(ys, weights);
-    }
-    return regression_ ? sum_sq_err(ys) : gini(ys);
+    return deviance(total, sum, sum_log);
   }
 
   std::vector<double> weights_of(const std::vector<int>& rows) const {
@@ -882,18 +895,20 @@ class TreeBuilder {
     Split best;
     best.cost = node.node_cost;
     for (int j : features) {
-      for (int order_class : orders_of(node, j)) {
-        if (stop_) {
-          return false;
-        }
-        sort_on(node, j, order_class);
-        if (weighted) {
-          score_with_weights(j, first_direction);
-        } else if (by_scores_) {
-          score(j, first_direction);
-        } else {
-          try_with_nodes(node, j, first_direction, best);
-        }
+      if (stop_) {
+        return false;
+      }
+      if (any_grouped_ && data_.is_grouped(j)) {
+        try_grouped(node, j, first_direction, best);
+        continue;
+      }
+      sort_on(node, j);
+      if (weighted) {
+        score_with_weights(j, first_direction);
+      } else if (by_scores_) {
+        score(j, first_direction);
+      } else {
+        try_with_nodes(node, j, first_direction, best);
       }
     }
     const Contender* winner = !by_scores_ ? nullptr : weighted ? choose_with_weights(best) : choose(node, best);
@@ -939,6 +954,23 @@ class TreeBuilder {
     rule.num_left = left->nodeSize();
     rule.num_right = right->nodeSize();
     return true;
+  }
+
+  // the same for a factor whose levels are split in groups
+  YARF_COLD void try_grouped(Node& node, int j, bool first_direction, Split& best) {
+    for (int order_class : orders_of(node, j)) {
+      if (stop_) {
+        return;
+      }
+      sort_levels(node, j, order_class);
+      if (by_scores_ && weights_ != nullptr) {
+        score_with_weights(j, first_direction);
+      } else if (by_scores_) {
+        score(j, first_direction);
+      } else {
+        try_with_nodes(node, j, first_direction, best);
+      }
+    }
   }
 
   static Candidate rule_of(const Split& split) {
@@ -1022,7 +1054,7 @@ class TreeBuilder {
   }
 
   // The best of the random splits of these features, found without sorting: with the splits, costs and random numbers of split_values() in the other ways
-  bool find_random_split(Node& node, const std::vector<int>& features, bool first_direction, FoundSplit& found) {
+  YARF_COLD bool find_random_split(Node& node, const std::vector<int>& features, bool first_direction, FoundSplit& found) {
     if (!(node.node_cost > 0)) {
       return false;  // no split can be better
     }
@@ -1265,7 +1297,11 @@ class TreeBuilder {
   // one; then the split on missingness
   // For a factor whose levels are split in groups there can be several orders of the levels; the split on missingness is listed for the first one only.
   void list_candidates(Node& node, int j, bool first_direction, int order_class, bool is_first_order) {
-    sort_on(node, j, order_class);
+    if (any_grouped_ && data_.is_grouped(j)) {
+      sort_levels(node, j, order_class);
+    } else {
+      sort_on(node, j);
+    }
     const int m = current_.size();
     const int num_missing = static_cast<int>(current_.missing.size());
     const std::vector<double> values = split_values(node, j);
@@ -1790,7 +1826,7 @@ class TreeBuilder {
   // An order for each node would be better for its own observations, but factors with many levels would then fit noise. One order is as good or better in predictions (Wright and Koenig 2019, Splitting
   // on categorical predictors in random forests, https://doi.org/10.7717/peerj.6339). They order once for all trees, which puts the responses of the out-of-bag observations into the trees. ---
 
-  bool is_grouped(const Candidate& rule) const { return rule.custom == nullptr && !rule.on_missing && rule.feature >= 0 && data_.is_grouped(rule.feature); }
+  bool is_grouped(const Candidate& rule) const { return any_grouped_ && rule.custom == nullptr && !rule.on_missing && rule.feature >= 0 && data_.is_grouped(rule.feature); }
 
   // The places of the levels of feature j in the order for a class (0 for a regression): -1 for levels that are not in the sample of the tree
   const std::vector<int>& places_of(int j, int order_class) {
@@ -1891,7 +1927,7 @@ class TreeBuilder {
 
   // The levels that go left if places in the order up to `value` do. Those that are not in the sample of the tree go to the daughter with more observations: a rule for the "absent levels" of Au (2018,
   // Random forests, decision trees, and categorical predictors: the absent levels problem, https://jmlr.org/papers/v19/16-474.html)
-  LevelSet left_levels_of(int j, int order_class, double value, bool left_is_larger) {
+  YARF_COLD LevelSet left_levels_of(int j, int order_class, double value, bool left_is_larger) {
     const std::vector<int>& places = places_of(j, order_class);
     LevelSet levels;
     levels.bits.assign(LevelSet::num_words(places.size() - 1), 0);
@@ -1901,12 +1937,8 @@ class TreeBuilder {
     return levels;
   }
 
-  // fills current_. order_class: for factors whose levels are split in groups, see orders_of()
-  void sort_on(const Node& node, int j, int order_class) {
-    if (data_.is_grouped(j)) {
-      sort_levels(node, j, order_class);
-      return;
-    }
+  // fills current_. Not for factors whose levels are split in groups: see sort_levels()
+  void sort_on(const Node& node, int j) {
     const std::uint32_t* ranks = ranks_.ranks(j);
     const std::vector<int>& rows = node.own_indices;
     sorted_rows_ = rows.data();
@@ -1931,7 +1963,7 @@ class TreeBuilder {
     sort_on_ranks(current_.present, sort_buffer_, ranks_.num_values(j));
   }
 
-  void sort_levels(const Node& node, int j, int order_class) {
+  YARF_COLD void sort_levels(const Node& node, int j, int order_class) {
     const std::vector<int>& rows = node.own_indices;
     const std::vector<int>& places = places_of(j, order_class);
     sorted_rows_ = rows.data();
@@ -2066,7 +2098,7 @@ class TreeBuilder {
   // Of a factor whose levels are split in groups, a value is the place of the level in the order
   double value_at(const SortedFeature& sorted, int j, int i) const { return value_of(sorted.present[static_cast<std::size_t>(i)], j); }
   // the value of feature j that belongs to a key of the sorted sample: a rank and a position
-  double value_of(std::uint64_t key, int j) const { return data_.is_grouped(j) ? static_cast<double>(key >> 32) : data_.X(sorted_rows_[key & 0xFFFFFFFFu], j); }
+  double value_of(std::uint64_t key, int j) const { return any_grouped_ && data_.is_grouped(j) ? static_cast<double>(key >> 32) : data_.X(sorted_rows_[key & 0xFFFFFFFFu], j); }
 
   // The split value between two neighbors in the sorted sample. It can be rounded to the larger one.
   double midpoint(const SortedFeature& sorted, int j, int i) const {
