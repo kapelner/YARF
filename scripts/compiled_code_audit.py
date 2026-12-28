@@ -2,7 +2,8 @@
 """Looks at the machine code of the engine's hot functions for what keeps a loop from being fast.
 
 1. Compiles the engine as the package does (portable flags, -O2) with cpp_tests/bench.cpp, and profiles the fits and predictions below with perf.
-   Only the engine is recorded: the benchmark turns perf off while it makes data and checksums, and the custom function of its case `hook` is left out.
+   Only the engine is recorded: the benchmark turns perf off while it makes data and checksums, and the custom function of its case `hook` is left out,
+   with all that it calls (its median, its memory), which the call stacks tell.
 2. Takes the functions that make up 90% of the samples of each of them.
 3. In the disassembly of these, finds the innermost loops and lists what is in them: calls (of the C library, of the allocator, others), indirect calls, divisions and square roots, and
    whether they work on vectors. GCC's own reasons for loops that it did not vectorize are added.
@@ -14,10 +15,10 @@ candidates, and a change is kept by the rule at the top of metadata/audits/engin
 import argparse, collections, hashlib, json, os, pathlib, re, shutil, subprocess, sys, tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-CASES = ["reg5k 6", "reg500 3", "cls5k 6", "miss 6", "wide 2", "predict 2", "hook 2", "converge 4"]
+CASES = ["reg5k 6", "reg500 3", "cls5k 6", "miss 6", "wide 2", "predict 2", "hook 20", "converge 4"]
 SHARE = 0.90
-# the custom function of the case `hook`, with the median that it takes: a function of the user, not of the engine
-OF_THE_TEST = re.compile(r"^_ZL4hook|^_ZN4yarf10percentile|introselect")
+# the custom function of the case `hook`: a function of the user, not of the engine, and so is what it calls
+OF_THE_TEST = re.compile(r"^_ZL4hook")
 
 
 def run(cmd, **kw):
@@ -62,23 +63,39 @@ def short(name):
     return re.sub(r"\(.*", "", re.sub(r"<.*>", "<>", re.sub(r"\) const$", ")", name))).split(" ")[-1] or name
 
 
+def samples_of(case, bench, work):
+    """{symbol: samples} of the engine. Code without symbols, as in libc, is one entry for each library."""
+    data, ctl, ack = work / "perf.data", work / "ctl", work / "ack"
+    for pipe in (ctl, ack):
+        if not pipe.exists():
+            os.mkfifo(pipe)
+    has_function = case.startswith("hook")
+    stacks = ["--call-graph", "dwarf,16384"] if has_function else []  # they make large files, so only where they are needed
+    run(["perf", "record", "-D", "-1", f"--control=fifo:{ctl},{ack}", "-e", "cpu-clock:u", *stacks, "-o", str(data), str(bench), *case.split()],
+        env={**os.environ, "YARF_PERF_CTL": str(ctl), "YARF_PERF_ACK": str(ack)})
+    samples, of_the_test = collections.Counter(), 0
+    # a sample is a block of lines, one for each caller, or a single line if there are no stacks
+    for sample in run(["perf", "script", "-i", str(data), "--no-inline", "--no-demangle", "-F", "ip,sym,dso"]).strip().split("\n\n" if has_function else "\n"):
+        # the function that was running, and those that called it
+        frames = re.findall(r"^\s*[0-9a-f]+ (.*?)(?:\+0x[0-9a-f]+)? \(([^()]*)\)$", sample, re.M)
+        if not frames:
+            continue
+        if any(OF_THE_TEST.search(symbol) for symbol, _ in frames):
+            of_the_test += 1
+            continue
+        symbol, library = frames[0]
+        samples[f"{pathlib.Path(library).name} (no names)" if symbol == "[unknown]" else symbol] += 1
+    if not samples:
+        sys.exit(f"compiled_code_audit: perf recorded nothing of the engine for {case}")
+    if has_function and not of_the_test:
+        sys.exit(f"compiled_code_audit: the custom function was not found in the call stacks of {case}")
+    return samples
+
+
 def hot_functions(bench, work):
     shares = collections.defaultdict(dict)
     for case in CASES:
-        data, ctl, ack = work / "perf.data", work / "ctl", work / "ack"
-        for pipe in (ctl, ack):
-            if not pipe.exists():
-                os.mkfifo(pipe)
-        run(["perf", "record", "-D", "-1", f"--control=fifo:{ctl},{ack}", "-e", "cpu-clock:u", "-o", str(data), str(bench), *case.split()],
-            env={**os.environ, "YARF_PERF_CTL": str(ctl), "YARF_PERF_ACK": str(ack)})
-        text = run(["perf", "report", "-i", str(data), "--stdio", "--no-demangle", "-F", "overhead,dso,sym"])
-        of_case = collections.Counter()
-        for m in re.finditer(r"^\s+([\d.]+)%\s+(\S+)\s+\[\.\]\s+(\S+)", text, re.M):
-            if not OF_THE_TEST.search(m[3]):
-                # code without symbols, as in libc, is one entry for each library
-                of_case[f"{m[2]} (no names)" if m[3].startswith("0x") else m[3]] += float(m[1])
-        if not of_case:
-            sys.exit(f"compiled_code_audit: perf recorded nothing of the engine for {case}")
+        of_case = samples_of(case, bench, work)
         everything, total = sum(of_case.values()), 0.0
         for symbol, share in of_case.most_common():
             if total >= SHARE * everything:
@@ -182,7 +199,7 @@ def main():
     gone = sorted(short(subprocess.run(["c++filt", s], capture_output=True, text=True).stdout.strip()) for s in set(before) - set(hashes))
     out = ["# The machine code of the engine's hot functions\n", "Written by `scripts/compiled_code_audit.py` (see its description); do not edit. What to do about the candidates, and what was tried, is in `DECISIONS.md` next to this file.\n",
            f"Compiler: {run(['g++', '--version']).splitlines()[0]}. Fits: `cpp_tests/bench.cpp <case> <repetitions>` for {', '.join(CASES)}.\n",
-           f"\n## Hot functions\n\nTogether they are {SHARE:.0%} of the samples of the engine in every case. The benchmark's own work and the custom function of `hook` are not counted. New or changed since the last report: " + (", ".join(r[0] for r in rows if r[2] in ("new", "changed")) or "none") + (f". No longer hot: {', '.join(gone)}" if gone else "") + ".\n",
+           f"\n## Hot functions\n\nTogether they are {SHARE:.0%} of the samples of the engine in every case. The benchmark's own work and the custom function of `hook`, with all that it calls, are not counted. New or changed since the last report: " + (", ".join(r[0] for r in rows if r[2] in ("new", "changed")) or "none") + (f". No longer hot: {', '.join(gone)}" if gone else "") + ".\n",
            "| Function | Largest share | In | Code | Instructions |", "|---|---|---|---|---|"]
     for name, cases, state, size in rows:
         top = max(cases, key=cases.get)

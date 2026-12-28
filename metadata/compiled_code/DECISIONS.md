@@ -35,3 +35,24 @@ No action:
 
 Not tried: 4 to 5% of building trees is still `malloc` and `free`, mostly the row numbers of nodes that are split. Handing the memory of a split node to a daughter would save some of it, but leaves
 would then hold far more memory than they need.
+
+## 2026-12-28
+
+About the report of pull request #13 (24 hot functions, on `3718a1d`): reviewed, and nothing in the engine needed doing.
+
+* It is older than three changes to the functions that it lists: small nodes are sorted without branches (`0f8f73e`), features with few values are sorted by counting (`7169a6c`), and convergence uses
+  many threads better (`02a31e7`). The next report shows the engine with them.
+* `locate`, `find_split`, `TreeBuilder::score` and the `score_` functions are the entries of 2026-12-26, for which nothing has changed.
+* `make_node` and `drop_nodes`, about 2% each, are the use of old nodes that was added on 2026-12-26.
+* `std::__insertion_sort<>`, `split_values` and `std::vector<>` are new, but only in the case `hook`, and the first is not of the engine: all of it, and three quarters of the `malloc` of that case, is the
+  benchmark's own cost function, which takes a median. The audit left out that function by name, but not what it calls. Fixed: it goes by the call stacks now, and the case runs ten times as long, as three
+  quarters of its samples are left out.
+* `malloc` and `free`: studied with prototypes on `2ce50af`, by user cycles, new / old, with 95% intervals. The forests were identical in all of them.
+
+| Prototype | Measured | Decision |
+|---|---|---|
+| The row numbers of a growing tree are in two arrays of the thread, not in a vector for each node. Only without custom functions and `other_indices` | `reg5k` 0.923 (0.915 to 0.932), `miss` 0.927 (0.918 to 0.936), `reg500` 0.937 (0.931 to 0.943), `converge` 0.942 (0.935 to 0.950), `cls5k` 0.945 (0.933 to 0.957), `predict` 0.965 (0.957 to 0.973), `wide` 1.002 (0.991 to 1.013), `hook` 1.002 (0.995 to 1.008). n = 100,000: regression 0.958 (0.950 to 0.967), classification 0.975 (0.965 to 0.986). Same peak memory | To be added, for all and without an argument, once the work on version 2.1 of the roadmap, which changes the same code, is on `master` |
+| The memory of a split node goes to later nodes, the idea of 2026-12-26 | With custom functions, 1.027 to 1.038 if any buffer will do, and up to 26% more memory after the fit; 1.002 to 1.010 if it may be at most twice too large | Rejected |
+| Scratch vectors are kept from tree to tree | 0.98 to 1.02 | Rejected: no gain |
+
+With a custom cost function, most of what is left is the memory of the function itself, which the engine cannot save.
