@@ -100,14 +100,14 @@ struct RowErrors {
 
   // MISSING if none of the rows has a prediction. A rate is exact, so that ties are ties.
   double mean(const std::vector<int>& rows) const {
-    long double sum = 0, sum_weights = 0;
+    Sum sum, sum_weights;
     for (int i : rows) {
       if (weights[i] > 0) {
-        sum += static_cast<long double>(weights[i]) * errors[i];
-        sum_weights += weights[i];
+        sum.add(weights[i] * errors[i]);
+        sum_weights.add(weights[i]);
       }
     }
-    return sum_weights > 0 ? static_cast<double>(sum / sum_weights) : MISSING;
+    return sum_weights.value() > 0 ? sum.value() / sum_weights.value() : MISSING;
   }
 };
 
