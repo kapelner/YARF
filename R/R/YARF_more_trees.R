@@ -120,7 +120,9 @@ YARF_merge = function(...){
 		list(
 			"features" = unname(mod$model_matrix_training_data), "names of the features" = mod$training_data_features, "responses" = as.numeric(mod$y),
 			"classes" = mod$y_levels, "kind of model" = mod$pred_type, "weights" = as.numeric(mod$weights), "clusters" = sampling$clusters, "Xother" = mod$Xother,
-			"mtry" = settings$mtry, "nodesize" = settings$nodesize, "max_leaves" = or_zero(mod$max_leaves), "no_missing_data_split_rule" = mod$no_missing_data_split_rule,
+			"mtry" = settings$mtry, "nodesize" = settings$nodesize, "max_leaves" = or_zero(mod$max_leaves), "max_depth" = or_zero(mod$max_depth),
+			"min_leaf_size" = if (is.null(mod$min_leaf_size)) 1 else as.numeric(mod$min_leaf_size), "class_weights" = as.numeric(settings$class_weights),
+			"feature_weights" = as.numeric(settings$feature_weights), "always_try" = as.integer(settings$always_try), "no_missing_data_split_rule" = mod$no_missing_data_split_rule,
 			"samples" = c(sampling[c("replace", "by_class", "strata", "stratum_sizes")], drawn = samples_are_drawn(mod), size = settings$sample_size), 
 			"other_indices" = is.null(mod$other_indices), "custom functions" = scripts[order(names(scripts))], "shared_scripts" = mod$shared_scripts, "output_names" = mod$output_names,
 			"alpha of prune_YARF_model()" = or_zero(settings$trim_alpha), "lambda of YARF_shrink()" = or_zero(settings$shrink_lambda)

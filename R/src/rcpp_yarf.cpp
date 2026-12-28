@@ -55,7 +55,7 @@ void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& s
 }  // namespace
 
 // A forest without trees. feature_columns: for each column of X the column of the original data it comes from (from 1). other_indices: an empty list if
-// there are none. The seeds are whole numbers below 2^53, as R has no larger integers.
+// there are none. always_try: columns of X from 0. The seeds are whole numbers below 2^53, as R has no larger integers.
 // [[Rcpp::export(rng = false)]]
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother,
                     std::vector<std::string> feature_names, std::vector<std::string> other_data_names,
@@ -63,7 +63,8 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
                     bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds,
-                    double trim_alpha, double shrink_lambda) {
+                    double trim_alpha, double shrink_lambda,
+                    int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -74,6 +75,7 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   data.feature_names = feature_names;
   data.other_data_names = other_data_names;
   data.weights = weights;
+  data.class_weights = class_weights;
   for (int& column : feature_columns) {
     column--;
   }
@@ -101,6 +103,10 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.trim_alpha = trim_alpha;
   settings.shrink_lambda = shrink_lambda;
   set_sampling(settings, sample_size, sampling);
+  settings.max_depth = max_depth;
+  settings.min_leaf_size = min_leaf_size;
+  settings.feature_weights = feature_weights;
+  settings.always_try = always_try;
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed))));
@@ -158,6 +164,12 @@ Rcpp::List cpp_defaults(int p, bool is_a_regression) {
   return Rcpp::List::create(Rcpp::_["mtry"] = yarf::default_mtry(p, is_a_regression),
                             Rcpp::_["nodesize"] = yarf::default_nodesize(is_a_regression),
                             Rcpp::_["num_trees"] = yarf::DEFAULT_NUM_TREES, Rcpp::_["max_trees"] = yarf::MAX_TREES);
+}
+
+// the weights of the classes 1, ..., num_classes that make all of them count the same. weights: of the observations, or none
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_balanced_class_weights(std::vector<double> y, int num_classes, std::vector<double> weights) {
+  return yarf::balanced_class_weights(y, num_classes, weights);
 }
 
 // Replaces the custom functions with these names by those of cpp_compile_custom_functions(); NULL removes them
@@ -267,6 +279,30 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
       Rcpp::_["costs"] = s.costs, Rcpp::_["total_cost"] = s.total_cost, Rcpp::_["average_cost"] = s.average_cost,
       Rcpp::_["median_cost"] = s.median_cost, Rcpp::_["confusion"] = s.confusion, Rcpp::_["model_errors"] = s.model_errors,
       Rcpp::_["use_errors"] = s.use_errors, Rcpp::_["misclassification"] = s.misclassification);
+}
+
+// The probabilities of the classes 1, ..., num_classes, a column for each. only_if: only with the trees that pass the custom function predict_if
+// [[Rcpp::export(rng = false)]]
+Rcpp::NumericMatrix cpp_forest_probabilities(SEXP forest, Rcpp::NumericMatrix X, int num_classes, bool only_if, int num_cores) {
+  ForestModel& model = get(forest);
+  check_features(model, X);
+  const std::vector<double> p = only_if ? model.class_probabilities_if(X.begin(), X.nrow(), num_classes, num_cores, poll)
+                                        : model.class_probabilities(X.begin(), X.nrow(), num_classes, num_cores, poll);
+  return Rcpp::NumericMatrix(X.nrow(), num_classes, p.begin());
+}
+
+// Out of bag, with their scores: see yarf::ProbabilitySummary. `rows` (from 1): only these rows, or NULL
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores) {
+  std::vector<int> from_0;
+  if (rows.isNotNull()) {
+    for (int row : Rcpp::IntegerVector(rows)) {
+      from_0.push_back(row - 1);
+    }
+  }
+  const yarf::ProbabilitySummary s = yarf::oob_probabilities(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, num_cores, poll);
+  return Rcpp::List::create(Rcpp::_["probabilities"] = Rcpp::NumericMatrix(static_cast<int>(s.probabilities.size()) / num_classes, num_classes, s.probabilities.begin()),
+                            Rcpp::_["log_score"] = s.log_score, Rcpp::_["brier_score"] = s.brier_score, Rcpp::_["num_impossible"] = s.num_impossible);
 }
 
 // NaN for trees that are not completed and, if only_oob, where an observation is not out of bag

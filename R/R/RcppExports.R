@@ -49,6 +49,38 @@ cpp_read_model <- function(bytes) {
     .Call(`_YARF_cpp_read_model`, bytes)
 }
 
+cpp_error_curve <- function(costs, num_trees_of_last, num_recent, custom_cost, regression) {
+    .Call(`_YARF_cpp_error_curve`, costs, num_trees_of_last, num_recent, custom_cost, regression)
+}
+
+cpp_rate_curve <- function(x, y, x_name, y_name) {
+    .Call(`_YARF_cpp_rate_curve`, x, y, x_name, y_name)
+}
+
+cpp_permutation_title <- function(covariates) {
+    .Call(`_YARF_cpp_permutation_title`, covariates)
+}
+
+cpp_permutation_histogram <- function(permuted, observed, p_value, covariates, custom_cost, regression) {
+    .Call(`_YARF_cpp_permutation_histogram`, permuted, observed, p_value, covariates, custom_cost, regression)
+}
+
+cpp_interaction_bars <- function(first, second, count, feature_names, most) {
+    .Call(`_YARF_cpp_interaction_bars`, first, second, count, feature_names, most)
+}
+
+cpp_importance_bars <- function(names, values, standard_errors, type, unit, most) {
+    .Call(`_YARF_cpp_importance_bars`, names, values, standard_errors, type, unit, most)
+}
+
+cpp_tuning_plot <- function(names, values, error, best, error_name, num_trees) {
+    .Call(`_YARF_cpp_tuning_plot`, names, values, error, best, error_name, num_trees)
+}
+
+cpp_tree_drawing <- function(forest, t, max_depth, real_names, margin, leaf_distance, depth_distance, character_width, font_size) {
+    .Call(`_YARF_cpp_tree_drawing`, forest, t, max_depth, real_names, margin, leaf_distance, depth_distance, character_width, font_size)
+}
+
 cpp_yarf_nodes <- function(forest_pointer, forest, t, ids) {
     .Call(`_YARF_cpp_yarf_nodes`, forest_pointer, forest, t, ids)
 }
@@ -85,6 +117,14 @@ cpp_roc_search <- function(forest, x, y, use_proportion, min_proportion, desired
     .Call(`_YARF_cpp_roc_search`, forest, x, y, use_proportion, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores)
 }
 
+cpp_importance_types <- function() {
+    .Call(`_YARF_cpp_importance_types`)
+}
+
+cpp_importance <- function(forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores) {
+    .Call(`_YARF_cpp_importance`, forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores)
+}
+
 cpp_simpson_auc <- function(x, y) {
     .Call(`_YARF_cpp_simpson_auc`, x, y)
 }
@@ -105,12 +145,8 @@ cpp_combinations_to_try <- function(mtry, nodesize, sample_size, max_leaves, usu
     .Call(`_YARF_cpp_combinations_to_try`, mtry, nodesize, sample_size, max_leaves, usual, max_num, seed)
 }
 
-cpp_medians_by_value <- function(values, errors) {
-    .Call(`_YARF_cpp_medians_by_value`, values, errors)
-}
-
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda, max_depth, min_leaf_size, class_weights, feature_weights, always_try) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda, max_depth, min_leaf_size, class_weights, feature_weights, always_try)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
@@ -131,6 +167,10 @@ cpp_draw_samples <- function(y, is_a_regression, sample_size, sampling, tree_see
 
 cpp_defaults <- function(p, is_a_regression) {
     .Call(`_YARF_cpp_defaults`, p, is_a_regression)
+}
+
+cpp_balanced_class_weights <- function(y, num_classes, weights) {
+    .Call(`_YARF_cpp_balanced_class_weights`, y, num_classes, weights)
 }
 
 cpp_forest_set_hooks <- function(forest, names, compiled) {
@@ -183,6 +223,14 @@ cpp_forest_predict_if <- function(forest, X, num_cores) {
 
 cpp_forest_oob_summary <- function(forest, num_classes, rows, custom_cost, num_cores) {
     .Call(`_YARF_cpp_forest_oob_summary`, forest, num_classes, rows, custom_cost, num_cores)
+}
+
+cpp_forest_probabilities <- function(forest, X, num_classes, only_if, num_cores) {
+    .Call(`_YARF_cpp_forest_probabilities`, forest, X, num_classes, only_if, num_cores)
+}
+
+cpp_forest_oob_probabilities <- function(forest, num_classes, rows, num_cores) {
+    .Call(`_YARF_cpp_forest_oob_probabilities`, forest, num_classes, rows, num_cores)
 }
 
 cpp_forest_predict_all_trees <- function(forest, X, only_oob, num_cores) {

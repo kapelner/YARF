@@ -23,6 +23,11 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | strata; clusters: a factor without missing values each, or none | list of column, list of column |
 | the most seconds for building it; 0: no limit | `f64` |
 | alpha with which the trees were trimmed, lambda with which they were shrunk; 0: not | `f64`, `f64` |
+| the largest depth of a tree, whose root has the depth 1; 0: no limit | `i32` |
+| the fewest observations in a leaf that a split makes | `i32` |
+| weight of each feature of the matrix when features are drawn; none if not used | list of `f64` |
+| features of the matrix that are tried in every node | list of `i32` |
+| weight of each class; none if not used | list of `f64` |
 | weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
@@ -34,6 +39,8 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | options that only the R package needs: name and value | list of (text, text) |
 | trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
+
+Files that begin with `YARFMOD2` do not have the five rows from the largest depth to the weight of each class: there were no such settings. They can still be read.
 
 A column is its name (text), whether it is a factor (`u8`), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
 its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.

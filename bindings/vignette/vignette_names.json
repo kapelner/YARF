@@ -9,6 +9,7 @@
   "export": "`YARF_export()`",
   "fit_test": "`model_fit_test()`",
   "illustrate": "`illustrate_trees()`",
+  "importance": "`YARF_importance()`",
   "importance_test": "`cov_importance_test()`",
   "js_mark": "`js(...)`",
   "no_wait": "`wait = FALSE`",

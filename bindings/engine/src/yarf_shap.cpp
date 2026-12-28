@@ -67,6 +67,7 @@ struct ShapTree {
   };
   std::vector<Split> nodes;
   std::vector<double> values;    // of the leaves, num_outputs for each
+  std::vector<double> shares;    // of the classes, for each node: see ForestModel::class_shares(). Only while the tree is prepared
   std::vector<double> baseline;  // the mean over the sample
   int depth = 0;
   const GaussLegendre* points = nullptr;  // enough for the longest path
@@ -82,7 +83,11 @@ class Shap {
 
   ShapTree prepare(const Node& root) const {
     ShapTree tree;
+    if (num_classes_ > 0) {
+      tree.shares = model_.class_shares(root.tree->tree_num, num_classes_);
+    }
     add(tree, root, 1);
+    tree.shares = std::vector<double>();
     tree.baseline.assign(num_outputs_, 0);
     std::vector<double> shares(tree.nodes.size(), 1);
     for (std::size_t k = 0; k < tree.nodes.size(); k++) {
@@ -128,14 +133,14 @@ class Shap {
   const std::vector<int>& player_of_;  // of each feature
   const int num_players_, num_outputs_, num_classes_;
 
-  static double weight_of(const Node& node) {
-    const std::vector<double>* weights = node.tree->row_weights();
-    if (weights == nullptr) {
+  // Class weights do not count, as in the probabilities that are explained
+  double weight_of(const Node& node) const {
+    if (node.tree->row_weights() == nullptr) {
       return node.nodeSize();
     }
     Sum sum;
     for (int row : node.indices()) {
-      sum.add((*weights)[row]);
+      sum.add(model_.observation_weight(*node.tree, row));
     }
     return sum.value();
   }
@@ -150,20 +155,8 @@ class Shap {
         tree.values.push_back(node.y_pred);
         return k;
       }
-      std::vector<double> shares(num_classes_, 0);
-      const std::vector<double>* weights = node.tree->row_weights();
-      const double* y = node.tree->responses();
-      double total = 0;
-      for (int row : node.indices()) {
-        const double weight = weights == nullptr ? 1 : (*weights)[row];
-        if (y[row] >= 1 && y[row] <= num_classes_) {
-          shares[static_cast<std::size_t>(y[row]) - 1] += weight;
-          total += weight;
-        }
-      }
-      for (double share : shares) {
-        tree.values.push_back(share / total);
-      }
+      const std::size_t at = static_cast<std::size_t>(node.id) * num_classes_;
+      tree.values.insert(tree.values.end(), tree.shares.begin() + at, tree.shares.begin() + at + num_classes_);
       return k;
     }
     for (int j : features_of(node)) {

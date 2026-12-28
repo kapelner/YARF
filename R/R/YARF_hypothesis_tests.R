@@ -55,15 +55,8 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	}
 	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
 	
-	if (is.null(covariates)){
-		title = "YARF omnibus test for covariate importance\n"
-	} else if (length(covariates) <= 3){
-		cov_names = paste(if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else covariates, collapse = ", ")
-		title = paste("YARF test for importance of covariate(s):", cov_names, "\n")
-	} else {
-		title = paste("YARF test for importance of", length(covariates), "covariates", "\n")
-	}
-	cat(title)
+	covariate_names = if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else as.character(covariates)
+	cat(cpp_permutation_title(covariate_names), "\n")
 	
 	#the error in the true, unpermuted model is the yardstick for those of the permuted ones
 	custom_cost = !is.null(yarf_mod$oob_cost_calculation_script)
@@ -80,30 +73,11 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 		pval = pval
 	)
 	if (plot){
-		error_name = if (custom_cost) "out-of-bag cost" else if (yarf_mod$pred_type == "regression") "out-of-bag pseudo-R^2" else "out-of-bag misclassification error"
-		result$plot = permutation_picture(permutation_samples_of_error, observed_error_estimate, pval, trimws(title), error_name)
+		result$plot = permutation_picture(cpp_permutation_histogram(permutation_samples_of_error, observed_error_estimate, pval, covariate_names, custom_cost, yarf_mod$pred_type == "regression"))
 		print(result$plot)
 	}
 	cat("p_val = ", pval, "\n")
 	invisible(result)
-}
-
-##private: a histogram of the errors of the permuted models, with that of the original one as a line
-permutation_picture = function(permuted, observed, pval, title, error_name){
-	known = data.frame(error = permuted[is.finite(permuted)])
-	picture = ggplot(known, aes(x = .data[["error"]]))
-	if (nrow(known) > 0){
-		breaks = pretty(known$error, max(1, length(permuted) / 10))
-		if (length(breaks) < 2){ #all errors are equal
-			breaks = known$error[1] + c(-0.005, 0.005)
-		}
-		picture = picture + geom_histogram(breaks = breaks, fill = "grey75", color = "white")
-	}
-	if (is.finite(observed)){
-		picture = picture + geom_vline(xintercept = observed, color = "#257de0", linewidth = 1) + expand_limits(x = observed)
-	}
-	picture + labs(title = title, subtitle = paste0("Blue: the original model. p-value: ", signif(pval, 3)), x = paste(error_name, "of the permuted models"), y = "number of models") +
-		theme_minimal() + theme(plot.title.position = "plot")
 }
 
 ##private: the columns of the model matrix that come from these columns of X, given by name or number
@@ -236,7 +210,12 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		split_priority_script = yarf_mod$split_priority_script,
 		convergence_script = yarf_mod$convergence_script,
 		max_leaves = yarf_mod$max_leaves,
+		max_depth = yarf_mod$max_depth,
+		min_leaf_size = yarf_mod$min_leaf_size,
 		weights = yarf_mod$weights,
+		class_weights = yarf_mod$class_weights,
+		feature_weights = yarf_mod$feature_weights,
+		always_try = yarf_mod$always_try,
 		leaf_predict_script = yarf_mod$leaf_predict_script,
 		output_names = yarf_mod$output_names,
 		split_direction_script = yarf_mod$split_direction_script,

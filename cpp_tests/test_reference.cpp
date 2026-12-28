@@ -6,10 +6,12 @@
 #include "example.h"
 
 #include "yarf_data.h"
+#include "yarf_importance.h"
 #include "yarf_javascript.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
+#include "yarf_plots.h"
 #include "yarf_studies.h"
 
 #include "catch_amalgamated.hpp"
@@ -114,6 +116,7 @@ struct Example {
   int num_classes = 0;
   int num_trees = 40;
   bool weighted = false;
+  std::vector<double> class_weights;
   std::function<void(Settings&)> set = [](Settings&) {};
   std::vector<std::pair<std::string, std::string>> scripts;  // hooks in JavaScript
 };
@@ -126,6 +129,7 @@ std::unique_ptr<ForestModel> build(const Example& example, int num_threads) {
       data.weights.push_back(rng.rand() / 3);
     }
   }
+  data.class_weights = example.class_weights;
   Settings settings;
   settings.mtry = 2;
   settings.nodesize = default_nodesize(data.is_a_regression);
@@ -239,6 +243,33 @@ TEST_CASE("forests with other samples") {
   check_forest("a classification with balanced samples", balanced);
 }
 
+TEST_CASE("forests with limits and with weights of classes and features") {
+  Example limited;
+  limited.set = [](Settings& settings) {
+    settings.max_depth = 6;
+    settings.min_leaf_size = 4;
+    settings.feature_weights = {1, 0.1, 3, 1, 1};
+    settings.always_try = {3};
+  };
+  check_forest("a regression with limits and feature weights", limited);
+  limited.num_classes = 3;
+  limited.weighted = true;
+  limited.class_weights = {1, 1.0 / 3, 7};
+  check_forest("a classification with limits and class weights", limited);
+}
+
+TEST_CASE("class probabilities") {
+  Example classes;
+  classes.num_classes = 3;
+  for (bool weighted : {false, true}) {
+    classes.weighted = weighted;
+    const auto model = build(classes, 2);
+    const ProbabilitySummary s = oob_probabilities(*model, 3, nullptr, 2, no_poll);
+    check(weighted ? "class probabilities with weights" : "class probabilities",
+          Checksum().add(model->class_probabilities(model->data().X.data(), model->n(), 3, 2, no_poll)).add(s.probabilities).add(s.log_score).add(s.brier_score));
+  }
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;
@@ -278,7 +309,27 @@ TEST_CASE("studies") {
   const auto regression = build(example, 2);
   const PermutationTest test = permutation_test(*regression, 0, false, {0}, 10, 2026, 2, [](int) {}, no_poll);
   check("a permutation test", Checksum().add(test.observed).add(test.permuted).add(test.p_value));
+  const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
+  const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
+  Checksum of_plots;
+  of_plots.add(histogram.left).add(histogram.right).add(histogram.count).add(drawing.x).add(drawing.label_x).add(drawing.from_x).add(drawing.to_y);
+  for (const std::string& text : drawing.label) {
+    of_plots.add(reinterpret_cast<const unsigned char*>(text.data()), text.size());
+  }
+  check("a histogram and the drawing of a tree", of_plots);
   check("counts", Checksum().add(regression->attribute_counts(false)).add(regression->attribute_counts(true)).add(regression->interaction_counts()));
+  ImportanceOptions of_importance;
+  of_importance.num_subsamples = 4;
+  Checksum checksum;
+  for (int num_classes : {0, 3}) {
+    example.num_classes = num_classes;
+    const Importance result = importance(*build(example, 2), of_importance, 2, no_poll);
+    checksum.add(result.loss);
+    for (const Importance::Group& group : result.groups) {
+      checksum.add(static_cast<double>(group.number)).add(group.value).add(group.standard_error);
+    }
+  }
+  check("permutation importance", checksum);
   example.num_classes = 2;
   RocOptions options;
   options.seed = 2026;

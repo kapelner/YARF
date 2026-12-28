@@ -54,7 +54,7 @@
 #' @section What a node offers:
 #' \tabular{ll}{
 #'   \code{node.node_ys()} \tab the responses in the node, an \code{Eigen::VectorXd} (a class is 1, 2, ...) \cr
-#'   \code{node.weights()} \tab the weights of the observations, in the same order; 1 if there are none \cr
+#'   \code{node.weights()} \tab the weights of the observations, times the \code{class_weights} if there are any, in the same order; 1 if there are none \cr
 #'   \code{node.node_Xs_by_feature(j)} \tab feature \code{j} (counted from 0) in the node, a \code{VectorXd}; missing values are NaN \cr
 #'   \code{node.node_Xs()}, \code{node.node_X_others()} \tab \code{X} and \code{Xother} in the node, an \code{Eigen::MatrixXd} with a row per observation \cr
 #'   \code{node.uniqueXvals(j)} \tab the sorted distinct values of feature \code{j} in the node \cr
@@ -118,7 +118,7 @@
 #' \tabular{ll}{
 #'   \code{tree.y} \tab the responses, a \code{std::vector<double>} with a number for every row of the training data \cr
 #'   \code{tree.is_a_regression} \tab whether they are numbers and not classes 1, 2, ... \cr
-#'   \code{tree.weights} \tab the weights of all rows, instead of the argument \code{weights} \cr
+#'   \code{tree.weights} \tab the weights of all rows, instead of the argument \code{weights}. If the model has \code{class_weights}, they are multiplied by them after your function \cr
 #'   \code{tree.bootstrap_indices}, \code{tree.other_indices} \tab the observations (from 0). Rows in neither are out of bag.
 #' }
 #' \code{yarf.fitted(t)} (or \code{yarf.fitted(t, k)} for the k-th of several numbers, from 0) gives the predictions of a completed tree \code{t} for all training observations. The out-of-bag costs and 
@@ -397,7 +397,10 @@ new_forest_pointer = function(yarf_mod){
 		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L,
 		sampling = sampling_of(yarf_mod),
 		max_seconds = if (is.null(yarf_mod$max_seconds)) 0 else yarf_mod$max_seconds,
-		trim_alpha = or_zero(settings$trim_alpha), shrink_lambda = or_zero(settings$shrink_lambda)
+		trim_alpha = or_zero(settings$trim_alpha), shrink_lambda = or_zero(settings$shrink_lambda),
+		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth,
+		min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
+		class_weights = as.numeric(settings$class_weights), feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try)
 	)
 	scripts = Filter(Negate(is.null), yarf_mod$forest$scripts)
 	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compile_custom_functions(scripts, yarf_mod$shared_scripts))

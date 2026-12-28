@@ -17,15 +17,15 @@ Rules for all versions:
 3. The default path does not get slower, and no argument is accepted and then ignored.
 4. A new method comes with its plot, where one helps: importance with error bars, calibration curves and vote margins, SHAP overviews and single predictions, the error against each setting that is tuned,
    intervals against the actual values, survival curves by group and the Brier score over time.
-5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables. R only passes them to ggplot2 (to its base graphics for the drawings of trees), and computes nothing for a plot. So a plot shows the
+5. The engine computes what is drawn: the points, lines, bins, places, labels and limits of a plot, as plain tables (`yarf_plots.h`). R only passes them to ggplot2 (to its base graphics for the drawings of trees), and computes nothing for a plot. So a plot shows the
    same in every language, and can be tested without looking at it.
 
 ## PLANNED VERSIONS
 
 | Version | Theme | Needs |
 |---|---|---|
-| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting; class probabilities, permutation importance and other things that users expect; plots | |
-| [2.2](#22-importance-explanation-and-regularization) | Importance and explanation; shrinkage, pruning, constraints and tuning; adding trees and calibration | 2.1 (class probabilities, sampling rate, split rules) |
+| [2.1](#21-sampling-splitting-and-what-other-packages-have) | Sampling and splitting, and other things that users expect; plots | |
+| [2.2](#22-importance-explanation-and-regularization) | Importance and explanation; shrinkage, pruning, constraints and tuning; adding trees and calibration | 2.1 (sampling rate, split rules) |
 | [2.3](#23-uncertainty-and-causal-forests) | Uncertainty and probabilities; honest, generalized and causal forests | 2.1 (subsampling) |
 | [2.4](#24-linear-leaves-oblique-splits-and-boosting) | Linear leaves and oblique splits; boosting and weighted trees | |
 | [2.5](#25-other-responses-dependent-data-and-new-kinds-of-forests) | Survival and other responses; dependent data; new kinds of forests; sparse data | 2.1 (clusters), 2.3 (causal survival forests), 2.4 (oblique survival forests, boosting for ranking) |
@@ -33,26 +33,20 @@ Rules for all versions:
 
 ### 2.1 Sampling, splitting and what other packages have
 
-Small changes that other packages have and that later versions build on. Class probabilities and permutation importance come first, as nearly all other packages have them.
+Small changes that other packages have and that later versions build on.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
 | **Extremely randomized trees** [6] | Random split values instead of the best ones. Fast, and less variance | `split_vals_script` | `split_rule = "extratrees"`, `num_random_splits` in the engine, without sorting. Compare with ranger | S |
 | **Splits on groups of categories** [7, 8] | Levels are ordered by the response and split as a number, k - 1 splits instead of 2^(k-1) - 1. Now each level is a 0/1 column, so only one level is split off at a time and factors with many levels get more chances in `mtry` | `split_candidates_script`, `feature_groups` | `factors = "ordered"`, with a rule for levels that a node has not seen | M |
 | **More split rules** [9, 10] | Poisson deviance for counts, absolute error for heavy tails, ranks (Wilcoxon) for outliers and mixed scales | Custom cost | `split_rule = "poisson"`, `"absolute"`, `"rank"` in the engine | M |
-| **Limits for depth and leaf size** | The largest depth of a tree, and the smallest number of observations in a leaf. `nodesize` only says which nodes are still split, so leaves can be smaller | `make_node_to_leaf_script`, `choose_split_script` | `max_depth`, `min_leaf_size` in the engine. Compare with ranger and scikit-learn | S |
-| **Feature weights** | Some features are tried more often than others, or at every split | `mtry_script` | `feature_weights`, `always_try`. Compare with ranger | S |
-| **Class weights** | Errors in one class count more than in another | `weights`, by hand | `class_weights`, with `"balanced"` for the inverse of the class sizes. Compare with ranger and scikit-learn | S |
-| **Class probabilities** | The mean of the class frequencies in the leaves, not only the class with most votes | `node_assign_script` with several numbers | `predict(type = "prob")`, and log and Brier scores out of bag. Trees should not be too deep for probabilities [39] | S |
-| **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `YARF_importance(type = "permutation")`, by groups of features too [23] | M |
 
 #### Plots
 
-Small ones, which need only what a forest has already.
+Small ones, which need only what a forest has already. Each gets a function in `yarf_plots.h` that returns its tables: see rule 5.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **What is drawn comes from the engine** | See rule 5. The other plots build on this, so it comes first | R computes the bins of the permutation test's histogram and the places and labels of the nodes of a tree | `yarf_plots.h`: a function for each plot that returns its tables | M |
 | **Richer drawings of trees** | Nodes colored by their prediction, and branches as wide as their share of the observations | `illustrate_trees()` draws rules, sizes and predictions without either | `color_by`, `branch_width` in `illustrate_trees()`. Compare with rpart.plot | S |
 | **The path of one observation** | Its way through a tree, highlighted, with the rule and its own value at each split | `prediction_nodes()`, `proximity_info()` | `observation = ` in `illustrate_trees()`. Compare with dtreeviz | S |
 | **Where a feature is split** | A histogram of its cutoffs over the forest | Walking the nodes | `plot_split_values()`. Compare with LightGBM's `plot_split_value_histogram()` | S |
@@ -65,8 +59,8 @@ Small ones, which need only what a forest has already.
 
 #### Importance and explanation
 
-YARF counts splits (`query_variable_counts()`) and tests covariates by refitting (`cov_importance_test()`). It has neither of the two importance measures of Breiman's program. Both are known to be flawed,
-so they should come with their corrections. The permutation importance comes in 2.1 already.
+YARF counts splits (`query_variable_counts()`), tests covariates by refitting (`cov_importance_test()`) and has the permutation importance (`YARF_importance()`). It does not have the impurity importance, the other measure of
+Breiman's program. Both are known to be flawed, so they should come with their corrections. New types join `YARF_importance()`, whose result and plot are the same for all: see `yarf_importance.h`.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
@@ -88,8 +82,9 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **Monotone features** [15] | Predictions may only rise, or only fall, in a feature | `choose_split_script`, in part | `monotone = c(age = 1)`. Compare with scikit-learn | M |
 | **Interaction constraints** | Only features of the same group may be split below one another | `choose_split_script` | `interaction_constraints`. Compare with LightGBM | M |
 | **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
+| **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize`, `sample_fraction`, `max_leaves` and the number of trees | A loop of your own | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()`, if `benchmarking/tuning` shows that they help: `max_leaves` did not | S |
 | **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
-| **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `aggregation_script`, after the class probabilities of 2.1 | `YARF_calibrate()`. Compare with scikit-learn | S |
+| **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `predict(type = "prob")` without a correction | `YARF_calibrate()`. Compare with scikit-learn | S |
 
 #### Plots
 
@@ -255,7 +250,7 @@ has an example of each.
 | **Split shape** | `split_candidates_script` and `split_direction_script` | Splits on combinations of features or groups of categories |
 | **Accepting a split** | `choose_split_script` | Minimum gain, significance tests, penalties for new features, random choice among the best few |
 | **Missing values** | `missing_direction_script`, `no_missing_data_split_rule` | Your own routing rule, and `CONDITIONAL_ON_QUANTILE` as documented |
-| **Observation weights** | `weights`, or `tree.weights` in `prepare_tree_script` | Survey weights, class imbalance, causal weights |
+| **Observation weights** | `weights`, or `tree.weights` in `prepare_tree_script` | Survey weights, causal weights |
 | **Growth order** | `split_priority_script`, `max_leaves` | Best-first growth with a limit on leaves |
 | **When to stop adding trees** | `convergence_script` | Your own convergence rule |
 | **Dependence between trees** | `prepare_tree_script`, `trees_per_round` | Boosting or adaptive sampling |
@@ -263,7 +258,6 @@ has an example of each.
 | **The same results everywhere** | Compensated sums in `double`; no fused multiply-adds, also in custom functions; all random numbers from the engine and the seed of the model; convergence judged in the order of the trees | One forest for a seed, bit for bit, whatever the system, the compiler, its flags and the number of cores. `cpp_tests/test_reference.cpp` compares checksums |
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 | **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
-| **More settings to tune** [1, 2, 3, 13] | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | Tuning the size of the samples and of the trees too. Forests with samples of different sizes get as many trees as make their out-of-bag forests equally large, and random combinations are tried. The size of the samples helped a little with regressions and the leaves did not, so neither is a default: see `benchmarking/tuning` |
 | **Subsampling and sampling rate** [1, 2, 3] | `replace = FALSE`, `sample_fraction` | Samples without replacement, or smaller or larger than n. The best rate depends on the data: on 39 regression data sets, a rate of 1 was best in only 4 |
 | **Balanced and stratified samples** [4] | `strata`, `sample_sizes`, with `"balanced"` | Each tree gets as many observations of the rare class as of the others, or any numbers of each group |
 | **Samples of whole clusters** [5] | `clusters` | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic |
@@ -275,7 +269,14 @@ has an example of each.
 | **SHAP values** [31] | `predict(type = "shap")` | How much each feature moved one prediction, exact for trees, with factors as one feature. For the classes of a classification, the probabilities are explained |
 | **Better proximities** [36] | `YARF_proximity(type = "gap")`, and the usual ones | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction |
 | **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |
-| **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
+| **Class probabilities** [39] | `predict(type = "prob")`; `YARF_update_with_oob_results(probabilities = TRUE)` for log and Brier scores out of bag | The mean of the class frequencies in the leaves, weighted by the observations, not only the class with most votes. As good as those of ranger, see `benchmarking/reference_packages.R`. Trees should not be too deep for them |
+| **Permutation importance** [21, 22, 23] | `YARF_importance(type = "permutation")`, for variables and groups of them | How much the out-of-bag loss of the forest rises when a variable is permuted, for every cost and aggregation, with standard errors from subsampling. The same ranking as in ranger and randomForest, and for a regression the same size, see `benchmarking/reference_packages.R` |
+| **Limits for depth and leaf size** | `max_depth`, `min_leaf_size` | Small trees and leaves that are not too small, however splits are searched. Compared with ranger |
+| **Feature weights** | `feature_weights`, `always_try` | Some features are tried more often than others, or at every split. Compared with ranger |
+| **Class weights** | `class_weights`, with `"balanced"` for the inverse of the class sizes | Errors in one class count more than in another, while the out-of-bag errors stay comparable. Compared with ranger |
+| **What is drawn comes from the engine** | `yarf_plots.h`: a function for each plot that returns its tables | Points, lines, bins, places, labels and limits are the same in every language, and are tested without looking at a picture |
+| **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()`, the permutation tests, which also return theirs, and `plot()` for `YARF_importance()` | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
+| **Tuning the size of the samples and of the trees** [1, 2, 3, 13] | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | Tuning the size of the samples and of the trees too. Forests with samples of different sizes get as many trees as make their out-of-bag forests equally large, and random combinations are tried. The size of the samples helped a little with regressions and the leaves did not, so neither is a default: see `benchmarking/tuning` |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

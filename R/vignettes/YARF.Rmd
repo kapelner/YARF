@@ -187,11 +187,12 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 ### Settings
 
 - `num_trees` is the number of trees, `mtry` the number of features tried at each node (`"all"` for all of them), and `nodesize` the smallest node that is still split.
-- `max_leaves` limits the size of the trees. The splits that help most are made first.
+- `max_leaves` limits the size of the trees. The splits that help most are made first. `max_depth` limits their depth, where the root has depth 1, and `min_leaf_size` is the smallest number of observations in a leaf.
+- `feature_weights` say how likely each feature is to be among the `mtry` that are tried, and the features in `always_try` are tried at every node besides them.
 - `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself.
 - `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
 - `max_seconds` ends the building after some time, with the trees that there are.
-- `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
+- `weights` are the weights of the observations in costs, predictions and out-of-bag errors. `class_weights` are for a classification: see [below](#classification).
 - `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. Without it, `set.seed()` works too.
 
 Data can also come as one table whose last column is the response, the argument `Xy`, or with a formula, which can also transform columns, as in `log(price) ~ size + I(size / rooms)`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
@@ -202,10 +203,12 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
+size_and_area = YARF(X, homes$price, num_trees = 500, always_try = c("size", "area"), seed = 1, verbose = FALSE)
 no_photos = YARF(price ~ . - photos, data = prices, num_trees = 500, seed = 1, verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, no_photos = no_photos$rmse_oob)
-#>       forest      bagging eight_leaves    no_photos 
-#>       42.219       38.024       71.595       44.990
+limited = YARF(X, homes$price, num_trees = 500, feature_weights = c(photos = 0), min_leaf_size = 3, max_depth = 12, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, size_and_area = size_and_area$rmse_oob, no_photos = no_photos$rmse_oob, limited = limited$rmse_oob)
+#>        forest       bagging  eight_leaves size_and_area     no_photos       limited 
+#>        42.219        38.024        71.595        37.591        44.990        41.852
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
@@ -219,7 +222,7 @@ get_tree_num_nodes_leaves_max_depths(tree)
 #> [1] 17
 ```
 
-Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. The photos do not matter, but leaving them out does not help either: with 11 instead of 12 columns, the default tries 3 instead of 4 of them at each node. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
+Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. To try the size and the area at every node, besides those that are drawn, does as well. The photos do not matter, but leaving them out does not help either: with 11 instead of 12 columns, the default tries 3 instead of 4 of them at each node. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
 
 ### Validation and test
 
@@ -278,7 +281,7 @@ Such a forest is built in the background, while you go on working. [Asynchronous
 until_good = YARF(X, homes$price, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
 errors = YARF_convergence(until_good, time_delay_in_seconds = 0.5)   # plots the error until the forest has converged
 #> This model converged in 143 trees (estimated gap to infinitely many trees: 0.00099 with tolerance 0.001)
-#> within 0 min.
+#> within 0.1 min.
 YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 #> [1] TRUE
 ```
@@ -344,17 +347,59 @@ repeat {
   progress = YARF_progress(natural)
   if (isTRUE(progress$gap <= 0.00001)) break
 }
-#> 4085 / 1e+06 trees completed (0.4% done in 0min).
+#> 983 / 1e+06 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 0.4min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00015. A tolerance of 1e-05 needs about 14650 trees.
+#> 1952 / 1e+06 trees completed (0.2% done in 0.1min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 7.5e-05. A tolerance of 1e-05 needs about 14702 trees.
+#> 2767 / 1e+06 trees completed (0.3% done in 0.1min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 5.3e-05. A tolerance of 1e-05 needs about 14678 trees.
+#> 3537 / 1e+06 trees completed (0.4% done in 0.1min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 4.2e-05. A tolerance of 1e-05 needs about 14684 trees.
+#> 4305 / 1e+06 trees completed (0.4% done in 0.1min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 3.4e-05. A tolerance of 1e-05 needs about 14736 trees.
+#> 5152 / 1e+06 trees completed (0.5% done in 0.1min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 2.9e-05. A tolerance of 1e-05 needs about 14727 trees.
+#> 6078 / 1e+06 trees completed (0.6% done in 0.1min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 2.4e-05. A tolerance of 1e-05 needs about 14740 trees.
+#> 6986 / 1e+06 trees completed (0.7% done in 0.2min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 2.1e-05. A tolerance of 1e-05 needs about 14754 trees.
+#> 7850 / 1e+06 trees completed (0.8% done in 0.2min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 1.9e-05. A tolerance of 1e-05 needs about 14771 trees.
+#> 8662 / 1e+06 trees completed (0.9% done in 0.2min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 3.6e-05. A tolerance of 1e-05 needs about 14731 trees.
-#> 7910 / 1e+06 trees completed (0.8% done in 0min).
+#> Not converged: the estimated gap to infinitely many trees is 1.7e-05. A tolerance of 1e-05 needs about 14788 trees.
+#> 9468 / 1e+06 trees completed (0.9% done in 0.2min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.6e-05. A tolerance of 1e-05 needs about 14801 trees.
+#> 10256 / 1e+06 trees completed (1% done in 0.2min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.4e-05. A tolerance of 1e-05 needs about 14821 trees.
+#> 11008 / 1e+06 trees completed (1.1% done in 0.2min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14811 trees.
+#> 11786 / 1e+06 trees completed (1.2% done in 0.3min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14822 trees.
+#> 12594 / 1e+06 trees completed (1.3% done in 0.3min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.9e-05. A tolerance of 1e-05 needs about 14767 trees.
-#> 11505 / 1e+06 trees completed (1.2% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14819 trees.
+#> 13468 / 1e+06 trees completed (1.3% done in 0.3min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14830 trees.
+#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14823 trees.
+#> 14270 / 1e+06 trees completed (1.4% done in 0.3min).
+#> Estimated time until completion: 0min.
+#> Not converged: the estimated gap to infinitely many trees is 1e-05. A tolerance of 1e-05 needs about 14829 trees.
 #> This model converged in 14831 trees (estimated gap to infinitely many trees: 1e-05 with tolerance 1e-05)
-#> within 0.1 min.
+#> within 0.3 min.
 ```
 
 **Wait.** Instead of looking again and again, `YARF_wait()` returns when the forest is there, and adds its out-of-bag errors. As ours has converged already, it does only the latter. If you interrupt it, only the waiting ends: the forest is still built.
@@ -371,12 +416,12 @@ natural = YARF_wait(natural)
 manual = start()
 Sys.sleep(1)
 progress = YARF_progress(manual)
-#> 3525 / 1e+06 trees completed (0.4% done in 0min).
-#> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 4.2e-05. A tolerance of 1e-05 needs about 14685 trees.
+#> 514 / 1e+06 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 1.3min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00029. A tolerance of 1e-05 needs about 14627 trees.
 rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 #>           [,1] [,2] [,3] [,4] [,5]
-#> predicted  265  394  629  355  206
+#> predicted  265  395  629  358  207
 #> price      268  408  634  319  196
 ```
 
@@ -385,7 +430,7 @@ rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:
 ```r
 manual = YARF_update_with_oob_results(manual)
 round(manual$rmse_oob, 1)
-#> [1] 41.8
+#> [1] 42.4
 ```
 
 **Stop.** That is good enough. `YARF_stop()` halts the forest. The completed trees stay, and it is a forest like any other from then on:
@@ -405,7 +450,7 @@ data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), t
   out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
 #>        forest trees out_of_bag_rmse rmse_next_year
 #> 1 natural end 14831            41.8           43.3
-#> 2 manual stop  4204            41.8           43.2
+#> 2 manual stop  1020            42.2           43.5
 trees(manual) < trees(natural)
 #> [1] TRUE
 ```
@@ -556,6 +601,23 @@ fit_balanced$confusion_matrix
 #> use errors             0.304           0.059        0.123
 ```
 
+Weights of the classes do much the same without another sample: a home that goes above counts four times here, and `"balanced"` gives both classes the same weight in total. This works best if the leaves are not too small, as in a leaf with one class only, weights change nothing. The out-of-bag errors do not have these weights, so they can be compared with those above.
+
+```r
+weighted = YARF(X, homes$above, num_trees = 500, class_weights = c(above = 4), min_leaf_size = 5, seed = 1, verbose = FALSE)
+weighted$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         172.000           53.00        0.236
+#> actual below          76.000          699.00        0.098
+#> use errors             0.306            0.07        0.129
+even = YARF(X, homes$above, num_trees = 500, class_weights = "balanced", min_leaf_size = 5, seed = 1, verbose = FALSE)
+even$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         169.000          56.000        0.249
+#> actual below          60.000         715.000        0.077
+#> use errors             0.262           0.073        0.116
+```
+
 `YARFROC()` does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and `calcAUC()` gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.9 has an area of at most 0.9. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).
 
 ```r
@@ -593,6 +655,39 @@ data.frame(votes_for_above = rowMeans(matrix(as.character(votes), nrow(votes)) =
 #> 6           0.602 above
 ```
 
+Probabilities say more: how likely is it that a home goes above? Each tree gives the shares of both classes in the leaf of the home, and the forest averages them. A leaf with a single home can only say 0 or 1, so larger leaves are often better for this. The Brier score, the mean squared distance of the probabilities from what happened, tells whether they are. It is out of bag, like all errors, and lower is better.
+
+```r
+small_leaves = YARF(X, homes$above, num_trees = 500, mtry = "all", nodesize = 1, seed = 1, verbose = FALSE)
+large_leaves = YARF(X, homes$above, num_trees = 500, mtry = "all", nodesize = 20, seed = 1, verbose = FALSE)
+round(predict(large_leaves, new[some, ], type = "prob"), 2)
+#>      above below
+#> [1,]  0.01  0.99
+#> [2,]  0.07  0.93
+#> [3,]  0.03  0.97
+#> [4,]  0.02  0.98
+#> [5,]  0.00  1.00
+#> [6,]  0.63  0.37
+
+scores = function(model) {
+  model = YARF_update_with_oob_results(model, probabilities = TRUE)
+  c(brier = model$brier_score_oob, log = model$log_score_oob, called_impossible = model$num_zero_prob_oob)
+}
+round(rbind(small_leaves = scores(small_leaves), large_leaves = scores(large_leaves)), 3)
+#>              brier   log called_impossible
+#> small_leaves 0.136 0.369                 4
+#> large_leaves 0.129 0.268                 1
+
+# how far are the probabilities from the truth of our simulation?
+truth = plogis((new$size / new$rooms - 32) / 2)
+distance = function(model) sqrt(mean((predict(model, new, type = "prob")[, "above"] - truth)^2))
+round(c(small_leaves = distance(small_leaves), large_leaves = distance(large_leaves)), 3)
+#> small_leaves large_leaves 
+#>        0.095        0.083
+```
+
+The large leaves win. The log score punishes the most confident mistakes hardest: it is infinite for a home that went above after the forest had called that impossible. So YARF counts a probability of 0 as a tiny number, and tells how many there were.
+
 ## Understanding a forest
 
 ### Which variables does it use?
@@ -620,6 +715,42 @@ pairs$sorted_counts
 ```
 
 This is right: a square meter costs more in the center than in the suburbs.
+
+### How much does each variable matter?
+
+`YARF_importance()` permutes one variable after the other among the homes and tells how much the error of the forest rises. The error is out of bag, and the forest is not built again. The rise is in the units of the squared error, so its root is in thousand dollars.
+
+```r
+importance = YARF_importance(fit, num_subsamples = 50)
+print(importance, num_rows = 9)
+#> Importance (permutation), in units of the mean squared error, which is 1790 out of bag
+#>           importance standard_error
+#>  area          23300           1330
+#>  size          19400           1450
+#>  rooms          2170            435
+#>  energy          296             94
+#>  distance        142             61
+#>  garden         80.9           38.2
+#>  staged         67.3           21.8
+#>  built          23.5           46.4
+#>  photos        -6.66           36.1
+sqrt(importance$table$importance[1:3])
+#> [1] 152.765 139.141  46.633
+plot(importance)
+```
+
+![Bars for the importance of the nine variables with lines for their standard errors: long ones for the area and the size, a short one for the rooms, and nearly none for the others.](figures/permutation-importance-1.png)
+
+The area and the size matter by far the most, and the photos do not matter, as we know that they should not: their importance is well within its standard error. The standard errors come from 50 forests on parts of the data, and tell how much the importance would change with other homes from the same town. In the plot, a line goes two of them to each side. The rooms are a warning: our formula for the price does not have them. But they stand in for the size, as large homes have many of them, and a forest that knows both uses both. Permuting also makes homes that cannot exist, such as 40 square meters with eight rooms, and the errors for these count too. If variables belong together, permute them together:
+
+```r
+YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("area", "distance"), age = c("built", "energy")))
+#> Importance (permutation), in units of the mean squared error, which is 1790 out of bag
+#>        importance
+#>  space      29400
+#>  place      23500
+#>  age          341
+```
 
 ### What moved a prediction?
 
@@ -675,7 +806,7 @@ summary(linear)$r.squared
 #> [1] 0.90634
 model_fit_test(known, homes$price, linear, num_permutation_samples = 100, plot = FALSE,
   num_trees = 100, seed = 1, verbose = FALSE)
-#> YARF omnibus test for covariate importance
+#> YARF omnibus test for covariate importance 
 #> ..................................................
 #> ..................................................
 #> 
@@ -874,7 +1005,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0.11 minutes.
+#> Model construction completed within 0.38 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 53.259 
 #>   median cost: 40.778 
@@ -2141,3 +2272,4 @@ The help pages of each function have more examples and all details. If you write
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
+

@@ -63,7 +63,7 @@ The code in \code{shared_scripts} can be used by all of them.
 
 \tabular{ll}{
   \code{node.node_ys()} \tab the responses in the node, an \code{Eigen::VectorXd} (a class is 1, 2, ...) \cr
-  \code{node.weights()} \tab the weights of the observations, in the same order; 1 if there are none \cr
+  \code{node.weights()} \tab the weights of the observations, times the \code{class_weights} if there are any, in the same order; 1 if there are none \cr
   \code{node.node_Xs_by_feature(j)} \tab feature \code{j} (counted from 0) in the node, a \code{VectorXd}; missing values are NaN \cr
   \code{node.node_Xs()}, \code{node.node_X_others()} \tab \code{X} and \code{Xother} in the node, an \code{Eigen::MatrixXd} with a row per observation \cr
   \code{node.uniqueXvals(j)} \tab the sorted distinct values of feature \code{j} in the node \cr
@@ -135,7 +135,7 @@ result does not depend on the number of cores. It may set, for this tree only,
 \tabular{ll}{
   \code{tree.y} \tab the responses, a \code{std::vector<double>} with a number for every row of the training data \cr
   \code{tree.is_a_regression} \tab whether they are numbers and not classes 1, 2, ... \cr
-  \code{tree.weights} \tab the weights of all rows, instead of the argument \code{weights} \cr
+  \code{tree.weights} \tab the weights of all rows, instead of the argument \code{weights}. If the model has \code{class_weights}, they are multiplied by them after your function \cr
   \code{tree.bootstrap_indices}, \code{tree.other_indices} \tab the observations (from 0). Rows in neither are out of bag.
 }
 \code{yarf.fitted(t)} (or \code{yarf.fitted(t, k)} for the k-th of several numbers, from 0) gives the predictions of a completed tree \code{t} for all training observations. The out-of-bag costs and 

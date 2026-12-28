@@ -28,6 +28,11 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   file.settings.stratum_sizes = Rcpp::as<std::vector<int>>(model["stratum_sizes"]);
   file.strata = yarf_r::columns_from(model["strata"]);
   file.clusters = yarf_r::columns_from(model["clusters"]);
+  file.settings.max_depth = Rcpp::as<int>(model["max_depth"]);
+  file.settings.min_leaf_size = Rcpp::as<int>(model["min_leaf_size"]);
+  file.settings.feature_weights = Rcpp::as<std::vector<double>>(model["feature_weights"]);
+  file.settings.always_try = Rcpp::as<std::vector<int>>(model["always_try"]);  // from 0
+  file.class_weights = Rcpp::as<std::vector<double>>(model["class_weights"]);
   file.weights = Rcpp::as<std::vector<double>>(model["weights"]);
   file.seed = static_cast<std::int64_t>(Rcpp::as<double>(model["seed"]));
   const std::vector<double> seeds = Rcpp::as<std::vector<double>>(model["tree_seeds"]);
@@ -88,6 +93,11 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["stratum_sizes"] = file.settings.stratum_sizes;
   result["strata"] = yarf_r::list_of(file.strata);
   result["clusters"] = yarf_r::list_of(file.clusters);
+  result["max_depth"] = file.settings.max_depth;
+  result["min_leaf_size"] = file.settings.min_leaf_size;
+  result["feature_weights"] = file.settings.feature_weights;
+  result["always_try"] = file.settings.always_try;
+  result["class_weights"] = file.class_weights;
   result["weights"] = file.weights;
   result["seed"] = static_cast<double>(file.seed);
   result["tree_seeds"] = Rcpp::NumericVector(file.tree_seeds.begin(), file.tree_seeds.end());

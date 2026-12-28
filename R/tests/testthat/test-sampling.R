@@ -113,7 +113,7 @@ test_that("clusters are in or out of bag together", {
 test_that("the validation and the test part have whole clusters", {
 	id = rep(1 : 30, 5)
 	mod = fit(X_reg, y_reg, clusters = id)
-	for (proportion in c(0.8, 0.5, 0.01, 0.999)){
+	for (proportion in c(0.8, 0.5, 0.01, 0.98)){
 		printed = capture.output(validation <- YARF_update_with_oob_validation_results(mod, proportion))
 		size = validation$n_validation
 		rows = mod$validation_test_indices

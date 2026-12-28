@@ -223,6 +223,11 @@
 #' 
 #' @param max_leaves						The largest number of leaves of a tree. The splits that lower the cost of the tree most are made first, or those with the highest priority if there is
 #' 											a \code{split_priority_script}. The default is \code{NULL} for no limit.
+#' @param max_depth							The largest depth of a tree. The root has depth 1, as in \code{\link{get_tree_num_nodes_leaves_max_depths}}, so \code{max_depth = 2} allows one split, and an observation passes
+#' 											at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \code{max_depth} of scikit-learn count these splits, so theirs is one lower.) The default is \code{NULL} for no limit.
+#' @param min_leaf_size						The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
+#' 											tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
+#' 											\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.
 #' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
 #' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
 #' 											that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
@@ -238,6 +243,17 @@
 #' @param weights							A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 #' 											total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
 #' 											bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.
+#' 
+#' @param class_weights						For a classification, how much each class counts when the trees are grown: positive numbers with the names of the levels, such as \code{c(sick = 5)}; levels that are left out have 1.
+#' 											\code{"balanced"} gives each class the same total weight: the number of observations, divided by the number of classes and by the number in the class (with \code{weights}, their totals
+#' 											instead of numbers). An observation counts with the weight of its class times its own of \code{weights}, in the costs of splits and in the votes of the leaves. The out-of-bag errors and class
+#' 											probabilities do \emph{not} count the classes differently, so models with different \code{class_weights} can be compared; an \code{oob_cost_calculation_script} can. Trees that are grown
+#' 											until their leaves have one class only, as with the default \code{nodesize} of 1, hardly change. A larger \code{nodesize}, such as 30, gives the weights their effect. The
+#' 											default is \code{NULL} for equal weights.
+#' @param feature_weights					How likely each column of \code{X} is to be among the \code{mtry} features that are tried in a node: a number of at least 0 for each column, or numbers with the names of some of the columns; the
+#' 											others have 1. The features are drawn one after the other, each with a probability proportional to its weight. One with weight 0 is never tried. A factor has one weight, which each
+#' 											of its levels gets, since \code{mtry} counts them as features: so equal weights are the same as none. The default is \code{NULL} for equal weights.
+#' @param always_try						The names or numbers of columns of \code{X} that are tried in every node, besides the \code{mtry} others that are drawn. Of a factor, all levels are tried. The default is \code{NULL} for none.
 #' 
 #' @param leaf_predict_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of an observation in its leaf, for example from a linear model that
 #' 											\code{node_assign_script} has fitted there and kept in \code{node.other_info}. The default is \code{NULL} for the prediction of the leaf, whatever \code{x}.
@@ -515,7 +531,12 @@ YARF = function(
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
+		max_depth = NULL,
+		min_leaf_size = NULL,
 		weights = NULL,
+		class_weights = NULL,
+		feature_weights = NULL,
+		always_try = NULL,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,
@@ -570,7 +591,12 @@ YARF = function(
 		choose_split_script = choose_split_script,
 		split_priority_script = split_priority_script,
 		max_leaves = max_leaves,
+		max_depth = max_depth,
+		min_leaf_size = min_leaf_size,
 		weights = weights,
+		class_weights = class_weights,
+		feature_weights = feature_weights,
+		always_try = always_try,
 		prepare_tree_script = prepare_tree_script,
 		trees_per_round = trees_per_round,
 		convergence_script = convergence_script,
@@ -670,7 +696,12 @@ prepare_YARF = function(
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
+		max_depth = NULL,
+		min_leaf_size = NULL,
 		weights = NULL,
+		class_weights = NULL,
+		feature_weights = NULL,
+		always_try = NULL,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,
@@ -746,6 +777,11 @@ prepare_YARF = function(
 	assertCharacter(prepare_tree_script, null.ok = TRUE)
 	assertCharacter(shared_scripts, null.ok = TRUE)
 	assertCount(max_leaves, positive = TRUE, null.ok = TRUE)
+	assertCount(max_depth, positive = TRUE, null.ok = TRUE)
+	assertCount(min_leaf_size, positive = TRUE, null.ok = TRUE)
+	if (!is.null(mtry_script) && !(is.null(feature_weights) && is.null(always_try))){
+		stop("Your 'mtry_script' chooses all features that are tried, so 'feature_weights' and 'always_try' have no effect.")
+	}
 	assertCount(trees_per_round, positive = TRUE, null.ok = TRUE)
 	assertCharacter(output_names, any.missing = FALSE, unique = TRUE, min.len = 1, null.ok = TRUE)
 	assertLogical(use_missing_data)
@@ -1027,6 +1063,28 @@ prepare_YARF = function(
 	}
 	nodesize_used = if (is.null(nodesize)) defaults$nodesize else nodesize
 	
+	of_column = cpp_feature_columns(data_columns(X, values = FALSE)) #the column of X for each feature
+	feature_weights = weights_of_columns(feature_weights, X)
+	if (!is.null(always_try)){
+		always_try = names(X)[sort(columns_of_X(always_try, X, "always_try"))]
+	}
+	if (mtry_used == p && (!is.null(always_try) || (!is.null(feature_weights) && all(feature_weights > 0)))){
+		warning("All features are tried in every node (mtry = ", p, "), so 'feature_weights' and 'always_try' have no effect.", call. = FALSE)
+	}
+	if (!is.null(class_weights)){
+		if (pred_type != "classification"){
+			stop("'class_weights' are for a classification, and this is a regression.")
+		}
+		if (!identical(class_weights, "balanced")){
+			assertNumeric(class_weights, lower = .Machine$double.xmin, finite = TRUE, any.missing = FALSE, names = "unique")
+			unknown = setdiff(names(class_weights), y_levels)
+			if (length(unknown) > 0){
+				stop("There are 'class_weights' for what is no level of the response: ", paste(unknown, collapse = ", "))
+			}
+			class_weights = stats::setNames(ifelse(y_levels %in% names(class_weights), class_weights[y_levels], 1), y_levels)
+		}
+	}
+	
 	yarf_mod = list(
 		X = X,
 		y = y,
@@ -1058,7 +1116,12 @@ prepare_YARF = function(
 		split_priority_script = custom_functions$split_priority,
 		convergence_script = custom_functions$converged,
 		max_leaves = if (!is.null(max_leaves)) as.integer(min(max_leaves, .Machine$integer.max)),
+		max_depth = if (!is.null(max_depth)) as.integer(min(max_depth, .Machine$integer.max)),
+		min_leaf_size = if (!is.null(min_leaf_size)) as.integer(min(min_leaf_size, .Machine$integer.max)),
 		weights = weights,
+		class_weights = class_weights,
+		feature_weights = feature_weights,
+		always_try = always_try,
 		leaf_predict_script = custom_functions$leaf_predict,
 		output_names = output_names,
 		split_direction_script = custom_functions$split_direction,
@@ -1100,7 +1163,11 @@ prepare_YARF = function(
 		seed = model_seed,
 		sample_size = sample_size,
 		stratify_by_class = groups$by_class,
-		stratum_sizes = groups$stratum_sizes
+		stratum_sizes = groups$stratum_sizes,
+		#for each class and each feature of the matrix, as the engine takes them
+		class_weights = if (identical(class_weights, "balanced")) cpp_balanced_class_weights(y, num_y_levels, as.numeric(weights)) else unname(class_weights),
+		feature_weights = if (!is.null(feature_weights)) unname(feature_weights)[of_column],
+		always_try = if (!is.null(always_try)) which(of_column %in% match(always_try, names(X))) - 1L
 	)
 	yarf_mod$forest = forest
 	#use R's S3 object orientation for convenience
@@ -1113,6 +1180,38 @@ prepare_YARF = function(
 	yarf_mod
 }
 
+
+##private: the numbers of these columns of X, given by name or number
+columns_of_X = function(columns, X, argument){
+	assertVector(columns, strict = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, .var.name = argument)
+	numbers = if (is.numeric(columns)) columns else match(columns, names(X))
+	unknown = is.na(numbers) | !(numbers %in% seq_along(X))
+	if (any(unknown)){
+		stop("'", argument, "' has what is no column of X: ", paste(columns[unknown], collapse = ", "), call. = FALSE)
+	}
+	as.integer(numbers)
+}
+
+##private: one weight for each column of X. Without names, there must be one for each; with names, the others are 1.
+weights_of_columns = function(feature_weights, X){
+	if (is.null(feature_weights)){
+		return(NULL)
+	}
+	assertNumeric(feature_weights, lower = 0, finite = TRUE, any.missing = FALSE, .var.name = "feature_weights")
+	if (is.null(names(feature_weights))){
+		if (length(feature_weights) != ncol(X)){
+			stop("'feature_weights' must have names, or a number for each of the ", ncol(X), " columns of X.", call. = FALSE)
+		}
+		weights = feature_weights
+	} else {
+		weights = rep(1, ncol(X))
+		weights[columns_of_X(names(feature_weights), X, "feature_weights")] = feature_weights
+	}
+	if (all(weights == 0)){
+		stop("The 'feature_weights' must not all be zero.", call. = FALSE)
+	}
+	stats::setNames(as.numeric(weights), names(X))
+}
 
 #' Set the number of cores
 #'

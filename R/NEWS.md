@@ -68,6 +68,17 @@ constant nodes below. Only then were the random numbers and the regression split
 * The format of model files is now `YARFMOD3`, as it has these settings too. Files with `YARFMOD2` can still be read.
 * `YARF_tune()` tunes any of `mtry`, `nodesize` and the number of trees by out-of-bag errors, without cross-validation, and returns the best forest. Combinations with a high error drop
   out early, and the error of the best one is also given corrected for the choice. `benchmarking/tuning` compares it with the default forest.
+* `predict(type = "prob")` and `predict_if(type = "prob")` give the probabilities of the classes: the shares of the classes in the leaves, averaged over the trees and weighted if the
+  model has `weights`. `YARF_update_with_oob_results(probabilities = TRUE)` gives them out of bag, with their log score and Brier score. The log score counts a probability of 0 as 2.2e-16.
+  `benchmarking/reference_packages.R` compares them with `ranger(probability = TRUE)`.
+* `YARF_importance()` tells how much the out-of-bag error rises when a variable, or a group of variables, is permuted. It works with every cost and aggregation of your own, and
+  gives standard errors from subsamples if you ask for them. `benchmarking/reference_packages.R` compares it with ranger and randomForest.
+* `plot()` draws the importance of the variables as bars, with their standard errors.
+* The engine computes what the plots show: points, lines, bins, places, labels and limits (`yarf_plots.h`). R only draws them, so the plots can show the same in every language. They look as before.
+* `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
+* `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
+* `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.
+* Model files have these settings, so their format has a new version. Files of the version before can still be read.
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
   compared fairly: each gets as many trees as make the out-of-bag forests equally large. Random combinations are tried, as many as `num_combinations`. Neither
   is tuned by default: on the data sets of `benchmarking/tuning`, the first helped a little with regressions, and the second did not help.

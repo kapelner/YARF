@@ -2,7 +2,7 @@
 #'
 #' A single tree (Breiman et al., 1984) on all observations, where all features are tried at each split by default. This is \code{\link{YARF}} with one tree, \code{mtry = "all"} and no bootstrap, and its other arguments mean the same.
 #'
-#' The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, a larger \code{nodesize} or
+#' The tree is grown until its nodes are smaller than \code{nodesize}, and is not pruned by cross-validation as in the book, so it usually overfits. \code{max_leaves}, \code{max_depth}, \code{min_leaf_size}, a larger \code{nodesize} or
 #' \code{\link{prune_YARF_model}} make it smaller. As the tree uses all observations, none is out of bag, and there are no out-of-bag results unless you choose \code{bootstrap_indices}.
 #'
 #' @inheritParams YARF
@@ -58,7 +58,12 @@ YARFCART = function(
 		choose_split_script = NULL,
 		split_priority_script = NULL,
 		max_leaves = NULL,
+		max_depth = NULL,
+		min_leaf_size = NULL,
 		weights = NULL,
+		class_weights = NULL,
+		feature_weights = NULL,
+		always_try = NULL,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 
@@ -104,7 +109,12 @@ YARFCART = function(
 			choose_split_script = choose_split_script,
 			split_priority_script = split_priority_script,
 			max_leaves = max_leaves,
+			max_depth = max_depth,
+			min_leaf_size = min_leaf_size,
 			weights = weights,
+			class_weights = class_weights,
+			feature_weights = feature_weights,
+			always_try = always_try,
 			missing_direction_script = missing_direction_script,
 			aggregation_script = aggregation_script,
 			shared_scripts = shared_scripts, 

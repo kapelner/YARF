@@ -113,16 +113,7 @@ first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_
 	sorted_counts = sorted_counts[1 : num_var_plot]
 	
 	if (plot){
-		ggplot_df = data.frame(
-				interaction = names(sorted_counts),
-				relative_importance = sorted_counts
-		)
-		ggplot_df$interaction = factor(ggplot_df$interaction, levels = ggplot_df$interaction)
-		ggplot_df = ggplot_df[ggplot_df$relative_importance > 0, ]
-		
-		plot(ggplot(ggplot_df) + 
-			geom_bar(aes(x = .data[["interaction"]], y = .data[["relative_importance"]]), stat = "identity") +
-			theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5)))
+		print(interaction_picture(cpp_interaction_bars(ranked$first, ranked$second, ranked$count, features, length(sorted_counts))))
 	}
 	
 	invisible(list(interaction_counts = interaction_counts, sorted_counts = sorted_counts))

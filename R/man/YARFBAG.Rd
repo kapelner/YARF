@@ -36,7 +36,12 @@ YARFBAG(
   choose_split_script = NULL,
   split_priority_script = NULL,
   max_leaves = NULL,
+  max_depth = NULL,
+  min_leaf_size = NULL,
   weights = NULL,
+  class_weights = NULL,
+  feature_weights = NULL,
+  always_try = NULL,
   prepare_tree_script = NULL,
   trees_per_round = NULL,
   convergence_script = NULL,
@@ -279,9 +284,28 @@ will be used.}
 \item{max_leaves}{The largest number of leaves of a tree. The splits that lower the cost of the tree most are made first, or those with the highest priority if there is
 a \code{split_priority_script}. The default is \code{NULL} for no limit.}
 
+\item{max_depth}{The largest depth of a tree. The root has depth 1, as in \code{\link{get_tree_num_nodes_leaves_max_depths}}, so \code{max_depth = 2} allows one split, and an observation passes
+at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \code{max_depth} of scikit-learn count these splits, so theirs is one lower.) The default is \code{NULL} for no limit.}
+
+\item{min_leaf_size}{The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
+tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
+\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
+
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
 bootstrap samples do not depend on the weights, and neither does the confusion matrix. Your own functions get them from \code{node.weights()}. The default is \code{NULL} for equal weights.}
+
+\item{class_weights}{For a classification, how much each class counts when the trees are grown: positive numbers with the names of the levels, such as \code{c(sick = 5)}; levels that are left out have 1.
+\code{"balanced"} gives each class the same total weight: the number of observations, divided by the number of classes and by the number in the class (with \code{weights}, their totals
+instead of numbers). An observation counts with the weight of its class times its own of \code{weights}, in the costs of splits and in the votes of the leaves. The out-of-bag errors and class
+probabilities do \emph{not} count the classes differently, so models with different \code{class_weights} can be compared; an \code{oob_cost_calculation_script} can. Trees that are grown
+until their leaves have one class only, as with the default \code{nodesize} of 1, hardly change. A larger \code{nodesize}, such as 30, gives the weights their effect. The
+default is \code{NULL} for equal weights.}
+
+\item{feature_weights}{A number for each column of \code{X}, or numbers with the names of some of them, as in \code{\link{YARF}}. As all features are tried at each split, only a weight of 0 has an effect: the column is
+never tried. The default is \code{NULL} for none.}
+
+\item{always_try}{Has no effect here, which a warning says, as all features are always tried}
 
 \item{prepare_tree_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that is called for each tree before it is built and may set its responses (\code{tree.y}), weights 
                                             (\code{tree.weights}), observations (\code{tree.bootstrap_indices}) and other observations (\code{tree.other_indices}). It can use the trees of the rounds before,

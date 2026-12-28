@@ -159,6 +159,23 @@ std::vector<double> weighted_modes_of(const std::vector<double>& values, const s
   return modes;
 }
 
+std::vector<double> balanced_class_weights(const std::vector<double>& y, int num_classes, const std::vector<double>& weights) {
+  std::vector<double> result(num_classes, 0);
+  double total = 0;
+  for (std::size_t i = 0; i < y.size(); i++) {
+    if (!is_missing(y[i])) {
+      const double weight = weights.empty() ? 1 : weights[i];
+      result.at(static_cast<std::size_t>(y[i]) - 1) += weight;
+      total += weight;
+    }
+  }
+  const double num_present = static_cast<double>(std::count_if(result.begin(), result.end(), [](double weight) { return weight > 0; }));
+  for (double& weight : result) {
+    weight = weight > 0 ? total / (num_present * weight) : 1;
+  }
+  return result;
+}
+
 void check_weights(const std::vector<double>& weights, int n, const std::string& whose) {
   bool any = false;
   for (double weight : weights) {
@@ -409,6 +426,10 @@ class TreeBuilder {
   const Kernels& kernels_ = kernels();
 
   std::vector<int> all_features_;  // in the order that the last draw left
+  // of chosen_features()
+  std::vector<double> drawable_weights_, weight_up_to_;
+  std::vector<char> is_drawn_;
+  int num_drawable_ = 0;
   SortedFeature current_;  // the feature being tried
   const int* sorted_rows_ = nullptr;  // the observations of the node that the positions in a SortedFeature refer to
   std::vector<std::uint64_t> sort_buffer_;
@@ -573,6 +594,10 @@ class TreeBuilder {
   }
 
   bool must_be_leaf(Node& node) {
+    if ((settings_.max_depth > 0 && node.depth >= settings_.max_depth) ||
+        (settings_.min_leaf_size > 1 && node.nodeSize() < 2 * static_cast<std::int64_t>(settings_.min_leaf_size))) {
+      return true;
+    }
     if (hooks_.make_node_to_leaf != nullptr) {
       bool leaf = false;
       call_hook("make_node_to_leaf_script", hooks_.make_node_to_leaf, node, leaf);
@@ -595,6 +620,9 @@ class TreeBuilder {
       tree_.rng.shuffle(features);
       return features;
     }
+    if (!settings_.feature_weights.empty() || !settings_.always_try.empty()) {
+      return chosen_features();
+    }
     // The first mtry steps of a shuffle. It can start from the order that the last node left: any order does.
     if (all_features_.empty()) {
       all_features_.resize(data_.p);
@@ -607,6 +635,62 @@ class TreeBuilder {
     }
     return std::vector<int>(all_features_.begin(), all_features_.begin() + settings_.mtry);
   }
+
+  // The features that are always tried, and mtry of the others, drawn one after the other with probabilities proportional to their weights, or all that have a weight if these are fewer
+  std::vector<int> chosen_features() {
+    const std::size_t p = static_cast<std::size_t>(data_.p);
+    if (weight_up_to_.empty()) {  // the running sums of the weights of the features that are drawn
+      drawable_weights_ = settings_.feature_weights.empty() ? std::vector<double>(p, 1) : settings_.feature_weights;
+      for (int j : settings_.always_try) {
+        drawable_weights_[j] = 0;
+      }
+      double sum = 0;
+      for (double weight : drawable_weights_) {
+        weight_up_to_.push_back(sum += weight);
+      }
+      num_drawable_ = static_cast<int>(std::count_if(drawable_weights_.begin(), drawable_weights_.end(), [](double weight) { return weight > 0; }));
+      is_drawn_.assign(p, 0);
+    }
+    std::vector<int> features;
+    const int num = std::min(settings_.mtry, num_drawable_);
+    while (static_cast<int>(features.size()) < num) {
+      // If the feature was drawn before, draw again: that is the same as drawing from the rest. After some times in vain, sum up the weights of the rest instead.
+      int chosen = -1;
+      for (int tries = 0; tries < 8 && chosen < 0; tries++) {
+        const double at = tree_.rng.rand() * weight_up_to_.back();
+        const std::size_t j = static_cast<std::size_t>(std::upper_bound(weight_up_to_.begin(), weight_up_to_.end(), at) - weight_up_to_.begin());
+        chosen = j < p && drawable_weights_[j] > 0 && !is_drawn_[j] ? static_cast<int>(j) : -1;
+      }
+      if (chosen < 0) {
+        double left = 0;
+        for (std::size_t j = 0; j < p; j++) {
+          left += is_drawn_[j] ? 0 : drawable_weights_[j];
+        }
+        double at = tree_.rng.rand() * left;
+        for (std::size_t j = 0; j < p; j++) {
+          if (is_drawn_[j] || !(drawable_weights_[j] > 0)) {
+            continue;
+          }
+          chosen = static_cast<int>(j);  // the last one if rounding leads past it
+          at -= drawable_weights_[j];
+          if (at < 0) {
+            break;
+          }
+        }
+      }
+      is_drawn_[chosen] = 1;
+      features.push_back(chosen);
+    }
+    for (int j : features) {
+      is_drawn_[j] = 0;
+    }
+    features.insert(features.end(), settings_.always_try.begin(), settings_.always_try.end());
+    tree_.rng.shuffle(features);  // ties between features are broken by their order, not by their weights
+    return features;
+  }
+
+  // Do so many observations on the left leave enough on both sides?
+  bool large_enough(int num_left, int num) const { return num_left >= settings_.min_leaf_size && num - num_left >= settings_.min_leaf_size; }
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
@@ -930,7 +1014,7 @@ class TreeBuilder {
       for (std::size_t i = 0; i < rows.size(); i++) {
         (sides[i] != 0 ? right : left).push_back(rows[i]);
       }
-      if (left.empty() || right.empty() || (weights_ != nullptr && !(any_weight(left) && any_weight(right)))) {
+      if (left.empty() || right.empty() || !large_enough(static_cast<int>(left.size()), static_cast<int>(rows.size())) || (weights_ != nullptr && !(any_weight(left) && any_weight(right)))) {
         continue;
       }
       Candidate c;
@@ -960,7 +1044,7 @@ class TreeBuilder {
     const int num_missing = static_cast<int>(current_.missing.size());
     c.num_left = num_left + (c.missing_right ? 0 : num_missing);
     c.num_right = node.nodeSize() - c.num_left;
-    if (c.num_left == 0 || c.num_right == 0) {
+    if (c.num_left == 0 || c.num_right == 0 || !large_enough(c.num_left, node.nodeSize())) {
       return;
     }
     if (weights_ != nullptr) {
@@ -1404,8 +1488,11 @@ class TreeBuilder {
     for (int direction = 0; direction < num_directions; direction++) {
       const bool missing_right = direction == 0 ? first_direction : !first_direction;
       scores_[direction].resize(m);
-      const double low = regression_ ? score_regression(direction, missing_right, m, num_missing, count)
-                                               : score_classification(direction, missing_right, m, num_missing, count);
+      double low = regression_ ? score_regression(direction, missing_right, m, num_missing, count)
+                               : score_classification(direction, missing_right, m, num_missing, count);
+      if (settings_.min_leaf_size > 1) {
+        low = leave_out_small(direction, count, m + num_missing, missing_right ? 0 : num_missing);
+      }
       lowest = std::min(lowest, low);
     }
     current_.present.pop_back();
@@ -1450,6 +1537,21 @@ class TreeBuilder {
       add(right, -1, m, m - 1);
     }
     std::swap(contender.sorted, current_);
+  }
+
+  // Gives the splits that leave too few observations on a side an infinite score, and returns the lowest of the others. more_left: the missing ones that go left
+  double leave_out_small(int direction, int count, int num, int more_left) {
+    double lowest = std::numeric_limits<double>::infinity();
+    std::vector<double>& scores = scores_[direction];
+    // without any missing ones on the right, the last split is none, and has no score
+    const int scored = more_left > 0 ? std::min(count, current_.size() - 2) : count;
+    for (int i = 0; i < scored; i++) {
+      if (!large_enough(i + 1 + more_left, num)) {
+        scores[i] = std::numeric_limits<double>::infinity();
+      }
+      lowest = std::min(lowest, scores[i]);
+    }
+    return lowest;
   }
 
   // The lowest score of the first `count` splits of current_, which are written to scores_[direction]. direction 0 must come first: it also makes
@@ -1568,7 +1670,8 @@ class TreeBuilder {
     if (!any_weight_0_) {
       current_.present.pop_back();
     }
-    if (count <= 0 || !(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_) {
+    const bool limited = settings_.min_leaf_size > 1 && count > 0;
+    if (!limited && (count <= 0 || !(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_)) {
       return;
     }
     const auto rank = [keys](int i) { return static_cast<std::uint32_t>(keys[i] >> 32); };
@@ -1577,6 +1680,25 @@ class TreeBuilder {
       lowest = correct_touching_with_weights(keys, j, first_direction, rank, value_after, m, num_directions);
       if (!(lowest - tolerance_ < to_beat_)) {
         return;  // perhaps there is no split at all, and all scores are infinite
+      }
+    }
+    if (limited) {
+      // Observations with weight 0 count too, so the sizes follow from the split values
+      const int num = current_.size() + static_cast<int>(current_.missing.size()), num_missing = static_cast<int>(current_.missing.size());
+      lowest = std::numeric_limits<double>::infinity();
+      for (int direction = 0; direction < num_directions; direction++) {
+        const bool missing_right = direction == 0 ? first_direction : !first_direction;
+        for (int i = 0; i < m; i++) {
+          double& score = scores_[direction][i];
+          if (std::isfinite(score)) {
+            const int num_left = i + 1 < m ? num_at_or_below(j, value_after(i)) + (missing_right ? 0 : num_missing) : current_.size();
+            score = large_enough(num_left, num) ? score : std::numeric_limits<double>::infinity();
+            lowest = std::min(lowest, score);
+          }
+        }
+      }
+      if (!(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_) {
+        return;
       }
     }
     if (lowest < lowest_ - 2 * tolerance_) {
@@ -1962,6 +2084,9 @@ left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
     distribute(node, current_, split, left, right);
     if (left.own_indices.empty() || right.own_indices.empty()) {
       return false;
+    }
+    if (!large_enough(left.nodeSize(), node.nodeSize())) {
+      return true;
     }
     send_others(node, rule_of(split), left, right);
     split.cost = daughters_cost(left, right);

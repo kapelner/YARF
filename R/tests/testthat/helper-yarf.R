@@ -25,6 +25,12 @@ X_miss = X_reg
 X_miss$a[1 : 30] = NA
 X_miss$c[20 : 50] = NA
 y_cls = factor(ifelse(y_reg > 2, "high", ifelse(y_reg > 0, "mid", "low")))
+#the model after it was written to a file and read
+round_trip = function(mod, ...){
+	file = tempfile(fileext = ".yarf")
+	expect_silent(YARF_export(mod, file))
+	YARF_import(file, ...)
+}
 #custom functions need a compiler, and some seconds for each new one
 skip_if_no_compiler = function(){
 	testthat::skip_on_cran()

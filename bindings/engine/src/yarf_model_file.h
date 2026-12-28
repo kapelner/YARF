@@ -16,6 +16,7 @@ struct ModelFile {
   std::vector<DataColumn> X, Xother;
   std::vector<double> y;              // of a classification: the number of the class, 1, 2, ...
   std::vector<double> weights;        // of the observations; empty: none
+  std::vector<double> class_weights;  // of each class; empty: none
   std::vector<std::string> y_levels;  // the classes; empty: a regression
   Settings settings;                  // but strata and clusters are in the next two
   std::vector<DataColumn> strata, clusters;  // one factor each, or none
@@ -35,7 +36,7 @@ std::uint64_t fnv1a(const unsigned char* bytes, std::size_t size);
 std::vector<unsigned char> write_model(const ModelFile& model);
 
 // Throws std::runtime_error if it is no such file or damaged. What it returns is consistent, except that mtry can be larger than the number of
-// features and the hooks of `scripts` need not exist; `trees` are only checked by ForestModel::deserialize().
+// features, always_try and feature_weights need not fit the features, and the hooks of `scripts` need not exist; `trees` are only checked by ForestModel::deserialize().
 // Nothing here runs the code in `scripts`: compile it only if the file can be trusted.
 ModelFile read_model(const unsigned char* bytes, std::size_t size);
 

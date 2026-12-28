@@ -69,6 +69,32 @@ inline double median_of(std::vector<double> values) {
   return values.size() % 2 == 1 ? values[half] : mean_of({values[half - 1], values[half]});
 }
 
+// The natural logarithm, to about the last digit. That of the system can differ in it between systems, so whatever is reported uses this one. With
+// x = m 2^e and s = (m - 1) / (m + 1) it is e log(2) + 2 (s + s^3 / 3 + s^5 / 5 + ...), where |s| < 0.172. -Inf for 0, NaN for negative numbers.
+inline double natural_log(double x) {
+  if (is_missing(x) || x < 0) {
+    return MISSING;
+  }
+  if (x == 0 || std::isinf(x)) {
+    return x == 0 ? -std::numeric_limits<double>::infinity() : x;
+  }
+  int e = 0;
+  double m = std::frexp(x, &e);  // exact, in [0.5, 1)
+  if (m < 0.70710678118654752) {
+    m *= 2;
+    e--;
+  }
+  const double f = m - 1, s = f / (2 + f), square = s * s;  // f is exact
+  double series = 0;
+  for (int k = 25; k >= 3; k -= 2) {
+    series = series * square + 1.0 / k;
+  }
+  // 2 s = f - s f, which keeps the digits that rounding s loses
+  const double tail = 2 * (s * square * series);
+  const double LOG2_HIGH = 6.93147180369123816490e-01, LOG2_LOW = 1.90821492927058770002e-10;  // so that e times the first is exact
+  return e * LOG2_HIGH + (f - (s * f - (tail + e * LOG2_LOW)));
+}
+
 // A split value for two neighbors a < b: their mean, or a if the mean is not finite, as between -Inf and Inf (NaN), 0 and Inf (Inf) or two huge numbers.
 // So a is at or below it and b is not, except that the mean of numbers that nearly touch can be rounded to b.
 inline double between(double a, double b) {

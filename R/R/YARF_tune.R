@@ -325,40 +325,9 @@ plot.YARF_tune = function(x, ...){
 		stop("There is nothing to plot, as only one combination was tried. YARF_convergence() plots the error against the number of trees.")
 	}
 	settings = intersect(c("mtry", "nodesize", "sample_fraction", "max_leaves"), names(results))
-	settings = settings[vapply(results[settings], function(values) length(unique(values)) > 1, logical(1))]
-	#as text, in the order of the numbers: one of the values may be "none"
-	as_steps = function(values) factor(limits_as_text(values), limits_as_text(sort(unique(values))))
-	won = 1 #the first row
-	if (length(settings) <= 2){
-		along = settings[1]
-		results$along = if (along == "max_leaves") as_steps(results[[along]]) else results[[along]]
-		if (length(settings) == 2) results$as_color = as_steps(results[[settings[2]]])
-		picture = ggplot(results, aes(x = .data[["along"]], y = .data[["first_error"]]))
-		if (length(settings) == 2){
-			picture = picture + geom_line(aes(color = .data[["as_color"]], group = .data[["as_color"]])) +
-				geom_point(aes(color = .data[["as_color"]])) + scale_color_viridis_d(end = 0.9) + labs(color = settings[2])
-		} else {
-			picture = picture + geom_line(color = "#257de0", group = 1) + geom_point(color = "#257de0")
-		}
-		picture = picture + geom_point(data = results[won, ], shape = 1, size = 5, stroke = 1) + labs(x = along)
-		if (along != "max_leaves") picture = picture + scale_x_continuous(breaks = sort(unique(results[[along]])))
-	} else {
-		#a panel for each setting: every combination is in all of them
-		steps = sort(unique(unlist(results[settings])))
-		panel = function(setting, values, first_error) data.frame(setting = factor(setting, settings), value = factor(limits_as_text(values), limits_as_text(steps)), first_error = first_error)
-		long = do.call(rbind, lapply(settings, function(setting) panel(setting, results[[setting]], results$first_error)))
-		lines = do.call(rbind, lapply(settings, function(setting){
-			medians = cpp_medians_by_value(results[[setting]], results$first_error)
-			panel(setting, medians$value, medians$median)
-		}))
-		winner = do.call(rbind, lapply(settings, function(setting) panel(setting, results[[setting]][won], results$first_error[won])))
-		picture = ggplot(long, aes(x = .data[["value"]], y = .data[["first_error"]])) + geom_point(color = "#257de0", alpha = 0.4, size = 1) +
-			geom_line(data = lines, group = 1, color = "#257de0") + geom_point(data = winner, shape = 1, size = 5, stroke = 1) + facet_wrap(~ setting, scales = "free_x") + labs(x = NULL)
-	}
-	#samples of different sizes have different numbers of trees
-	when = if (is.null(results$round)) paste("with", min(25, x$model$num_trees), "trees") else "in the first round"
-	picture = picture + labs(y = paste("out-of-bag", x$error_type, when),
-		subtitle = paste0("Circled: the combination that won the race", if (length(settings) > 2) ". Lines: the medians")) + theme_minimal()
+	#the results have the winner first. Samples of different sizes have different numbers of trees
+	num_trees = if (is.null(results$round)) as.integer(min(25, x$model$num_trees)) else 0L
+	picture = tuning_picture(cpp_tuning_plot(settings, lapply(results[settings], as.double), results$first_error, 1L, x$error_type, num_trees))
 	print(picture)
 	invisible(picture)
 }

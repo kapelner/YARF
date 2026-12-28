@@ -136,19 +136,6 @@ YARFROC = function(X, y,
 		y_axis_fine_resolution, yarf_mod$forest$settings$seed, on_step, as.integer(get("YARF_NUM_CORES", YARF_globals))))
 }
 
-##private: the first column against the second, with the points joined by lines from left to right. Points with an undefined rate are left out.
-curve_picture = function(curve, shade = FALSE){
-	curve = curve[stats::complete.cases(curve[, 1 : 2]), ]
-	picture = ggplot(curve, aes(x = .data[[names(curve)[1]]], y = .data[[names(curve)[2]]]))
-	if (nrow(curve) > 1){
-		if (shade){
-			picture = picture + geom_ribbon(aes(ymin = 0, ymax = .data[[names(curve)[2]]]), alpha = 0.2, fill = "#257de0")
-		}
-		picture = picture + geom_line(color = "#257de0")
-	}
-	picture + geom_point(color = "#257de0") + xlim(0, 1) + ylim(0, 1) + labs(x = names(curve)[1], y = names(curve)[2]) + theme_minimal()
-}
-
 #' Area under a ROC-like curve
 #'
 #' The curve is that of the rate on the y-axis against the rate on the x-axis, whichever two were given to \code{\link{YARFROC}}. The area is only

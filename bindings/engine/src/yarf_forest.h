@@ -30,6 +30,8 @@ namespace yarf {
 class Reader;   // yarf_bytes.h
 class Writer;
 class Sampler;  // yarf_options.h
+struct Importance;  // yarf_importance.h
+struct ImportanceOptions;
 
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
@@ -42,6 +44,11 @@ struct Settings {
   // the side for missing values of a feature that has none in the node: left with the share of the observations that go left, not 1/2
   bool missing_by_quantile = false;
   int max_leaves = 0;  // of a tree; 0: no limit
+  int max_depth = 0;   // of a tree, whose root has the depth 1; 0: no limit
+  int min_leaf_size = 1;  // no split leaves fewer observations (not weights) on a side
+  // For each feature, how likely it is to be drawn as one of the mtry; not negative. Empty: all are equally likely. One with weight 0 is never drawn.
+  std::vector<double> feature_weights;
+  std::vector<int> always_try;  // features (from 0, ascending) that are tried in every node, besides mtry others
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
   // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
@@ -106,6 +113,9 @@ double weighted_mean(const std::vector<double>& ys, const std::vector<double>& w
 std::vector<double> weighted_modes_of(const std::vector<double>& values, const std::vector<double>& weights);
 // throws unless they are finite, not negative and not all 0, one for each of n rows. `whose`: for the message
 void check_weights(const std::vector<double>& weights, int n, const std::string& whose);
+// For each of the classes 1, ..., num_classes, W / (K times its total weight), where W is the weight of all observations and K the number of classes that have some. So each class weighs
+// the same in total. 1 for classes without observations. weights: of the observations, or empty
+std::vector<double> balanced_class_weights(const std::vector<double>& y, int num_classes, const std::vector<double>& weights);
 double commons_mean(const double* values, int n);  // of n > 0 values
 std::vector<double> modes_of(const std::vector<double>& values);  // the most frequent values, ascending
 // one of them, each with the same probability; MISSING if there are no values
@@ -275,6 +285,19 @@ class ForestModel {
   // only with the trees where the leaf of the row passes hooks.predict_if; NaN if there are none
   std::vector<double> predict_if(const double* X, int n_star, int num_threads, const Poll& poll, int* num_outputs = nullptr);
   std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll, int* num_outputs = nullptr);
+  // The probabilities of the classes 1, ..., num_classes of a classification: a column for each, n_star rows. The mean over the trees of the shares of the classes in the
+  // leaf of the row, with the weights of the observations if there are any, but not those of the classes (Malley et al. 2012, Probability machines,
+  // https://doi.org/10.3414/ME00-01-0052). Custom predictions of leaves and custom aggregations play no role. NaN where no tree predicts the row, as above. Throws if the
+  // trees are not for these classes.
+  std::vector<double> class_probabilities(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
+  std::vector<double> class_probabilities_if(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);  // as predict_if()
+  std::vector<double> class_probabilities_out_of_bag(int num_classes, int num_threads, const Poll& poll);
+  // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, from which these probabilities come
+  std::vector<double> class_shares(int t, int num_classes) const;
+  // The weight of a row in this tree, without that of its class, which does not count in probabilities
+  double observation_weight(const Tree& tree, int row) const;
+  // for importance() in yarf_importance.h, which checks the options: call that. In the order of the groups
+  Importance permutation_importance(const ImportanceOptions& options, int num_threads, const Poll& poll);
   // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
@@ -418,6 +441,9 @@ class ForestModel {
   void tree_done();                                // counts a tree of the round
   void draw_sample(Tree& tree) const;    // if it has none yet
   void check_samples(Tree& tree) const;  // and set is_oob
+  void check_settings() const;           // throws if one cannot be
+  double class_weight_of(int row) const;  // only if there are class weights
+  void set_growing_weights();
   double null_model_cost(const Tree& tree) const;  // the default cost of a node with all rows, for the responses and weights of the tree
   void compute_fitted(int t, const Hooks& hooks);
   int num_outputs_of(int t, const Hooks& hooks) const;
@@ -458,8 +484,23 @@ class ForestModel {
   void aggregate(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& result);
   // passes: for each tree whether each of its nodes (by id) may predict; empty: the tree is not used. nullptr: all may.
   typedef std::vector<std::vector<char>> Passes;
+  Passes passes_of(const double* X, int n_star, int num_threads, const Poll& poll);  // of hooks.predict_if
+  std::vector<double> probabilities_of_rows(const double* X, int num_rows, bool only_oob, int num_classes, int num_threads, const Poll& poll,
+                                            const Passes* passes = nullptr);
   std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll, int* num_outputs,
                                    const Passes* passes = nullptr);
+  // The next four are in yarf_importance.cpp
+  double loss_of(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& y_hat);
+  template <class Visit>
+  std::uint32_t walk(int t, const double* x, const Hooks& hooks, Visit visit) const;
+  // the mean out-of-bag loss, and by how much it rises on average over the permutations (of the rows) when the features of each group are permuted
+  struct PermutedLosses {
+    double loss = MISSING;
+    std::vector<double> increases;
+  };
+  PermutedLosses permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads,
+                                 const Poll& poll);
+  std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
                                                const Poll& poll, int* num_outputs, const Passes* passes);
 };

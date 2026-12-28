@@ -8,9 +8,8 @@ namespace yarf {
 
 namespace {
 
-// the last character is the version of the format
-const std::string MODEL_MAGIC = "YARFMOD3";
-const std::string MODEL_MAGIC_2 = "YARFMOD2";  // of YARF 2.0, which had no settings for the samples. It can still be read.
+// The last character is the version of the format. Version 2, which had no settings for the samples, no limits of depth and leaf size and no weights of classes and features, can still be read.
+const std::string MODEL_MAGIC = "YARFMOD3", MODEL_MAGIC_2 = "YARFMOD2";
 
 void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
   out.put<std::uint32_t>(static_cast<std::uint32_t>(columns.size()));
@@ -114,6 +113,11 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<double>(model.settings.max_seconds);
   out.put<double>(model.settings.trim_alpha);
   out.put<double>(model.settings.shrink_lambda);
+  out.put<std::int32_t>(model.settings.max_depth);
+  out.put<std::int32_t>(model.settings.min_leaf_size);
+  out.put_all(model.settings.feature_weights);
+  out.put_all(model.settings.always_try);
+  out.put_all(model.class_weights);
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -141,8 +145,9 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
 }
 
 ModelFile read_model(const unsigned char* bytes, std::size_t size) {
-  const bool is_version_2 = size >= MODEL_MAGIC_2.size() && std::equal(MODEL_MAGIC_2.begin(), MODEL_MAGIC_2.end(), bytes);
-  if (!is_version_2 && (size < MODEL_MAGIC.size() || !std::equal(MODEL_MAGIC.begin(), MODEL_MAGIC.end(), bytes))) {
+  const auto begins_with = [&](const std::string& magic) { return size >= magic.size() && std::equal(magic.begin(), magic.end(), bytes); };
+  const bool is_version_2 = begins_with(MODEL_MAGIC_2);
+  if (!is_version_2 && !begins_with(MODEL_MAGIC)) {
     throw std::runtime_error("this is not a YARF model file, or one of a newer version of YARF");
   }
   const std::size_t checksum_size = sizeof(std::uint64_t);
@@ -204,6 +209,18 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     if (model.settings.sample_size < 0 || std::any_of(model.settings.stratum_sizes.begin(), model.settings.stratum_sizes.end(), [](int size) { return size < 0; })) {
       in.damaged("the size of the samples is negative");
     }
+    model.settings.max_depth = in.get<std::int32_t>();
+    model.settings.min_leaf_size = in.get<std::int32_t>();
+    model.settings.feature_weights = in.get_all<double>();
+    model.settings.always_try = in.get_all<int>();
+    model.class_weights = in.get_all<double>();
+    if (model.settings.max_depth < 0 || model.settings.min_leaf_size < 1) {
+      in.damaged("the limit of the depth is negative or that of the leaf size is not positive");
+    }
+    if (!model.class_weights.empty() && model.class_weights.size() != model.y_levels.size()) {
+      in.damaged("there is not one weight for each class");
+    }
+    // the weights themselves are checked when the forest is made
   }
   model.weights = in.get_all<double>();
   if (!model.weights.empty()) {

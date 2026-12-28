@@ -13,13 +13,13 @@
 warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 default; otherwise, rows with missing values are left out, with a message.}
 
-\item{type}{\code{"response"} for the predictions, or \code{"shap"} for how much each column has moved them (see below)}
+\item{type}{\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, or \code{"shap"} for how much each column has moved the predictions (see below)}
 
 \item{...}{Not used}
 }
 \value{
-With \code{type = "shap"}, for a regression a matrix with a row for each observation and a column for each column of the training data, and for a classification an array with the classes as the
-  third dimension. The attribute \code{baseline} has the average prediction, or that of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"}, for a regression a matrix with a row for each
+  observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 }
 \description{
@@ -30,6 +30,21 @@ An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_ag
 For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
 predictions \code{y_oob} instead: see \code{\link{YARF_update_with_oob_results}}.
 }
+\section{Class probabilities}{
+
+With \code{type = "prob"}, a classification gives the probability of each class: the share of the class among the training observations in the leaf of a new observation, averaged over
+the trees (Malley et al., 2012). If the model has \code{weights}, they count in these shares. The class with the highest probability is not always the prediction of \code{type = "response"}, for which each
+tree has one vote.
+
+The probabilities are often better if the leaves are not too small: with \code{nodesize = 1}, the default for a classification, most leaves have one class only, and the probabilities are then little more
+than the shares of the votes. Try a \code{nodesize} of 10 or more, and compare the log scores or Brier scores of \code{\link{YARF_update_with_oob_results}} with \code{probabilities = TRUE}, which also gives the
+out-of-bag probabilities.
+
+They depend on the trees, their observations and responses only. So a \code{node_assign_script}, a \code{leaf_predict_script} and a custom aggregation, which replace the predictions of
+the leaves or of the forest, play no role, and there is a warning if the model has one. Such a function can give probabilities of its own with \code{type = "response"}. Observations in \code{other_indices} do not count.
+With \code{\link{predict_if}}, only the trees that pass its test are averaged.
+}
+
 \section{SHAP values}{
 
 With \code{type = "shap"}, each prediction is divided up among the columns of the data: the SHAP value of a column tells by how much it has moved the prediction away from the baseline, the average prediction for
@@ -53,6 +68,11 @@ new = iris[c(1, 51), 1:4]
 new$Petal.Length = NA
 predict(fit, new)
 
+# the probabilities of the classes, from larger leaves
+fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 50, nodesize = 10, seed = 1,
+  verbose = FALSE)
+predict(fit, iris[c(71, 107, 120), 1:4], type = "prob")
+
 # how much each column has moved the predictions
 fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 shap = predict(fit, iris[c(1, 51), 2:5], type = "shap")
@@ -66,6 +86,9 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
   explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.
+
+  Malley, J. D., Kruppa, J., Dasgupta, A., Malley, K. G. and Ziegler, A. (2012). Probability machines: consistent probability estimation using
+  nonparametric learning machines. Methods of Information in Medicine 51(1), 74-81, \doi{10.3414/ME00-01-0052}.
 }
 \seealso{
 \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}

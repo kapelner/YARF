@@ -88,15 +88,14 @@ class RowsOfLeaves {
   std::vector<std::vector<Entry>> entries_;
 };
 
-// how much each row counts in the sample of a tree: how often it was drawn, times its weight
+// how much each row counts in the sample of a tree: how often it was drawn, times its weight. Class weights do not count, as in the probabilities
 std::vector<std::vector<double>> weights_in_samples(ForestModel& model, const std::vector<int>& trees) {
   std::vector<std::vector<double>> result;
   for (int t : trees) {
     const Tree& tree = model.tree(t);
-    const std::vector<double>* weights = tree.row_weights();
     std::vector<double> of_tree(model.n(), 0);
     for (int row : tree.bootstrap_indices) {
-      of_tree[row] += weights == nullptr ? 1 : (*weights)[row];
+      of_tree[row] += model.observation_weight(tree, row);
     }
     result.push_back(std::move(of_tree));
   }
