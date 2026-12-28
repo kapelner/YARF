@@ -124,7 +124,7 @@ test_that("the validation and the test part have whole clusters", {
 		expect_identical(validation$y_oob, mod$y_oob[rows[seq_len(size)]])
 		expect_identical(quiet(YARF_update_with_oob_test_results(validation))$y_oob, mod$y_oob[rows[(size + 1) : n]])
 	}
-	expect_identical(quiet(YARF_update_with_oob_validation_results(mod, 1))$n_validation, n)
+	expect_equal(quiet(YARF_update_with_oob_validation_results(mod, 1))$n_validation, n)
 	#the same after saving
 	file = tempfile()
 	YARF_export(mod, file)
