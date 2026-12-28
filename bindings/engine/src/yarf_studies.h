@@ -62,7 +62,7 @@ struct TuneOptions {
   int first_trees = 25;                   // of each forest in the first round
   int last_trees = 200;                   // of each forest that is left in the last round, at most
   double tolerance = 0;                   // > 0: the best forest does not get all trees, but stops at convergence
-  std::int64_t seed = 0;                  // divides the rows into halves
+  std::int64_t seed = 0;                  // divides the rows into halves, or about so, if there are clusters
 };
 
 struct TuneCandidate {

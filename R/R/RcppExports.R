@@ -109,8 +109,12 @@ cpp_tree_seeds <- function(seed, num_trees) {
     .Call(`_YARF_cpp_tree_seeds`, seed, num_trees)
 }
 
-cpp_validation_order <- function(n, seed) {
-    .Call(`_YARF_cpp_validation_order`, n, seed)
+cpp_validation_order <- function(n, seed, clusters) {
+    .Call(`_YARF_cpp_validation_order`, n, seed, clusters)
+}
+
+cpp_validation_size <- function(order, clusters, wanted) {
+    .Call(`_YARF_cpp_validation_size`, order, clusters, wanted)
 }
 
 cpp_draw_samples <- function(y, is_a_regression, sample_size, sampling, tree_seeds) {

@@ -1084,7 +1084,7 @@ prepare_YARF = function(
 		training_data_features = colnames(model_matrix_training_data),
 		training_columns = data_columns(X, values = FALSE),
 		predictors_which_are_factors = predictors_which_are_factors,
-		validation_test_indices = cpp_validation_order(n, model_seed),
+		validation_test_indices = cpp_validation_order(n, model_seed, as.integer(groups$clusters)),
 		fit_until_convergence = fit_until_convergence,
 		oob_cost_calculation_script = custom_functions$oob_cost,
 		tolerance = tolerance

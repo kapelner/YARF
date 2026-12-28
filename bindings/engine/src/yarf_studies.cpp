@@ -125,12 +125,13 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     candidate.nodesize = settings.second;
     result.candidates.push_back(candidate);
   }
-  // all rows, and two random halves
+  // all rows, and two random halves, which divide no cluster: otherwise rows like those that chose would judge
   std::vector<std::vector<int>> parts(3);
-  const std::vector<int> order = validation_order(n, options.seed);
+  const std::vector<int> order = validation_order(n, options.seed, model.settings().clusters);
+  const int half = validation_size(order, model.settings().clusters, n / 2);
   parts[0] = order;
-  parts[1].assign(order.begin(), order.begin() + n / 2);
-  parts[2].assign(order.begin() + n / 2, order.end());
+  parts[1].assign(order.begin(), order.begin() + half);
+  parts[2].assign(order.begin() + half, order.end());
 
   std::vector<std::unique_ptr<ForestModel>> forests(options.grid.size());
   // Every tree takes some memory even before it is built. If the best forest may get far more trees than the race has, the race has forests of its own, and

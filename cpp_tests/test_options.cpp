@@ -71,6 +71,47 @@ TEST_CASE("the validation order has each row once, and depends on the seed only"
   CHECK(yarf::validation_order(0, 3).empty());
 }
 
+TEST_CASE("the validation order keeps clusters together, and a part of it has whole clusters") {
+  std::vector<int> clusters;  // 20 clusters of 1, 2, 3, 4, 1, ... rows, apart in the data
+  for (int k = 0; k < 4; k++) {
+    for (int c = 0; c < 20; c++) {
+      if (c % 4 >= k) {
+        clusters.push_back(c);
+      }
+    }
+  }
+  const int n = static_cast<int>(clusters.size());
+  REQUIRE(n == 50);
+  const std::vector<int> order = yarf::validation_order(n, 3, clusters);
+  CHECK(order == yarf::validation_order(n, 3, clusters));
+  CHECK(order != yarf::validation_order(n, 4, clusters));
+  std::vector<int> sorted = order;
+  std::sort(sorted.begin(), sorted.end());
+  int changes = 0;
+  for (int i = 0; i < n; i++) {
+    CHECK(sorted[i] == i);
+    changes += i > 0 && clusters[order[i]] != clusters[order[i - 1]] ? 1 : 0;
+  }
+  CHECK(changes == 19);
+  for (int wanted = 0; wanted <= n; wanted++) {
+    const int size = yarf::validation_size(order, clusters, wanted);
+    CHECK(yarf::validation_size(order, {}, wanted) == wanted);
+    if (wanted == 0 || wanted == n) {
+      CHECK(size == wanted);
+      continue;
+    }
+    REQUIRE((size > 0 && size < n));  // neither part is empty
+    CHECK(clusters[order[size - 1]] != clusters[order[size]]);
+    CHECK(std::abs(size - wanted) <= 3);
+    for (int other = 1; other < n; other++) {  // no other division is closer
+      if (clusters[order[other - 1]] != clusters[order[other]]) {
+        CHECK(std::abs(other - wanted) >= std::abs(size - wanted));
+      }
+    }
+  }
+  CHECK(yarf::validation_size({0, 1, 2}, {0, 0, 0}, 2) == 3);  // one cluster cannot be divided
+}
+
 TEST_CASE("the values that tuning tries begin with the default") {
   CHECK(yarf::mtrys_to_try(45, true) == std::vector<int>{15, 4, 6, 9, 22, 33, 45});
   CHECK(yarf::mtrys_to_try(4, false) == std::vector<int>{2, 1, 3, 4});

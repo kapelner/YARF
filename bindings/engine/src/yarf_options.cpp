@@ -208,11 +208,37 @@ std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& posit
   return samples;
 }
 
-std::vector<int> validation_order(int n, std::int64_t seed) {
-  std::vector<int> order = numbers_below(n);
+std::vector<int> validation_order(int n, std::int64_t seed, const std::vector<int>& clusters) {
+  std::vector<int> order = numbers_below(clusters.empty() ? n : num_groups(clusters));
   std::uint64_t state = static_cast<std::uint64_t>(seed) ^ 0x56414C4944415445ULL;  // "VALIDATE": not the numbers of the trees
   Random(static_cast<std::int64_t>(split_mix(state))).shuffle(order);
-  return order;
+  if (clusters.empty()) {
+    return order;
+  }
+  std::vector<std::vector<int>> rows(order.size());
+  for (int i = 0; i < n; i++) {
+    rows[clusters[i]].push_back(i);
+  }
+  std::vector<int> by_cluster;
+  by_cluster.reserve(n);
+  for (int cluster : order) {
+    by_cluster.insert(by_cluster.end(), rows[cluster].begin(), rows[cluster].end());
+  }
+  return by_cluster;
+}
+
+int validation_size(const std::vector<int>& order, const std::vector<int>& clusters, int wanted) {
+  const int n = static_cast<int>(order.size());
+  if (clusters.empty() || wanted <= 0 || wanted >= n) {
+    return wanted;
+  }
+  int closest = n;  // with one cluster
+  for (int size = 1; size < n; size++) {
+    if (clusters[order[size - 1]] != clusters[order[size]] && (closest == n || std::abs(size - wanted) < std::abs(closest - wanted))) {
+      closest = size;
+    }
+  }
+  return closest;
 }
 
 }  // namespace yarf

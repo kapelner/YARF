@@ -377,13 +377,26 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_validation_order
-Rcpp::IntegerVector cpp_validation_order(int n, double seed);
-RcppExport SEXP _YARF_cpp_validation_order(SEXP nSEXP, SEXP seedSEXP) {
+Rcpp::IntegerVector cpp_validation_order(int n, double seed, Rcpp::IntegerVector clusters);
+RcppExport SEXP _YARF_cpp_validation_order(SEXP nSEXP, SEXP seedSEXP, SEXP clustersSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< int >::type n(nSEXP);
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_validation_order(n, seed));
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type clusters(clustersSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_validation_order(n, seed, clusters));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_validation_size
+int cpp_validation_size(Rcpp::IntegerVector order, Rcpp::IntegerVector clusters, int wanted);
+RcppExport SEXP _YARF_cpp_validation_size(SEXP orderSEXP, SEXP clustersSEXP, SEXP wantedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type order(orderSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< int >::type wanted(wantedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_validation_size(order, clusters, wanted));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -782,7 +795,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 3},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 25},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
-    {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 2},
+    {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 3},
+    {"_YARF_cpp_validation_size", (DL_FUNC) &_YARF_cpp_validation_size, 3},
     {"_YARF_cpp_draw_samples", (DL_FUNC) &_YARF_cpp_draw_samples, 5},
     {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
     {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 3},

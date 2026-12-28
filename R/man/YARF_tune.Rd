@@ -76,7 +76,7 @@ With the same \code{seed}, the result does not depend on the number of cores.
 \section{The corrected error}{
 
 The best of many combinations is also a lucky one: its out-of-bag error is a little too low, because the same observations chose it and judge it. For the corrected error, one random
-half of the observations chooses and the other half judges, and the other way round. What the error rises by that way is added to it. The difference is largest for few
+half of the observations chooses and the other half judges, and the other way round. What the error rises by that way is added to it. If there are \code{clusters}, each is in one of the halves as a whole. The difference is largest for few
 observations and many combinations. The correction is an estimate that leans to the cautious side, and only for this tuning. If you also choose between other models by their out-of-bag errors, keep test data that
 none of them has seen.
 }

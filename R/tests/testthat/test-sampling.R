@@ -110,6 +110,29 @@ test_that("clusters are in or out of bag together", {
 	expect_warning(quiet(cov_importance_test(mod, "a", 2, plot = FALSE)), "clusters")
 })
 
+test_that("the validation and the test part have whole clusters", {
+	id = rep(1 : 30, 5)
+	mod = fit(X_reg, y_reg, clusters = id)
+	for (proportion in c(0.8, 0.5, 0.01, 0.999)){
+		printed = capture.output(validation <- YARF_update_with_oob_validation_results(mod, proportion))
+		size = validation$n_validation
+		rows = mod$validation_test_indices
+		expect_identical(sort(rows), seq_len(n))
+		expect_length(intersect(id[rows[seq_len(size)]], id[rows[(size + 1) : n]]), 0)
+		expect_equal(size, 5 * min(max(round(30 * proportion), 1), 29))
+		expect_match(printed, paste0("Validation Results (", round(size / n * 100, 1), "% of the data)"), fixed = TRUE, all = FALSE)
+		expect_identical(validation$y_oob, mod$y_oob[rows[seq_len(size)]])
+		expect_identical(quiet(YARF_update_with_oob_test_results(validation))$y_oob, mod$y_oob[rows[(size + 1) : n]])
+	}
+	expect_identical(quiet(YARF_update_with_oob_validation_results(mod, 1))$n_validation, n)
+	#the same after saving
+	file = tempfile()
+	YARF_export(mod, file)
+	expect_identical(YARF_import(file)$validation_test_indices, mod$validation_test_indices)
+	#in tuning too
+	expect_gte(YARF_tune(X_reg, y_reg, num_trees = 20, seed = 1, clusters = id, verbose = FALSE)$corrected_error, 0)
+})
+
 test_that("with clusters the out-of-bag error is that for new clusters", {
 	#each cluster has its own level, which the features of its rows give away
 	set.seed(4)

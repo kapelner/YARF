@@ -113,11 +113,27 @@ Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
   return Rcpp::NumericVector(seeds.begin(), seeds.end());
 }
 
-// the rows (from 1) in random order, from the seed of the model: the first ones are for validation
+namespace {
+std::vector<int> from_0(Rcpp::IntegerVector numbers) {
+  std::vector<int> result(numbers.begin(), numbers.end());
+  for (int& number : result) {
+    number--;
+  }
+  return result;
+}
+}  // namespace
+
+// the rows (from 1) in random order, from the seed of the model: the first ones are for validation. clusters: the cluster of each row, from 1, or empty
 // [[Rcpp::export(rng = false)]]
-Rcpp::IntegerVector cpp_validation_order(int n, double seed) {
-  const std::vector<int> order = yarf::validation_order(n, static_cast<std::int64_t>(seed));
+Rcpp::IntegerVector cpp_validation_order(int n, double seed, Rcpp::IntegerVector clusters) {
+  const std::vector<int> order = yarf::validation_order(n, static_cast<std::int64_t>(seed), from_0(clusters));
   return Rcpp::IntegerVector(order.begin(), order.end()) + 1;
+}
+
+// how many rows of this order are for validation, if `wanted` would be best but no cluster may be divided
+// [[Rcpp::export(rng = false)]]
+int cpp_validation_size(Rcpp::IntegerVector order, Rcpp::IntegerVector clusters, int wanted) {
+  return yarf::validation_size(from_0(order), from_0(clusters), wanted);
 }
 
 // a list with the rows (from 1) of the sample of each tree. sampling: as for cpp_forest_new()
