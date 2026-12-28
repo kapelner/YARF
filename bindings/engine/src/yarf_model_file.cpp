@@ -9,7 +9,8 @@ namespace yarf {
 namespace {
 
 // the last character is the version of the format
-const std::string MODEL_MAGIC = "YARFMOD2";
+const std::string MODEL_MAGIC = "YARFMOD3";
+const std::string MODEL_MAGIC_2 = "YARFMOD2";  // of YARF 2.0, which had no settings for the samples. It can still be read.
 
 void put_columns(Writer& out, const std::vector<DataColumn>& columns) {
   out.put<std::uint32_t>(static_cast<std::uint32_t>(columns.size()));
@@ -104,6 +105,15 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<std::uint8_t>(model.settings.missing_by_quantile ? 1 : 0);
   out.put<std::int32_t>(model.settings.max_leaves);
   out.put<std::int32_t>(model.settings.trees_per_round);
+  out.put<std::int32_t>(model.settings.sample_size);
+  out.put<std::uint8_t>(model.settings.replace ? 1 : 0);
+  out.put<std::uint8_t>(model.settings.stratify_by_class ? 1 : 0);
+  out.put_all(model.settings.stratum_sizes);
+  put_columns(out, model.strata);
+  put_columns(out, model.clusters);
+  out.put<double>(model.settings.max_seconds);
+  out.put<double>(model.settings.trim_alpha);
+  out.put<double>(model.settings.shrink_lambda);
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -131,7 +141,8 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
 }
 
 ModelFile read_model(const unsigned char* bytes, std::size_t size) {
-  if (size < MODEL_MAGIC.size() || !std::equal(MODEL_MAGIC.begin(), MODEL_MAGIC.end(), bytes)) {
+  const bool is_version_2 = size >= MODEL_MAGIC_2.size() && std::equal(MODEL_MAGIC_2.begin(), MODEL_MAGIC_2.end(), bytes);
+  if (!is_version_2 && (size < MODEL_MAGIC.size() || !std::equal(MODEL_MAGIC.begin(), MODEL_MAGIC.end(), bytes))) {
     throw std::runtime_error("this is not a YARF model file, or one of a newer version of YARF");
   }
   const std::size_t checksum_size = sizeof(std::uint64_t);
@@ -171,6 +182,28 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
   }
   if (model.settings.max_leaves < 0 || model.settings.trees_per_round < 1) {
     in.damaged("the limit on the leaves is negative or a round has no trees");
+  }
+  if (!is_version_2) {
+    model.settings.sample_size = in.get<std::int32_t>();
+    model.settings.replace = in.get<std::uint8_t>() != 0;
+    model.settings.stratify_by_class = in.get<std::uint8_t>() != 0;
+    model.settings.stratum_sizes = in.get_all<std::int32_t>();
+    model.strata = get_columns(in, n);
+    model.clusters = get_columns(in, n);
+    model.settings.max_seconds = in.get<double>();
+    model.settings.trim_alpha = in.get<double>();
+    model.settings.shrink_lambda = in.get<double>();
+    for (const std::vector<DataColumn>* groups : {&model.strata, &model.clusters}) {
+      if (groups->size() > 1 || (groups->size() == 1 && (!(*groups)[0].is_factor || std::any_of((*groups)[0].values.begin(), (*groups)[0].values.end(), is_missing)))) {
+        in.damaged("the strata or clusters are not a factor without missing values");
+      }
+    }
+    if (!(model.settings.max_seconds >= 0 && model.settings.trim_alpha >= 0 && model.settings.shrink_lambda >= 0)) {
+      in.damaged("the time limit, alpha or lambda is negative");
+    }
+    if (model.settings.sample_size < 0 || std::any_of(model.settings.stratum_sizes.begin(), model.settings.stratum_sizes.end(), [](int size) { return size < 0; })) {
+      in.damaged("the size of the samples is negative");
+    }
   }
   model.weights = in.get_all<double>();
   if (!model.weights.empty()) {

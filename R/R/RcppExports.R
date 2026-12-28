@@ -61,6 +61,22 @@ cpp_average_pairs <- function(raw, keys) {
     .Call(`_YARF_cpp_average_pairs`, raw, keys)
 }
 
+cpp_proximities <- function(forest, type, X1, rows1, X2, num_cores) {
+    .Call(`_YARF_cpp_proximities`, forest, type, X1, rows1, X2, num_cores)
+}
+
+cpp_outlier_scores <- function(forest, type, num_cores) {
+    .Call(`_YARF_cpp_outlier_scores`, forest, type, num_cores)
+}
+
+cpp_proximity_map <- function(forest, num_dimensions, seed, num_cores) {
+    .Call(`_YARF_cpp_proximity_map`, forest, num_dimensions, seed, num_cores)
+}
+
+cpp_shap_values <- function(forest, X, num_classes, num_cores) {
+    .Call(`_YARF_cpp_shap_values`, forest, X, num_classes, num_cores)
+}
+
 cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores) {
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }
@@ -93,20 +109,24 @@ cpp_medians_by_value <- function(values, errors) {
     .Call(`_YARF_cpp_medians_by_value`, values, errors)
 }
 
-cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size) {
-    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size)
+cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda) {
+    .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda)
 }
 
 cpp_tree_seeds <- function(seed, num_trees) {
     .Call(`_YARF_cpp_tree_seeds`, seed, num_trees)
 }
 
-cpp_validation_order <- function(n, seed) {
-    .Call(`_YARF_cpp_validation_order`, n, seed)
+cpp_validation_order <- function(n, seed, clusters) {
+    .Call(`_YARF_cpp_validation_order`, n, seed, clusters)
 }
 
-cpp_bootstrap <- function(n, size, tree_seeds) {
-    .Call(`_YARF_cpp_bootstrap`, n, size, tree_seeds)
+cpp_validation_size <- function(order, clusters, wanted) {
+    .Call(`_YARF_cpp_validation_size`, order, clusters, wanted)
+}
+
+cpp_draw_samples <- function(y, is_a_regression, sample_size, sampling, tree_seeds) {
+    .Call(`_YARF_cpp_draw_samples`, y, is_a_regression, sample_size, sampling, tree_seeds)
 }
 
 cpp_defaults <- function(p, is_a_regression) {
@@ -119,6 +139,10 @@ cpp_forest_set_hooks <- function(forest, names, compiled) {
 
 cpp_forest_build <- function(forest, num_cores, wait) {
     invisible(.Call(`_YARF_cpp_forest_build`, forest, num_cores, wait))
+}
+
+cpp_forest_copy_trees <- function(forest, from, which, to) {
+    invisible(.Call(`_YARF_cpp_forest_copy_trees`, forest, from, which, to))
 }
 
 cpp_forest_wait <- function(forest) {
@@ -203,6 +227,14 @@ cpp_forest_interaction_counts <- function(forest) {
 
 cpp_forest_proximity <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_proximity`, forest, X, num_cores)
+}
+
+cpp_forest_change_leaves <- function(forest, alpha, lambda, num_cores) {
+    invisible(.Call(`_YARF_cpp_forest_change_leaves`, forest, alpha, lambda, num_cores))
+}
+
+cpp_forest_errors_of_leaves <- function(forest, alphas, lambdas, num_cores) {
+    .Call(`_YARF_cpp_forest_errors_of_leaves`, forest, alphas, lambdas, num_cores)
 }
 
 cpp_forest_prune <- function(forest, trees) {

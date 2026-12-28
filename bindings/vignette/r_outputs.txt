@@ -86,7 +86,7 @@ fit
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93678 
 #>   RMSE: 42.219 
@@ -110,9 +110,10 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
-#>       forest      bagging eight_leaves 
-#>       42.219       38.024       71.595
+no_photos = YARF(price ~ . - photos, data = prices, num_trees = 500, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, no_photos = no_photos$rmse_oob)
+#>       forest      bagging eight_leaves    no_photos 
+#>       42.219       38.024       71.595       44.990
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
@@ -131,7 +132,7 @@ candidate = YARF_update_with_oob_validation_results(candidate, validation_propor
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.95346 
 #>   RMSE: 36.329 
@@ -143,7 +144,7 @@ candidate = YARF_update_with_oob_test_results(candidate)
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93178 
 #>   RMSE: 43.545 
@@ -169,6 +170,15 @@ YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 library(ggplot2)
 ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
   geom_line(color = "#2a78d6") + theme_minimal() + labs(x = "trees", y = "1 - R^2, out of bag")
+few = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
+more = YARF_add_trees(few, 100)
+other = YARF(X, homes$price, num_trees = 100, seed = 2, verbose = FALSE)
+merged = YARF_merge(more, other)
+c(few = few$rmse_oob, more = more$rmse_oob, merged = merged$rmse_oob)
+#>    few   more merged 
+#> 43.394 42.352 42.476
+merged$num_trees
+#> [1] 300
 ## Asynchronous Building
 | Function | What it does |
 |---|---|
@@ -299,15 +309,12 @@ fit$confusion_matrix
 #> actual above          146.00          79.000        0.351
 #> actual below           20.00         755.000        0.026
 #> use errors              0.12           0.095        0.099
-set.seed(1)
-balanced = lapply(1:500, function(t) c(sample(which(homes$above == "above"), 200, replace = TRUE),
-  sample(which(homes$above == "below"), 200, replace = TRUE)))
-fit_balanced = YARF(X, homes$above, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+fit_balanced = YARF(X, homes$above, num_trees = 500, sample_sizes = "balanced", seed = 1, verbose = FALSE)
 fit_balanced$confusion_matrix
 #>              predicted above predicted below model errors
-#> actual above         175.000          50.000        0.222
-#> actual below          82.000         693.000        0.106
-#> use errors             0.319           0.067        0.132
+#> actual above         181.000          44.000        0.196
+#> actual below          79.000         696.000        0.102
+#> use errors             0.304           0.059        0.123
 roc = YARFROC(X, homes$above, num_trees = 200, desired_interval = 0.1, seed = 1, plot = FALSE, verbose = FALSE)
 roc[seq(1, nrow(roc), length.out = 5), ]
 #>          fpr     tpr   p_pos
@@ -349,6 +356,18 @@ pairs$sorted_counts
 #>                      200                        9                        6 
 #> area_hills x area_suburb 
 #>                        6
+### What moved a prediction?
+shap = predict(fit, new[1:3, ], type = "shap")
+round(cbind(baseline = attr(shap, "baseline"), shap, prediction = predict(fit, new[1:3, ])))
+#>      baseline size rooms built distance energy garden photos staged area prediction
+#> [1,]      375    0    -5    -5       -5      7      5      0     -1 -101        269
+#> [2,]      375   29    -7    -7        7      6     -4      1     -1    2        400
+#> [3,]      375   44    36     1        5      3     -1      1      2  165        629
+new[1:3, ]
+#>   size rooms built distance energy garden photos staged   area
+#> 1   98     4  1924      3.4    183      1     13      0 suburb
+#> 2  107     4  1912      0.2    223      0     21      0  hills
+#> 3  116     5  1932      0.5    177      0     13      1 center
 ### Does a variable matter?
 cov_importance_test(fit, c("distance", "garden"), num_permutation_samples = 100)
 #> YARF test for importance of covariate(s): distance, garden 
@@ -399,6 +418,21 @@ rbind(this_home = cbind(homes[1, names(others)[1:5]], proximity = 1), head(other
 #> 288         87     4  1985 suburb   295     0.470
 #> 367         88     1  2001 suburb   271     0.440
 #> 192         88     4  2005 suburb   301     0.410
+gap = YARF_proximity(larger_leaves, new[1, ], type = "gap")
+c(weighted = sum(gap * homes$price), predicted = predict(larger_leaves, new[1, ]))
+#>  weighted predicted 
+#>    265.58    265.58
+homes[head(order(YARF_outliers(larger_leaves), decreasing = TRUE), 3), c("size", "rooms", "built", "area", "price")]
+#>     size rooms built   area price
+#> 573   86     3  1931 suburb   130
+#> 792   89     3  1975 suburb   169
+#> 433   85     3  1903 suburb   253
+map = YARF_map(larger_leaves)
+head(map$points, 3)
+#>      dimension 1 dimension 2
+#> [1,]   -0.089127   -0.045285
+#> [2,]   -0.083813   -0.042256
+#> [3,]    0.015995    0.091939
 ## Saving, copying and reproducing
 fit = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
 file = tempfile(fileext = ".yarf")
@@ -661,6 +695,15 @@ pruned_js = grow()
 prune_YARF_model(pruned_js, js("after_the_fit.js"))
 all.equal(predict(pruned, new), predict(pruned_js, new))
 #> [1] TRUE
+rent = YARF(X, homes$rent, num_trees = 200, seed = 1, verbose = FALSE)
+trimmed = prune_YARF_model(yarf_duplicate(rent), prune = "alpha")
+shrunk = YARF_shrink(yarf_duplicate(rent))
+c(alpha = trimmed$pruning$alpha, lambda = shrunk$shrinkage$lambda)
+#>  alpha lambda 
+#>    0.6    0.0
+c(rent = rent$rmse_oob, trimmed = trimmed$rmse_oob, shrunk = shrunk$rmse_oob)
+#>    rent trimmed  shrunk 
+#>  109.38  109.33  109.38
 small = YARFCART(X, homes$price, max_leaves = 6, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 illustrate_trees(small, trees = 1, title = "home_tree", font_family = "sans", length_in_px_per_half_split = 45,
   print_at_split_node_script = js("after_the_fit.js"), print_at_leaf_script = js("after_the_fit.js"))

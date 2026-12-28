@@ -15,7 +15,7 @@ YARF_import(file, custom_functions = FALSE)
 \item{file}{The path of the file. \code{YARF_export()} replaces a file that exists.}
 
 \item{custom_functions}{Whether the code (C++ or JavaScript) of custom functions in the file may be compiled and run. If a model has such code and this is
-\code{FALSE}, the default, reading it is an error. Say \code{TRUE} only for files that you trust: the code can do anything that you can.}
+\code{FALSE}, the default, reading it is an error. The same is true for a formula that transforms features, as in \code{y ~ log(a)}. Say \code{TRUE} only for files that you trust: the code can do anything that you can.}
 }
 \value{
 \code{YARF_export()} returns the path, invisibly, and \code{YARF_import()} the model.

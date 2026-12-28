@@ -9,7 +9,8 @@ yarf_duplicate(yarf_mod, X = NULL, y = NULL)
 \arguments{
 \item{yarf_mod}{The YARF model whose settings are used}
 
-\item{X}{The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.}
+\item{X}{The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}. If it was made from a formula, give the features
+as \code{yarf_mod$X} has them.}
 
 \item{y}{The responses as a numeric, integer or factor vector. The default, \code{NULL}, is for those of \code{yarf_mod}.
 New data must have as many observations as the old, because the bootstrap samples are kept.}
@@ -19,7 +20,7 @@ The new YARF model, with its out-of-bag results
 }
 \description{
 The new model has the settings of the old one, its custom functions, bootstrap samples and \code{seed} included. It is always completed before the function returns, prints
-nothing while it is built, and is not serialized.
+nothing while it is built, and is not serialized. If the old one has fewer trees because of \code{max_seconds}, the new one has as many, and no time limit.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 20, seed = 1, verbose = FALSE)

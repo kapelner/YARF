@@ -181,6 +181,10 @@ class FairTrees {
     }
     for (std::size_t c = 0; sizes_differ_ && c < grid.size(); c++) {
       const int size = size_of(grid[c]);
+      const Settings& how = model.settings();
+      if (!how.replace || !how.clusters.empty() || !how.strata.empty() || how.stratify_by_class) {
+        throw std::invalid_argument("tune: only the size of bootstrap samples of single rows can be compared with others");
+      }
       if (size <= 0) {
         throw std::invalid_argument("tune: the samples of the trees are given, so their size cannot be compared with others");
       }
@@ -235,12 +239,13 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     result.candidates.push_back(candidate);
   }
   const FairTrees fair_trees(model, options.grid);
-  // all rows, and two random halves
+  // all rows, and two random halves, which divide no cluster: otherwise rows like those that chose would judge
   std::vector<std::vector<int>> parts(3);
-  const std::vector<int> order = validation_order(n, options.seed);
+  const std::vector<int> order = validation_order(n, options.seed, model.settings().clusters);
+  const int half = validation_size(order, model.settings().clusters, n / 2);
   parts[0] = order;
-  parts[1].assign(order.begin(), order.begin() + n / 2);
-  parts[2].assign(order.begin() + n / 2, order.end());
+  parts[1].assign(order.begin(), order.begin() + half);
+  parts[2].assign(order.begin() + half, order.end());
 
   std::vector<std::unique_ptr<ForestModel>> forests(options.grid.size());
   // Every tree takes some memory even before it is built. If the best forest may get far more trees than the race has, the race has forests of its own, and

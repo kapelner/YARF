@@ -118,7 +118,10 @@ test_that("own values of the new settings are used, and wrong ones are errors", 
 	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", sample_fraction = 0), "sample_fraction")
 	expect_error(tune(X_reg, y_reg, tune = "max_leaves", max_leaves = 2.5), "max_leaves")
 	expect_error(tune(X_reg, y_reg, max_leaves = c(4, 8)), "'max_leaves', but it is not in 'tune'")
-	expect_error(tune(X_reg, y_reg, sample_fraction = 0.5), "not in 'tune'.*n_max_per_tree")
+	expect_error(tune(X_reg, y_reg, sample_fraction = c(0.5, 1)), "several values of 'sample_fraction'")
+	for (sampling in list(list(replace = FALSE), list(strata = y_cls), list(sample_sizes = "balanced"), list(clusters = rep(1 : 30, 5)))){
+		expect_error(do.call(tune, c(list(X_reg, y_cls, tune = "sample_fraction"), sampling)), "out of bag")
+	}
 	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", n_max_per_tree = 50), "'n_max_per_tree' replaces 'sample_fraction'")
 	half = rep(list(seq_len(n / 2)), 40)
 	expect_error(tune(X_reg, y_reg, tune = "sample_fraction", bootstrap_indices = half), "'bootstrap_indices' replaces 'sample_fraction'")
@@ -171,4 +174,18 @@ test_that("tuning goes with weights and custom functions", {
 	half = js("function prepareTree(tree, yarf) { tree.bootstrap_indices = tree.bootstrap_indices.slice(0, 20); }")
 	expect_error(tune(X_reg, y_reg, tune = what, prepare_tree_script = half, num_combinations = 6), "changes the samples")
 	expect_equal(nrow(tune(X_reg, y_reg, tune = "max_leaves", max_leaves = c(3, 6), prepare_tree_script = half)$results), 2)
+})
+
+test_that("a tuned forest can get more trees, be copied and be merged like any other", {
+	tuned = tune(X_reg, y_reg, tune = c("sample_fraction", "max_leaves"), sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$model
+	at_once = fit(X_reg, y_reg, sample_fraction = 0.4, max_leaves = 6, num_trees = 50)
+	expect_identical(tuned$y_oob, fit(X_reg, y_reg, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$y_oob)
+	more = quiet(YARF_add_trees(tuned, 20))
+	expect_identical(more$y_oob, at_once$y_oob)
+	expect_identical(quiet(yarf_duplicate(tuned))$y_oob, tuned$y_oob)
+	other = fit(X_reg, y_reg, sample_fraction = 0.4, max_leaves = 6, num_trees = 20, seed = 77)
+	expect_equal(quiet(YARF_merge(tuned, other))$num_trees, 50)
+	expect_error(quiet(YARF_merge(tuned, fit(X_reg, y_reg, sample_fraction = 0.4, num_trees = 20, seed = 77))), "max_leaves")
+	#one size for all combinations, as in YARF()
+	expect_identical(tune(X_reg, y_reg, mtry = 2, nodesize = 5, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$model$y_oob, fit(X_reg, y_reg, mtry = 2, nodesize = 5, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$y_oob)
 })

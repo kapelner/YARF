@@ -2,6 +2,10 @@
 // are in test_*.cpp.
 #include "yarf_forest.h"
 
+#include "yarf_leaves.h"
+#include "yarf_proximity.h"
+#include "yarf_shap.h"
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -246,6 +250,81 @@ void test_stopping() {
   CHECK(message.find("as expected") != std::string::npos);
 }
 
+// samples that the engine draws while the trees grow: without replacement, by class and by cluster
+void test_sampling() {
+  for (int kind = 0; kind < 3; kind++) {
+    const TrainingData data = make_model(false)->data();
+    Settings settings;
+    settings.mtry = 2;
+    settings.sample_size = N / 2;
+    settings.replace = kind != 0;
+    settings.stratify_by_class = kind == 1;
+    for (int i = 0; i < N && kind == 2; i++) {
+      settings.clusters.push_back(i / 6);
+    }
+    std::vector<std::vector<double>> y_hats;
+    for (int num_threads : {1, 4}) {
+      ForestModel model(data, settings, {}, {}, std::vector<std::int64_t>(TREES, 5), 3);
+      model.track_oob_costs(true);
+      model.build(num_threads);
+      model.wait(NO_POLL);
+      y_hats.push_back(model.predict_out_of_bag(num_threads, NO_POLL));
+    }
+    CHECK(same(y_hats[0], y_hats[1]));
+  }
+}
+
+// a forest whose time is over while several threads build it, with and without waiting for convergence
+void test_time_limit() {
+  for (bool until_convergence : {false, true}) {
+    Settings settings;
+    settings.mtry = 2;
+    settings.sample_size = N;
+    settings.max_seconds = 0.02;
+    settings.stop_at_convergence = until_convergence;
+    settings.tolerance = 1e-9;
+    std::vector<std::int64_t> seeds(100000);
+    for (std::size_t t = 0; t < seeds.size(); t++) {
+      seeds[t] = static_cast<std::int64_t>(t);
+    }
+    ForestModel model(make_model(true)->data(), settings, {}, {}, seeds, 3);
+    model.build(4);
+    while (model.is_building()) {
+      model.progress();
+      model.out_of_time();
+    }
+    model.wait(NO_POLL);
+    const int k = model.progress();
+    CHECK(model.out_of_time() && model.stopped() && k >= 1 && k < model.num_trees());
+    CHECK(model.completed(k - 1) && !model.completed(k));
+  }
+}
+
+// what is computed from a finished forest, on several threads
+void test_finished() {
+  std::unique_ptr<ForestModel> model = make_model(true), other = make_model(true);
+  model->build(4);
+  model->wait(NO_POLL);
+  other->build(1);
+  other->wait(NO_POLL);
+  const std::vector<double> errors = errors_of_leaves(*model, {{0, 0}, {1, 0}, {0, 10}}, 4, NO_POLL);
+  CHECK(errors.size() == 3);
+  std::vector<double> P(static_cast<std::size_t>(N) * N), Q(P.size());
+  for (ForestModel* m : {model.get(), other.get()}) {
+    const int num_threads = m == model.get() ? 4 : 1;
+    m->change_all_leaves(0.5, 0, num_threads);
+    m->change_all_leaves(0, 10, num_threads);
+    for (Proximity type : {Proximity::LEAF, Proximity::OOB, Proximity::GAP}) {
+      proximities(*m, type, nullptr, 0, {}, nullptr, 0, (m == model.get() ? P : Q).data(), num_threads, NO_POLL);
+    }
+  }
+  CHECK(same(P, Q));
+  CHECK(same(outlier_scores(*model, Proximity::LEAF, 4, NO_POLL), outlier_scores(*other, Proximity::LEAF, 1, NO_POLL)));
+  CHECK(same(proximity_map(*model, 2, 1, 4, NO_POLL).points, proximity_map(*other, 2, 1, 1, NO_POLL).points));
+  const double* X = model->data().X.data();
+  CHECK(same(shap_values(*model, X, N, 0, 4, NO_POLL).values, shap_values(*other, X, N, 0, 1, NO_POLL).values));
+}
+
 }  // namespace
 
 int main() {
@@ -257,5 +336,8 @@ int main() {
     }
   }
   test_stopping();
+  test_sampling();
+  test_time_limit();
+  test_finished();
   std::printf("all tests of the engine passed (kernels: %s)\n", kernels().name);
 }

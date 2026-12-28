@@ -10,6 +10,9 @@
 #' The permutations are drawn from the seed of the model, so the same test of the same model gives the same result, on every computer. Give another \code{seed} to see how much
 #' the result depends on the permutations. The test is not for forests that predict several numbers.
 #'
+#' The test takes the observations as exchangeable. Those of a cluster are usually alike, so for models with \code{clusters} the p-values can be too small, and there is a warning. If the
+#' \code{strata} of the model are the classes of \code{y}, they are permuted with \code{y}.
+#'
 #' @param yarf_mod 		The fitted model
 #' @param covariates 		The covariates to permute, as numbers or names of columns of \code{X}. Several are
 #'   permuted together as one block, so that their relation to each other is kept. The default, \code{NULL}, tests
@@ -47,6 +50,9 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	assertCount(num_permutation_samples, positive = TRUE)
 	assertLogical(plot)
 	assertNumber(seed, finite = TRUE, null.ok = TRUE)
+	if (!is.null(yarf_mod$clusters)){
+		warning("The observations are permuted as if they had no clusters, so the p-value can be too small.")
+	}
 	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
 	
 	if (is.null(covariates)){
@@ -162,10 +168,11 @@ model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100,
 #' Build a model again, with the same or other data
 #'
 #' The new model has the settings of the old one, its custom functions, bootstrap samples and \code{seed} included. It is always completed before the function returns, prints
-#' nothing while it is built, and is not serialized.
+#' nothing while it is built, and is not serialized. If the old one has fewer trees because of \code{max_seconds}, the new one has as many, and no time limit.
 #'
 #' @param yarf_mod	The YARF model whose settings are used
-#' @param X 		The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}.
+#' @param X 		The training data as a data frame. The default, \code{NULL}, is for that of \code{yarf_mod}. If it was made from a formula, give the features
+#'   as \code{yarf_mod$X} has them.
 #' @param y 		The responses as a numeric, integer or factor vector. The default, \code{NULL}, is for those of \code{yarf_mod}.
 #'   New data must have as many observations as the old, because the bootstrap samples are kept.
 #' @return 		The new YARF model, with its out-of-bag results
@@ -192,14 +199,26 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
 		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
 	}
+	num_trees = yarf_mod$num_trees
+	if (!is.null(yarf_mod$max_seconds)){
+		cpp_forest_wait(forest_pointer(yarf_mod))
+		status = cpp_forest_status(forest_pointer(yarf_mod))
+		num_trees = if (status$out_of_time) status$num_trees_completed else num_trees
+	}
 	#with the same seed the same samples are drawn again
 	draw = samples_are_drawn(yarf_mod) && !is.null(yarf_mod$seed) && nrow(X) == yarf_mod$n
 	copy = YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
-		num_trees = yarf_mod$num_trees,
+		num_trees = num_trees,
+		max_seconds = NULL, #the copy has as many trees as the model, however long they take
 		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
-		n_max_per_tree = if (draw) yarf_mod$forest$settings$sample_size,
+		n_max_per_tree = if (draw && is.null(yarf_mod$sample_sizes) && is.null(yarf_mod$sample_fraction)) yarf_mod$forest$settings$sample_size,
+		replace = !draw || sampling_of(yarf_mod)$replace,
+		sample_fraction = if (draw && is.null(yarf_mod$sample_sizes)) yarf_mod$sample_fraction,
+		strata = if (draw) yarf_mod$strata,
+		sample_sizes = if (draw) yarf_mod$sample_sizes,
+		clusters = yarf_mod$clusters,
 		other_indices = yarf_mod$other_indices,
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,
@@ -237,6 +256,14 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		verbose = FALSE, #no way 
 		debug_log = FALSE #no way
 	)
+	copy["formula"] = list(yarf_mod$formula)
+	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
 	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
+	settings = yarf_mod$forest$settings
+	if (or_zero(settings$trim_alpha) > 0 || or_zero(settings$shrink_lambda) > 0){
+		change_leaves(copy, settings$trim_alpha, settings$shrink_lambda)
+		copy["pruning"] = list(yarf_mod$pruning)
+		copy["shrinkage"] = list(yarf_mod$shrinkage)
+	}
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }

@@ -62,6 +62,8 @@ reference:
   - YARF_convergence
   - YARF_stop
   - YARF_wait
+  - YARF_add_trees
+  - YARF_merge
   - set_YARF_num_cores
   - YARF_build_info
   - YARF_serialize
@@ -72,10 +74,14 @@ reference:
   contents:
   - illustrate_trees
   - prune_YARF_model
+  - YARF_shrink
   - prediction_nodes
   - compute_raw_proximity_info
   - tree_average_proximity_info
   - proximity_info
+  - YARF_proximity
+  - YARF_outliers
+  - YARF_map
   - get_tree_num_nodes_leaves_max_depths
 
 - title: Importance, interactions, and model checks

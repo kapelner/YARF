@@ -53,6 +53,7 @@ prediction_nodes = function(yarf_mod, X = NULL, oob_only = TRUE){
 			X = data.frame(X)
 			setNames(X, names(yarf_mod$X))
 		}
+		X = features_from_formula(X, yarf_mod)
 		if (!yarf_mod$use_missing_data){
 			nrow_before = nrow(X)
 			X = na.omit(X)
@@ -171,6 +172,7 @@ compute_raw_proximity_info = function(yarf_mod, X1 = NULL, X2 = NULL, oob_only_1
 			X = yarf_mod$X
 		} else {
 			oob_only = FALSE
+			X = features_from_formula(X, yarf_mod)
 			if (!yarf_mod$use_missing_data){
 				nrow_before = nrow(X)
 				X = na.omit(X)

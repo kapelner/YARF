@@ -21,6 +21,9 @@ models with it, and still get an honest estimate for the one that you choose fro
 }
 \details{
 The division is drawn from the seed of the model. To compare models on the same validation part, build them with the same \code{seed}.
+
+If the model has \code{clusters}, they are not divided, so that the test part has new clusters only. The proportion is then about the one that you ask for. For the same validation part, the models need the
+same \code{clusters} too.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)

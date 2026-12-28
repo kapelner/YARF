@@ -23,8 +23,8 @@ summary.YARF = function(object, ...){
 	}
 	n = object$n
 	#first print out characteristics of the training data
-	converged = cpp_forest_status(forest_pointer(object))$converged
-	if (converged){
+	status = cpp_forest_status(forest_pointer(object))
+	if (status$converged || status$out_of_time){ #fewer than num_trees, as told below
 		cat(paste("training data n =", n, "and p =", object$p, "\n"))
 	} else {
 		cat(paste(object$num_trees, "trees,", "training data n =", n, "and p =", object$p, "\n"))

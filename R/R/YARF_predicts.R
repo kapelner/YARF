@@ -6,17 +6,32 @@
 #' For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
 #' predictions \code{y_oob} instead: see \code{\link{YARF_update_with_oob_results}}.
 #'
+#' @section SHAP values:
+#' With \code{type = "shap"}, each prediction is divided up among the columns of the data: the SHAP value of a column tells by how much it has moved the prediction away from the baseline, the average prediction for
+#' the samples of the trees (Lundberg et al., 2020). They are the exact Shapley values of a game whose players are the columns. If only some columns are known, a tree goes both ways at a split on another one, and
+#' both predictions count by their shares of the sample of the tree (the "path-dependent" version). For each row, the values and the baseline add up to the prediction.
+#'
+#' For a classification, they explain the probabilities of the classes, the average over the trees of the shares of the classes in the leaf, and not the class with most votes. So there is a value for each class, and those of
+#' all classes add up to 0. A factor has one value, not one for each level. With \code{weights}, the shares are those of the weights.
+#'
+#' Models with several columns in a custom split, or a custom function for the aggregation, for predictions in a leaf, for several numbers or for the leaves of a classification have no SHAP values: this is an error.
+#'
 #' @param object 		The YARF model object
 #' @param new_data 	A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 #'   default; otherwise, rows with missing values are left out, with a message.
+#' @param type 		\code{"response"} for the predictions, or \code{"shap"} for how much each column has moved them (see below)
 #' @param ... 			Not used
 #' @method predict YARF
-#' @return 			The predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+#' @return 			With \code{type = "shap"}, for a regression a matrix with a row for each observation and a column for each column of the training data, and for a classification an array with the classes as the
+#'   third dimension. The attribute \code{baseline} has the average prediction, or that of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
 #' @seealso \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+#'
+#'   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
+#'   explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.
 #'
 #' @examples
 #' train = c(1:40, 51:90, 101:140)
@@ -29,16 +44,27 @@
 #' new$Petal.Length = NA
 #' predict(fit, new)
 #'
+#' # how much each column has moved the predictions
+#' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+#' shap = predict(fit, iris[c(1, 51), 2:5], type = "shap")
+#' shap
+#' attr(shap, "baseline") + rowSums(shap)
+#' predict(fit, iris[c(1, 51), 2:5])
+#'
 #' @author Adam Kapelner
 #' @export
-predict.YARF = function(object, new_data, ...){
+predict.YARF = function(object, new_data, type = "response", ...){
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
+	assertChoice(type, c("response", "shap"))
 	
 	new_data = prepare_new_data(object, new_data)
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
+	if (type == "shap"){
+		return(shap_values(object, new_data, num_cores))
+	}
 	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
 	native_predictions(object, y_hats)
 	
@@ -47,8 +73,20 @@ predict.YARF = function(object, new_data, ...){
 	###needs impurity measures of var importance
 }
 
+##private: new_data: the matrix of the features
+shap_values = function(object, new_data, num_cores){
+	storage.mode(new_data) = "double"
+	shap = cpp_shap_values(forest_pointer(object), new_data, if (object$pred_type == "classification") object$num_y_levels else 0L, num_cores)
+	columns = vapply(training_columns(object), `[[`, character(1), "name")
+	if (object$pred_type == "regression"){
+		return(structure(matrix(shap$values, nrow(new_data), dimnames = list(NULL, columns)), baseline = shap$baseline))
+	}
+	structure(array(shap$values, c(nrow(new_data), length(columns), object$num_y_levels), list(NULL, columns, object$y_levels)), baseline = stats::setNames(shap$baseline, object$y_levels))
+}
+
 ##private: new data as the matrix of the features that the trees know
 prepare_new_data = function(object, new_data){
+	new_data = features_from_formula(new_data, object)
 	#cast it just to make sure (doesn't work with tbl_df's e.g.) but ensure it keeps the same column names. Casting using data.frame 
 	#changes "(Intercept)" to "X.Intercept." for some terrrrrrible reason.
 	original_col_names = colnames(new_data)
@@ -200,6 +238,7 @@ predict_if = function(yarf_mod, new_data, predict_if_script){
 YARF_predict_all_trees = function(yarf_mod, new_data){
 	assertClass(yarf_mod, "YARF")
 	assertDataFrame(new_data)
+	new_data = features_from_formula(new_data, yarf_mod)
 	
 	if (!yarf_mod$use_missing_data){
 		nrow_before = nrow(new_data)

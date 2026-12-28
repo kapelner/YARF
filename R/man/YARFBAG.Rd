@@ -9,10 +9,17 @@ YARFBAG(
   y = NULL,
   Xy = NULL,
   Xother = NULL,
+  data = NULL,
   allow_missingness_in_y = FALSE,
   num_trees = NULL,
+  max_seconds = NULL,
   bootstrap_indices = NULL,
   n_max_per_tree = NULL,
+  replace = TRUE,
+  sample_fraction = NULL,
+  strata = NULL,
+  sample_sizes = NULL,
+  clusters = NULL,
   other_indices = NULL,
   nodesize = NULL,
   mtry_script = NULL,
@@ -51,7 +58,7 @@ YARFBAG(
 )
 }
 \arguments{
-\item{X}{The data frame of training data}
+\item{X}{The data frame of training data, or a formula such as \code{price ~ .}: see below}
 
 \item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
 are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.}
@@ -59,6 +66,8 @@ are not accepted: turn them into numbers, or into a factor without an order. As 
 \item{Xy}{The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}}
 
 \item{Xother}{A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.}
+
+\item{data}{With a formula as \code{X}: the data frame that has its variables. It can also be the second argument. The default is \code{NULL}, for data in \code{X} and \code{y} or in \code{Xy}.}
 
 \item{allow_missingness_in_y}{If \code{TRUE}, missingness in the response variable, \code{y}, is allowed. Your custom functions must
 handle it then: the built-in costs and predictions do not, and YARF may crash. Default is \code{FALSE}.}
@@ -75,6 +84,12 @@ to \code{TRUE}). In the latter case, this parameter functions as the maximum num
 that can be created and thus, it is recommended that this number is very large, hence the default
 of 10,000.}
 
+\item{max_seconds}{The most time for building the trees. After so many seconds no more trees are begun, but those that have begun are completed, and there is at least one, so it can take
+longer by the time of a tree. The model then has fewer than \code{num_trees} trees, and \code{num_trees_completed} tells how many. How many there are depends on the
+computer and what else it does: this is the only setting whose result does not follow from \code{seed}. They are the first trees of the seed, though, so
+\code{num_trees = num_trees_completed} with the same \code{seed} and without \code{max_seconds} gives the same forest again. The time for the out-of-bag results comes on top. The default is
+\code{NULL} for no limit.}
+
 \item{bootstrap_indices}{A list with keys 1, 2, ..., num_trees where each value is the indices of the training data
 you wish to use for each tree. The default is \code{NULL} indicating the default algorithm 
 of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap default). The
@@ -84,7 +99,25 @@ specify more than enough (i.e. more than \code{num_trees}) elements in this list
 this parameter is specified, there is no need to specify \code{n_max_per_tree}.}
 
 \item{n_max_per_tree}{The number of observations drawn, with replacement, for each tree. If this parameter is specified,
-there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.}
+there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.
+With \code{replace = FALSE}, they are drawn without replacement.}
+
+\item{replace}{Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
+the share \code{sample_fraction} of them, by default 0.632. The part that a bootstrap sample has at least once is as large on average.}
+
+\item{sample_fraction}{The number of observations of each tree, as a share of \code{n}. It may be above 1 if they are drawn with replacement. The best value depends on the data
+(Probst et al., 2019). The default is \code{NULL} for 1, and for 0.632 with \code{replace = FALSE}. Near 1 without replacement, few observations are out of bag, and with 1 none.}
+
+\item{strata}{A vector or factor that puts each observation into a group. Each tree gets the same number of observations from a group: \code{sample_sizes}, or by default the
+share \code{sample_fraction} (at least one). The default is \code{NULL} for no groups, or for the classes if there are \code{sample_sizes} and \code{y} is a factor.}
+
+\item{sample_sizes}{How many observations each tree gets of each of the \code{strata}: a number for each, in the order of the levels or with their names. \code{"balanced"} takes as
+many of each as there are in the smallest (Chen et al., 2004), times \code{sample_fraction}, so that a rare class counts as much as the others. The out-of-bag predictions are then
+those of trees that saw balanced classes: more observations are predicted to be in the rare class. The default is \code{NULL}.}
+
+\item{clusters}{A vector or factor with the cluster of each observation, such as a patient with several measurements. A tree gets whole clusters, about the share
+\code{sample_fraction} of them, each equally likely, and an observation is out of bag only if nothing of its cluster was used. So the out-of-bag error is that for new clusters; without this
+argument, it is too low if observations of a cluster are alike. With \code{bootstrap_indices}, the clusters only decide what is out of bag. The default is \code{NULL} for none.}
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
@@ -413,6 +446,17 @@ its other arguments mean the same.
 
 Values of the features may be missing. With \code{use_missing_data = TRUE}, the default, missingness is incorporated in attributes (Twala et al., 2008; Kapelner and Bleich, 2015): for each split, missing values are tried on both
 sides, and whether the value is missing is tried as a split of its own. So nothing is imputed, and that a value is missing can itself help to predict.
+}
+
+\section{Formulas}{
+
+\code{YARF(price ~ ., data = homes)} takes the response and the features from a data frame. The right side names the features, with \code{+} between them; \code{.} is for all other columns, and
+\code{- year} leaves one out. Both sides can transform columns, as in \code{log(price) ~ rooms + I(area / rooms)}. Predictions are then on the scale of the transformed response. New data need the
+columns that the formula uses, and are transformed in the same way: \code{poly()} and \code{scale()} remember the training data, but functions such as \code{cut(area, 3)} do not.
+
+Interactions, such as \code{a:b} or \code{a * b}, are an error, because the trees find them themselves. There is no intercept, so \code{- 1} changes nothing. Rows with missing values are kept, and
+factors get a column for each level, as without a formula. The formula is only for \code{X} and \code{y}: arguments such as \code{weights}, \code{strata} and \code{clusters} are vectors, not
+names of columns.
 }
 
 \section{Building in the background}{

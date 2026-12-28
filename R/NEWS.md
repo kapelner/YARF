@@ -51,6 +51,21 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* `YARF_shrink()` shrinks the leaves of a finished regression forest towards the nodes above them (hierarchical shrinkage; Agarwal et al., 2022), and `prune_YARF_model(prune = "alpha")` prunes its trees where there is little signal (alpha-trimming;
+  Surjanovic et al., 2024). `lambda` and `alpha` are chosen by the out-of-bag error, without a new fit. Copies and permutation tests of such a model are changed in the same way.
+* Models pruned by a `prune_if_script` can no longer be tested with `cov_importance_test()`: it compared the pruned trees with full ones.
+* `YARF_add_trees()` adds trees to a finished model, with the same result as if all had been built at once, and `YARF_merge()` joins models that were built apart on the same data.
+* `predict(type = "shap")` tells how much each column of the data has moved each prediction: exact SHAP values (Lundberg et al., 2020), in the engine. A factor is one column, and a classification has values for each class.
+* `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
+  responses is exactly the out-of-bag prediction. `YARF_outliers()` finds observations that are far from their class, and `YARF_map()` gives each observation a place, such that those that are alike to the forest are close.
+* The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:
+    * `replace = FALSE` draws without replacement, and `sample_fraction` sets the size of the samples as a share of n, which may be above 1 with replacement.
+    * `strata` and `sample_sizes` draw so many observations of each group. `sample_sizes = "balanced"` gives each tree as many of a rare class as of the others.
+    * `clusters` keeps observations that belong together, such as those of a patient, in or out of bag together, so that the out-of-bag error is that for new clusters.
+      Nor are they divided by `YARF_update_with_oob_validation_results()` and by the halves of the data that `YARF_tune()` corrects its error with.
+* Models can be given as formulas: `YARF(log(price) ~ . - year, data = homes)`, also for `YARFBAG()`, `YARFCART()` and `YARF_tune()`. New data are transformed in the same way.
+* `max_seconds` limits the time for building the trees. The model has the trees that there was time for, and tells how many. With this number as `num_trees`, the same seed gives the same forest.
+* The format of model files is now `YARFMOD3`, as it has these settings too. Files with `YARFMOD2` can still be read.
 * `YARF_tune()` tunes any of `mtry`, `nodesize` and the number of trees by out-of-bag errors, without cross-validation, and returns the best forest. Combinations with a high error drop
   out early, and the error of the best one is also given corrected for the choice. `benchmarking/tuning` compares it with the default forest.
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
@@ -117,6 +132,7 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## Bug fixes
 
+* `YARFROC()` ignored `n_max_per_tree` without a word. It is an error now, which names `use_prop_data`.
 * The out-of-bag pseudo-R^2 compares the errors with the total sum of squares of the same observations, those with an out-of-bag prediction, not of all.
   It was too high for forests with few trees: 0.26 instead of -0.73 for one tree on pure noise. Nothing changes once every observation has been out of bag.
   The same holds for the costs after each tree, as in `YARF_convergence()`.

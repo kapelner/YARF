@@ -29,7 +29,8 @@
 #' @param y_axis_fine_resolution Whether to look for more points where neighbors are far apart on the y-axis too. The default is \code{FALSE}.
 #' @param plot 		Whether to draw the curve after each step, with its points joined by lines. The default is \code{TRUE}.
 #' @param verbose 		Whether to print the points after each step. The default is \code{TRUE}.
-#' @param ...			Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices}.
+#' @param ...			Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include arguments for the samples, which are
+#'   drawn here, such as \code{bootstrap_indices} and \code{n_max_per_tree} (see \code{use_prop_data}), or \code{max_seconds}.
 #' @return 			A data frame with a row for each forest: the rate on the x-axis, the rate on the y-axis (both columns are named after the rate, in lower case),
 #'   and \code{p_pos}, the proportion of the positive class in the samples of its trees. To build the forest of a point again, draw samples with this
 #'   proportion and pass them to \code{\link{YARF}} as \code{bootstrap_indices}.
@@ -107,8 +108,16 @@ YARFROC = function(X, y,
 		stop("Your response must be a factor with two levels.")
 	}
 	
-	if ("bootstrap_indices" %in% ...names()){
-		stop("YARFROC() draws the samples of the trees itself: 'bootstrap_indices' cannot be given.")
+	if ("n_max_per_tree" %in% ...names()){
+		stop("YARFROC() draws the samples of the trees itself: 'use_prop_data' sets their size, not 'n_max_per_tree'.")
+	}
+	given = intersect(...names(), c("bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters"))
+	if (length(given) > 0){
+		stop("YARFROC() draws the samples of the trees itself: '", given[1], "' cannot be given.")
+	}
+	
+	if ("max_seconds" %in% ...names()){
+		stop("YARFROC() compares forests with equally many trees, so 'max_seconds' cannot be given.")
 	}
 	
 	#the engine fits this model for each proportion of the first class

@@ -33,7 +33,7 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 	num_trees_completed = status$num_trees_completed
 	progress = num_trees_completed / yarf_mod$num_trees
 	
-	if (progress < 1){
+	if (progress < 1 && !status$out_of_time){
 		time_elapsed_in_min = (as.numeric(Sys.time()) - as.numeric(yarf_mod$t0)) / 60
 	} else {
 		time_elapsed_in_min = (status$completion_time - as.numeric(yarf_mod$t0)) / 60
@@ -45,7 +45,12 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 	if (nzchar(status$error)){
 		warning("The construction of this model failed: ", status$error, call. = FALSE)
 	}
-	if (console_message && stopped && !converged){
+	if (status$out_of_time){
+		if (console_message){
+			cat("The time for this model (max_seconds = ", yarf_mod$max_seconds, ") was over after ", num_trees_completed, " of at most ", yarf_mod$num_trees, 
+				" trees.\nWith the same seed, num_trees = ", num_trees_completed, " and no time limit give the same forest.\n", sep = "")
+		}
+	} else if (console_message && stopped && !converged){
 		if (yarf_mod$fit_until_convergence){
 			cat("Construction of this model was halted at", num_trees_completed, "trees.\n")
 		} else {
@@ -261,6 +266,7 @@ YARF_wait = function(yarf_mod, calculate_oob_error = TRUE){
 	}
 	cpp_forest_wait(pointer) #throws what went wrong
 	check_output_names(yarf_mod)
+	yarf_mod = note_out_of_time(yarf_mod, FALSE)
 	if (calculate_oob_error){
 		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
 	}

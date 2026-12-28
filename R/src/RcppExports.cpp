@@ -189,6 +189,59 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_proximities
+Rcpp::NumericMatrix cpp_proximities(SEXP forest, std::string type, SEXP X1, Rcpp::IntegerVector rows1, SEXP X2, int num_cores);
+RcppExport SEXP _YARF_cpp_proximities(SEXP forestSEXP, SEXP typeSEXP, SEXP X1SEXP, SEXP rows1SEXP, SEXP X2SEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type X1(X1SEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type rows1(rows1SEXP);
+    Rcpp::traits::input_parameter< SEXP >::type X2(X2SEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_proximities(forest, type, X1, rows1, X2, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_outlier_scores
+std::vector<double> cpp_outlier_scores(SEXP forest, std::string type, int num_cores);
+RcppExport SEXP _YARF_cpp_outlier_scores(SEXP forestSEXP, SEXP typeSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_outlier_scores(forest, type, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_proximity_map
+Rcpp::List cpp_proximity_map(SEXP forest, int num_dimensions, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_proximity_map(SEXP forestSEXP, SEXP num_dimensionsSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_dimensions(num_dimensionsSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_proximity_map(forest, num_dimensions, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_shap_values
+Rcpp::List cpp_shap_values(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int num_cores);
+RcppExport SEXP _YARF_cpp_shap_values(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_shap_values(forest, X, num_classes, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_permutation_test
 Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, std::vector<int> features, int num_permutations, double seed, Rcpp::Function on_step, int num_cores);
 RcppExport SEXP _YARF_cpp_permutation_test(SEXP forestSEXP, SEXP num_classesSEXP, SEXP custom_costSEXP, SEXP featuresSEXP, SEXP num_permutationsSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
@@ -309,8 +362,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_new
-SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, std::vector<int> feature_columns, std::vector<std::string> feature_group_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance, bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size);
-RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP feature_columnsSEXP, SEXP feature_group_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP, SEXP missing_by_quantileSEXP, SEXP max_leavesSEXP, SEXP trees_per_roundSEXP, SEXP weightsSEXP, SEXP sample_sizeSEXP) {
+SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, std::vector<int> feature_columns, std::vector<std::string> feature_group_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance, bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds, double trim_alpha, double shrink_lambda);
+RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP feature_columnsSEXP, SEXP feature_group_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP, SEXP missing_by_quantileSEXP, SEXP max_leavesSEXP, SEXP trees_per_roundSEXP, SEXP weightsSEXP, SEXP sample_sizeSEXP, SEXP samplingSEXP, SEXP max_secondsSEXP, SEXP trim_alphaSEXP, SEXP shrink_lambdaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
@@ -334,7 +387,11 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type trees_per_round(trees_per_roundSEXP);
     Rcpp::traits::input_parameter< std::vector<double> >::type weights(weightsSEXP);
     Rcpp::traits::input_parameter< int >::type sample_size(sample_sizeSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_forest_new(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size));
+    Rcpp::traits::input_parameter< Rcpp::List >::type sampling(samplingSEXP);
+    Rcpp::traits::input_parameter< double >::type max_seconds(max_secondsSEXP);
+    Rcpp::traits::input_parameter< double >::type trim_alpha(trim_alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type shrink_lambda(shrink_lambdaSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_new(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -350,25 +407,40 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_validation_order
-Rcpp::IntegerVector cpp_validation_order(int n, double seed);
-RcppExport SEXP _YARF_cpp_validation_order(SEXP nSEXP, SEXP seedSEXP) {
+Rcpp::IntegerVector cpp_validation_order(int n, double seed, Rcpp::IntegerVector clusters);
+RcppExport SEXP _YARF_cpp_validation_order(SEXP nSEXP, SEXP seedSEXP, SEXP clustersSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< int >::type n(nSEXP);
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_validation_order(n, seed));
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type clusters(clustersSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_validation_order(n, seed, clusters));
     return rcpp_result_gen;
 END_RCPP
 }
-// cpp_bootstrap
-Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds);
-RcppExport SEXP _YARF_cpp_bootstrap(SEXP nSEXP, SEXP sizeSEXP, SEXP tree_seedsSEXP) {
+// cpp_validation_size
+int cpp_validation_size(Rcpp::IntegerVector order, Rcpp::IntegerVector clusters, int wanted);
+RcppExport SEXP _YARF_cpp_validation_size(SEXP orderSEXP, SEXP clustersSEXP, SEXP wantedSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
-    Rcpp::traits::input_parameter< int >::type n(nSEXP);
-    Rcpp::traits::input_parameter< int >::type size(sizeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type order(orderSEXP);
+    Rcpp::traits::input_parameter< Rcpp::IntegerVector >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< int >::type wanted(wantedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_validation_size(order, clusters, wanted));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_draw_samples
+Rcpp::List cpp_draw_samples(Rcpp::NumericVector y, bool is_a_regression, int sample_size, Rcpp::List sampling, Rcpp::NumericVector tree_seeds);
+RcppExport SEXP _YARF_cpp_draw_samples(SEXP ySEXP, SEXP is_a_regressionSEXP, SEXP sample_sizeSEXP, SEXP samplingSEXP, SEXP tree_seedsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< bool >::type is_a_regression(is_a_regressionSEXP);
+    Rcpp::traits::input_parameter< int >::type sample_size(sample_sizeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type sampling(samplingSEXP);
     Rcpp::traits::input_parameter< Rcpp::NumericVector >::type tree_seeds(tree_seedsSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_bootstrap(n, size, tree_seeds));
+    rcpp_result_gen = Rcpp::wrap(cpp_draw_samples(y, is_a_regression, sample_size, sampling, tree_seeds));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -402,6 +474,18 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     Rcpp::traits::input_parameter< bool >::type wait(waitSEXP);
     cpp_forest_build(forest, num_cores, wait);
+    return R_NilValue;
+END_RCPP
+}
+// cpp_forest_copy_trees
+void cpp_forest_copy_trees(SEXP forest, SEXP from, std::vector<int> which, std::vector<int> to);
+RcppExport SEXP _YARF_cpp_forest_copy_trees(SEXP forestSEXP, SEXP fromSEXP, SEXP whichSEXP, SEXP toSEXP) {
+BEGIN_RCPP
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type which(whichSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type to(toSEXP);
+    cpp_forest_copy_trees(forest, from, which, to);
     return R_NilValue;
 END_RCPP
 }
@@ -638,6 +722,31 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_forest_change_leaves
+void cpp_forest_change_leaves(SEXP forest, double alpha, double lambda, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_change_leaves(SEXP forestSEXP, SEXP alphaSEXP, SEXP lambdaSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< double >::type lambda(lambdaSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    cpp_forest_change_leaves(forest, alpha, lambda, num_cores);
+    return R_NilValue;
+END_RCPP
+}
+// cpp_forest_errors_of_leaves
+std::vector<double> cpp_forest_errors_of_leaves(SEXP forest, std::vector<double> alphas, std::vector<double> lambdas, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_errors_of_leaves(SEXP forestSEXP, SEXP alphasSEXP, SEXP lambdasSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type alphas(alphasSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type lambdas(lambdasSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_errors_of_leaves(forest, alphas, lambdas, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_prune
 void cpp_forest_prune(SEXP forest, std::vector<int> trees);
 RcppExport SEXP _YARF_cpp_forest_prune(SEXP forestSEXP, SEXP treesSEXP) {
@@ -704,6 +813,10 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},
+    {"_YARF_cpp_proximities", (DL_FUNC) &_YARF_cpp_proximities, 6},
+    {"_YARF_cpp_outlier_scores", (DL_FUNC) &_YARF_cpp_outlier_scores, 3},
+    {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
+    {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
@@ -712,13 +825,15 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 4},
     {"_YARF_cpp_combinations_to_try", (DL_FUNC) &_YARF_cpp_combinations_to_try, 7},
     {"_YARF_cpp_medians_by_value", (DL_FUNC) &_YARF_cpp_medians_by_value, 2},
-    {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 21},
+    {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 25},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
-    {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 2},
-    {"_YARF_cpp_bootstrap", (DL_FUNC) &_YARF_cpp_bootstrap, 3},
+    {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 3},
+    {"_YARF_cpp_validation_size", (DL_FUNC) &_YARF_cpp_validation_size, 3},
+    {"_YARF_cpp_draw_samples", (DL_FUNC) &_YARF_cpp_draw_samples, 5},
     {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
     {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 3},
     {"_YARF_cpp_forest_build", (DL_FUNC) &_YARF_cpp_forest_build, 3},
+    {"_YARF_cpp_forest_copy_trees", (DL_FUNC) &_YARF_cpp_forest_copy_trees, 4},
     {"_YARF_cpp_forest_wait", (DL_FUNC) &_YARF_cpp_forest_wait, 1},
     {"_YARF_cpp_forest_status", (DL_FUNC) &_YARF_cpp_forest_status, 1},
     {"_YARF_cpp_forest_stop", (DL_FUNC) &_YARF_cpp_forest_stop, 1},
@@ -740,6 +855,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_attribute_counts", (DL_FUNC) &_YARF_cpp_forest_attribute_counts, 2},
     {"_YARF_cpp_forest_interaction_counts", (DL_FUNC) &_YARF_cpp_forest_interaction_counts, 1},
     {"_YARF_cpp_forest_proximity", (DL_FUNC) &_YARF_cpp_forest_proximity, 3},
+    {"_YARF_cpp_forest_change_leaves", (DL_FUNC) &_YARF_cpp_forest_change_leaves, 4},
+    {"_YARF_cpp_forest_errors_of_leaves", (DL_FUNC) &_YARF_cpp_forest_errors_of_leaves, 4},
     {"_YARF_cpp_forest_prune", (DL_FUNC) &_YARF_cpp_forest_prune, 2},
     {"_YARF_cpp_forest_serialize", (DL_FUNC) &_YARF_cpp_forest_serialize, 1},
     {"_YARF_cpp_forest_deserialize", (DL_FUNC) &_YARF_cpp_forest_deserialize, 2},

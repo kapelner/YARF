@@ -7,6 +7,7 @@
 #' @inheritParams YARF
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
+#' @inheritSection YARF Formulas
 #' @inheritSection YARF Building in the background
 #'
 #' @seealso \code{\link{YARF}}, \code{\link{YARFCART}} for one tree, \code{\link{YARF_custom_functions}}
@@ -34,13 +35,19 @@
 #' @export
 YARFBAG = function(
 		#data arguments
-		X = NULL, y = NULL, Xy = NULL, Xother = NULL,
+		X = NULL, y = NULL, Xy = NULL, Xother = NULL, data = NULL,
 		allow_missingness_in_y = FALSE,
 		#pick the trees
 		num_trees = NULL,
+		max_seconds = NULL,
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
+		replace = TRUE,
+		sample_fraction = NULL,
+		strata = NULL,
+		sample_sizes = NULL,
+		clusters = NULL,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		nodesize = NULL,
 		#all custom scripts/functions
@@ -82,13 +89,19 @@ YARFBAG = function(
 ){
 	YARF(
 		#data arguments
-		X = X, y = y, Xy = Xy, Xother = Xother,
+		X = X, y = y, Xy = Xy, Xother = Xother, data = data,
 		allow_missingness_in_y = allow_missingness_in_y,
 		#pick the trees		
 		num_trees = num_trees,
+		max_seconds = max_seconds,
 		#customizable bootstrap
 		bootstrap_indices = bootstrap_indices, #if you want to specify data indices for the trees
 		n_max_per_tree = n_max_per_tree,
+		replace = replace,
+		sample_fraction = sample_fraction,
+		strata = strata,
+		sample_sizes = sample_sizes,
+		clusters = clusters,
 		other_indices = other_indices, #other indices you pass to the tree which will NOT be included in the OOB
 		mtry = "all",
 		nodesize = nodesize,

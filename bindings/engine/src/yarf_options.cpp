@@ -95,6 +95,119 @@ std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::
   return samples;
 }
 
+void check_groups(const std::vector<int>& groups, int n, const std::string& what) {
+  if (groups.size() != static_cast<std::size_t>(n) || std::any_of(groups.begin(), groups.end(), [n](int group) { return group < 0 || group >= n; })) {
+    throw std::invalid_argument(what + " must be a number from 0 for each observation");
+  }
+}
+
+namespace {
+
+// part / n of size, rounded, but at least 1. In whole numbers, so that it is the same everywhere.
+int share_of(int size, int part, int n) {
+  return static_cast<int>(std::max<std::int64_t>(1, (2 * static_cast<std::int64_t>(size) * part + n) / (2 * static_cast<std::int64_t>(n))));
+}
+
+// adds `size` of the numbers in `from` to `sample`
+void draw_from(std::vector<int> from, int size, bool replace, Random& rng, std::vector<int>& sample) {
+  const int num = static_cast<int>(from.size());
+  for (int k = 0; k < size; k++) {
+    if (replace) {
+      sample.push_back(from[rng.rand_int(num)]);
+    } else {  // the first steps of a Fisher-Yates shuffle
+      std::swap(from[k], from[k + rng.rand_int(num - k)]);
+      sample.push_back(from[k]);
+    }
+  }
+}
+
+std::vector<int> numbers_below(int n) {
+  std::vector<int> numbers(n);
+  for (int i = 0; i < n; i++) {
+    numbers[i] = i;
+  }
+  return numbers;
+}
+
+}  // namespace
+
+Sampler::Sampler(const TrainingData& data, const Settings& settings)
+    : n_(data.n), size_(settings.sample_size), replace_(settings.replace), whole_groups_(!settings.clusters.empty()) {
+  const bool has_strata = settings.stratify_by_class || !settings.strata.empty();
+  if (!settings.stratum_sizes.empty() && !has_strata) {
+    throw std::invalid_argument("the sizes of the strata need strata");
+  }
+  if (whole_groups_ && has_strata) {
+    throw std::invalid_argument("samples cannot have both strata and clusters");
+  }
+  if (!replace_ && size_ > n_) {
+    throw std::invalid_argument("a sample without replacement cannot have more than the " + std::to_string(n_) + " observations");
+  }
+  if (!whole_groups_ && !has_strata) {
+    return;
+  }
+  std::vector<int> group = whole_groups_ ? settings.clusters : settings.strata;
+  if (settings.stratify_by_class) {
+    const double MAX_CLASS = 1e5;
+    if (data.is_a_regression || std::any_of(data.y.begin(), data.y.end(), [&](double y) { return !(y >= 1 && y <= MAX_CLASS); })) {
+      throw std::invalid_argument("only the classes 1, 2, ... of a classification, without missing ones, can be strata");
+    }
+    group.assign(data.y.begin(), data.y.end());
+    std::for_each(group.begin(), group.end(), [](int& g) { g--; });
+  } else {
+    check_groups(group, n_, whole_groups_ ? "a cluster" : "a stratum");
+  }
+  // a class may have no observations
+  groups_.resize(std::max(settings.stratum_sizes.size(), static_cast<std::size_t>(num_groups(group))));
+  if (!settings.stratum_sizes.empty() && settings.stratum_sizes.size() != groups_.size()) {
+    throw std::invalid_argument("each stratum needs a size");
+  }
+  for (int i = 0; i < n_; i++) {
+    groups_[group[i]].push_back(i);
+  }
+  if (whole_groups_) {
+    groups_.erase(std::remove_if(groups_.begin(), groups_.end(), [](const std::vector<int>& rows) { return rows.empty(); }), groups_.end());
+    return;
+  }
+  int num_drawn = 0;
+  for (std::size_t s = 0; s < groups_.size(); s++) {
+    const int num = static_cast<int>(groups_[s].size());
+    const int size = !settings.stratum_sizes.empty() ? settings.stratum_sizes[s] : num == 0 ? 0 : share_of(size_, num, n_);
+    if (size < 0 || (size > 0 && num == 0) || (!replace_ && size > num)) {
+      throw std::invalid_argument("stratum " + std::to_string(s + 1) + " has " + std::to_string(num) + " observations, which is not enough for " +
+                                  std::to_string(size) + (replace_ ? "" : " without replacement"));
+    }
+    group_sizes_.push_back(size);
+    num_drawn += size > 0 ? 1 : 0;
+  }
+  if (num_drawn == 0) {
+    throw std::invalid_argument("no stratum has observations in the samples");
+  }
+}
+
+std::vector<int> Sampler::draw(std::int64_t tree_seed) const {
+  if (groups_.empty() && replace_) {
+    return bootstrap_sample(n_, size_, tree_seed);
+  }
+  Random rng = sampling_rng(tree_seed);
+  std::vector<int> sample;
+  if (groups_.empty()) {
+    draw_from(numbers_below(n_), size_, false, rng, sample);
+  } else if (whole_groups_) {
+    const int num = static_cast<int>(groups_.size());
+    std::vector<int> drawn;
+    draw_from(numbers_below(num), share_of(size_, num, n_), replace_, rng, drawn);
+    for (int g : drawn) {
+      sample.insert(sample.end(), groups_[g].begin(), groups_[g].end());
+    }
+  } else {
+    for (std::size_t s = 0; s < groups_.size(); s++) {
+      draw_from(groups_[s], group_sizes_[s], replace_, rng, sample);
+    }
+  }
+  return sample;
+}
+
 std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& positives, const std::vector<int>& negatives,
                                                    int num_positive, int num_negative,
                                                    const std::vector<std::int64_t>& tree_seeds) {
@@ -114,14 +227,37 @@ std::vector<std::vector<int>> stratified_bootstrap(const std::vector<int>& posit
   return samples;
 }
 
-std::vector<int> validation_order(int n, std::int64_t seed) {
-  std::vector<int> order(n);
-  for (int i = 0; i < n; i++) {
-    order[i] = i;
-  }
+std::vector<int> validation_order(int n, std::int64_t seed, const std::vector<int>& clusters) {
+  std::vector<int> order = numbers_below(clusters.empty() ? n : num_groups(clusters));
   std::uint64_t state = static_cast<std::uint64_t>(seed) ^ 0x56414C4944415445ULL;  // "VALIDATE": not the numbers of the trees
   Random(static_cast<std::int64_t>(split_mix(state))).shuffle(order);
-  return order;
+  if (clusters.empty()) {
+    return order;
+  }
+  std::vector<std::vector<int>> rows(order.size());
+  for (int i = 0; i < n; i++) {
+    rows[clusters[i]].push_back(i);
+  }
+  std::vector<int> by_cluster;
+  by_cluster.reserve(n);
+  for (int cluster : order) {
+    by_cluster.insert(by_cluster.end(), rows[cluster].begin(), rows[cluster].end());
+  }
+  return by_cluster;
+}
+
+int validation_size(const std::vector<int>& order, const std::vector<int>& clusters, int wanted) {
+  const int n = static_cast<int>(order.size());
+  if (clusters.empty() || wanted <= 0 || wanted >= n) {
+    return wanted;
+  }
+  int closest = n;  // with one cluster
+  for (int size = 1; size < n; size++) {
+    if (clusters[order[size - 1]] != clusters[order[size]] && (closest == n || std::abs(size - wanted) < std::abs(closest - wanted))) {
+      closest = size;
+    }
+  }
+  return closest;
 }
 
 }  // namespace yarf

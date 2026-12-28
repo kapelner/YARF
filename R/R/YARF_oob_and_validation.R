@@ -118,6 +118,9 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 #'
 #' The division is drawn from the seed of the model. To compare models on the same validation part, build them with the same \code{seed}.
 #'
+#' If the model has \code{clusters}, they are not divided, so that the test part has new clusters only. The proportion is then about the one that you ask for. For the same validation part, the models need the
+#' same \code{clusters} too.
+#'
 #' @param yarf_mod 				The YARF model object
 #' @param validation_proportion	The proportion of the observations for validation. The rest is for the test. The default is 0.8, and it must be below 1 if you want test results.
 #' @return 						The model with the out-of-bag results of the validation part, as from \code{\link{YARF_update_with_oob_results}}, and with \code{n_validation}, its number of
@@ -135,10 +138,10 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 	assertClass(yarf_mod, "YARF")
 	assertNumeric(validation_proportion, lower = .Machine$double.xmin, upper = 1)
 	n = yarf_mod$n
-	n_validation = round(n * validation_proportion)
+	n_validation = cpp_validation_size(yarf_mod$validation_test_indices, as.integer(.subset2(yarf_mod, "clusters")), as.integer(round(n * validation_proportion)))
 	validation_indices = yarf_mod$validation_test_indices[1 : n_validation]
 	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, validation_indices)
-	cat("Validation Results (", round(validation_proportion * 100, 1), "% of the data) for...\n", sep = "")
+	cat("Validation Results (", round((if (is.null(.subset2(yarf_mod, "clusters"))) validation_proportion else n_validation / n) * 100, 1), "% of the data) for...\n", sep = "")
 	print(yarf_mod)
 	#it's critical to return n_validation so the test results function can be run
 	yarf_mod$n_validation = n_validation

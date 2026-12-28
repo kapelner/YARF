@@ -157,7 +157,7 @@ fit
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93678 
 #>   RMSE: 42.219 
@@ -188,11 +188,13 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 
 - `num_trees` is the number of trees, `mtry` the number of features tried at each node (`"all"` for all of them), and `nodesize` the smallest node that is still split.
 - `max_leaves` limits the size of the trees. The splits that help most are made first.
-- `n_max_per_tree` draws fewer observations for each tree, and `bootstrap_indices` gives the samples of all trees yourself.
+- `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself.
+- `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
+- `max_seconds` ends the building after some time, with the trees that there are.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors.
 - `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. Without it, `set.seed()` works too.
 
-Data can also come as one table whose last column is the response, the argument `Xy`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
+Data can also come as one table whose last column is the response, the argument `Xy`, or with a formula, which can also transform columns, as in `log(price) ~ size + I(size / rooms)`. Two special cases have functions of their own: `YARFBAG()` tries all features at every node, which is bagging, and `YARFCART()` grows a single tree on all the data.
 
 ```r
 prices = cbind(X, price = homes$price)
@@ -200,9 +202,10 @@ bag = YARFBAG(Xy = prices, num_trees = 500, seed = 1, verbose = FALSE)
 small = YARF(X, homes$price, num_trees = 500, max_leaves = 8, seed = 1, verbose = FALSE)
 new_ones_count_more = YARF(X, homes$price, num_trees = 500, n_max_per_tree = 500, mtry = 6, nodesize = 3, seed = 1,
   weights = ifelse(X$built > 1970, 2, 1), verbose = FALSE)
-c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob)
-#>       forest      bagging eight_leaves 
-#>       42.219       38.024       71.595
+no_photos = YARF(price ~ . - photos, data = prices, num_trees = 500, seed = 1, verbose = FALSE)
+c(forest = fit$rmse_oob, bagging = bag$rmse_oob, eight_leaves = small$rmse_oob, no_photos = no_photos$rmse_oob)
+#>       forest      bagging eight_leaves    no_photos 
+#>       42.219       38.024       71.595       44.990
 
 tree = YARFCART(Xy = prices, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 get_tree_num_nodes_leaves_max_depths(tree)
@@ -216,7 +219,7 @@ get_tree_num_nodes_leaves_max_depths(tree)
 #> [1] 17
 ```
 
-Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
+Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. The photos do not matter, but leaving them out does not help either: with 11 instead of 12 columns, the default tries 3 instead of 4 of them at each node. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
 
 ### Validation and test
 
@@ -229,7 +232,7 @@ candidate = YARF_update_with_oob_validation_results(candidate, validation_propor
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.95346 
 #>   RMSE: 36.329 
@@ -241,7 +244,7 @@ candidate = YARF_update_with_oob_test_results(candidate)
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93178 
 #>   RMSE: 43.545 
@@ -289,6 +292,20 @@ ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
 ![The out-of-bag error against the number of trees. It falls quickly over the first trees and is then nearly flat.](figures/convergence-plot-1.png)
 
 A rule of your own for when to stop is in [Enough trees](#enough-trees).
+
+If a forest turns out to have too few trees, `YARF_add_trees()` builds more, and `YARF_merge()` joins forests for the same data that were built apart, such as on several computers. Added trees are the same as if all had been built at once.
+
+```r
+few = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
+more = YARF_add_trees(few, 100)
+other = YARF(X, homes$price, num_trees = 100, seed = 2, verbose = FALSE)
+merged = YARF_merge(more, other)
+c(few = few$rmse_oob, more = more$rmse_oob, merged = merged$rmse_oob)
+#>    few   more merged 
+#> 43.394 42.352 42.476
+merged$num_trees
+#> [1] 300
+```
 
 ## Asynchronous Building
 
@@ -528,18 +545,15 @@ fit$confusion_matrix
 #> use errors              0.12           0.095        0.099
 ```
 
-The accuracy is high, but that is easy, as most homes stay below. The rows tell more: the forest misses many of the homes that go above, and is seldom wrong about the others. If a missed chance is worse than a false hope, let each tree see as many homes of one kind as of the other. The samples of the trees are yours to give.
+The accuracy is high, but that is easy, as most homes stay below. The rows tell more: the forest misses many of the homes that go above, and is seldom wrong about the others. If a missed chance is worse than a false hope, let each tree see as many homes of one kind as of the other:
 
 ```r
-set.seed(1)
-balanced = lapply(1:500, function(t) c(sample(which(homes$above == "above"), 200, replace = TRUE),
-  sample(which(homes$above == "below"), 200, replace = TRUE)))
-fit_balanced = YARF(X, homes$above, num_trees = 500, bootstrap_indices = balanced, seed = 1, verbose = FALSE)
+fit_balanced = YARF(X, homes$above, num_trees = 500, sample_sizes = "balanced", seed = 1, verbose = FALSE)
 fit_balanced$confusion_matrix
 #>              predicted above predicted below model errors
-#> actual above         175.000          50.000        0.222
-#> actual below          82.000         693.000        0.106
-#> use errors             0.319           0.067        0.132
+#> actual above         181.000          44.000        0.196
+#> actual below          79.000         696.000        0.102
+#> use errors             0.304           0.059        0.123
 ```
 
 `YARFROC()` does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and `calcAUC()` gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.9 has an area of at most 0.9. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).
@@ -606,6 +620,24 @@ pairs$sorted_counts
 ```
 
 This is right: a square meter costs more in the center than in the suburbs.
+
+### What moved a prediction?
+
+SHAP values divide each prediction up among the features (Lundberg et al., 2020): how much more or less is this home worth than the average one, and why? The average, the baseline, and the values add up to the prediction.
+
+```r
+shap = predict(fit, new[1:3, ], type = "shap")
+round(cbind(baseline = attr(shap, "baseline"), shap, prediction = predict(fit, new[1:3, ])))
+#>      baseline size rooms built distance energy garden photos staged area prediction
+#> [1,]      375    0    -5    -5       -5      7      5      0     -1 -101        269
+#> [2,]      375   29    -7    -7        7      6     -4      1     -1    2        400
+#> [3,]      375   44    36     1        5      3     -1      1      2  165        629
+new[1:3, ]
+#>   size rooms built distance energy garden photos staged   area
+#> 1   98     4  1924      3.4    183      1     13      0 suburb
+#> 2  107     4  1912      0.2    223      0     21      0  hills
+#> 3  116     5  1932      0.5    177      0     13      1 center
+```
 
 ### Does a variable matter?
 
@@ -691,6 +723,31 @@ rbind(this_home = cbind(homes[1, names(others)[1:5]], proximity = 1), head(other
 ```
 
 `proximity_info()` gives the way of each observation through each tree, with a value for every node on it, for proximities of your own.
+
+`YARF_proximity()` gives all proximities at once, as a matrix. With `type = "gap"`, a row tells how much each home of the training data counts for a prediction (Rhodes et al., 2023), so the average price with these weights is the prediction:
+
+```r
+gap = YARF_proximity(larger_leaves, new[1, ], type = "gap")
+c(weighted = sum(gap * homes$price), predicted = predict(larger_leaves, new[1, ]))
+#>  weighted predicted 
+#>    265.58    265.58
+```
+
+`YARF_outliers()` finds the observations that are unlike all others, and `YARF_map()` gives each a place on a map, where those that are alike are neighbors:
+
+```r
+homes[head(order(YARF_outliers(larger_leaves), decreasing = TRUE), 3), c("size", "rooms", "built", "area", "price")]
+#>     size rooms built   area price
+#> 573   86     3  1931 suburb   130
+#> 792   89     3  1975 suburb   169
+#> 433   85     3  1903 suburb   253
+map = YARF_map(larger_leaves)
+head(map$points, 3)
+#>      dimension 1 dimension 2
+#> [1,]   -0.089127   -0.045285
+#> [2,]   -0.083813   -0.042256
+#> [3,]    0.015995    0.091939
+```
 
 ## Saving, copying and reproducing
 
@@ -1765,6 +1822,21 @@ all.equal(predict(pruned, new), predict(pruned_js, new))
 
 The pruned trees are easier to read, but the forest has become worse: the average of many trees gains from trees that go into detail.
 
+Two methods need no function. `prune = "alpha"` prunes a tree only where the data show little signal (Surjanovic et al., 2024), and `YARF_shrink()` keeps the trees and moves the predictions of small leaves towards those of the nodes above them (Agarwal et al., 2022). Both choose
+how much by the out-of-bag error, and leave the forest as it is if nothing helps. They are for noisy data. In our town the features explain the rent well, so there is hardly anything to gain:
+
+```r
+rent = YARF(X, homes$rent, num_trees = 200, seed = 1, verbose = FALSE)
+trimmed = prune_YARF_model(yarf_duplicate(rent), prune = "alpha")
+shrunk = YARF_shrink(yarf_duplicate(rent))
+c(alpha = trimmed$pruning$alpha, lambda = shrunk$shrinkage$lambda)
+#>  alpha lambda 
+#>    0.6    0.0
+c(rent = rent$rmse_oob, trimmed = trimmed$rmse_oob, shrunk = shrunk$rmse_oob)
+#>    rent trimmed  shrunk 
+#>  109.38  109.33  109.38
+```
+
 And a drawing of a tree, with the prices at the leaves and what each split explains:
 
 ```r
@@ -2049,6 +2121,7 @@ The help pages of each function have more examples and all details. If you write
 
 # References
 
+- Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
@@ -2059,10 +2132,12 @@ The help pages of each function have more examples and all details. If you write
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
+- Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
+- Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
+- Surjanovic, N., Henrey, A. and Loughin, T. M. (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
-

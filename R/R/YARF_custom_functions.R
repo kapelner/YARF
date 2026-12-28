@@ -394,7 +394,10 @@ new_forest_pointer = function(yarf_mod){
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
 		weights = as.numeric(yarf_mod$weights),
-		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L
+		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L,
+		sampling = sampling_of(yarf_mod),
+		max_seconds = if (is.null(yarf_mod$max_seconds)) 0 else yarf_mod$max_seconds,
+		trim_alpha = or_zero(settings$trim_alpha), shrink_lambda = or_zero(settings$shrink_lambda)
 	)
 	scripts = Filter(Negate(is.null), yarf_mod$forest$scripts)
 	cpp_forest_set_hooks(pointer, as.character(names(scripts)), compile_custom_functions(scripts, yarf_mod$shared_scripts))

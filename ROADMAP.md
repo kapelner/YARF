@@ -37,17 +37,12 @@ Small changes that other packages have and that later versions build on. Class p
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Subsampling and sampling rate** [1, 2, 3] | Samples without replacement, or smaller or larger than n. The best rate depends on the data: on 39 regression data sets, a rate of 1 was best in only 4 | `bootstrap_indices`, `n_max_per_tree` | `replace = FALSE`, `sample_fraction`, which may be above 1 | S |
-| **Balanced and stratified samples** [4] | Each tree gets as many observations of the rare class as of the others | `bootstrap_indices`; `YARFROC()` does it for two classes | `strata`, `sample_sizes` for any number of classes | S |
-| **Samples of whole clusters** [5] | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic | `bootstrap_indices` | `clusters` | S |
 | **Extremely randomized trees** [6] | Random split values instead of the best ones. Fast, and less variance | `split_vals_script` | `split_rule = "extratrees"`, `num_random_splits` in the engine, without sorting. Compare with ranger | S |
 | **Splits on groups of categories** [7, 8] | Levels are ordered by the response and split as a number, k - 1 splits instead of 2^(k-1) - 1. Now each level is a 0/1 column, so only one level is split off at a time and factors with many levels get more chances in `mtry` | `split_candidates_script`, `feature_groups` | `factors = "ordered"`, with a rule for levels that a node has not seen | M |
 | **More split rules** [9, 10] | Poisson deviance for counts, absolute error for heavy tails, ranks (Wilcoxon) for outliers and mixed scales | Custom cost | `split_rule = "poisson"`, `"absolute"`, `"rank"` in the engine | M |
 | **Limits for depth and leaf size** | The largest depth of a tree, and the smallest number of observations in a leaf. `nodesize` only says which nodes are still split, so leaves can be smaller | `make_node_to_leaf_script`, `choose_split_script` | `max_depth`, `min_leaf_size` in the engine. Compare with ranger and scikit-learn | S |
 | **Feature weights** | Some features are tried more often than others, or at every split | `mtry_script` | `feature_weights`, `always_try`. Compare with ranger | S |
 | **Class weights** | Errors in one class count more than in another | `weights`, by hand | `class_weights`, with `"balanced"` for the inverse of the class sizes. Compare with ranger and scikit-learn | S |
-| **A time limit** | Stops adding trees after so many seconds, and keeps those that there are | `wait = FALSE` and `YARF_stop()` | `max_seconds`. Such a forest cannot be reproduced from its seed alone, so the model tells how many trees it has | S |
-| **Formulas** | `YARF(price ~ ., data = cars)`, as in most R packages | `X` and `y`, or `Xy` | A method for formulas in R, for the choice of columns and transformations. Interactions are left to the trees. Other languages use what is usual there | S |
 | **Class probabilities** | The mean of the class frequencies in the leaves, not only the class with most votes | `node_assign_script` with several numbers | `predict(type = "prob")`, and log and Brier scores out of bag. Trees should not be too deep for probabilities [39] | S |
 | **Permutation importance** [21, 22] | Out-of-bag loss when a feature is permuted, with standard errors from subsampling | – | `YARF_importance(type = "permutation")`, by groups of features too [23] | M |
 
@@ -79,11 +74,8 @@ so they should come with their corrections. The permutation importance comes in 
 | **Importance under dependence** [24, 25, 26] | Permuting makes the forest extrapolate if features are correlated. Conditional permutation, and Sobol-MDA, which drops a feature by ignoring its splits, avoid that | – | `type = "sobol"` first, then `"conditional"`. Compare with the package sobolMDA | M |
 | **Fast p-values** [27, 28] | Tests without hundreds of refits: from the negative importances, or by exchanging trees between two forests | `cov_importance_test()` refits for each permutation | `method = ` in `cov_importance_test()` | M |
 | **Feature selection** [29, 30] | Boruta compares features with permuted copies; one of the best methods in a comparison on omics data | – | `YARF_select()` | M |
-| **SHAP values** [31] | How much each feature moved one prediction, exact for trees | – | `predict(type = "shap")`, in the engine | L |
 | **MDI+** [32, 33] | Sees the impurity importance as the R^2 of a regression on the splits, and replaces that by better models; also for single observations | – | `type = "mdi_plus"` | L |
 | **Interactions** [34, 35] | Iterative random forests: refit with features weighted by importance, then find features that often share a path. Interactions without main effects are missed by the usual splits | `first_order_interaction_investigator()` | Paths of any length and their stability | M |
-| **Better proximities** [36] | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction | `proximity_info()` | `type = "gap"` | S |
-| **Outliers and maps from proximities** [21] | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map | `tree_average_proximity_info()`, and `cmdscale()` in R | `YARF_outliers()` and `YARF_map()`, with a fast matrix of proximities in the engine. Compare with `outlier()` and `MDSplot()` of randomForest | S |
 | **Rules** [37] | SIRUS: a short, stable list of rules from the paths that occur most often | `prediction_nodes()` | `YARF_rules()` | M |
 
 Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
@@ -96,10 +88,7 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **Monotone features** [15] | Predictions may only rise, or only fall, in a feature | `choose_split_script`, in part | `monotone = c(age = 1)`. Compare with scikit-learn | M |
 | **Interaction constraints** | Only features of the same group may be split below one another | `choose_split_script` | `interaction_constraints`. Compare with LightGBM | M |
 | **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
-| **Hierarchical shrinkage** [11] | Shrinks each leaf towards its ancestors, after fitting, with one penalty. Often improves forests, and costs almost nothing | `node_assign_script` with `node.parent` | `YARF_shrink(mod, lambda)`, `lambda` chosen out of bag. Compare with `ranger::hshrink()` | S |
-| **Adaptive pruning** [12, 13] | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. On 46 data sets it was never much worse than full trees | `prune_YARF_model()` with a script | `prune = "alpha"` in `prune_YARF_model()` | M |
 | **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
-| **More trees, and merged forests** | Adds trees to a finished forest, or joins forests that were fitted apart on the same data, say on several computers | – | `YARF_add_trees()`, with the same trees as if all had been fitted at once, and `YARF_merge()` | M |
 | **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `aggregation_script`, after the class probabilities of 2.1 | `YARF_calibrate()`. Compare with scikit-learn | S |
 
 #### Plots
@@ -275,6 +264,17 @@ has an example of each.
 | **Principled convergence** ([#3](https://github.com/kapelner/YARF/issues/3)) | `fit_until_convergence`, `tolerance` | Stopping when the estimated gap to infinitely many trees is at most `tolerance`, instead of when the average change per tree is small |
 | **Tuning out of bag** [1, 13, 16] | `YARF_tune()`: a race of forests, for any of `mtry`, `nodesize` and the number of trees | Finding good settings without cross-validation, with an error that is corrected for the choice, and a plot. The default wins unless others are clearly better |
 | **More settings to tune** [1, 2, 3, 13] | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | Tuning the size of the samples and of the trees too. Forests with samples of different sizes get as many trees as make their out-of-bag forests equally large, and random combinations are tried. The size of the samples helped a little with regressions and the leaves did not, so neither is a default: see `benchmarking/tuning` |
+| **Subsampling and sampling rate** [1, 2, 3] | `replace = FALSE`, `sample_fraction` | Samples without replacement, or smaller or larger than n. The best rate depends on the data: on 39 regression data sets, a rate of 1 was best in only 4 |
+| **Balanced and stratified samples** [4] | `strata`, `sample_sizes`, with `"balanced"` | Each tree gets as many observations of the rare class as of the others, or any numbers of each group |
+| **Samples of whole clusters** [5] | `clusters` | Clusters, such as patients, are in or out of bag together. Otherwise the out-of-bag error is too optimistic |
+| **A time limit** | `max_seconds` | Stops adding trees after so many seconds, and keeps those that there are. How many there are cannot be told from the seed, so the model tells it, and `num_trees` with this number gives the same forest |
+| **Formulas** | `YARF(price ~ ., data = cars)` | Choosing and transforming columns, as in most R packages. Interactions are left to the trees. Other languages will use what is usual there |
+| **Hierarchical shrinkage** [11] | `YARF_shrink()` | Shrinks each leaf towards its ancestors, after fitting, with one penalty that is chosen out of bag. For regressions |
+| **Adaptive pruning** [12, 13] | `prune_YARF_model(prune = "alpha")` | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. For regressions |
+| **More trees, and merged forests** | `YARF_add_trees()`, `YARF_merge()` | Adds trees to a finished forest, with the same trees as if all had been fitted at once, or joins forests that were fitted apart on the same data, say on several computers |
+| **SHAP values** [31] | `predict(type = "shap")` | How much each feature moved one prediction, exact for trees, with factors as one feature. For the classes of a classification, the probabilities are explained |
+| **Better proximities** [36] | `YARF_proximity(type = "gap")`, and the usual ones | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction |
+| **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods

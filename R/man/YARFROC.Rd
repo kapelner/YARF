@@ -53,7 +53,8 @@ the two may not add up to 1 by definition, as \code{"tpr"} and \code{"fnr"} do.}
 
 \item{verbose}{Whether to print the points after each step. The default is \code{TRUE}.}
 
-\item{...}{Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include \code{bootstrap_indices}.}
+\item{...}{Additional arguments passed to \code{\link{YARF}}, such as \code{num_trees}. This cannot include arguments for the samples, which are
+drawn here, such as \code{bootstrap_indices} and \code{n_max_per_tree} (see \code{use_prop_data}), or \code{max_seconds}.}
 }
 \value{
 A data frame with a row for each forest: the rate on the x-axis, the rate on the y-axis (both columns are named after the rate, in lower case),

@@ -322,6 +322,48 @@ TEST_CASE("tuning finds the best settings and gives their forest") {
   }
 }
 
+TEST_CASE("the halves for the corrected error of tuning have whole clusters") {
+  const yarf::TrainingData data = data_to_tune();
+  yarf::Settings settings;
+  settings.nodesize = 5;
+  settings.sample_size = data.n;
+  for (int i = 0; i < data.n; i++) {
+    settings.clusters.push_back(i % 15);
+  }
+  const yarf::ForestModel model(data, settings, {}, {}, yarf::tree_seeds(9, 20), 9);
+  yarf::TuneOptions options = small_grid();
+  options.first_trees = 20;  // one round
+  const yarf::Tuning tuning = yarf::tune(model, options, 2, ignore, no_poll);
+
+  const std::vector<int> order = yarf::validation_order(data.n, options.seed, settings.clusters);
+  const int half = yarf::validation_size(order, settings.clusters, data.n / 2);
+  std::vector<std::vector<double>> errors(2);
+  for (const yarf::TuneSettings& settings_to_try : options.grid) {
+    yarf::Refit change;
+    change.mtry = settings_to_try.mtry;
+    change.nodesize = settings_to_try.nodesize;
+    int num_outputs = 0;
+    const std::vector<double> y_hat = model.refit(change, 1, no_poll)->predict_out_of_bag(1, no_poll, &num_outputs);
+    double sum[2] = {0, 0};
+    int num[2] = {0, 0};
+    for (int k = 0; k < data.n; k++) {
+      const int i = order[k], part = k < half ? 0 : 1;
+      if (!yarf::is_missing(y_hat[i])) {
+        sum[part] += (y_hat[i] - data.y[i]) * (y_hat[i] - data.y[i]);
+        num[part]++;
+      }
+    }
+    errors[0].push_back(sum[0] / num[0]);
+    errors[1].push_back(sum[1] / num[1]);
+  }
+  const auto lowest = [](const std::vector<double>& e) { return std::min_element(e.begin(), e.end()) - e.begin(); };
+  const double judged = errors[1][lowest(errors[0])] + errors[0][lowest(errors[1])];
+  CHECK(tuning.optimism == Catch::Approx(std::max(0.0, (judged - errors[0][tuning.best] - errors[1][tuning.best]) / 2)));
+  CHECK(tuning.optimism > 0);
+  options.grid = {{1, 5, data.n, -1}, {1, 5, data.n / 2, -1}};
+  CHECK_THROWS(yarf::tune(model, options, 1, ignore, no_poll));  // the size of samples of clusters
+}
+
 TEST_CASE("tuning keeps the default unless something is clearly better") {
   int num_default = 0;
   for (int seed = 0; seed < 20; seed++) {

@@ -9,6 +9,7 @@
 
 #include "rcpp_convert.h"
 #include "yarf_data.h"
+#include "yarf_leaves.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
 
@@ -36,6 +37,21 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
   }
 }
 
+// How samples are drawn, from what sampling_of() returns: replace, strata, by_class, stratum_sizes and clusters. Strata and clusters are counted from 1.
+void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& sampling) {
+  settings.sample_size = sample_size;
+  settings.replace = Rcpp::as<bool>(sampling["replace"]);
+  settings.stratify_by_class = Rcpp::as<bool>(sampling["by_class"]);
+  settings.strata = Rcpp::as<std::vector<int>>(sampling["strata"]);
+  settings.stratum_sizes = Rcpp::as<std::vector<int>>(sampling["stratum_sizes"]);
+  settings.clusters = Rcpp::as<std::vector<int>>(sampling["clusters"]);
+  for (std::vector<int>* groups : {&settings.strata, &settings.clusters}) {
+    for (int& group : *groups) {
+      group--;
+    }
+  }
+}
+
 }  // namespace
 
 // A forest without trees. feature_columns: for each column of X the column of the original data it comes from (from 1). other_indices: an empty list if
@@ -46,7 +62,8 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                     std::vector<int> feature_columns, std::vector<std::string> feature_group_names,
                     Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed,
                     bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance,
-                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size) {
+                    bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds,
+                    double trim_alpha, double shrink_lambda) {
   yarf::TrainingData data;
   data.n = X.nrow();
   data.p = X.ncol();
@@ -80,7 +97,10 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
   settings.missing_by_quantile = missing_by_quantile;
   settings.max_leaves = max_leaves;
   settings.trees_per_round = trees_per_round;
-  settings.sample_size = sample_size;
+  settings.max_seconds = max_seconds;
+  settings.trim_alpha = trim_alpha;
+  settings.shrink_lambda = shrink_lambda;
+  set_sampling(settings, sample_size, sampling);
   const std::vector<std::int64_t> seeds(tree_seeds.begin(), tree_seeds.end());
   return yarf_r::pointer_to(std::unique_ptr<ForestModel>(new ForestModel(std::move(data), settings, yarf_r::rows_from(bootstrap_indices), yarf_r::rows_from(other_indices),
                                    seeds, static_cast<std::int64_t>(seed))));
@@ -93,17 +113,43 @@ Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {
   return Rcpp::NumericVector(seeds.begin(), seeds.end());
 }
 
-// the rows (from 1) in random order, from the seed of the model: the first ones are for validation
+namespace {
+std::vector<int> from_0(Rcpp::IntegerVector numbers) {
+  std::vector<int> result(numbers.begin(), numbers.end());
+  for (int& number : result) {
+    number--;
+  }
+  return result;
+}
+}  // namespace
+
+// the rows (from 1) in random order, from the seed of the model: the first ones are for validation. clusters: the cluster of each row, from 1, or empty
 // [[Rcpp::export(rng = false)]]
-Rcpp::IntegerVector cpp_validation_order(int n, double seed) {
-  const std::vector<int> order = yarf::validation_order(n, static_cast<std::int64_t>(seed));
+Rcpp::IntegerVector cpp_validation_order(int n, double seed, Rcpp::IntegerVector clusters) {
+  const std::vector<int> order = yarf::validation_order(n, static_cast<std::int64_t>(seed), from_0(clusters));
   return Rcpp::IntegerVector(order.begin(), order.end()) + 1;
 }
 
-// a list with the rows (from 1) of the sample of each tree
+// how many rows of this order are for validation, if `wanted` would be best but no cluster may be divided
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_bootstrap(int n, int size, Rcpp::NumericVector tree_seeds) {
-  const auto samples = yarf::bootstrap(n, size, std::vector<std::int64_t>(tree_seeds.begin(), tree_seeds.end()));
+int cpp_validation_size(Rcpp::IntegerVector order, Rcpp::IntegerVector clusters, int wanted) {
+  return yarf::validation_size(from_0(order), from_0(clusters), wanted);
+}
+
+// a list with the rows (from 1) of the sample of each tree. sampling: as for cpp_forest_new()
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_draw_samples(Rcpp::NumericVector y, bool is_a_regression, int sample_size, Rcpp::List sampling, Rcpp::NumericVector tree_seeds) {
+  yarf::TrainingData data;
+  data.n = static_cast<int>(y.size());
+  data.is_a_regression = is_a_regression;
+  data.y = Eigen::Map<const yarf::VectorXd>(y.begin(), y.size());
+  yarf::Settings settings;
+  set_sampling(settings, sample_size, sampling);
+  const yarf::Sampler sampler(data, settings);
+  std::vector<std::vector<int>> samples;
+  for (double seed : tree_seeds) {
+    samples.push_back(sampler.draw(static_cast<std::int64_t>(seed)));
+  }
   return yarf_r::list_of(samples);
 }
 
@@ -136,6 +182,14 @@ void cpp_forest_build(SEXP forest, int num_cores, bool wait) {
   }
 }
 
+// copies the trees `which` (from 1) of the forest `from` to the places `to`: see ForestModel::copy_tree()
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_copy_trees(SEXP forest, SEXP from, std::vector<int> which, std::vector<int> to) {
+  for (std::size_t k = 0; k < which.size(); k++) {
+    get(forest).copy_tree(get(from), which[k] - 1, to.at(k) - 1);
+  }
+}
+
 // waits until a forest that is being built is finished
 // [[Rcpp::export(rng = false)]]
 void cpp_forest_wait(SEXP forest) { get(forest).wait(poll); }
@@ -148,7 +202,7 @@ Rcpp::List cpp_forest_status(SEXP forest) {
   const bool building = model.is_building();
   const yarf::Convergence convergence = model.convergence();
   return Rcpp::List::create(Rcpp::_["building"] = building, Rcpp::_["num_trees_completed"] = model.progress(),
-                            Rcpp::_["stopped"] = model.stopped(), Rcpp::_["converged"] = model.converged(),
+                            Rcpp::_["stopped"] = model.stopped(), Rcpp::_["converged"] = model.converged(), Rcpp::_["out_of_time"] = model.out_of_time(), Rcpp::_["pruned_by_hand"] = model.pruned_by_hand(),
                             Rcpp::_["completion_time"] = model.completion_time_ms() / 1000,
                             Rcpp::_["error"] = model.error(),
                             Rcpp::_["gap"] = yarf::is_missing(convergence.gap) ? NA_REAL : convergence.gap,
@@ -394,6 +448,21 @@ Rcpp::List cpp_forest_proximity(SEXP forest, Rcpp::NumericMatrix X, int num_core
     vals[i] = by_tree;
   }
   return Rcpp::List::create(Rcpp::_["path"] = path, Rcpp::_["vals"] = vals);
+}
+
+// Trims all trees with alpha and shrinks them with lambda; 0: not. See ForestModel::change_all_leaves()
+// [[Rcpp::export(rng = false)]]
+void cpp_forest_change_leaves(SEXP forest, double alpha, double lambda, int num_cores) { get(forest).change_all_leaves(alpha, lambda, num_cores); }
+
+// the out-of-bag errors of the forest with each of these alphas and lambdas, which belong together. The forest stays as it is.
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_forest_errors_of_leaves(SEXP forest, std::vector<double> alphas, std::vector<double> lambdas, int num_cores) {
+  std::vector<yarf::LeafSettings> settings;
+  for (std::size_t k = 0; k < alphas.size(); k++) {
+    settings.push_back(yarf::LeafSettings{alphas[k], lambdas.at(k)});
+  }
+  yarf::check_leaves_can_change(get(forest).data(), get(forest).current_hooks());
+  return yarf::errors_of_leaves(get(forest), settings, num_cores, poll);
 }
 
 // prunes these trees (from 0, which must exist) with the custom function prune_if; those that are not completed are left out

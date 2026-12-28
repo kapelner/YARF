@@ -358,7 +358,7 @@ test_that("samples are drawn when they are needed, and are the same whenever", {
 	stored = function(mod) .subset2(mod, "bootstrap_indices")
 	mod = fit(X_miss, y_reg, serialize = TRUE)
 	expect_null(stored(mod))
-	expect_identical(mod$bootstrap_indices, YARF:::cpp_bootstrap(n, n, mod$forest$settings$tree_seeds))
+	expect_identical(mod$bootstrap_indices, YARF:::cpp_draw_samples(numeric(n), TRUE, n, YARF:::sampling_of(mod), mod$forest$settings$tree_seeds))
 	expect_identical(mod[["bootstrap_indices"]], mod$bootstrap_indices)
 	expect_null(mod$no_such_component)
 	given = fit(X_miss, y_reg, bootstrap_indices = mod$bootstrap_indices)

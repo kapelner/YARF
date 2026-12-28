@@ -33,7 +33,7 @@
 #'
 #' @section The corrected error:
 #' The best of many combinations is also a lucky one: its out-of-bag error is a little too low, because the same observations chose it and judge it. For the corrected error, one random
-#' half of the observations chooses and the other half judges, and the other way round. What the error rises by that way is added to it. The difference is largest for few
+#' half of the observations chooses and the other half judges, and the other way round. What the error rises by that way is added to it. If there are \code{clusters}, each is in one of the halves as a whole. The difference is largest for few
 #' observations and many combinations. The correction is an estimate that leans to the cautious side, and only for this tuning. If you also choose between other models by their out-of-bag errors, keep test data that
 #' none of them has seen.
 #'
@@ -49,13 +49,13 @@
 #' @param tolerance			If the number of trees is tuned, when to stop: see \code{\link{YARF}}
 #' @param verbose			Whether to print the progress. The default is \code{TRUE}.
 #' @param sample_fraction	If it is tuned, the values to try: the size of the sample of each tree as a part of n, which may exceed 1. The default, \code{NULL}, is for 0.2, 0.3, 0.5, 0.7, 1, 1.5 and 2, but without
-#'   those above 1 for which \code{num_trees} is too small: 2 needs 68 trees, and 1.5 needs 42. If it is not tuned, it must be \code{NULL}: give \code{n_max_per_tree} for the number of observations instead.
+#'   those above 1 for which \code{num_trees} is too small: 2 needs 68 trees, and 1.5 needs 42. If it is not tuned, its value, as in \code{\link{YARF}}.
 #' @param max_leaves		If it is tuned, the values to try, where \code{Inf} is for no limit. The default, \code{NULL}, is for no limit and 8, 16, 32 and so on, up to a fifth of the number of observations. If it is not
 #'   tuned, its value, as in \code{\link{YARF}}.
 #' @param num_combinations	How many combinations to try at most. If there are more, the default and others at random are tried. The default, \code{NULL}, is 60 if \code{sample_fraction} or \code{max_leaves} is tuned,
 #'   and otherwise all.
-#' @param ...				Other arguments of \code{\link{YARF}}, such as \code{seed}, \code{weights} and custom functions. \code{wait}, \code{fit_until_convergence} and
-#'   \code{calculate_oob_error} are not allowed, since \code{tune} decides them, nor are custom functions that replace what is tuned. With \code{"sample_fraction"}, neither are \code{n_max_per_tree},
+#' @param ...				Other arguments of \code{\link{YARF}}, such as \code{seed}, \code{weights} and custom functions. \code{wait}, \code{fit_until_convergence}, \code{max_seconds} and
+#'   \code{calculate_oob_error} are not allowed, since \code{tune} decides them, nor are custom functions that replace what is tuned. With \code{"sample_fraction"}, neither are \code{n_max_per_tree}, \code{replace = FALSE}, \code{strata}, \code{sample_sizes}, \code{clusters},
 #'   \code{bootstrap_indices}, \code{other_indices} and a \code{prepare_tree_script} that changes the samples.
 #' @return				A list of class \code{YARF_tune}:
 #'   \itemize{
@@ -127,22 +127,28 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	if (length(decided) > 0){
 		stop("YARF_tune() decides '", decided[1], "' itself. To tune the number of trees, add \"num_trees\" to 'tune'.")
 	}
+	if (!is.null(others$max_seconds)){
+		stop("YARF_tune() compares forests with equally many trees, so 'max_seconds' cannot be given.")
+	}
 	#what is tuned, the argument that does not go with it, and why
 	for (forbidden in list(
 		c("mtry", "mtry_script", "replaces 'mtry'"),
 		c("nodesize", "make_node_to_leaf_script", "replaces 'nodesize'"),
 		c("sample_fraction", "bootstrap_indices", "replaces 'sample_fraction'"),
 		c("sample_fraction", "n_max_per_tree", "replaces 'sample_fraction'"),
+		c("sample_fraction", "strata", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
+		c("sample_fraction", "sample_sizes", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
+		c("sample_fraction", "clusters", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
 		c("sample_fraction", "other_indices", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know")
 	)){
 		if (forbidden[1] %in% tune && !is.null(others[[forbidden[2]]])){
 			stop("'", forbidden[2], "' ", forbidden[3], ". So '", forbidden[1], "' cannot be tuned: leave it out of 'tune'.")
 		}
 	}
-	if (!("sample_fraction" %in% tune) && !is.null(sample_fraction)){
-		stop("'sample_fraction' has the values to try, but it is not in 'tune'. For samples of one size, give 'n_max_per_tree'.")
+	if ("sample_fraction" %in% tune && isFALSE(others$replace)){
+		stop("'replace = FALSE' changes how often an observation is out of bag, which tuning 'sample_fraction' must know. So 'sample_fraction' cannot be tuned: leave it out of 'tune'.")
 	}
-	for (setting in setdiff(c("mtry", "nodesize", "max_leaves"), tune)){
+	for (setting in setdiff(c("mtry", "nodesize", "sample_fraction", "max_leaves"), tune)){
 		if (length(get(setting)) > 1){
 			stop("There are several values of '", setting, "', but it is not in 'tune'.")
 		}
@@ -159,7 +165,7 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 
 	#a forest without trees, whose settings are those of all candidates
 	yarf_mod = prepare_YARF(X = X, y = y, Xy = Xy, mtry = if (!("mtry" %in% tune)) mtry, nodesize = if (!("nodesize" %in% tune)) nodesize, num_trees = num_trees,
-		max_leaves = if (!("max_leaves" %in% tune)) max_leaves, fit_until_convergence = "num_trees" %in% tune, tolerance = tolerance, verbose = FALSE, ...)
+		sample_fraction = if (!("sample_fraction" %in% tune)) sample_fraction, max_leaves = if (!("max_leaves" %in% tune)) max_leaves, fit_until_convergence = "num_trees" %in% tune, tolerance = tolerance, verbose = FALSE, ...)
 	values = cpp_values_to_try(yarf_mod$n, yarf_mod$p, yarf_mod$num_trees, yarf_mod$pred_type == "regression")
 	if ("mtry" %in% tune){
 		if (!is.null(mtry)){

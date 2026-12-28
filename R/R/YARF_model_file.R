@@ -10,7 +10,7 @@
 #' @param yarf_mod 			The model. It must be completely built.
 #' @param file 				The path of the file. \code{YARF_export()} replaces a file that exists.
 #' @param custom_functions 	Whether the code (C++ or JavaScript) of custom functions in the file may be compiled and run. If a model has such code and this is
-#' 							\code{FALSE}, the default, reading it is an error. Say \code{TRUE} only for files that you trust: the code can do anything that you can.
+#' 							\code{FALSE}, the default, reading it is an error. The same is true for a formula that transforms features, as in \code{y ~ log(a)}. Say \code{TRUE} only for files that you trust: the code can do anything that you can.
 #' @return 					\code{YARF_export()} returns the path, invisibly, and \code{YARF_import()} the model.
 #'
 #' @seealso \code{\link{YARF_serialize}} for \code{saveRDS()}
@@ -37,6 +37,7 @@ YARF_export = function(yarf_mod, file){
 	
 	forest = yarf_mod$forest
 	settings = forest$settings
+	sampling = sampling_of(yarf_mod)
 	trees = cpp_forest_serialize(forest_pointer(yarf_mod))
 	scripts = Filter(Negate(is.null), forest$scripts)
 	types = function(data) vapply(data, function(x){
@@ -45,7 +46,7 @@ YARF_export = function(yarf_mod, file){
 	options = list(X_types = types(yarf_mod$X), Xother_types = if (!is.null(yarf_mod$Xother)) types(yarf_mod$Xother), 
 		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob))
 	options[model_file_options] = yarf_mod[model_file_options]
-	options = Filter(Negate(is.null), options)
+	options = Filter(Negate(is.null), c(options, formula_to_options(yarf_mod)))
 	
 	#the levels are those of the model: characters are not sorted again
 	X_columns = Map(function(x, column){
@@ -62,6 +63,12 @@ YARF_export = function(yarf_mod, file){
 		missing_by_quantile = yarf_mod$no_missing_data_split_rule == "CONDITIONAL_ON_QUANTILE",
 		max_leaves = if (is.null(yarf_mod$max_leaves)) 0L else yarf_mod$max_leaves,
 		trees_per_round = if (is.null(yarf_mod$trees_per_round)) 1L else yarf_mod$trees_per_round,
+		max_seconds = if (is.null(yarf_mod$max_seconds)) 0 else yarf_mod$max_seconds,
+		trim_alpha = or_zero(settings$trim_alpha), shrink_lambda = or_zero(settings$shrink_lambda),
+		sample_size = if (samples_are_drawn(yarf_mod)) settings$sample_size else 0L,
+		replace = sampling$replace, stratify_by_class = sampling$by_class, stratum_sizes = sampling$stratum_sizes,
+		strata = data_columns(Filter(Negate(is.null), list(strata = yarf_mod$strata))),
+		clusters = data_columns(Filter(Negate(is.null), list(clusters = yarf_mod$clusters))),
 		weights = as.numeric(yarf_mod$weights),
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
 		bootstrap_indices = yarf_mod$bootstrap_indices[1 : yarf_mod$num_trees],
@@ -95,6 +102,7 @@ YARF_import = function(file, custom_functions = FALSE){
 			"), whose code would be run. If you trust the file, read it with custom_functions = TRUE.")
 	}
 	options = lapply(as.list(model$r_options), text_to_option)
+	formula = formula_from_options(options, custom_functions)
 	X = columns_to_data(model$X, options$X_types)
 	scripts = stats::setNames(as.list(model$codes), model$hooks)
 	classification = length(model$y_levels) > 0
@@ -102,9 +110,17 @@ YARF_import = function(file, custom_functions = FALSE){
 	
 	#the components of prepare_YARF(), in the same order
 	yarf_mod = list(X = X, y = model$y, Xother = if (length(model$Xother) > 0) columns_to_data(model$Xother, options$Xother_types))
+	yarf_mod["formula"] = list(formula$formula)
+	yarf_mod["formula_predictors"] = list(formula$predictors)
 	yarf_mod["allow_missingness_in_y"] = list(options$allow_missingness_in_y)
 	yarf_mod$num_trees = if (is.null(options$num_trees)) length(model$tree_seeds) else options$num_trees
-	yarf_mod$bootstrap_indices = model$bootstrap_indices
+	yarf_mod["bootstrap_indices"] = list(model$bootstrap_indices)
+	yarf_mod$replace = model$replace
+	yarf_mod["sample_fraction"] = list(options$sample_fraction)
+	for (name in c("strata", "clusters")){
+		yarf_mod[name] = list(if (length(model[[name]]) > 0) columns_to_data(model[[name]], "factor")[[1]])
+	}
+	yarf_mod["sample_sizes"] = list(if (length(model$stratum_sizes) > 0) sizes_of_strata(model, yarf_mod$strata))
 	yarf_mod["other_indices"] = list(if (length(model$other_indices) > 0) model$other_indices)
 	yarf_mod[c("mtry", "nodesize")] = list(options$mtry, options$nodesize)
 	for (hook in names(specs)){
@@ -133,15 +149,26 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod["weights"] = list(if (length(model$weights) > 0) model$weights)
 	yarf_mod["output_names"] = list(if (length(model$output_names) > 0) model$output_names)
 	yarf_mod["trees_per_round"] = list(if ("prepare_tree" %in% model$hooks) model$trees_per_round)
+	yarf_mod["max_seconds"] = list(if (model$max_seconds > 0) model$max_seconds)
 	yarf_mod["max_leaves"] = list(if (model$max_leaves > 0) model$max_leaves)
 	yarf_mod$fit_until_convergence = model$stop_at_convergence
 	yarf_mod$tolerance = model$tolerance
 	
 	yarf_mod$forest = new.env(parent = emptyenv())
 	yarf_mod$forest$scripts = scripts
-	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed")]
+	yarf_mod$forest$settings = model[c("mtry", "nodesize", "tree_seeds", "seed", "stratify_by_class", "stratum_sizes", "trim_alpha", "shrink_lambda")]
 	yarf_mod$forest$bytes = model$trees #so the model can also be saved by saveRDS()
 	class(yarf_mod) = "YARF"
+	if (model$sample_size > 0){ #do not keep the samples if they can be drawn again
+		drawn = yarf_mod
+		drawn["bootstrap_indices"] = list(NULL)
+		drawn$forest$settings$sample_size = model$sample_size
+		if (identical(drawn_samples(drawn), model$bootstrap_indices)){
+			yarf_mod = drawn
+		} else {
+			drawn$forest$settings$sample_size = NULL
+		}
+	}
 	pointer = new_forest_pointer(yarf_mod)
 	cpp_forest_deserialize(pointer, model$trees)
 	yarf_mod$forest$pointer = pointer
@@ -156,8 +183,17 @@ YARF_import = function(file, custom_functions = FALSE){
 }
 
 ##private: components of a model that only R needs
-model_file_options = c("allow_missingness_in_y", "num_trees", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
+model_file_options = c("allow_missingness_in_y", "num_trees", "sample_fraction", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
 	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices")
+
+##private: the argument sample_sizes of a model in a file, whose numbers belong to the levels of y if these are the strata
+sizes_of_strata = function(model, strata){
+	if (!model$stratify_by_class){
+		return(stats::setNames(model$stratum_sizes, levels(strata)))
+	}
+	there = seq_along(model$y_levels) %in% model$y
+	stats::setNames(model$stratum_sizes, model$y_levels)[there]
+}
 
 ##private: a vector without missing values as text, "type:value,value,...", and back. No text from a file is ever evaluated.
 option_to_text = function(x){

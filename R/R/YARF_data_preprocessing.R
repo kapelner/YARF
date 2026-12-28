@@ -47,7 +47,7 @@ pre_process_data = function(data){
 
 ##private: the matrix of new data, with the features of the training data
 pre_process_new_data = function(new_data, yarf_mod){
-	new_data = as.data.frame(new_data)
+	new_data = as.data.frame(features_from_formula(new_data, yarf_mod))
 	training = training_columns(yarf_mod)
 	#the same type as in the training data
 	for (column in training){
