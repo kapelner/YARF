@@ -2,6 +2,10 @@
 // are in test_*.cpp.
 #include "yarf_forest.h"
 
+#include "yarf_leaves.h"
+#include "yarf_proximity.h"
+#include "yarf_shap.h"
+
 #include <cstdio>
 #include <cstdlib>
 
@@ -296,6 +300,31 @@ void test_time_limit() {
   }
 }
 
+// what is computed from a finished forest, on several threads
+void test_finished() {
+  std::unique_ptr<ForestModel> model = make_model(true), other = make_model(true);
+  model->build(4);
+  model->wait(NO_POLL);
+  other->build(1);
+  other->wait(NO_POLL);
+  const std::vector<double> errors = errors_of_leaves(*model, {{0, 0}, {1, 0}, {0, 10}}, 4, NO_POLL);
+  CHECK(errors.size() == 3);
+  std::vector<double> P(static_cast<std::size_t>(N) * N), Q(P.size());
+  for (ForestModel* m : {model.get(), other.get()}) {
+    const int num_threads = m == model.get() ? 4 : 1;
+    m->change_all_leaves(0.5, 0, num_threads);
+    m->change_all_leaves(0, 10, num_threads);
+    for (Proximity type : {Proximity::LEAF, Proximity::OOB, Proximity::GAP}) {
+      proximities(*m, type, nullptr, 0, {}, nullptr, 0, (m == model.get() ? P : Q).data(), num_threads, NO_POLL);
+    }
+  }
+  CHECK(same(P, Q));
+  CHECK(same(outlier_scores(*model, Proximity::LEAF, 4, NO_POLL), outlier_scores(*other, Proximity::LEAF, 1, NO_POLL)));
+  CHECK(same(proximity_map(*model, 2, 1, 4, NO_POLL).points, proximity_map(*other, 2, 1, 1, NO_POLL).points));
+  const double* X = model->data().X.data();
+  CHECK(same(shap_values(*model, X, N, 0, 4, NO_POLL).values, shap_values(*other, X, N, 0, 1, NO_POLL).values));
+}
+
 }  // namespace
 
 int main() {
@@ -309,5 +338,6 @@ int main() {
   test_stopping();
   test_sampling();
   test_time_limit();
+  test_finished();
   std::printf("all tests of the engine passed (kernels: %s)\n", kernels().name);
 }

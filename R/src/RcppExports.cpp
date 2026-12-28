@@ -229,6 +229,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_shap_values
+Rcpp::List cpp_shap_values(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int num_cores);
+RcppExport SEXP _YARF_cpp_shap_values(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_shap_values(forest, X, num_classes, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_permutation_test
 Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, std::vector<int> features, int num_permutations, double seed, Rcpp::Function on_step, int num_cores);
 RcppExport SEXP _YARF_cpp_permutation_test(SEXP forestSEXP, SEXP num_classesSEXP, SEXP custom_costSEXP, SEXP featuresSEXP, SEXP num_permutationsSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
@@ -760,6 +773,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_proximities", (DL_FUNC) &_YARF_cpp_proximities, 6},
     {"_YARF_cpp_outlier_scores", (DL_FUNC) &_YARF_cpp_outlier_scores, 3},
     {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
+    {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},

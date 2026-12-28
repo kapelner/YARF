@@ -4,7 +4,7 @@
 \alias{predict.YARF}
 \title{Predict new observations}
 \usage{
-\method{predict}{YARF}(object, new_data, ...)
+\method{predict}{YARF}(object, new_data, type = "response", ...)
 }
 \arguments{
 \item{object}{The YARF model object}
@@ -13,10 +13,13 @@
 warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 default; otherwise, rows with missing values are left out, with a message.}
 
+\item{type}{\code{"response"} for the predictions, or \code{"shap"} for how much each column has moved them (see below)}
+
 \item{...}{Not used}
 }
 \value{
-The predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+With \code{type = "shap"}, for a regression a matrix with a row for each observation and a column for each column of the training data, and for a classification an array with the classes as the
+  third dimension. The attribute \code{baseline} has the average prediction, or that of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 }
 \description{
@@ -27,6 +30,18 @@ An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_ag
 For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
 predictions \code{y_oob} instead: see \code{\link{YARF_update_with_oob_results}}.
 }
+\section{SHAP values}{
+
+With \code{type = "shap"}, each prediction is divided up among the columns of the data: the SHAP value of a column tells by how much it has moved the prediction away from the baseline, the average prediction for
+the samples of the trees (Lundberg et al., 2020). They are the exact Shapley values of a game whose players are the columns. If only some columns are known, a tree goes both ways at a split on another one, and
+both predictions count by their shares of the sample of the tree (the "path-dependent" version). For each row, the values and the baseline add up to the prediction.
+
+For a classification, they explain the probabilities of the classes, the average over the trees of the shares of the classes in the leaf, and not the class with most votes. So there is a value for each class, and those of
+all classes add up to 0. A factor has one value, not one for each level. With \code{weights}, the shares are those of the weights.
+
+Models with several columns in a custom split, or a custom function for the aggregation, for predictions in a leaf, for several numbers or for the leaves of a classification have no SHAP values: this is an error.
+}
+
 \examples{
 train = c(1:40, 51:90, 101:140)
 fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 50, seed = 1, verbose = FALSE)
@@ -38,9 +53,19 @@ new = iris[c(1, 51), 1:4]
 new$Petal.Length = NA
 predict(fit, new)
 
+# how much each column has moved the predictions
+fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
+shap = predict(fit, iris[c(1, 51), 2:5], type = "shap")
+shap
+attr(shap, "baseline") + rowSums(shap)
+predict(fit, iris[c(1, 51), 2:5])
+
 }
 \references{
 Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+
+  Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
+  explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.
 }
 \seealso{
 \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}

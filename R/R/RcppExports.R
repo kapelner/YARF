@@ -73,6 +73,10 @@ cpp_proximity_map <- function(forest, num_dimensions, seed, num_cores) {
     .Call(`_YARF_cpp_proximity_map`, forest, num_dimensions, seed, num_cores)
 }
 
+cpp_shap_values <- function(forest, X, num_classes, num_cores) {
+    .Call(`_YARF_cpp_shap_values`, forest, X, num_classes, num_cores)
+}
+
 cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores) {
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }
