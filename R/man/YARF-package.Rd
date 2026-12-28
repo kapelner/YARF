@@ -12,7 +12,7 @@ tree inspection.
 }
 \details{
 Start with \code{\link{YARF}}, which builds a forest, and \code{\link{predict.YARF}}. \code{\link{YARF_custom_functions}} describes how to replace the steps of the algorithm. The vignette
-"Getting started with YARF" has longer examples.
+\code{vignette("YARF", package = "YARF")} goes through all features.
 }
 \examples{
 fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)

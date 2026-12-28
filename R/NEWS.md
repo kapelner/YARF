@@ -83,7 +83,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `other_indices` are sent down the trees, so that leaves can be estimated from other observations than those that chose the splits (`node.other_ys()` etc.).
 * An `oob_cost_calculation_script` may read the row and all training data, `Xother` included.
 * `YARFBAG()` and `YARFCART()` have the argument `no_missing_data_split_rule`.
-* The vignette "YARF: Fully Customizable and Fully Featured Random Forests Software" (`vignette("YARF")`) goes through all features. One data set, the homes that were sold in a town, runs through
+* The vignette "YARF: Fully Customizable and Fully Featured Random Forests Software" (`vignette("YARF")`) goes through all features. It replaces "Getting started with YARF". One data set, the homes that were sold in a town, runs through
   all of it, with an example for every custom function in both C++ and JavaScript, and a simulation that compares split functions.
 * The histogram of `cov_importance_test()` and `model_fit_test()` is drawn with ggplot2, and returned as `plot`. `YARFROC()` and `calcAUC()` join the points of a curve by lines.
   They drew a smooth curve through them, with many warnings while there were few points.

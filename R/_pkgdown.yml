@@ -1,5 +1,8 @@
 url: https://kapelner.github.io/YARF/
 
+redirects:
+- ["articles/getting-started.html", "articles/YARF.html"]
+
 template:
   bootstrap: 5
   math-rendering: mathjax
@@ -26,7 +29,6 @@ articles:
 - title: Get started
   contents:
   - YARF
-  - getting-started
 
 reference:
 - title: Fit forest models
