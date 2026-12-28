@@ -91,7 +91,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
 | **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize` and the number of trees. The sampling rate and the depth of the trees matter too | A loop of your own | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | S |
 | **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
-| **More trees, and merged forests** | Adds trees to a finished forest, or joins forests that were fitted apart on the same data, say on several computers | – | `YARF_add_trees()`, with the same trees as if all had been fitted at once, and `YARF_merge()` | M |
 | **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `aggregation_script`, after the class probabilities of 2.1 | `YARF_calibrate()`. Compare with scikit-learn | S |
 
 #### Plots
@@ -273,6 +272,7 @@ Each of these can be replaced by C++ code of your own, or be set by an argument.
 | **Formulas** | `YARF(price ~ ., data = cars)` | Choosing and transforming columns, as in most R packages. Interactions are left to the trees. Other languages will use what is usual there |
 | **Hierarchical shrinkage** [11] | `YARF_shrink()` | Shrinks each leaf towards its ancestors, after fitting, with one penalty that is chosen out of bag. For regressions |
 | **Adaptive pruning** [12, 13] | `prune_YARF_model(prune = "alpha")` | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. For regressions |
+| **More trees, and merged forests** | `YARF_add_trees()`, `YARF_merge()` | Adds trees to a finished forest, with the same trees as if all had been fitted at once, or joins forests that were fitted apart on the same data, say on several computers |
 | **Better proximities** [36] | `YARF_proximity(type = "gap")`, and the usual ones | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction |
 | **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()` and the permutation tests, which also return theirs | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
