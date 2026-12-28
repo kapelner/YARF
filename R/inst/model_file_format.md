@@ -28,7 +28,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | weight of each feature of the matrix when features are drawn; none if not used | list of `f64` |
 | features of the matrix that are tried in every node | list of `i32` |
 | weight of each class; none if not used | list of `f64` |
-| split rule: 0 the usual one, 1 extremely randomized trees; random splits of each feature in each node | `i32`, `i32` |
+| split rule: 0 the usual one, 1 extremely randomized trees, 2 Poisson deviance, 3 absolute errors, 4 ranks; random splits of each feature in each node | `i32`, `i32` |
 | weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |

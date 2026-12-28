@@ -440,6 +440,17 @@ void ForestModel::check_split_rule(const Hooks& hooks) const {
   if (settings_.num_random_splits < 1) {
     throw std::invalid_argument("num_random_splits must be at least 1");
   }
+  if (settings_.split_rule != SplitRule::USUAL && settings_.split_rule != SplitRule::EXTRATREES) {
+    if (!forest_.data.is_a_regression) {
+      throw std::invalid_argument("this split rule is for a regression");
+    }
+    if (hooks.cost_single_node != nullptr || hooks.cost_both_children != nullptr) {
+      throw std::invalid_argument("the costs of nodes are either those of the split rule or those of a custom function");
+    }
+    if (settings_.split_rule == SplitRule::POISSON && hooks.prepare_tree == nullptr && std::any_of(forest_.data.y.begin(), forest_.data.y.end(), [](double y) { return y < 0; })) {
+      throw std::invalid_argument("the Poisson deviance is for counts, so no response may be negative");
+    }
+  }
   if (hooks.split_vals != nullptr && std::any_of(forest_.data.levels.begin(), forest_.data.levels.end(), [](const std::vector<std::string>& levels) { return !levels.empty(); })) {
     throw std::invalid_argument("a split_vals_script returns numbers, which factors whose levels are split in groups do not have");
   }
@@ -2155,7 +2166,7 @@ void ForestModel::change_all_leaves(double alpha, double lambda, int num_threads
     throw std::runtime_error("the leaves cannot change while the forest is being built");
   }
   if (alpha > 0 || lambda > 0) {
-    check_leaves_can_change(forest_.data, hooks());
+    check_leaves_can_change(forest_.data, hooks(), settings_.split_rule, alpha > 0);
   }
   if (alpha > 0 && (settings_.trim_alpha > 0 || settings_.shrink_lambda > 0)) {
     throw std::invalid_argument(settings_.trim_alpha > 0 ? "the trees were trimmed already" : "trim before you shrink: undo the shrinkage first, with lambda = 0");
@@ -2208,7 +2219,7 @@ void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::functio
       const VectorXd ys = node.node_ys(), w = node.weights();
       const std::vector<double> values(ys.data(), ys.data() + ys.size()), weights(w.data(), w.data() + w.size());
       if (tree.is_a_regression) {
-        node.y_pred = weighted_mean(values, weights);
+        node.y_pred = settings_.split_rule == SplitRule::ABSOLUTE ? weighted_median(values, weights) : weighted_mean(values, weights);
       } else {
         const std::vector<double> modes = weighted_modes_of(values, weights);
         node.y_pred = modes[tree.rng.rand_int(static_cast<int>(modes.size()))];
@@ -2216,7 +2227,7 @@ void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::functio
     } else {
       const VectorXd ys = node.node_ys();
       node.y_pred = tree.is_a_regression
-                        ? node.y_mean()
+                        ? settings_.split_rule == SplitRule::ABSOLUTE ? weighted_median({ys.data(), ys.data() + ys.size()}, {}) : node.y_mean()
                         : random_mode(std::vector<double>(ys.data(), ys.data() + ys.size()), tree.rng);
     }
   }

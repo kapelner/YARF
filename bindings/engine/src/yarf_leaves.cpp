@@ -154,9 +154,15 @@ void change_leaves(Tree& tree, const LeafSettings& settings) {
   tree.nodes = std::move(nodes);
 }
 
-void check_leaves_can_change(const TrainingData& data, const Hooks& hooks) {
+void check_leaves_can_change(const TrainingData& data, const Hooks& hooks, SplitRule rule, bool trims) {
   if (!data.is_a_regression) {
     throw std::invalid_argument("only the trees of a regression can be trimmed or shrunk: those of a classification predict classes, not numbers");
+  }
+  if (rule == SplitRule::ABSOLUTE) {
+    throw std::invalid_argument("with the split rule of absolute errors, leaves predict medians, which cannot be trimmed or shrunk");
+  }
+  if (trims && (rule == SplitRule::POISSON || rule == SplitRule::RANK)) {
+    throw std::invalid_argument("trimming judges splits by squared errors, which is not how this split rule chose them");
   }
   if (hooks.node_assign != nullptr || hooks.leaf_predict != nullptr) {
     throw std::invalid_argument("trees with a custom function for the predictions cannot be trimmed or shrunk, which is for leaves that predict an average");

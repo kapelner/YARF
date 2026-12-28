@@ -54,6 +54,10 @@ choose_leaves = function(yarf_mod, parameter, values){
 	if (trims && or_zero(settings$trim_alpha) > 0){
 		stop("This model was pruned with alpha = ", settings$trim_alpha, " already. Build it again to try another one.")
 	}
+	rule = yarf_mod$split_rule
+	if (!is.null(rule) && (rule == "absolute" || trims && rule %in% c("poisson", "rank"))){
+		stop(if (trims) "prune = \"alpha\" judges splits by squared errors, so it is not for models with" else "Only averages can be shrunk, not the medians of", " split_rule = \"", rule, "\".")
+	}
 	errors = NA_real_
 	best = 1
 	if (length(values) > 1){

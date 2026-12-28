@@ -162,6 +162,34 @@ std::vector<double> weighted_modes_of(const std::vector<double>& values, const s
   return modes;
 }
 
+double weighted_median(const std::vector<double>& ys, const std::vector<double>& weights) {
+  std::vector<std::pair<double, double>> sorted;
+  for (std::size_t i = 0; i < ys.size(); i++) {
+    const double weight = weights.empty() ? 1 : weights[i];
+    if (weight > 0) {
+      sorted.emplace_back(ys[i], weight);
+    }
+  }
+  if (sorted.empty()) {
+    return MISSING;
+  }
+  std::sort(sorted.begin(), sorted.end());
+  double total = 0, below = 0;
+  for (const auto& entry : sorted) {
+    total += entry.second;
+  }
+  for (std::size_t k = 0; k + 1 < sorted.size(); k++) {
+    below += sorted[k].second;
+    if (below * 2 > total) {
+      return sorted[k].first;
+    }
+    if (below * 2 == total) {
+      return sorted[k].first / 2 + sorted[k + 1].first / 2;
+    }
+  }
+  return sorted.back().first;
+}
+
 std::vector<double> balanced_class_weights(const std::vector<double>& y, int num_classes, const std::vector<double>& weights) {
   std::vector<double> result(num_classes, 0);
   double total = 0;
@@ -328,6 +356,12 @@ class TreeBuilder {
     if (weights_ != nullptr && !any_weight(tree_.bootstrap_indices)) {
       throw std::runtime_error("the sample of tree " + std::to_string(tree_.tree_num + 1) +
                                " has no observation with a positive weight. Other bootstrap_indices are needed.");
+    }
+    if (settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || settings_.split_rule == SplitRule::RANK) {
+      if (!regression_) {  // a prepare_tree_script has changed it
+        throw std::runtime_error("the split rule is for a regression, and tree " + std::to_string(tree_.tree_num + 1) + " is a classification");
+      }
+      prepare_responses();
     }
     tree_.num_leaves = 1;  // custom functions may look at it from the cost of the root on
     compute_cost(*tree_.root);
@@ -512,6 +546,11 @@ class TreeBuilder {
   std::deque<LevelSet> candidate_levels_;  // of candidates_, which point to them
   LevelSet trial_levels_;
 
+  // of other split rules, for each row of the training data: y log(y), and the rank in the node that was looked at last
+  std::vector<double> y_log_y_, ranks_in_node_;
+  std::vector<double> ranks_in_tree_;  // the rank in the sample
+  std::vector<std::pair<double, double>> low_heap_, high_heap_;  // of sum_absolute()
+
   // If all splits of a node are listed: the splits, and where their observations are
   struct Source {
     int sorted;    // position in sorted_; for custom splits -1 - (position in custom_splits_)
@@ -555,13 +594,92 @@ class TreeBuilder {
   void compute_cost(Node& node) {
     if (hooks_.cost_single_node != nullptr) {
       call_hook("cost_single_node_calc_script", hooks_.cost_single_node, node, node.node_cost);
+    } else if (settings_.split_rule == SplitRule::RANK) {
+      rank_in(node.own_indices);
+      node.node_cost = cost_on_trial(node.own_indices);
     } else {
       node.node_cost = default_cost(node.own_indices);
     }
   }
 
+  // --- Other costs of a regression ---
+
+  // for each row of the training data what the costs need
+  void prepare_responses() {
+    if (settings_.split_rule == SplitRule::POISSON) {
+      y_log_y_.assign(static_cast<std::size_t>(data_.n), 0);
+      for (int row : tree_.bootstrap_indices) {
+        const double y = y_[row];
+        if (y < 0) {
+          throw std::runtime_error("the Poisson deviance is for counts, so no response may be negative");
+        }
+        y_log_y_[static_cast<std::size_t>(row)] = y > 0 ? y * log_of(y) : 0;
+      }
+    } else if (settings_.split_rule == SplitRule::RANK) {
+      ranks_in_node_.assign(static_cast<std::size_t>(data_.n), 0);
+    }
+  }
+
+  // of the responses with this total weight, sum, and sum of y log(y). The means are where the logarithms are, so the terms y - mean cancel.
+  static double deviance(double weight, double sum, double sum_log) { return weight > 0 && sum > 0 ? std::max(0.0, 2 * (sum_log - sum * log_of(sum / weight))) : 0; }
+
+  // Sets ranks_in_node_ for these rows: the share of the total weight below each response, with half of that of ties
+  void rank_in(const std::vector<int>& rows) {
+    std::vector<int> sorted = rows;
+    std::sort(sorted.begin(), sorted.end(), [this](int a, int b) { return y_[a] < y_[b]; });
+    const auto weight = [this](int row) { return weights_ == nullptr ? 1.0 : (*weights_)[static_cast<std::size_t>(row)]; };
+    double total = 0;
+    for (int row : sorted) {
+      total += weight(row);
+    }
+    double below = 0;
+    for (std::size_t i = 0; i < sorted.size();) {
+      double tied = 0;
+      std::size_t end = i;
+      for (; end < sorted.size() && y_[sorted[end]] == y_[sorted[i]]; end++) {
+        tied += weight(sorted[end]);
+      }
+      for (std::size_t k = i; k < end; k++) {
+        ranks_in_node_[static_cast<std::size_t>(sorted[k])] = (below + tied / 2) / total;
+      }
+      below += tied;
+      i = end;
+    }
+  }
+
+  // The cost of a daughter on trial. With ranks, these are the ones in the node that is split, whose cost they are compared with.
+  double cost_on_trial(const std::vector<int>& rows) const {
+    if (settings_.split_rule != SplitRule::RANK) {
+      return default_cost(rows);
+    }
+    std::vector<double> ranks(rows.size());
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      ranks[i] = ranks_in_node_[static_cast<std::size_t>(rows[i])];
+    }
+    return weights_ == nullptr ? sum_sq_err(ranks) : weighted_sum_sq_err(ranks, weights_of(rows));
+  }
+
   double default_cost(const std::vector<int>& rows) const {
     const std::vector<double> ys = ys_of(rows);
+    if (settings_.split_rule == SplitRule::ABSOLUTE) {
+      const std::vector<double> weights = weights_ == nullptr ? std::vector<double>() : weights_of(rows);
+      const double median = weighted_median(ys, weights);
+      double sum = 0;
+      for (std::size_t i = 0; i < ys.size(); i++) {
+        sum += (weights.empty() ? 1 : weights[i]) * std::abs(ys[i] - median);
+      }
+      return sum;
+    }
+    if (settings_.split_rule == SplitRule::POISSON) {
+      double total = 0, sum = 0, sum_log = 0;
+      for (int row : rows) {
+        const double weight = weights_ == nullptr ? 1 : (*weights_)[static_cast<std::size_t>(row)];
+        total += weight;
+        sum += weight * y_[row];
+        sum_log += weight * y_log_y_[static_cast<std::size_t>(row)];
+      }
+      return deviance(total, sum, sum_log);
+    }
     if (weights_ != nullptr) {
       const std::vector<double> weights = weights_of(rows);
       return regression_ ? weighted_sum_sq_err(ys, weights) : weighted_gini(ys, weights);
@@ -600,6 +718,10 @@ class TreeBuilder {
       return;
     }
     const std::vector<double> ys = ys_of(node.own_indices);
+    if (settings_.split_rule == SplitRule::ABSOLUTE) {
+      node.y_pred = weighted_median(ys, weights_ == nullptr ? std::vector<double>() : weights_of(node.own_indices));
+      return;
+    }
     if (weights_ != nullptr) {
       const std::vector<double> weights = weights_of(node.own_indices);
       if (regression_) {
@@ -720,7 +842,7 @@ class TreeBuilder {
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
-  bool needs_candidates() const { return hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
+  bool needs_candidates() const { return settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -810,6 +932,10 @@ class TreeBuilder {
     rule.cost = best.cost;
     rule.left_cost = left->node_cost;
     rule.right_cost = right->node_cost;
+    if (settings_.split_rule == SplitRule::RANK) {  // these are with the ranks in the node, but a daughter has ranks of its own
+      compute_cost(*left);
+      compute_cost(*right);
+    }
     rule.num_left = left->nodeSize();
     rule.num_right = right->nodeSize();
     return true;
@@ -1121,6 +1247,14 @@ class TreeBuilder {
       rule.left_levels = &found.left_levels;
     }
     send_others(node, rule, *found.left, *found.right);
+    if (settings_.split_rule == SplitRule::RANK) {
+      found.rule.left_cost = cost_on_trial(found.left->own_indices);
+      found.rule.right_cost = cost_on_trial(found.right->own_indices);
+      found.rule.cost = found.rule.left_cost + found.rule.right_cost;
+      compute_cost(*found.left);
+      compute_cost(*found.right);
+      return true;
+    }
     found.rule.cost = daughters_cost(*found.left, *found.right);
     found.rule.left_cost = found.left->node_cost;
     found.rule.right_cost = found.right->node_cost;
@@ -1143,7 +1277,11 @@ class TreeBuilder {
         if (num_missing == 0 && right == 1) {
           continue;  // the side of missing values makes no difference
         }
-        if (regression_) {
+        if (settings_.split_rule == SplitRule::POISSON) {
+          sum_poisson(node.own_indices, right == 1);
+        } else if (settings_.split_rule == SplitRule::ABSOLUTE) {
+          sum_absolute(right == 1);
+        } else if (regression_) {
           sum_regression(right == 1);
         } else {
           sum_classification(right == 1);
@@ -1254,8 +1392,8 @@ class TreeBuilder {
       c.num_left = static_cast<int>(left.size());
       c.num_right = static_cast<int>(right.size());
       if (default_costs_) {
-        c.left_cost = default_cost(left);
-        c.right_cost = default_cost(right);
+        c.left_cost = cost_on_trial(left);
+        c.right_cost = cost_on_trial(right);
         c.cost = combine(c.left_cost, c.right_cost, weight_of(left), weight_of(right));
       } else {
         make_trial_daughters(node);
@@ -1342,7 +1480,7 @@ class TreeBuilder {
       if (rounded) {
         list_rows(k, false, left);
         list_rows(k, true, right);
-        cost = combine(default_cost(left), default_cost(right), weight_of(left), weight_of(right));
+        cost = combine(cost_on_trial(left), cost_on_trial(right), weight_of(left), weight_of(right));
       }
       if (cost < lowest) {
         lowest = cost;
@@ -1400,40 +1538,111 @@ class TreeBuilder {
     }
   }
 
-  // The sums of squared errors of both daughters for each number of present observations on the left, from the sums of the
-  // centered responses and their squares
-  void sum_regression(bool missing_right) {
+  // Fills left_costs_, right_costs_ and the sizes for each number of present observations on the left, with the missing ones on one side. Both sides are added up from their ends, so that small daughters have
+  // small rounding errors. add(position, weight) adds an observation to the sums of a daughter, cost(weight) is its cost, and clear() empties it. Costs between equal values are not needed, and are not
+  // computed if `only_between_values`.
+  template <class Clear, class Add, class Cost>
+  void sum_from_both_ends(bool missing_right, bool only_between_values, Clear clear, Add add, Cost cost) {
     const int m = current_.size();
     std::vector<double> &lefts = left_costs_[missing_right], &rights = right_costs_[missing_right];
     std::vector<double> &left_sizes = left_sizes_[missing_right], &right_sizes = right_sizes_[missing_right];
     for (std::vector<double>* values : {&lefts, &rights, &left_sizes, &right_sizes}) {
       values->resize(m + 1);
     }
-    const auto sse = [](double n, double sum, double sum_sq) { return n > 0 ? std::max(0.0, sum_sq - sum * sum / n) : 0; };
-    const auto run = [&](bool left) {  // the right one backwards, so that small daughters have small rounding errors
-      double n = 0, sum = 0, sum_sq = 0;
-      const auto add = [&](int position) {
-        const double y = node_centered_ys_[position];
+    for (bool left : {true, false}) {
+      clear();
+      double n = 0;
+      const auto add_one = [&](int position) {
         const double weight = weights_ == nullptr ? 1 : node_weights_[position];
         n += weight;
-        sum += weight * y;
-        sum_sq += weight * (y * y);
+        add(position, weight);
       };
       if (missing_right != left) {
         for (int position : current_.missing) {
-          add(position);
+          add_one(position);
         }
       }
       for (int i = 0; i <= m; i++) {
-        (left ? lefts[i] : rights[m - i]) = sse(n, sum, sum_sq);
+        const int num_left = left ? i : m - i;
+        if (!only_between_values || num_left == 0 || num_left == m || current_.rank(num_left - 1) != current_.rank(num_left)) {
+          (left ? lefts[i] : rights[m - i]) = n > 0 ? cost(n) : 0;
+        }
         (left ? left_sizes[i] : right_sizes[m - i]) = n;
         if (i < m) {
-          add(current_.position(left ? i : m - 1 - i));
+          add_one(current_.position(left ? i : m - 1 - i));
         }
       }
+    }
+  }
+
+  // the sums of squared errors, from the sums of the centered responses and their squares
+  void sum_regression(bool missing_right) {
+    double sum = 0, sum_sq = 0;
+    sum_from_both_ends(missing_right, false, [&] { sum = sum_sq = 0; },
+                       [&](int position, double weight) {
+                         const double y = node_centered_ys_[position];
+                         sum += weight * y;
+                         sum_sq += weight * (y * y);
+                       },
+                       [&](double n) { return std::max(0.0, sum_sq - sum * sum / n); });
+  }
+
+  // the Poisson deviances
+  void sum_poisson(const std::vector<int>& rows, bool missing_right) {
+    double sum = 0, sum_log = 0;
+    sum_from_both_ends(missing_right, true, [&] { sum = sum_log = 0; },
+                       [&](int position, double weight) {
+                         sum += weight * node_ys_[position];
+                         sum_log += weight * y_log_y_[static_cast<std::size_t>(rows[position])];
+                       },
+                       [&](double n) { return deviance(n, sum, sum_log); });
+  }
+
+  // The sums of the absolute differences to the median. The observations below it, with at least half of the weight, and those above it are in a heap each, with the ones next to the median on top.
+  void sum_absolute(bool missing_right) {
+    typedef std::pair<double, double> Entry;  // the centered response and its weight
+    const auto is_higher = [](const Entry& a, const Entry& b) { return a.first > b.first; };
+    const auto is_lower = [](const Entry& a, const Entry& b) { return a.first < b.first; };
+    double low_weight = 0, low_sum = 0, high_weight = 0, high_sum = 0;
+    const auto push = [&](const Entry& e, bool low) {
+      std::vector<Entry>& heap = low ? low_heap_ : high_heap_;
+      heap.push_back(e);
+      low ? std::push_heap(heap.begin(), heap.end(), is_lower) : std::push_heap(heap.begin(), heap.end(), is_higher);
+      (low ? low_weight : high_weight) += e.second;
+      (low ? low_sum : high_sum) += e.second * e.first;
     };
-    run(true);
-    run(false);
+    const auto pop = [&](bool low) {
+      std::vector<Entry>& heap = low ? low_heap_ : high_heap_;
+      low ? std::pop_heap(heap.begin(), heap.end(), is_lower) : std::pop_heap(heap.begin(), heap.end(), is_higher);
+      const Entry e = heap.back();
+      heap.pop_back();
+      (low ? low_weight : high_weight) -= e.second;
+      (low ? low_sum : high_sum) -= e.second * e.first;
+      return e;
+    };
+    sum_from_both_ends(missing_right, true,
+                       [&] {
+                         low_heap_.clear();
+                         high_heap_.clear();
+                         low_weight = low_sum = high_weight = high_sum = 0;
+                       },
+                       [&](int position, double weight) {
+                         if (!(weight > 0)) {
+                           return;
+                         }
+                         const Entry e(node_centered_ys_[position], weight);
+                         push(e, low_heap_.empty() || e.first <= low_heap_.front().first);
+                         while (low_weight < high_weight) {
+                           push(pop(false), true);
+                         }
+                         while (low_heap_.size() > 1 && low_weight - low_heap_.front().second >= high_weight + low_heap_.front().second) {
+                           push(pop(true), false);
+                         }
+                       },
+                       [&](double) {
+                         const double median = low_heap_.front().first;
+                         return std::max(0.0, median * low_weight - low_sum + (high_sum - median * high_weight));
+                       });
   }
 
   // the same for the Gini impurities
@@ -1591,6 +1800,16 @@ class TreeBuilder {
     }
     const std::size_t num_levels = data_.levels[static_cast<std::size_t>(j)].size() + 1;
     std::vector<double> sums(num_levels, 0), sizes(num_levels, 0);
+    const double* ys = y_;
+    if (settings_.split_rule == SplitRule::RANK) {
+      if (ranks_in_tree_.empty()) {
+        const std::vector<double> in_node = ranks_in_node_;  // still needed
+        rank_in(tree_.bootstrap_indices);
+        ranks_in_tree_ = ranks_in_node_;
+        ranks_in_node_ = in_node;
+      }
+      ys = ranks_in_tree_.data();
+    }
     std::vector<int> levels;
     std::vector<char> known(num_levels, 0);
     for (int row : tree_.bootstrap_indices) {
@@ -1605,10 +1824,23 @@ class TreeBuilder {
       }
       const double weight = weights_ == nullptr ? 1 : (*weights_)[row];
       sizes[l] += weight;
-      sums[l] += weight * (regression_ ? y_[row] : class_of(row) == order_class ? 1 : 0);
+      sums[l] += weight * (regression_ ? ys[row] : class_of(row) == order_class ? 1 : 0);
     }
     for (std::size_t l = 0; l < num_levels; l++) {
       sums[l] = sizes[l] > 0 ? sums[l] / sizes[l] : std::numeric_limits<double>::infinity();  // those whose observations all have the weight 0 come last
+    }
+    if (settings_.split_rule == SplitRule::ABSOLUTE) {  // by the median
+      std::vector<std::vector<double>> ys_of_level(num_levels), weights_of_level(num_levels);
+      for (int row : tree_.bootstrap_indices) {
+        const double level = data_.X(row, j);
+        if (!is_missing(level)) {
+          ys_of_level[static_cast<std::size_t>(level)].push_back(y_[row]);
+          weights_of_level[static_cast<std::size_t>(level)].push_back(weights_ == nullptr ? 1 : (*weights_)[row]);
+        }
+      }
+      for (int l : levels) {
+        sums[l] = sizes[l] > 0 ? weighted_median(ys_of_level[l], weights_of_level[l]) : sums[l];
+      }
     }
     std::sort(levels.begin(), levels.end(), [&](int a, int b) { return sums[a] < sums[b] || (sums[a] == sums[b] && a < b); });
     places.assign(num_levels, -1);
@@ -1751,9 +1983,14 @@ class TreeBuilder {
     }
     node_ys_.resize(n);
     node_centered_ys_.resize(n);
+    const double* ys = y_;
+    if (settings_.split_rule == SplitRule::RANK) {
+      rank_in(rows);
+      ys = ranks_in_node_.data();
+    }
     double sum = 0, largest = 0;
     for (std::size_t i = 0; i < n; i++) {
-      node_ys_[i] = y_[rows[i]];
+      node_ys_[i] = ys[rows[i]];
       sum += weights_ == nullptr ? node_ys_[i] : node_weights_[i] * node_ys_[i];
       largest = std::max(largest, std::abs(node_ys_[i]));
     }
@@ -1769,6 +2006,14 @@ class TreeBuilder {
     const double size = static_cast<double>(n);
     const double mean_error = size * 4e-16 * largest;
     tolerance_ = 1e-13 * size * sum_sq + total * mean_error * mean_error;
+    if (settings_.split_rule == SplitRule::ABSOLUTE || settings_.split_rule == SplitRule::POISSON) {  // sums of other terms
+      double terms = 0;
+      for (std::size_t i = 0; i < n; i++) {
+        const double weight = weights_ == nullptr ? 1 : node_weights_[i];
+        terms += weight * (settings_.split_rule == SplitRule::ABSOLUTE ? std::abs(node_centered_ys_[i]) + largest * 1e-2 : std::abs(y_log_y_[rows[i]]) + node_ys_[i] * (1 + std::abs(log_of(std::max(largest, 1e-300)))));
+      }
+      tolerance_ = 1e-15 * size * terms;
+    }
     to_beat_ = node.node_cost - sum_sq;
     if (weights_ != nullptr) {
       node_weighted_ys_.resize(n);

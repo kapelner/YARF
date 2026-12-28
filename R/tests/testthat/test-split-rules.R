@@ -51,8 +51,8 @@ expect_works_together = function(y, arguments, shrinks = TRUE, trims = TRUE, X =
 	#custom functions
 	quiet(prune_YARF_model(copy, js("function pruneIf(node) { return node.depth >= 3; }")))
 	listed = make(X = X, choose_split_script = js("function chooseSplit(node, c) { let best = -1, cost = node.cost(); for (let k = 0; k < c.size(); k++) if (c.get(k).cost < cost - 1e-9) { best = k; cost = c.get(k).cost; } return best; }"))
-	differ = if (classes) mean(predict(listed, X) != predict(mod, X)) else mean(abs(predict(listed, X) - predict(mod, X)) > 1e-8)
-	expect_lt(differ, 0.2) #ties are decided in another way
+	#nearly the same forest. Equally good splits, of which counts and classes have many, are decided in another way; cpp_tests/test_split_rules.cpp compares the splits
+	if (classes) expect_gt(mean(predict(listed, X) == predict(mod, X)), 0.8) else expect_gt(cor(predict(listed, X), predict(mod, X)), 0.97)
 	invisible(mod)
 }
 
@@ -141,4 +141,42 @@ test_that("levels that are not in the training data go with most observations", 
 	expect_identical(predict(mod, transform(X_levels, area = factor(area, levels = rev(levels(area))))), predict(mod, X_levels))
 	expect_warning(fit(X_reg, y_reg, factors = "ordered"), "no factors")
 	expect_error(fit(X_levels, y_levels_reg, factors = "ordered", split_vals_script = js("function tryVals(node, j) { return [0]; }")), "split_vals_script")
+})
+
+test_that("other costs of a regression work with everything else", {
+	for (rule in c("poisson", "absolute", "rank")){
+		expect_works_together(y_count, list(split_rule = rule), shrinks = rule != "absolute", trims = FALSE)
+		expect_works_together(y_count, list(split_rule = rule, factors = "ordered"), shrinks = rule != "absolute", trims = FALSE)
+		expect_error(fit(X_split, y_cls, split_rule = rule), "is for a regression")
+		expect_error(fit(X_split, y_reg, split_rule = rule, cost_single_node_calc_script = js("function nodeCost(node) { return 1; }")), "cost_single_node_calc_script")
+	}
+	expect_error(fit(X_split, y_reg, split_rule = "poisson"), "negative")
+	#honest leaves and split values of one's own
+	other = fit(X_split, y_count, split_rule = "rank", other_indices = same_rows(20), split_vals_script = js("function tryVals(node, j) { return j < 2 ? [0, 0.5] : [2]; }"))
+	expect_true(all(unlist(lapply(all_trees(other), `[[`, "split_value")) %in% c(NA, 0, 0.5, 2)))
+})
+
+test_that("the splits are the best by their definitions", {
+	complete = data.frame(X_reg, d = seq_len(n) %% 7)
+	best_root = function(y, cost){ #over all splits of one sample
+		splits = do.call(rbind, lapply(names(complete), function(j) data.frame(feature = j, value = head(sort(unique(complete[[j]])), -1))))
+		splits$cost = mapply(function(j, v) cost(y[complete[[j]] <= v], y[complete[[j]] > v]), splits$feature, splits$value)
+		splits[which.min(splits$cost), ]
+	}
+	root = function(y, rule){
+		tab = tree_table(fit(complete, y, split_rule = rule, mtry = "all", bootstrap_indices = list(1 : n), num_trees = 1, max_depth = 2, calculate_oob_error = FALSE))
+		c(tab$split_attribute[1], sum(complete[[tab$split_attribute[1]]] <= tab$split_value[1]))
+	}
+	expected = function(best) c(match(best$feature, names(complete)), sum(complete[[best$feature]] <= best$value))
+	deviance = function(y) 2 * sum(ifelse(y > 0, y * log(y / mean(y)), 0) - (y - mean(y)))
+	expect_equal(root(y_count, "poisson"), expected(best_root(y_count, function(l, r) deviance(l) + deviance(r))))
+	expect_equal(root(y_reg, "absolute"), expected(best_root(y_reg, function(l, r) sum(abs(l - median(l))) + sum(abs(r - median(r))))))
+	#the Kruskal-Wallis statistic of two groups is the square of Wilcoxon's
+	expect_equal(root(y_count, "rank"), expected(best_root(y_count, function(l, r) -stats::kruskal.test(list(l, r))$statistic)))
+	expect_equal(root(exp(y_count / 2), "rank"), root(y_count, "rank"))
+	#leaves predict medians
+	mod = fit(X_split, y_reg, split_rule = "absolute", num_trees = 3)
+	for_nodes(mod, function(node, rows, t) expect_equal(node$y_pred, median(y_reg[rows])), leaves = TRUE)
+	prune_YARF_model(mod, js("function pruneIf(node) { return node.depth >= 3; }"))
+	for_nodes(mod, function(node, rows, t) expect_equal(node$y_pred, median(y_reg[rows])), leaves = TRUE)
 })

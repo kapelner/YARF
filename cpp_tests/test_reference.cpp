@@ -305,6 +305,15 @@ TEST_CASE("forests with other split rules") {
   }
 }
 
+TEST_CASE("forests with other costs of a regression") {
+  for (const auto& rule : {std::make_pair("Poisson deviances", SplitRule::POISSON), std::make_pair("absolute errors as the split rule", SplitRule::ABSOLUTE), std::make_pair("ranks", SplitRule::RANK)}) {
+    Example example;
+    example.weighted = rule.second != SplitRule::RANK;
+    example.set = [&](Settings& settings) { settings.split_rule = rule.second; };
+    check_forest(rule.first, example);
+  }
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;

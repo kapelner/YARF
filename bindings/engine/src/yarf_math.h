@@ -85,9 +85,10 @@ inline double log_of(double x) {
     e--;
   }
   const double f = m - 1, s = f / (2 + f), square = s * s;  // f is exact
+  static constexpr double INVERSES[] = {1.0 / 25, 1.0 / 23, 1.0 / 21, 1.0 / 19, 1.0 / 17, 1.0 / 15, 1.0 / 13, 1.0 / 11, 1.0 / 9, 1.0 / 7, 1.0 / 5, 1.0 / 3};
   double series = 0;
-  for (int k = 25; k >= 3; k -= 2) {
-    series = series * square + 1.0 / k;
+  for (double inverse : INVERSES) {
+    series = series * square + inverse;
   }
   // 2 s = f - s f, which keeps the digits that rounding s loses
   const double tail = 2 * (s * square * series);

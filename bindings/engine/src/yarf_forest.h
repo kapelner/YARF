@@ -42,9 +42,17 @@ enum class SplitRule {
   USUAL = 0,
   // the same costs, but only for num_random_splits values of each feature, uniform between its smallest and largest value in the node (Geurts, Ernst and Wehenkel 2006,
   // Extremely randomized trees, https://doi.org/10.1007/s10994-006-6226-1). Nothing is sorted.
-  EXTRATREES = 1
+  EXTRATREES = 1,
+  // Regressions with other costs of a node, between all neighboring values:
+  // the Poisson deviance 2 sum(y log(y / mean) - (y - mean)), for counts (McCullagh and Nelder 1989, Generalized linear models, https://doi.org/10.1201/9780203753736)
+  POISSON = 2,
+  // the sum of the absolute differences to the median, which is then also what the leaf predicts
+  ABSOLUTE = 3,
+  // The sum of squared errors of the ranks that the responses have in the node, divided by the number of observations. The best split has the largest Wilcoxon rank sum statistic (Shi, Shepherd and Li
+  // 2026, Wilcoxon random forests for robust distributional prediction, https://arxiv.org/abs/2609.31931). Ties share their ranks.
+  RANK = 4
 };
-constexpr SplitRule LAST_SPLIT_RULE = SplitRule::EXTRATREES;
+constexpr SplitRule LAST_SPLIT_RULE = SplitRule::RANK;
 
 struct Settings {
   int mtry = 1;      // features that are tried in a node; 0: only custom splits. At most p.
@@ -125,6 +133,8 @@ double gini(const std::vector<double>& ys);
 double weighted_sum_sq_err(const std::vector<double>& ys, const std::vector<double>& weights);
 double weighted_gini(const std::vector<double>& ys, const std::vector<double>& weights);
 double weighted_mean(const std::vector<double>& ys, const std::vector<double>& weights);
+// The value with half of the weight on both sides, or the mean of two. Empty weights: all are 1
+double weighted_median(const std::vector<double>& ys, const std::vector<double>& weights);
 // the values with the largest total weight, ascending
 std::vector<double> weighted_modes_of(const std::vector<double>& values, const std::vector<double>& weights);
 // throws unless they are finite, not negative and not all 0, one for each of n rows. `whose`: for the message

@@ -242,10 +242,18 @@ Custom functions see the number of the level, 1, 2, ..., and \code{node.left_lev
 factors are always numbers.}
 
 \item{split_rule}{Which splits are tried, and which of them is the best. The default is \code{NULL} for all splits between two neighboring values, and the lowest sum of squared errors (regression) or
-Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest
-value in the node (extremely randomized trees; Geurts et al., 2006). Nothing is sorted, so this is faster for large data, and the trees are more different from each other. The split on whether
-a value is missing is tried as usual, and each other split with the missing values on both sides. Geurts et al. build each tree from all observations: add
-\code{replace = FALSE, sample_fraction = 1} for that, but then nothing is out of bag. Custom costs and other custom functions work with it, but not a \code{split_vals_script}.}
+                                            Gini impurity (classification). \code{"extratrees"} has the same costs, but tries only \code{num_random_splits} values of each feature, drawn uniformly between its smallest and largest
+                                            value in the node (extremely randomized trees; Geurts et al., 2006). Nothing is sorted, so this is faster for large data, and the trees are more different from each other. The split on whether
+                                            a value is missing is tried as usual, and each other split with the missing values on both sides. Geurts et al. build each tree from all observations: add
+                                            \code{replace = FALSE, sample_fraction = 1} for that, but then nothing is out of bag. Custom costs and other custom functions work with it, but not a \code{split_vals_script}.
+
+                                            For regressions there are other costs, of all splits: \code{"poisson"}, the Poisson deviance, for counts and rates, whose variance grows with their mean. The responses must not be negative.
+                                            \code{"absolute"}, the sum of the absolute errors, for heavy tails and outliers. Leaves then predict the median of their responses, and the forest the mean of these
+                                            medians. The median of few observations is not robust, so give a \code{min_leaf_size} of 10 or so, or a larger \code{nodesize}. For 5,000 observations, this cost took 18 times as long as the usual one, and \code{"poisson"} 6 times. \code{"rank"}, the squared errors of the
+                                            ranks of the responses in the node (Shi et al., 2026): the best split has the largest Wilcoxon rank sum statistic, and any increasing function of the responses gives the same splits.
+                                            Leaves predict means. The costs of nodes, as \code{node.cost()} and \code{max_leaves} use them, are these too, but the out-of-bag errors are the usual ones, unless you give an
+                                            \code{oob_cost_calculation_script}. Weights count in all of them. They cannot be combined with custom costs. \code{\link{YARF_shrink}} works with \code{"poisson"} and \code{"rank"}, but not with medians, and
+                                            \code{prune = "alpha"}, which judges splits by squared errors, with none of them. With \code{"absolute"}, the average of the responses with the proximities of \code{type = "gap"} is not the prediction.}
 
 \item{num_random_splits}{Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.}
 

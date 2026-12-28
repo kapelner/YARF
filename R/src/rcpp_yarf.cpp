@@ -508,7 +508,8 @@ std::vector<double> cpp_forest_errors_of_leaves(SEXP forest, std::vector<double>
   for (std::size_t k = 0; k < alphas.size(); k++) {
     settings.push_back(yarf::LeafSettings{alphas[k], lambdas.at(k)});
   }
-  yarf::check_leaves_can_change(get(forest).data(), get(forest).current_hooks());
+  yarf::check_leaves_can_change(get(forest).data(), get(forest).current_hooks(), get(forest).settings().split_rule,
+                                *std::max_element(alphas.begin(), alphas.end()) > 0);
   return yarf::errors_of_leaves(get(forest), settings, num_cores, poll);
 }
 

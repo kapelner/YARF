@@ -438,6 +438,192 @@ TEST_CASE("groups of levels need levels, and no split values of one's own") {
   CHECK_THROWS_WITH(forest_of(data, [](Settings&) {}), ContainsSubstring("none of its levels"));
 }
 
+// --- Other costs of a regression ---
+
+namespace {
+
+// The cost of a group of rows by its definition. With ranks, those among `node`.
+double cost_by_definition(const TrainingData& data, SplitRule rule, const std::vector<int>& rows, const std::vector<int>& node) {
+  const auto weight = [&](int row) { return data.weights.empty() ? 1.0 : data.weights[row]; };
+  double total = 0, sum = 0;
+  for (int row : rows) {
+    total += weight(row);
+    sum += weight(row) * data.y[row];
+  }
+  if (!(total > 0)) {
+    return 0;
+  }
+  double cost = 0;
+  if (rule == SplitRule::POISSON) {
+    const double mean = sum / total;
+    for (int row : rows) {
+      const double y = data.y[row];
+      cost += weight(row) * 2 * ((y > 0 ? y * std::log(y / mean) : 0) - (y - mean));
+    }
+  } else if (rule == SplitRule::ABSOLUTE) {
+    cost = std::numeric_limits<double>::infinity();
+    for (int center : rows) {  // some response is a median
+      double with_this = 0;
+      for (int row : rows) {
+        with_this += weight(row) * std::abs(data.y[row] - data.y[center]);
+      }
+      cost = std::min(cost, with_this);
+    }
+  } else {
+    double all = 0;
+    for (int row : node) {
+      all += weight(row);
+    }
+    const auto rank = [&](int row) {
+      double below = 0;
+      for (int other : node) {
+        below += weight(other) * (data.y[other] < data.y[row] ? 1 : data.y[other] == data.y[row] ? 0.5 : 0);
+      }
+      return below / all;
+    };
+    double mean = 0;
+    std::vector<double> ranks;
+    for (int row : rows) {
+      ranks.push_back(rank(row));
+      mean += weight(row) * ranks.back() / total;
+    }
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      cost += weight(rows[i]) * (ranks[i] - mean) * (ranks[i] - mean);
+    }
+  }
+  return cost;
+}
+
+const Scripts EVERY_SPLIT = {{"split_vals", "function tryVals(node, j) { const v = new Set(); for (const i of node.indices()) v.add(node.data().X[i][j]); return Array.from(v).filter(x => !isNaN(x)); }"}};
+
+}  // namespace
+
+TEST_CASE("deviances, absolute errors and ranks: the best of all splits is made, and leaves predict means or medians") {
+  for (SplitRule rule : {SplitRule::POISSON, SplitRule::ABSOLUTE, SplitRule::RANK}) {
+    for (bool weighted : {false, true}) {
+      for (bool grouped : {false, true}) {
+        TrainingData data = mixed_data(0, weighted, 120);
+        if (grouped) {
+          data.levels = {{}, {"a", "b", "c", "d", "e"}, {}, {}};
+          for (int i = 0; i < data.n; i++) {
+            data.X(i, 1) = data.X(i, 1) + 1;
+          }
+        }
+        const auto set = [&](Settings& s) {
+          s.split_rule = rule;
+          s.mtry = 4;
+          s.nodesize = 10;
+        };
+        const auto model = forest_of(data, set, {}, 2, 6);
+        CHECK(predictions(*model) == predictions(*forest_of(data, set, {}, 1, 6)));
+        int num_splits = 0;
+        for_nodes(*model, [&](const Node& node) {
+          const std::vector<int> rows = node.indices();
+          CHECK(node.cost() == Approx(cost_by_definition(data, rule, rows, rows)).margin(1e-9));
+          if (node.is_leaf) {
+            const VectorXd ys = node.node_ys(), w = node.weights();
+            const std::vector<double> y(ys.data(), ys.data() + ys.size()), weights(w.data(), w.data() + w.size());
+            CHECK(node.y_pred == Approx(rule == SplitRule::ABSOLUTE ? weighted_median(y, weights) : weighted_mean(y, weights)));
+            return;
+          }
+          num_splits++;
+          const auto cost_of = [&](const std::vector<int>& left, const std::vector<int>& right) {
+            double l = 0, r = 0;
+            for (int row : left) {
+              l += weighted ? data.weights[row] : 1;
+            }
+            for (int row : right) {
+              r += weighted ? data.weights[row] : 1;
+            }
+            return l > 0 && r > 0 ? cost_by_definition(data, rule, left, rows) + cost_by_definition(data, rule, right, rows) : std::numeric_limits<double>::infinity();
+          };
+          const double found = cost_of(node.left->indices(), node.right->indices());
+          CHECK(found < node.cost());
+          for (int j = 0; j < 4; j++) {
+            if (data.is_grouped(j)) {
+              continue;
+            }
+            for (int at : rows) {
+              for (bool missing_left : {false, true}) {
+                std::vector<int> left, right;
+                for (int row : rows) {
+                  const double x = data.X(row, j), cut = data.X(at, j);
+                  ((is_missing(cut) ? !is_missing(x) : is_missing(x) ? missing_left : x <= cut) ? left : right).push_back(row);
+                }
+                CHECK(cost_of(left, right) >= found - 1e-9);
+              }
+            }
+          }
+        });
+        CHECK(num_splits > 15);
+        // with split values of one's own that include all: the same costs
+        if (!grouped && !weighted) {
+          const auto listed = forest_of(data, [&](Settings& s) { set(s); s.max_depth = 2; }, EVERY_SPLIT, 2, 6), usual = forest_of(data, [&](Settings& s) { set(s); s.max_depth = 2; }, {}, 2, 6);
+          for (int t = 0; t < 6; t++) {
+            const auto cost = [&](ForestModel& m) {
+              const Node& root = *m.tree(t).root;
+              return cost_by_definition(data, rule, root.left->indices(), root.indices()) + cost_by_definition(data, rule, root.right->indices(), root.indices());
+            };
+            CHECK(cost(*listed) == Approx(cost(*usual)));
+          }
+        }
+        // saved forests, best-first growth, custom choices
+        const auto small = forest_of(data, [&](Settings& s) { set(s); s.max_leaves = 5; });
+        for (int t = 0; t < 20; t++) {
+          CHECK(small->shape_of(t).num_leaves <= 5);
+        }
+        CHECK(small->progress() == 20);
+        CHECK(forest_of(data, set, LISTED)->progress() == 20);
+      }
+    }
+  }
+}
+
+TEST_CASE("splits by ranks are the same for any increasing function of the responses") {
+  TrainingData data = mixed_data(0, true), other = data;
+  for (double& y : other.y) {
+    y = y * y * y / 7 - 3;
+  }
+  const auto set = [](Settings& s) { s.split_rule = SplitRule::RANK; };
+  const auto a = forest_of(data, set), b = forest_of(other, set);
+  std::vector<int> ids(static_cast<std::size_t>(data.n) * 20), other_ids(ids.size());
+  a->predict_node_ids(data.X.data(), data.n, false, ids.data(), 1, no_poll);
+  b->predict_node_ids(data.X.data(), data.n, false, other_ids.data(), 1, no_poll);
+  CHECK(ids == other_ids);
+}
+
+TEST_CASE("medians with weights") {
+  CHECK(weighted_median({3, 1, 2}, {}) == 2);
+  CHECK(weighted_median({4, 1, 2, 3}, {}) == 2.5);
+  CHECK(weighted_median({4, 1, 2, 3}, {1, 1, 1, 1}) == 2.5);
+  CHECK(weighted_median({4, 1, 2, 3}, {0, 1, 1, 1}) == 2);
+  CHECK(weighted_median({1, 2, 3}, {5, 1, 1}) == 1);
+  CHECK(weighted_median({1, 2}, {0, 3}) == 2);
+  CHECK(is_missing(weighted_median({}, {})));
+}
+
+TEST_CASE("costs of a regression do not fit classes, negative counts and custom costs, and leaves that predict medians cannot be shrunk") {
+  const TrainingData data = mixed_data(0, false);
+  for (SplitRule rule : {SplitRule::POISSON, SplitRule::ABSOLUTE, SplitRule::RANK}) {
+    const auto set = [rule](Settings& s) { s.split_rule = rule; };
+    CHECK_THROWS_WITH(forest_of(mixed_data(3, false), set), ContainsSubstring("regression"));
+    CHECK_THROWS_WITH(forest_of(data, set, WITH_NODES), ContainsSubstring("custom function"));
+    const auto model = forest_of(data, set);
+    if (rule == SplitRule::ABSOLUTE) {
+      CHECK_THROWS_WITH(model->change_all_leaves(0, 5, 1), ContainsSubstring("medians"));
+    } else {
+      model->change_all_leaves(0, 5, 1);
+      model->change_all_leaves(0, 0, 1);
+    }
+    CHECK_THROWS_AS(model->change_all_leaves(1, 0, 1), std::invalid_argument);
+  }
+  TrainingData negative = data;
+  negative.y[7] = -1;
+  CHECK_THROWS_WITH(forest_of(negative, [](Settings& s) { s.split_rule = SplitRule::POISSON; }), ContainsSubstring("negative"));
+  const Scripts residuals = {{"prepare_tree", "function prepareTree(tree, yarf) { tree.y = Array.from(yarf.data.y, y => y - 3); }"}};
+  CHECK_THROWS_WITH(forest_of(data, [](Settings& s) { s.split_rule = SplitRule::POISSON; }, residuals), ContainsSubstring("negative"));
+}
+
 TEST_CASE("split rules that do not fit the data or the custom functions are errors") {
   const TrainingData data = mixed_data(0, false);
   const auto build = [&](const std::function<void(Settings&)>& set, const Scripts& scripts) { forest_of(data, set, scripts); };

@@ -48,7 +48,7 @@ class GrownTree {
 void change_leaves(Tree& tree, const LeafSettings& settings);
 
 // throws std::invalid_argument if the leaves of this kind of forest cannot be trimmed or shrunk
-void check_leaves_can_change(const TrainingData& data, const Hooks& hooks);
+void check_leaves_can_change(const TrainingData& data, const Hooks& hooks, SplitRule rule, bool trims);
 
 // The out-of-bag error of the forest for each of these settings: the average custom cost, or else the root mean squared error. The forest does not change in the end.
 std::vector<double> errors_of_leaves(ForestModel& model, const std::vector<LeafSettings>& settings, int num_threads, const Poll& poll);

@@ -51,6 +51,7 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## New features
 
+* `split_rule = "poisson"`, `"absolute"` and `"rank"` split regressions by Poisson deviances, absolute errors (leaves then predict medians) and ranks (Wilcoxon forests), for counts, heavy tails and outliers.
 * `factors = "ordered"` splits the levels of a factor into two groups, instead of splitting off one level at a time: the levels are ordered by the response, once for each tree. A factor is then one feature.
 * `split_rule = "extratrees"` builds extremely randomized trees (Geurts et al., 2006): only `num_random_splits` random values of each feature are tried in a node, and nothing is sorted.
 * `YARF_shrink()` shrinks the leaves of a finished regression forest towards the nodes above them (hierarchical shrinkage; Agarwal et al., 2022), and `prune_YARF_model(prune = "alpha")` prunes its trees where there is little signal (alpha-trimming;
