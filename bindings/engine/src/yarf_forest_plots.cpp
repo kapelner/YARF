@@ -622,4 +622,82 @@ Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& trainin
   return result;
 }
 
+ImportanceMatrix importance_matrix(ForestModel& model, const std::vector<std::vector<int>>& groups, const std::vector<std::string>& names, const std::vector<double>& importance,
+                                   const std::string& type, const std::string& unit, int most) {
+  if (names.size() != groups.size() || importance.size() != groups.size()) {
+    throw std::invalid_argument("importance_matrix: there must be a name and an importance for each group of features");
+  }
+  for (const std::vector<int>& group : groups) {
+    check_features(model, group);
+  }
+  const std::size_t num = std::min(groups.size(), static_cast<std::size_t>(std::max(0, most)));
+  std::vector<std::vector<std::size_t>> groups_of(static_cast<std::size_t>(model.p()));
+  for (std::size_t g = 0; g < num; g++) {
+    for (int j : groups[g]) {
+      groups_of[static_cast<std::size_t>(j)].push_back(g);
+    }
+  }
+  std::vector<double> pairs(num * num, 0);
+  std::vector<std::size_t> of_split;  // the pairs that a split and the one above it belong to
+  for (int t = 0; t < model.num_trees(); t++) {
+    if (!model.completed(t)) {
+      continue;
+    }
+    model.with_nodes(t, [&](Node& root) {
+      for_each_node(root, [&](const Node& node) {
+        if (node.is_leaf || node.parent == nullptr) {
+          return;
+        }
+        of_split.clear();
+        for (int above : features_of(*node.parent)) {
+          for (int below : features_of(node)) {
+            for (std::size_t g : groups_of[static_cast<std::size_t>(above)]) {
+              for (std::size_t h : groups_of[static_cast<std::size_t>(below)]) {
+                if (g != h && above != below) {
+                  of_split.push_back(std::min(g, h) * num + std::max(g, h));
+                }
+              }
+            }
+          }
+        }
+        std::sort(of_split.begin(), of_split.end());
+        of_split.erase(std::unique(of_split.begin(), of_split.end()), of_split.end());
+        for (std::size_t pair : of_split) {
+          pairs[pair]++;
+          pairs[pair % num * num + pair / num]++;
+        }
+      });
+    });
+  }
+  double highest = 0;
+  for (std::size_t a = 0; a < num; a++) {
+    highest = std::max(highest, std::isfinite(importance[a]) ? importance[a] : 0);
+  }
+  const double most_frequent = pairs.empty() ? 0 : *std::max_element(pairs.begin(), pairs.end());
+  ImportanceMatrix result;
+  for (std::size_t a = 0; a < num; a++) {
+    result.names.push_back(shortened(names[a], 30));
+    for (std::size_t b = 0; b < num; b++) {
+      const bool diagonal = a == b;
+      const double value = diagonal ? importance[a] : pairs[a * num + b], largest = diagonal ? highest : most_frequent;
+      result.row.push_back(static_cast<int>(a));
+      result.column.push_back(static_cast<int>(b));
+      result.is_importance.push_back(diagonal ? 1 : 0);
+      result.value.push_back(value);
+      result.shade.push_back(largest > 0 && value > 0 ? value / largest : 0);
+      result.text.push_back(num > 15 || is_missing(value) ? "" : diagonal ? number_text("%.3g", value) : number_text("%.0f", value));
+    }
+  }
+  result.text_points = num <= 6 ? 10 : num <= 10 ? 8 : 6;
+  result.name_points = num <= 12 ? 9 : 6;
+  result.turn_names = are_too_long(result.names);
+  result.labels.title = "Importance and interactions";
+  result.labels.subtitle = "Blue: importance (" + type + ")" + (highest > 0 ? ", up to " + number_text("%.3g", highest) : "") + (unit.empty() ? "" : "\nin units of the " + unit) +
+                           "\nGreen: splits of one right below the other" + (most_frequent > 0 ? ", up to " + number_text("%.0f", most_frequent) : "");
+  if (num < groups.size()) {
+    result.labels.subtitle += "\nThe " + std::to_string(num) + " highest of " + std::to_string(groups.size());
+  }
+  return result;
+}
+
 }  // namespace yarf

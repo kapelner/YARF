@@ -119,6 +119,25 @@ struct Boundaries {
 // training: the columns that the matrix of the features was made from, with their values. Throws std::invalid_argument if a column does not exist or has no values, or if a prediction has several numbers
 Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& training, const BoundaryOptions& options, int num_threads, const Poll& poll);
 
+// --- Importance and interactions in one picture ---
+
+// A cell for each pair of groups of features, in the order of the groups: on the diagonal the importance of the group, elsewhere the number of splits of a feature of the one group in a daughter of a
+// split of the other. ForestModel::interaction_counts() has the number of trees with such splits, which is that of all trees for most pairs if the trees are deep.
+struct ImportanceMatrix {
+  std::vector<std::string> names;
+  std::vector<int> row, column;  // from 0
+  std::vector<int> is_importance;
+  std::vector<double> value;
+  std::vector<double> shade;      // relative to the highest importance, 0 if it is not positive, or to the most frequent pair
+  std::vector<std::string> text;  // "" if there is no space
+  double text_points = 0, name_points = 0;
+  bool turn_names = false;
+  Labels labels;
+};
+// groups: of features from 0, with their names and importance, from the most important one. type and unit: those of the importance. most: only the first ones. Throws std::invalid_argument if a feature does not exist
+ImportanceMatrix importance_matrix(ForestModel& model, const std::vector<std::vector<int>>& groups, const std::vector<std::string>& names, const std::vector<double>& importance,
+                                   const std::string& type, const std::string& unit, int most);
+
 }  // namespace yarf
 
 #endif

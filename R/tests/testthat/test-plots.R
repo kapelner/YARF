@@ -227,3 +227,24 @@ test_that("trees are drawn with the data inside", {
 	}
 	expect_error(illustrate_trees(mod, show_data = 1), "show_data")
 })
+
+test_that("importance and interactions are in one matrix", {
+	for (factors in c("dummies", "ordered")){
+		mod = fit(X_split, y_reg, factors = factors)
+		importance = YARF_importance(mod)
+		cells = drawn_by(plot_importance_matrix(mod))$data
+		names = importance$table$name
+		expect_equal(cells$value[cells$is_importance], importance$table$importance)
+		column = sub("_.*", "", mod$training_data_features)
+		pairs = do.call(rbind, lapply(all_trees(mod), function(tab){
+			below = tab[!tab$is_leaf & !is.na(tab$parent), ]
+			data.frame(below = column[below$split_attribute], above = column[tab$split_attribute[match(below$parent, tab$id)]])
+		}))
+		for (a in names) for (b in setdiff(names, a)){
+			expect_equal(cells$value[cells$row == match(a, names) & cells$column == match(b, names)], sum(pairs$below == a & pairs$above == b | pairs$below == b & pairs$above == a))
+		}
+	}
+	expect_equal(nrow(drawn_by(plot_importance_matrix(mod, importance, num_features = 2))$data), 4)
+	expect_equal(nrow(drawn_by(plot_importance_matrix(mod, YARF_importance(mod, covariates = list(both = c("a", "f"), "b"))))$data), 4)
+	expect_error(plot_importance_matrix(mod, importance = 3), "importance")
+})

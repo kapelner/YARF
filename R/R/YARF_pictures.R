@@ -149,12 +149,23 @@ diagnostics_picture = function(tables){
 		theme(strip.placement = "outside", plot.title.position = "plot")
 }
 
-##private: the confusion matrix, whose first class is on top. tables: of cpp_confusion_picture()
+##private: the confusion matrix. tables: of cpp_confusion_picture()
 confusion_matrix_picture = function(tables){
+	matrix_picture(tables, colors_of(tables$cells$share)) + aes(x = .data[["predicted"]], y = .data[["actual"]])
+}
+
+##private: importance on the diagonal, interactions beside it. tables: of cpp_importance_matrix()
+importance_matrix_picture = function(tables){
+	cells = tables$cells
+	matrix_picture(tables, ifelse(cells$is_importance, colors_of(cells$shade), colors_of(cells$shade, 2, 3))) + aes(x = .data[["column"]], y = .data[["row"]]) + labs(x = NULL, y = NULL)
+}
+
+##private: squares with text, the first row on top. tables: with cells, names and the sizes of the texts
+matrix_picture = function(tables, fill){
 	places = seq_along(tables$names)
 	labels = tables$names
-	picture_of(tables$cells, list(labels = tables$labels)) + aes(x = .data[["predicted"]], y = .data[["actual"]]) +
-		geom_tile(fill = colors_of(tables$cells$share), color = if (length(places) <= 25) "grey80") + geom_text(aes(label = .data[["text"]]), size = tables$text_points / .pt, lineheight = 0.9) +
+	picture_of(tables$cells, list(labels = tables$labels)) +
+		geom_tile(fill = fill, color = if (length(places) <= 25) "grey80") + geom_text(aes(label = .data[["text"]]), size = tables$text_points / .pt, lineheight = 0.9) +
 		scale_x_continuous(breaks = places, labels = labels, expand = c(0, 0)) + scale_y_reverse(breaks = places, labels = labels, expand = c(0, 0)) + coord_fixed() +
 		theme(plot.title.position = "plot", panel.grid = element_blank(), axis.text = element_text(size = tables$name_points)) + turned_names(tables$turn_names)
 }

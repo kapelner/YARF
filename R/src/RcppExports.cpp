@@ -242,6 +242,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_importance_matrix
+Rcpp::List cpp_importance_matrix(SEXP forest, Rcpp::List groups, std::vector<std::string> names, std::vector<double> importance, std::string type, std::string unit, int most);
+RcppExport SEXP _YARF_cpp_importance_matrix(SEXP forestSEXP, SEXP groupsSEXP, SEXP namesSEXP, SEXP importanceSEXP, SEXP typeSEXP, SEXP unitSEXP, SEXP mostSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type groups(groupsSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type names(namesSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type importance(importanceSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< std::string >::type unit(unitSEXP);
+    Rcpp::traits::input_parameter< int >::type most(mostSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_importance_matrix(forest, groups, names, importance, type, unit, most));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_write_model
 Rcpp::RawVector cpp_write_model(Rcpp::List model);
 RcppExport SEXP _YARF_cpp_write_model(SEXP modelSEXP) {
@@ -1117,6 +1133,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_oob_diagnostics", (DL_FUNC) &_YARF_cpp_oob_diagnostics, 4},
     {"_YARF_cpp_confusion_picture", (DL_FUNC) &_YARF_cpp_confusion_picture, 4},
     {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 11},
+    {"_YARF_cpp_importance_matrix", (DL_FUNC) &_YARF_cpp_importance_matrix, 7},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},

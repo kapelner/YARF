@@ -90,6 +90,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `plot_boundaries()` draws the predictions, or classes, for two features with all others fixed, and the observations on top.
 * `YARF_calibrate()` corrects the class probabilities of a forest with a logistic or a monotone curve that is fitted to the out-of-bag probabilities. `predict(type = "prob")` uses it, and the out-of-bag scores come from curves that did not see the observations. `plot_calibration()` draws the probabilities against the shares of the classes.
 * `illustrate_trees(show_data = TRUE)` draws the observations inside each node: the responses against the feature with the cutoff, or a histogram with the classes.
+* `plot_importance_matrix()` draws the importance of the features and how often two of them are split right below one another in one matrix.
 * The engine computes what the plots show: points, lines, bins, places, labels and limits (`yarf_plots.h`). R only draws them, so the plots can show the same in every language. They look as before.
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.

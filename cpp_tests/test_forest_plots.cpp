@@ -285,3 +285,40 @@ TEST_CASE("the boundaries are the predictions on a grid of two features") {
   options.is_set.clear();
   CHECK(boundaries(*model, columns, options, 1, no_poll).point_x.size() == 50);
 }
+
+TEST_CASE("the matrix of importance has the interactions of the columns beside it") {
+  const auto model = example_forest(example_data(300, 4), 20, 1);
+  std::vector<int> counts(16, 0), trees(16, 0);
+  for (int t = 0; t < 20; t++) {
+    std::vector<int> of_tree(16, 0);
+    visit(*model->tree(t).root, [&](const Node& node) {
+      if (!node.is_leaf && node.parent != nullptr) {
+        const std::size_t pair = static_cast<std::size_t>(std::max(node.split_attribute, node.parent->split_attribute) * 4 + std::min(node.split_attribute, node.parent->split_attribute));
+        counts[pair]++;
+        of_tree[pair] = 1;
+      }
+    });
+    std::transform(trees.begin(), trees.end(), of_tree.begin(), trees.begin(), std::plus<int>());
+  }
+  CHECK(trees == model->interaction_counts());
+  const auto count = [&](int a, int b) { return counts[static_cast<std::size_t>(std::max(a, b) * 4 + std::min(a, b))]; };
+  // the features 1 and 3 are one column
+  const ImportanceMatrix m = importance_matrix(*model, {{0}, {1, 3}, {2}}, {"a", "a name that is much too long for a matrix", "c"}, {0.5, 0.1, -0.2}, "permutation", "pseudo R^2", 3);
+  REQUIRE(m.value.size() == 9);
+  const int with_group = count(0, 1) + count(0, 3), most = std::max({with_group, count(0, 2), count(1, 2) + count(3, 2)});
+  for (std::size_t k = 0; k < 9; k++) {
+    const int row = m.row[k], column = m.column[k];
+    if (row == column) {
+      CHECK(m.is_importance[k] == 1);
+      CHECK(m.value[k] == (row == 0 ? 0.5 : row == 1 ? 0.1 : -0.2));
+      CHECK(m.shade[k] == Approx(row == 0 ? 1 : row == 1 ? 0.2 : 0).margin(1e-12));
+    } else {
+      CHECK(m.is_importance[k] == 0);
+      CHECK(m.value[k] == (row + column == 1 ? with_group : row + column == 2 ? count(0, 2) : count(1, 2) + count(3, 2)));
+      CHECK(m.shade[k] == Approx(m.value[k] / most));
+    }
+  }
+  CHECK(m.names[1].size() == 30);
+  CHECK(importance_matrix(*model, {{0}, {1, 3}, {2}}, {"a", "b", "c"}, {0.5, 0.1, -0.2}, "permutation", "pseudo R^2", 2).value.size() == 4);
+  CHECK_THROWS_AS(importance_matrix(*model, {{0}, {4}}, {"a", "b"}, {1, 2}, "permutation", "", 2), std::invalid_argument);
+}

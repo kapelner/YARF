@@ -73,6 +73,10 @@ cpp_boundaries <- function(forest, training, first, second, num_cells, at, is_se
     .Call(`_YARF_cpp_boundaries`, forest, training, first, second, num_cells, at, is_set, class_names, calibration, most_points, num_cores)
 }
 
+cpp_importance_matrix <- function(forest, groups, names, importance, type, unit, most) {
+    .Call(`_YARF_cpp_importance_matrix`, forest, groups, names, importance, type, unit, most)
+}
+
 cpp_write_model <- function(model) {
     .Call(`_YARF_cpp_write_model`, model)
 }

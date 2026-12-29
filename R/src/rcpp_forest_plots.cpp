@@ -99,3 +99,14 @@ Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int secon
       Rcpp::_["y_names"] = texts_or_null(b.y_names), Rcpp::_["turn_names"] = b.turn_names, Rcpp::_["x_limits"] = yarf_r::range_of(b.x_limits), Rcpp::_["y_limits"] = yarf_r::range_of(b.y_limits),
       Rcpp::_["labels"] = yarf_r::list_of(b.labels));
 }
+
+// groups: lists of features from 1, from the most important one
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_importance_matrix(SEXP forest, Rcpp::List groups, std::vector<std::string> names, std::vector<double> importance, std::string type, std::string unit, int most) {
+  const yarf::ImportanceMatrix m = yarf::importance_matrix(yarf_r::forest_of(forest), yarf_r::rows_from(groups), names, importance, type, unit, most);
+  return Rcpp::List::create(Rcpp::_["cells"] = Rcpp::DataFrame::create(Rcpp::_["row"] = yarf_r::from_1(m.row), Rcpp::_["column"] = yarf_r::from_1(m.column),
+                                                                       Rcpp::_["is_importance"] = Rcpp::LogicalVector(m.is_importance.begin(), m.is_importance.end()), Rcpp::_["value"] = m.value,
+                                                                       Rcpp::_["shade"] = m.shade, Rcpp::_["text"] = yarf_r::utf8(m.text), Rcpp::_["stringsAsFactors"] = false),
+                            Rcpp::_["names"] = yarf_r::utf8(m.names), Rcpp::_["text_points"] = m.text_points, Rcpp::_["name_points"] = m.name_points, Rcpp::_["turn_names"] = m.turn_names,
+                            Rcpp::_["labels"] = yarf_r::list_of(m.labels));
+}

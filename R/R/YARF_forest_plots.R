@@ -181,3 +181,42 @@ plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num
 	print(picture)
 	invisible(picture)
 }
+
+#' Plot the importance of the features and their interactions
+#'
+#' A matrix with the importance of each feature on the diagonal, and how often two features are split right below one another in the other cells. Both together tell more than each alone: two
+#' important features are often split below one another without an interaction, only because both are split often.
+#'
+#' The features are in the order of their importance. Blue cells on the diagonal are the darker the more important the feature is, and white if its importance is not positive. Green cells are the darker the
+#' more splits of one of the two features are in a daughter of a node that is split on the other. \code{\link{first_order_interaction_investigator}} counts the trees with such splits instead, which are nearly all trees
+#' for most pairs if the trees are deep. It also has the 0/1 columns of a factor one by one:
+#' the levels of a factor are one feature here. All features of a custom split count.
+#'
+#' @param yarf_mod			The YARF model
+#' @param importance		The result of \code{\link{YARF_importance}} for this model, if it is there already or should have other settings. It can be for groups of columns. The default,
+#' 							\code{NULL}, is for \code{YARF_importance(yarf_mod)}.
+#' @param num_features		So many features are shown at most, the most important ones. The default is \code{20}.
+#' @return 					The plot, a ggplot object, invisibly
+#'
+#' @seealso \code{\link{YARF_importance}}, \code{\link{first_order_interaction_investigator}}
+#' @references Inglis, A., Parnell, A. and Hurley, C. B. (2022). Visualizing variable importance and variable interaction effects in machine learning models. Journal of Computational and
+#'   Graphical Statistics 31(3), 766-778, \doi{10.1080/10618600.2021.2007935}.
+#' @examples
+#' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 100, seed = 1, verbose = FALSE)
+#' plot_importance_matrix(fit)
+#'
+#' @author Adam Kapelner
+#' @export
+plot_importance_matrix = function(yarf_mod, importance = NULL, num_features = 20){
+	assertClass(yarf_mod, "YARF")
+	assertClass(importance, "YARF_importance", null.ok = TRUE)
+	assertCount(num_features, positive = TRUE)
+	if (is.null(importance)){
+		importance = YARF_importance(yarf_mod)
+	}
+	table = importance$table
+	groups = lapply(table$features, function(columns) feature_columns(yarf_mod, columns))
+	picture = importance_matrix_picture(cpp_importance_matrix(forest_pointer(yarf_mod), groups, enc2utf8(table$name), table$importance, importance$type, importance$unit, as.integer(num_features)))
+	print(picture)
+	invisible(picture)
+}

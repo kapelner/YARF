@@ -65,7 +65,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Importance and interactions in one picture** | A heatmap of the features, with their importance on the diagonal and their interactions beside it | `first_order_interaction_investigator()`, for the interactions | `plot_importance_matrix()`. Compare with `viviBartPlot()` of bartMan | S |
 | **Interactive trees** | Trees that can be zoomed, folded and asked about their nodes | – | One HTML file for a tree, which needs neither a server nor the internet. The engine writes it for all languages. Compare with supertree | M |
 
 ### 2.3 Uncertainty and causal forests
@@ -267,6 +266,7 @@ has an example of each.
 | **Decision boundaries** | `plot_boundaries()` | What the forest predicts over a grid of two features, numbers or factors, with the others fixed, and the data on top, as in scikit-learn |
 | **Calibrated probabilities** | `YARF_calibrate()`, `plot_calibration()` | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones, with the same curves as scikit-learn. The scores after it come from curves that did not see the observations. In simulations, the logistic one improves the log score in nearly all cases, and the monotone one often harms it: see `benchmarking/calibration` |
 | **Data inside the tree** | `show_data = TRUE` in `illustrate_trees()` | A small plot in each node: the responses of a regression against the feature with its cutoff, or a histogram of the classes along it, as in dtreeviz |
+| **Importance and interactions in one picture** | `plot_importance_matrix()` | A heatmap of the features, with their importance on the diagonal and, beside it, how often they are split right below one another, as in vivid and bartMan |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

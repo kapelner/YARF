@@ -95,6 +95,7 @@ reference:
   - YARF_importance
   - print.YARF_importance
   - plot.YARF_importance
+  - plot_importance_matrix
   - plot_split_values
   - plot_first_depths
   - plot_boundaries
