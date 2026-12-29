@@ -41,29 +41,35 @@ measured = function(f){
 	list(result = result, seconds = seconds, mb = status_mb("VmHWM") - before)
 }
 
+data_called = function(name) if (name %in% names(special_data)) special_data[[name]]() else draw(name)
 fit_once = function(name, rep, forest){
-	set.seed(1e6 + 1000 * rep + number_of_data(name)) # the same data for all forests
-	data = draw(name)
+	set.seed(1e6 + 1000 * rep + if (name %in% names(special_data)) 500 + match(name, names(special_data)) else number_of_data(name)) # the same data for all forests
+	data = data_called(name)
 	regression = is.numeric(data$y)
+	if (forest != "default" && !settings[[forest]]$applies(data$X, data$y)) return("does not apply")
 	yarf = function(..., with = "YARF") getExportedValue("YARF", with)(X = data$X, y = data$y, ..., seed = rep, verbose = FALSE)
 	fit = measured(function() if (forest == "default") yarf() else settings[[forest]]$fit(yarf))
 	mod = fit$result
 	y = data$y_test
 	y_hat = predict(mod, data$X_test)
-	balanced = brier = NA
+	balanced = brier = log_score = NA
 	if (!regression){
 		balanced = mean(tapply(y_hat != y, droplevels(y), mean)) # the mean of the error rates of the classes
 		probabilities = tryCatch(predict(mod, data$X_test, type = "prob"), error = function(e) NULL) # not in all versions
-		if (is.matrix(probabilities)) brier = mean(rowSums((probabilities - (outer(as.character(y), colnames(probabilities), "==") + 0))^2))
+		if (is.matrix(probabilities)){
+			is_class = outer(as.character(y), colnames(probabilities), "==")
+			brier = mean(rowSums((probabilities - is_class)^2))
+			log_score = mean(-log(pmax(rowSums(probabilities * is_class), 0.001))) # one probability of 0 for the true class would make it infinite
+		}
 	}
-	data.frame(data = name, source = if (name %in% names(real)) "real" else "simulated", task = if (regression) "regression" else "classification",
-		n = length(data$y), p = ncol(data$X), rep = rep, forest = forest, error = if (regression) sqrt(mean((y_hat - y)^2)) else mean(y_hat != y), balanced = balanced, brier = brier,
+	data.frame(data = name, source = if (name %in% names(special_data)) "special" else if (name %in% names(real)) "real" else "simulated", task = if (regression) "regression" else "classification",
+		n = length(data$y), p = ncol(data$X), rep = rep, forest = forest, error = if (regression) sqrt(mean((y_hat - y)^2)) else mean(y_hat != y), balanced = balanced, brier = brier, log_score = log_score,
 		seconds = fit$seconds, mb = fit$mb, version = as.character(utils::packageVersion("YARF")))
 }
 
 chosen = arg("data", NA)
-chosen = if (is.na(chosen)) data_set_names else strsplit(chosen, ";", fixed = TRUE)[[1]]
-stopifnot(chosen %in% data_set_names)
+chosen = if (is.na(chosen)) c(data_set_names, names(special_data)) else strsplit(chosen, ";", fixed = TRUE)[[1]]
+stopifnot(chosen %in% c(data_set_names, names(special_data)))
 invisible(utils::capture.output(set_YARF_num_cores(1)))
 shard = as.integer(strsplit(arg("shard", "1/1"), "/", fixed = TRUE)[[1]]) #of the repetitions
 jobs = expand.grid(forest = c("default", wanted[there]), name = chosen, rep = Filter(function(rep) rep %% shard[2] == shard[1] %% shard[2], seq_len(reps)), stringsAsFactors = FALSE)
@@ -72,13 +78,14 @@ jobs = expand.grid(forest = c("default", wanted[there]), name = chosen, rep = Fi
 apart = function(is, f, cores){
 	if (cores > 1) parallel::mclapply(is, f, mc.cores = cores, mc.preschedule = FALSE) else lapply(is, function(i) parallel::mccollect(parallel::mcparallel(f(i)))[[1]])
 }
-is_classification = stats::setNames(unlist(apart(chosen, function(name) is.factor(draw(name)$y), cores)), chosen)
+is_classification = stats::setNames(unlist(apart(chosen, function(name) is.factor(data_called(name)$y), cores)), chosen)
 task = ifelse(is_classification[jobs$name], "classification", "regression")
-jobs = jobs[mapply(function(forest, task) forest == "default" || task %in% settings[[forest]]$tasks, jobs$forest, task), ]
+jobs = jobs[mapply(function(forest, task, name) forest == "default" || (if (name %in% names(special_data)) name %in% settings[[forest]]$aimed_at else task %in% settings[[forest]]$tasks),
+	jobs$forest, task, jobs$name), ]
 results = apart(seq_len(nrow(jobs)), function(i) suppressWarnings(fit_once(jobs$name[i], jobs$rep[i], jobs$forest[i])), cores)
-failed = !vapply(results, is.data.frame, logical(1))
+failed = !vapply(results, function(r) is.data.frame(r) || identical(r, "does not apply"), logical(1))
 if (any(failed)){
 	first = which(failed)[1]
 	stop(sum(failed), " of ", length(failed), " fits failed, first ", jobs$name[first], ", ", jobs$forest[first], ": ", results[[first]])
 }
-utils::write.csv(do.call(rbind, results), out, row.names = FALSE)
+utils::write.csv(do.call(rbind, Filter(is.data.frame, results)), out, row.names = FALSE)

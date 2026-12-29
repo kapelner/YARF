@@ -12,7 +12,10 @@ if (!is.na(at)) args = args[-c(at, at + 1)]
 stopifnot(length(args) > 0)
 here = dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])))
 source(file.path(here, "settings.R"))
-fits = unique(do.call(rbind, lapply(args, utils::read.csv)))
+fits = lapply(args, utils::read.csv)
+columns = Reduce(union, lapply(fits, names))
+fits = unique(do.call(rbind, lapply(fits, function(d) {d[setdiff(columns, names(d))] = NA; d[columns]}))) # older ones may lack a score
+if (is.null(fits$log_score)) fits$log_score = NA_real_
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
 
 LEVEL = 0.95
@@ -35,9 +38,15 @@ pairs = do.call(rbind, lapply(measured, function(name){
 	points = function(what) 100 * (new[[what]] - old[[what]])
 	data.frame(new[, c("data", "source", "task", "n", "p", "rep")], setting = name,
 		# in % for an RMSE, whose changes are multiplied over the data sets, so that their scales do not matter, and in percentage points for a rate
-		error = ifelse(new$task == "regression", 100 * log(new$error / old$error), points("error")), balanced = points("balanced"), brier = points("brier"),
+		error = ifelse(new$task == "regression", 100 * log(new$error / old$error), points("error")), balanced = points("balanced"), brier = points("brier"), log_score = points("log_score"),
 		seconds = new$seconds / old$seconds, mb = new$mb / old$mb)
 }))
+
+# only data for which a setting applies in every repetition
+reps_of = tapply(fits$rep, fits$data, function(rep) length(unique(rep)))
+complete = stats::ave(pairs$rep, pairs$data, pairs$setting, FUN = length) >= pmin(reps_of[pairs$data], stats::ave(pairs$rep, pairs$setting, FUN = function(rep) length(unique(rep))))
+special = pairs[pairs$source == "special", ]
+pairs = pairs[pairs$source != "special" & complete, ]
 
 # --- all data sets of a kind: the repetitions are independent, the data sets are given ---
 pool = function(task, what) do.call(rbind, lapply(measured, function(name){
@@ -51,7 +60,7 @@ pool = function(task, what) do.call(rbind, lapply(measured, function(name){
 		seconds = exp(mean(log(rows$seconds))), mb = stats::median(rows$mb))
 }))
 tasks = intersect(both, fits$task)
-pooled = do.call(rbind, c(list(pool("regression", "error")), lapply(c("error", "balanced", "brier"), function(what) pool("classification", what))))
+pooled = do.call(rbind, c(list(pool("regression", "error")), lapply(c("error", "balanced", "brier", "log_score"), function(what) pool("classification", what))))
 # Many settings are looked at, and one in 20 without any effect would seem to have one. Holm's correction over those of the same task and measure
 pooled$p = stats::ave(pooled$p, pooled$task, pooled$what, FUN = function(p) stats::p.adjust(p, "holm"))
 pooled$verdict = ifelse(is.na(pooled$p) | pooled$p >= 1 - LEVEL, "no difference seen", ifelse(pooled$mean < 0, "**better**", "worse"))
@@ -72,6 +81,7 @@ by_data = function(task){
 	names_here = intersect(measured, rows$setting)
 	cells = vapply(names_here, function(name) vapply(unique(rows$data), function(data){
 		i = interval(rows$error[rows$data == data & rows$setting == name])
+		if (is.nan(i[["mean"]])) return("")
 		text = signed(i[["mean"]], 1)
 		if (i[["high"]] < 0 || i[["low"]] > 0) paste0("**", text, "**") else text
 	}, ""), character(length(unique(rows$data))))
@@ -89,7 +99,12 @@ page = c(
 		if (task == "regression") c("Change of the RMSE in %.", "", table_for(task, "error"))
 		else c("Change of the misclassification rate in percentage points.", "", table_for(task, "error"), "",
 			"The same for the balanced error, the mean of the error rates of the classes. It is what balanced samples and class weights aim at.", "", table_for(task, "balanced"),
-			if ("brier" %in% pooled$what) c("", "The Brier score of the class probabilities, x 100.", "", table_for(task, "brier")))))),
+			if ("brier" %in% pooled$what) c("", "The Brier score of the class probabilities, x 100.", "", table_for(task, "brier")),
+			if ("log_score" %in% pooled$what) c("", "The log score of the class probabilities, x 100. A probability below 0.001 counts as 0.001.", "", table_for(task, "log_score")))))),
+	if (nrow(special)) c("", "## Data of the kind that a setting is made for", "",
+		"Simulated, and not among the data sets above. Change of the root mean squared distance from the true mean, in %. *counts*: Poisson counts. *outliers*: noise with very heavy tails.", "",
+		table_of(c("data", "setting", "change (95% interval)", "time, x"), do.call(rbind, lapply(split(special, paste(special$data, match(special$setting, names(settings)) + 100)), function(rows)
+			c(rows$data[1], label(rows$setting[1]), between(interval(rows$error), 1), sprintf("%.1f", exp(mean(log(rows$seconds))))))))),
 	"",
 	"## Each data set",
 	unlist(lapply(tasks, function(task) c("", paste0(tools::toTitleCase(task), ": change of the ", if (task == "regression") "RMSE in %" else "misclassification rate in percentage points",
@@ -101,8 +116,8 @@ writeLines(page, file.path(out, "summary.md"))
 
 d = pooled
 d$name = factor(d$setting, rev(measured))
-d$panel = factor(ifelse(d$task == "regression", "regression: RMSE, %", c(error = "classification: error, points", balanced = "classification: balanced error, points", brier = "classification: Brier score x 100")[d$what]),
-	c("regression: RMSE, %", "classification: error, points", "classification: balanced error, points", "classification: Brier score x 100"))
+d$panel = factor(ifelse(d$task == "regression", "regression: RMSE, %", c(error = "classification: error, points", balanced = "classification: balanced error, points", brier = "classification: Brier score x 100", log_score = "classification: log score x 100")[d$what]),
+	c("regression: RMSE, %", "classification: error, points", "classification: balanced error, points", "classification: Brier score x 100", "classification: log score x 100"))
 ggsave(file.path(out, "settings.png"), width = 11, height = 7, dpi = 130, plot =
 	ggplot(d, aes(x = mean, y = name)) + geom_vline(xintercept = 0, color = "#9c9c9c") + geom_linerange(aes(xmin = low, xmax = high), color = "#257de0") +
 		geom_point(size = 2, color = "#257de0") + facet_wrap(~ panel, scales = "free", ncol = 2) + labs(x = "change against the forest without the setting (95% interval); below 0 is better", y = NULL) + theme_minimal())
