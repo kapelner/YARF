@@ -2,10 +2,12 @@
 #   default  YARF(X, y)
 #   two      YARF_tune(X, y), which tunes mtry and nodesize
 #   three    YARF_tune(X, y, tune = c("mtry", "nodesize", "num_trees"))
-# and with --forests "default,two,three,fraction,leaves,five" also, or only, these:
+# and with --forests "default,two,three,fraction,leaves,five,depth,leaf_size" also, or only, these:
 #   fraction three, and sample_fraction
 #   leaves   three, and max_leaves
-#   five     all that YARF_tune() can tune
+#   five     three, sample_fraction and max_leaves
+#   depth    three, and max_depth
+#   leaf_size  three, and min_leaf_size
 #
 #   Rscript compare.R --reps 20 --cores 4 --out fits.csv [--data "Friedman;sonar"] [--shard 1/4] [--forests default,five]
 #
@@ -19,7 +21,8 @@ arg = function(name, default){
 	if (is.na(at)) default else args[at + 1]
 }
 all_three = c("mtry", "nodesize", "num_trees")
-settings_of = list(two = c("mtry", "nodesize"), three = all_three, fraction = c(all_three, "sample_fraction"), leaves = c(all_three, "max_leaves"), five = c(all_three, "sample_fraction", "max_leaves"))
+settings_of = list(two = c("mtry", "nodesize"), three = all_three, fraction = c(all_three, "sample_fraction"), leaves = c(all_three, "max_leaves"), five = c(all_three, "sample_fraction", "max_leaves"),
+	depth = c(all_three, "max_depth"), leaf_size = c(all_three, "min_leaf_size"))
 forests = strsplit(arg("forests", "default,two,three"), ",", fixed = TRUE)[[1]]
 stopifnot(forests %in% c("default", names(settings_of)))
 reps = as.integer(arg("reps", 20))
@@ -58,7 +61,8 @@ fit_once = function(name, rep, forest){
 	data.frame(data = name, source = if (name %in% names(real)) "real" else "simulated", task = if (regression) "regression" else "classification",
 		n = length(data$y), p = ncol(data$X), rep = rep, forest = forest, error = error_of(predict(mod, data$X_test), data$y_test), oob = oob,
 		corrected = if (forest == "default") oob else fit$result$corrected_error, mtry = settings$mtry, nodesize = settings$nodesize,
-		sample_fraction = settings$sample_size / mod$n, max_leaves = if (is.null(mod$max_leaves)) Inf else mod$max_leaves, trees = mod$num_trees_completed,
+		sample_fraction = settings$sample_size / mod$n, max_leaves = if (is.null(mod$max_leaves)) Inf else mod$max_leaves,
+		max_depth = if (is.null(mod$max_depth)) Inf else mod$max_depth, min_leaf_size = if (is.null(mod$min_leaf_size)) 1 else mod$min_leaf_size, trees = mod$num_trees_completed,
 		seconds = fit$seconds, mb = fit$mb)
 }
 

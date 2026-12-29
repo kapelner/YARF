@@ -19,7 +19,7 @@ Shows how the error depends on what was tuned: the out-of-bag error of each comb
 whole forest, and noisier, but can be compared between all combinations. The one that won the race is circled; its error need not be the lowest here.
 }
 \details{
-If three or four settings were tuned besides the number of trees, there is a panel for each. Each shows all combinations, with a line through the medians.
+If three or more settings were tuned besides the number of trees, there is a panel for each. Each shows all combinations, with a line through the medians.
 If the size of the samples was tuned, the forests of the first round have different numbers of trees, so that their errors can be compared: see \code{\link{YARF_tune}}.
 }
 \examples{

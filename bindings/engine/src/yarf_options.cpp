@@ -62,6 +62,18 @@ std::vector<int> max_leaves_to_try(int n) {
   return values;
 }
 
+std::vector<int> max_depths_to_try() { return {0, 3, 5, 8, 12, 20}; }
+
+std::vector<int> min_leaf_sizes_to_try(int n) {
+  std::vector<int> values = {1};
+  for (int value : {3, 5, 10, 20, 40}) {
+    if (value <= n / 10) {
+      values.push_back(value);
+    }
+  }
+  return values;
+}
+
 // They have 53 bits, so that a double (all that R has) holds them exactly. The seed is mixed first, so that the trees of
 // models with neighboring seeds have nothing in common.
 std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees) {

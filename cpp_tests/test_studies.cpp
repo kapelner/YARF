@@ -675,6 +675,19 @@ TEST_CASE("the combinations are all or a random part, and the default is the fir
   values.usual.mtry = 4;  // not among them
   CHECK(yarf::combinations_to_try(values, 20, 1).size() == 20);
   values.mtrys.clear();
+  // settings that came later: they multiply, and without values of their own they change nothing
+  yarf::TuneValues more = values;
+  more.mtrys = {3, 1, 5};
+  more.nodesizes = {1};
+  more.sample_sizes = {0};
+  more.max_leaves = {-1};
+  more.max_depths = {0, 3};
+  more.min_leaf_sizes = {1, 5, 9};
+  more.usual = {1, 1, 0, -1, 0, 1};
+  const auto with_more = yarf::combinations_to_try(more, 1000, 1);
+  CHECK(with_more.size() == 6 * more.mtrys.size());
+  CHECK((with_more[0].mtry == 1 && with_more[0].max_depth == 0 && with_more[0].min_leaf_size == 1));
+  CHECK(std::count_if(with_more.begin(), with_more.end(), [](const yarf::TuneSettings& t) { return t.max_depth == 3 && t.min_leaf_size == 9; }) == static_cast<int>(more.mtrys.size()));
   CHECK_THROWS(yarf::combinations_to_try(values, 20, 1));
 }
 

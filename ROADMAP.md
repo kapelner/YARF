@@ -52,7 +52,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize`, `sample_fraction`, `max_leaves` and the number of trees | A loop of your own | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()`, if `benchmarking/tuning` shows that they help: `max_leaves` did not | S |
 
 ### 2.3 Uncertainty and causal forests
 
@@ -253,6 +252,7 @@ has an example of each.
 | **What is drawn comes from the engine** | `yarf_plots.h`: a function for each plot that returns its tables | Points, lines, bins, places, labels and limits are the same in every language, and are tested without looking at a picture |
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()`, the permutation tests, which also return theirs, and `plot()` for `YARF_importance()` | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 | **Tuning the size of the samples and of the trees** [1, 2, 3, 13] | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | Tuning the size of the samples and of the trees too. Forests with samples of different sizes get as many trees as make their out-of-bag forests equally large, and random combinations are tried. The size of the samples helped a little with regressions and the leaves did not, so neither is a default: see `benchmarking/tuning` |
+| **Tuning the depth and the smallest leaves** [1, 13] | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()` | For experiments only: on 21 data sets, neither was clearly better on any, and the second made classifications slightly worse. So neither is a default: see `benchmarking/tuning` |
 | **Richer drawings of trees** | `color_by`, `branch_width` in `illustrate_trees()` | Nodes colored by their prediction, and branches as wide as their share of the observations, as in rpart.plot. The boxes never overlap |
 | **The path of one observation** | `observation = ` in `illustrate_trees()` | Its way through a tree, highlighted, with the rule and its own value at each split, as in dtreeviz |
 | **Where a feature is split** | `plot_split_values()` | A histogram of its cutoffs over the forest, as in LightGBM, or a bar for each level of a factor |

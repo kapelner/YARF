@@ -104,6 +104,22 @@ The gains are large because of these data: on four of the five regressions, a la
 * **Both together are no better than the three settings alone.** So neither is in the default of `tune`. Try `sample_fraction` for a regression if time does not matter; tune `max_leaves` if you want small trees anyway.
 * `corrected_error` stays on the cautious side: with both, it is higher than the error on test data by 1.7% of the RMSE and 1.1 percentage points on average, much as with the three (1.6% and 1.0).
 
+## More settings: `max_depth` and `min_leaf_size`
+
+They can be tuned for experiments, but are no defaults, as **they did not help**. Each was tuned besides `mtry`, `nodesize` and the number of trees, with 60 random combinations. 10 repetitions of the 21 data sets on
+2026-12-29, one thread, on a computer that was busy with other work, so the times are rough:
+
+| task | besides the three | change against the default | change against the three | better / worse / all, against the three | time / default | memory / default |
+|---|---|---|---|---|---|---|
+| regression | nothing | -1.23% of the RMSE (-1.60 to -0.86) | | | 11.4 | 3.0 |
+| regression | `max_depth` | -1.38 (-1.90 to -0.85) | -0.15 (-0.54 to +0.24) | 0 / 0 / 7 | 14.7 | 3.6 |
+| regression | `min_leaf_size` | -1.14 (-1.58 to -0.71) | +0.08 (-0.07 to +0.24) | 0 / 0 / 7 | 14.5 | 3.2 |
+| classification | nothing | -0.34 percentage points (-0.56 to -0.13) | | | 14.5 | 2.9 |
+| classification | `max_depth` | -0.28 (-0.61 to +0.05) | +0.06 (-0.08 to +0.20) | 0 / 0 / 14 | 21.0 | 3.8 |
+| classification | `min_leaf_size` | -0.09 (-0.31 to +0.14) | **+0.25 (+0.11 to +0.40)** | 0 / 0 / 14 | 23.0 | 3.9 |
+
+The race kept trees without a limit of the depth in 65% of the fits, and leaves of any size in 72%. As with `max_leaves`, `nodesize` already limits the trees, and one more setting leaves fewer combinations for those that matter.
+
 ## The check
 
 The run fails if, over all data sets of a task, either kind of tuned forests is worse than the default by more than 1% of the RMSE or 0.5 percentage points, with a one-sided confidence of 99%. Time and
@@ -120,5 +136,5 @@ Rscript summarize.R --out report fits.csv
 
 `--data "Friedman;sonar"` chooses data sets. Every fit has a process of its own. Its memory is the peak during the fit minus what was in use before, so the data and R do not count.
 
-`--forests "default,two,three,fraction,leaves,five"` adds forests for which `sample_fraction`, `max_leaves` or both are tuned too. The workflow does not, as this takes more than three times as long, and the check does not
+`--forests "default,two,three,fraction,leaves,five,depth,leaf_size"` adds forests for which `sample_fraction`, `max_leaves` or both are tuned too, or `max_depth` or `min_leaf_size`. The workflow does not, as this takes more than three times as long, and the check does not
 look at them. `fairness.R` and `search.R` are only for the choices described above, and take about 20 and 80 minutes with 7 and 5 processors.

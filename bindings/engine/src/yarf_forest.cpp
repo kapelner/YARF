@@ -270,6 +270,8 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
   settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
   settings.max_leaves = change.max_leaves >= 0 ? change.max_leaves : settings.max_leaves;
+  settings.max_depth = change.max_depth >= 0 ? change.max_depth : settings.max_depth;
+  settings.min_leaf_size = change.min_leaf_size >= 0 ? change.min_leaf_size : settings.min_leaf_size;
   if (settings.max_seconds > 0) {  // the errors of forests can be compared only if they have equally many trees
     if (progress() == 0) {
       throw std::invalid_argument("refit: a forest with a time limit must be built first");

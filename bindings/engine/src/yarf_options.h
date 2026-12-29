@@ -23,6 +23,8 @@ std::vector<int> nodesizes_to_try(int n, bool is_a_regression);
 std::vector<double> sample_fractions_to_try(int num_trees);
 // 0 for no limit, and 8, 16, 32, ... up to a fifth of the n observations
 std::vector<int> max_leaves_to_try(int n);
+std::vector<int> max_depths_to_try();           // 0: no limit. The root has the depth 1
+std::vector<int> min_leaf_sizes_to_try(int n);  // up to a tenth of the rows
 
 // A seed for each tree, from the seed of the model
 std::vector<std::int64_t> tree_seeds(std::int64_t seed, int num_trees);

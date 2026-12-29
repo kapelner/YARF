@@ -727,11 +727,12 @@ struct RowErrors {
 }  // namespace
 
 std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_num, std::int64_t seed) {
-  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves};
-  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves};
+  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves, &values.max_depths, &values.min_leaf_sizes};
+  constexpr int NUM_SETTINGS = 6, FIRST_SETTINGS = 4;
+  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves, values.usual.max_depth, values.usual.min_leaf_size};
   std::int64_t num = 1;       // of all combinations; that with number k has the value k % length of mtry, and so on
   std::int64_t is_usual = 0;  // the number of the default; -1: it is not among them
-  for (int s = 0; s < 4; s++) {
+  for (int s = 0; s < NUM_SETTINGS; s++) {
     const std::vector<int>& those = *of_setting[s];
     if (those.empty()) {
       throw std::invalid_argument("combinations_to_try: there must be a value for each setting");
@@ -755,9 +756,12 @@ std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_
     Random rng = sampling_rng(seed ^ 0x434F4D42494E4553LL);  // "COMBINES": not the numbers of the trees
     while (static_cast<int>(some.size()) < std::max(1, max_num)) {
       std::int64_t k = 0, step = 1;
-      for (const std::vector<int>* those : of_setting) {
-        k += step * rng.rand_int(static_cast<int>(those->size()));
-        step *= static_cast<std::int64_t>(those->size());
+      for (int s = 0; s < NUM_SETTINGS; s++) {
+        const std::int64_t size = static_cast<std::int64_t>(of_setting[s]->size());
+        if (s < FIRST_SETTINGS || size > 1) {  // settings that came later take no random number unless they are tuned, so that the combinations of the others stay the same
+          k += step * rng.rand_int(static_cast<int>(size));
+        }
+        step *= size;
       }
       some.insert(k);
     }
@@ -769,13 +773,13 @@ std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_
   }
   std::vector<TuneSettings> result;
   for (std::int64_t k : chosen) {
-    int value[4];
-    for (int s = 0; s < 4; s++) {
+    int value[NUM_SETTINGS];
+    for (int s = 0; s < NUM_SETTINGS; s++) {
       const std::int64_t size = static_cast<std::int64_t>(of_setting[s]->size());
       value[s] = (*of_setting[s])[static_cast<std::size_t>(k % size)];
       k /= size;
     }
-    result.push_back({value[0], value[1], value[2], value[3]});
+    result.push_back({value[0], value[1], value[2], value[3], value[4], value[5]});
   }
   return result;
 }
@@ -873,6 +877,8 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
       change.nodesize = options.grid[c].nodesize;
       change.sample_size = options.grid[c].sample_size;
       change.max_leaves = options.grid[c].max_leaves;
+      change.max_depth = options.grid[c].max_depth;
+      change.min_leaf_size = options.grid[c].min_leaf_size;
       forests[c] = model.prepare_refit(change);
       forests[c]->stop_at_convergence(false, options.tolerance);
     }

@@ -17,6 +17,8 @@ YARF_tune(
   sample_fraction = NULL,
   max_leaves = NULL,
   num_combinations = NULL,
+  max_depth = NULL,
+  min_leaf_size = NULL,
   ...
 )
 }
@@ -27,7 +29,8 @@ YARF_tune(
 
 \item{Xy}{A data frame whose last column is the responses, instead of \code{X} and \code{y}}
 
-\item{tune}{What to tune: one or more of \code{"mtry"}, \code{"nodesize"}, \code{"num_trees"}, \code{"sample_fraction"} and \code{"max_leaves"}. The default is the first two.}
+\item{tune}{What to tune: one or more of \code{"mtry"}, \code{"nodesize"}, \code{"num_trees"}, \code{"sample_fraction"}, \code{"max_leaves"}, \code{"max_depth"} and
+\code{"min_leaf_size"}. The default is the first two.}
 
 \item{mtry}{If it is tuned, the values to try. The default, \code{NULL}, is for the usual one of \code{\link{YARF}}, the square root of p and 10\%, 20\%, 33\%, 50\%, 75\% and 100\%
 of p, the number of features, where a factor has one for each level. If it is not tuned, its value, as in \code{\link{YARF}}.}
@@ -47,8 +50,13 @@ those above 1 for which \code{num_trees} is too small: 2 needs 68 trees, and 1.5
 \item{max_leaves}{If it is tuned, the values to try, where \code{Inf} is for no limit. The default, \code{NULL}, is for no limit and 8, 16, 32 and so on, up to a fifth of the number of observations. If it is not
 tuned, its value, as in \code{\link{YARF}}.}
 
-\item{num_combinations}{How many combinations to try at most. If there are more, the default and others at random are tried. The default, \code{NULL}, is 60 if \code{sample_fraction} or \code{max_leaves} is tuned,
-and otherwise all.}
+\item{num_combinations}{How many combinations to try at most. If there are more, the default and others at random are tried. The default, \code{NULL}, is 60 if anything but
+\code{mtry}, \code{nodesize} and the number of trees is tuned, and otherwise all.}
+
+\item{max_depth}{If it is tuned, the values to try, where \code{Inf} is for no limit and the root has the depth 1. The default, \code{NULL}, is for no limit and 3, 5, 8, 12 and 20. If it is not tuned, its value, as in
+\code{\link{YARF}}.}
+
+\item{min_leaf_size}{If it is tuned, the values to try. The default, \code{NULL}, is for 1, 3, 5, 10, 20 and 40, up to a tenth of the number of observations. If it is not tuned, its value, as in \code{\link{YARF}}.}
 
 \item{...}{Other arguments of \code{\link{YARF}}, such as \code{seed}, \code{weights} and custom functions. \code{wait}, \code{fit_until_convergence}, \code{max_seconds} and
 \code{calculate_oob_error} are not allowed, since \code{tune} decides them, nor are custom functions that replace what is tuned. With \code{"sample_fraction"}, neither are \code{n_max_per_tree}, \code{replace = FALSE}, \code{strata}, \code{sample_sizes}, \code{clusters},
@@ -58,8 +66,9 @@ and otherwise all.}
 A list of class \code{YARF_tune}:
   \itemize{
     \item \code{model}: the forest with the best values, a model as from \code{\link{YARF}}, for \code{predict()} etc.;
-    \item \code{best}: a list of its \code{mtry}, \code{nodesize} and \code{num_trees}, and if they were tuned, \code{sample_fraction} and \code{max_leaves}, where \code{NULL} is for no limit;
-    \item \code{results}: a data frame with a row for each combination, the best first: \code{mtry}, \code{nodesize} and, if they were tuned, \code{sample_fraction} and \code{max_leaves}, where \code{Inf} is for no limit;
+    \item \code{best}: a list of its \code{mtry}, \code{nodesize} and \code{num_trees}, and if they were tuned, \code{sample_fraction}, \code{max_leaves}, \code{max_depth} and \code{min_leaf_size}, where \code{NULL} is for no limit;
+    \item \code{results}: a data frame with a row for each combination, the best first: \code{mtry}, \code{nodesize} and, if they were tuned, \code{sample_fraction}, \code{max_leaves}, \code{max_depth} and
+      \code{min_leaf_size}, where \code{Inf} is for no limit;
       \code{num_trees}, the number of trees with which it was compared last, \code{error}, its out-of-bag error then, and \code{first_error}, that in the first round, when all had 25 trees (or \code{num_trees}, if that is
       less). Errors of different numbers of trees are not comparable. If \code{sample_fraction} was tuned, there is also the \code{round} of the race in which it was compared last, and errors of the same round are
       comparable, although the numbers of trees differ. With only one combination, there is no race, and these are \code{NA};
@@ -70,7 +79,7 @@ A list of class \code{YARF_tune}:
 }
 \description{
 Finds good values of \code{mtry} (how many features are tried at each split), \code{nodesize} (how many observations a node must have to be split), the number of trees, the size of the
-samples of the trees and the largest number of leaves, and returns the forest that is built with them. It needs neither cross-validation nor a validation set, because all errors are out of bag.
+samples of the trees, their largest number of leaves, their largest depth and the smallest size of their leaves, and returns the forest that is built with them. It needs neither cross-validation nor a validation set, because all errors are out of bag.
 }
 \section{How it works}{
 
@@ -80,6 +89,7 @@ makes their errors comparable.
 
 The defaults of \code{\link{YARF}} are good for most data, and the best of many combinations is often better only by chance. So the default stays until the end of the race, and wins unless the
 error of the best is lower by more than one standard error of the difference. This is so if the default is among the values that are tried, as it is if you give none.
+With \code{clusters}, this standard error is that among clusters, as observations of the same cluster are alike.
 
 The number of trees is not a part of the race, as more trees do not make a forest worse on average. If it is tuned, the best forest grows until more trees would hardly
 change its error: see \code{fit_until_convergence} of \code{\link{YARF}}.
@@ -97,11 +107,20 @@ The larger the samples, the fewer trees have not seen an observation: 61\% of th
 they are, as their out-of-bag predictions come from fewer trees. Therefore each forest of the race gets as many trees as make these numbers equal: instead of 25, it is 15 for 0.5 and 68 for 2. No forest gets more trees than
 \code{num_trees}; if that is not enough, all of them have fewer. This also holds for classifications and with custom functions.
 
-All combinations of four settings would be about 1,000. With either of these two settings, \code{num_combinations} of them are drawn at random, and the default is always one of them.
+All combinations of four settings would be about 1,000. With any setting besides \code{mtry}, \code{nodesize} and the number of trees, \code{num_combinations} of them are drawn at random, and the default is always one
+of them.
 
 They are not tuned by default, as they rarely help. On 21 data sets, tuning \code{sample_fraction} besides \code{mtry}, \code{nodesize} and the number of trees lowered the RMSE of regressions by another 0.5\% on
 average (at most 2\%), and made no clear difference for classifications, in about twice the time. Tuning \code{max_leaves} made regressions worse by 0.3\%, probably because \code{nodesize} already limits the size of
 the trees, and one more setting to try leaves fewer combinations for those that matter. Tuning both was no better than tuning only the other three.
+}
+
+\section{The depth of the trees and the smallest leaves}{
+
+\code{"max_depth"} and \code{"min_leaf_size"} are there for experiments. \strong{In our own benchmark, tuning them did not improve the forests}, so we do not recommend them, and they are not tuned by default. On the
+same 21 data sets, with 10 repetitions, tuning \code{max_depth} besides \code{mtry}, \code{nodesize} and the number of trees changed the RMSE of regressions by -0.15\% (95\% interval -0.54 to 0.24) and the
+misclassification rate by 0.06 percentage points (-0.08 to 0.20). For \code{min_leaf_size}, these were 0.08\% (-0.07 to 0.24) and 0.25 points (0.11 to 0.40), so classifications became slightly worse. Neither was clearly
+better on any data set, and both took longer. Your data may differ: compare the errors on test data that the tuning has not seen.
 }
 
 \section{The corrected error}{

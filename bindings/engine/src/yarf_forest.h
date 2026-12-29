@@ -258,7 +258,7 @@ struct Refit {
   std::vector<double> y;  // n
   std::vector<std::vector<int>> bootstrap_indices;  // for each tree
   std::vector<std::int64_t> tree_seeds;             // for each tree
-  int mtry = -1, nodesize = -1, max_leaves = -1;    // -1: as it is
+  int mtry = -1, nodesize = -1, max_leaves = -1, max_depth = -1, min_leaf_size = -1;    // -1: as it is
   int sample_size = 0;                              // > 0: samples of this size, drawn from the seeds of the trees
   int num_trees = 0;                                // only the first ones; 0: all
 };

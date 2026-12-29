@@ -189,3 +189,35 @@ test_that("a tuned forest can get more trees, be copied and be merged like any o
 	#one size for all combinations, as in YARF()
 	expect_identical(tune(X_reg, y_reg, mtry = 2, nodesize = 5, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$model$y_oob, fit(X_reg, y_reg, mtry = 2, nodesize = 5, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$y_oob)
 })
+
+test_that("the depth of the trees and the size of the leaves can be tuned", {
+	for (y in list(y_reg, y_cls)){
+		tuned = tune(X_miss, y, tune = c("mtry", "max_depth", "min_leaf_size"), max_depth = c(2, 4, Inf), min_leaf_size = c(1, 8))
+		expect_equal(nrow(tuned$results), 3 * nrow(unique(tuned$results["mtry"])) * 2)
+		expect_setequal(tuned$results$max_depth, c(2, 4, Inf))
+		expect_setequal(tuned$results$min_leaf_size, c(1, 8))
+		mod = fit(X_miss, y, mtry = tuned$best$mtry, max_depth = tuned$best$max_depth, min_leaf_size = tuned$best$min_leaf_size, num_trees = 40)
+		expect_identical(tuned$model$y_oob, mod$y_oob)
+		expect_identical(quiet(yarf_duplicate(tuned$model))$y_oob, mod$y_oob)
+		expect_output(print(tuned), "depth.*min_leaf_size = ")
+		grDevices::pdf(NULL)
+		expect_s3_class(plot(tuned), "ggplot")
+		grDevices::dev.off()
+	}
+	#one value of each is used by the model
+	forced = tune(X_reg, y_reg, tune = c("max_depth", "min_leaf_size"), max_depth = 3, min_leaf_size = 6)$model
+	expect_identical(forced$y_oob, fit(X_reg, y_reg, max_depth = 3, min_leaf_size = 6, num_trees = 40)$y_oob)
+	expect_equal(max(get_tree_num_nodes_leaves_max_depths(forced)$max_depths), 3)
+	expect_identical(quiet(YARF_add_trees(forced, 10))$y_oob, fit(X_reg, y_reg, max_depth = 3, min_leaf_size = 6, num_trees = 50)$y_oob)
+	#and is not tuned if it is not in tune
+	expect_identical(tune(X_reg, y_reg, tune = "mtry", mtry = 2, max_depth = 3, min_leaf_size = 6)$model$y_oob, fit(X_reg, y_reg, mtry = 2, max_depth = 3, min_leaf_size = 6, num_trees = 40)$y_oob)
+	#the default is among them, and values are found by default
+	results = tune(X_reg, y_reg, tune = c("nodesize", "max_depth", "min_leaf_size"), num_combinations = 10)$results
+	expect_equal(nrow(results), 10)
+	expect_equal(sum(results$nodesize == 5 & results$max_depth == Inf & results$min_leaf_size == 1), 1)
+	expect_error(tune(X_reg, y_reg, max_depth = c(3, 4)), "several values of 'max_depth'")
+	expect_error(tune(X_reg, y_reg, min_leaf_size = c(3, 4)), "several values of 'min_leaf_size'")
+	expect_error(tune(X_reg, y_reg, tune = "max_depth", max_depth = 2.5), "max_depth")
+	expect_error(tune(X_reg, y_reg, tune = "min_leaf_size", min_leaf_size = 0), "min_leaf_size")
+	expect_equal(eval(formals(YARF_tune)$tune), c("mtry", "nodesize"))
+})
