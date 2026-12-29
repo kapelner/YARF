@@ -90,8 +90,8 @@ for_nodes = function(mod, f, leaves = NA, trees = 1 : mod$num_trees){
 
 X_split = data.frame(X_miss, f = factor(c("u", "v", "w"))[1 + X_reg$c %% 3])
 y_count = pmax(0, round(y_reg + 2))
-#what every way to split must do with all the rest. arguments: those that choose the way. shrinks, trims: do the leaves predict averages, and are they chosen by squared errors?
-expect_works_together = function(y, arguments, shrinks = TRUE, trims = TRUE, X = X_split){
+#what every way to split must do with all the rest. arguments: those that choose the way. shrinks, trims: do the leaves predict averages, and are they chosen by squared errors? chooses: may a script choose the splits?
+expect_works_together = function(y, arguments, shrinks = TRUE, trims = TRUE, X = X_split, chooses = TRUE){
 	make = function(X, ...) do.call(fit, utils::modifyList(c(list(X, y), arguments), list(...)))
 	classes = is.factor(y)
 	same = function(a, b) expect_identical(predict(a, X, type = if (classes) "prob" else "response"), predict(b, X, type = if (classes) "prob" else "response"))
@@ -140,6 +140,7 @@ expect_works_together = function(y, arguments, shrinks = TRUE, trims = TRUE, X =
 	}
 	#custom functions
 	quiet(prune_YARF_model(copy, js("function pruneIf(node) { return node.depth >= 3; }")))
+	if (!chooses) return(invisible(mod))
 	listed = make(X = X, choose_split_script = js("function chooseSplit(node, c) { let best = -1, cost = node.cost(); for (let k = 0; k < c.size(); k++) if (c.get(k).cost < cost - 1e-9) { best = k; cost = c.get(k).cost; } return best; }"))
 	#nearly the same forest. Equally good splits, of which counts and classes have many, are decided in another way; cpp_tests/test_split_rules.cpp compares the splits
 	if (classes) expect_gt(mean(predict(listed, X) == predict(mod, X)), 0.8) else expect_gt(cor(predict(listed, X), predict(mod, X)), 0.97)

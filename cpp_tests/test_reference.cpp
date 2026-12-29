@@ -347,6 +347,8 @@ TEST_CASE("forests with constraints") {
     settings.feature_weights = {1, 2, 1, 1, 0.5};
   };
   check_forest("groups of features", example);
+  example.set = [](Settings& settings) { settings.feature_penalties = {0.3, 0.8, 0, 0.7, 0.9}; };
+  check_forest("penalties for new features", example);
 }
 
 TEST_CASE("forests that are built until they converge") {

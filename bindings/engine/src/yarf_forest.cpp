@@ -471,6 +471,15 @@ void ForestModel::check_constraints(const Hooks& hooks) const {
       throw std::invalid_argument("the groups of features that may be split below one another must have features, and each of them once");
     }
   }
+  const std::vector<double>& penalties = settings_.feature_penalties;
+  if (!penalties.empty()) {
+    if (penalties.size() != static_cast<std::size_t>(p()) || !std::all_of(penalties.begin(), penalties.end(), [](double penalty) { return penalty >= 0 && penalty < 1; })) {
+      throw std::invalid_argument("there must be a penalty for each feature, which is at least 0 and below 1");
+    }
+    if (hooks.choose_split != nullptr) {
+      throw std::invalid_argument("a choose_split_script chooses the splits, so penalties for features that are not used yet have no effect");
+    }
+  }
   const std::vector<int>& monotone = settings_.monotone;
   if (monotone.empty()) {
     return;
@@ -517,6 +526,8 @@ void ForestModel::run_worker() {
   try {
     const Hooks hooks = this->hooks();
     const bool in_rounds = hooks.prepare_tree != nullptr;
+    const bool penalized = !settings_.feature_penalties.empty();
+    std::vector<char> used;
     SpareNodes spare;
     for (int t = take_tree(); t < limit_ && !stop_; t = take_tree()) {
       if (completed(t)) {  // by copy_tree()
@@ -525,8 +536,11 @@ void ForestModel::run_worker() {
       if (in_rounds && !wait_for_round(t, hooks)) {
         break;
       }
+      if (penalized && !wait_for_known_trees(t, used)) {
+        break;
+      }
       draw_sample(*forest_.trees[t]);
-      bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, spare);
+      bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, spare, used);
       if (is_completed) {
         change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda}, settings_.monotone);
         flatten(t);
@@ -543,7 +557,7 @@ void ForestModel::run_worker() {
         flat_[t] = FlatTree();
         dropped_[t] = false;
       }
-      if (in_rounds) {
+      if (in_rounds || penalized) {
         tree_done();
       }
     }
@@ -613,6 +627,39 @@ bool ForestModel::wait_for_round(int t, const Hooks& hooks) {
     }
     round_changed_.wait(lock);
   }
+}
+
+int num_known_trees(int t) {
+  int num = t > 0 ? 1 : 0;
+  while (num > 0 && num <= t / 2) {
+    num *= 2;
+  }
+  return num;
+}
+
+bool ForestModel::wait_for_known_trees(int t, std::vector<char>& used) {
+  const int num = num_known_trees(t);
+  std::unique_lock<std::mutex> lock(round_mutex_);
+  // All of them have smaller numbers, so this thread or others have taken them before.
+  round_changed_.wait(lock, [&] {
+    while (num_in_a_row_ < num && completed(num_in_a_row_)) {
+      num_in_a_row_++;
+    }
+    return stop_ || num_in_a_row_ >= num;
+  });
+  if (stop_) {
+    return false;
+  }
+  // Only now, as other trees that know as many as were looked at so far may begin until these are completed
+  if (used_features_.empty() || num < num_trees_looked_at_) {
+    used_features_.assign(static_cast<std::size_t>(p()), 0);
+    num_trees_looked_at_ = 0;
+  }
+  for (; num_trees_looked_at_ < num; num_trees_looked_at_++) {
+    visit_features(num_trees_looked_at_, [this](int j) { used_features_[static_cast<std::size_t>(j)] = 1; });
+  }
+  used = used_features_;
+  return true;
 }
 
 void ForestModel::tree_done() {
@@ -2293,6 +2340,25 @@ void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::functio
   }
 }
 
+void ForestModel::visit_features(int t, const std::function<void(int)>& visit) const {
+  std::lock_guard<std::mutex> lock(node_mutexes_[t]);
+  if (dropped_[t]) {
+    const std::vector<FlatNode>& nodes = flat_[t].nodes;
+    for (std::size_t i = 0; i < nodes.size(); i++) {
+      if (nodes[i].left != i) {
+        visit(static_cast<int>(nodes[i].attribute_and_missing >> 1));
+      }
+    }
+    return;
+  }
+  visit_nodes(forest_.trees[t]->root, [&](Node& node) {
+    if (!node.is_leaf) {
+      const std::vector<int> features = features_of(node);
+      std::for_each(features.begin(), features.end(), visit);
+    }
+  });
+}
+
 std::vector<int> ForestModel::attribute_counts(bool by_tree) const {
   std::vector<int> counts(p(), 0);
   for (int t = 0; t < forest_.num_trees; t++) {
@@ -2300,25 +2366,9 @@ std::vector<int> ForestModel::attribute_counts(bool by_tree) const {
       continue;
     }
     std::vector<char> used(p(), 0);
-    const auto count = [&](int j) {
+    visit_features(t, [&](int j) {
       counts[j] += by_tree && used[j] ? 0 : 1;
       used[j] = 1;
-    };
-    std::lock_guard<std::mutex> lock(node_mutexes_[t]);
-    if (dropped_[t]) {
-      const std::vector<FlatNode>& nodes = flat_[t].nodes;
-      for (std::size_t i = 0; i < nodes.size(); i++) {
-        if (nodes[i].left != i) {
-          count(static_cast<int>(nodes[i].attribute_and_missing >> 1));
-        }
-      }
-      continue;
-    }
-    visit_nodes(forest_.trees[t]->root, [&](Node& node) {
-      if (!node.is_leaf) {
-        const std::vector<int> features = features_of(node);
-        std::for_each(features.begin(), features.end(), count);
-      }
     });
   }
   return counts;

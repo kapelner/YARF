@@ -124,6 +124,7 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put<std::int32_t>(model.settings.num_random_splits);
   out.put_all(model.settings.monotone);
   put_indices(out, model.settings.interaction_groups);
+  out.put_all(model.settings.feature_penalties);
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -228,6 +229,7 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     model.settings.split_rule = static_cast<SplitRule>(split_rule);
     model.settings.monotone = in.get_all<std::int32_t>();
     model.settings.interaction_groups = get_indices(in, static_cast<std::size_t>(std::numeric_limits<int>::max()));
+    model.settings.feature_penalties = in.get_all<double>();
     if (model.settings.max_depth < 0 || model.settings.min_leaf_size < 1) {
       in.damaged("the limit of the depth is negative or that of the leaf size is not positive");
     }

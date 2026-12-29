@@ -120,3 +120,38 @@ test_that("groups of features work with everything else", {
 	expect_error(fit(X_split, y_wave, interaction_constraints = list(c("a", "a"))), "interaction_constraints")
 	expect_error(YARF_merge(fit(X_split, y_wave, interaction_constraints = groups), fit(X_split, y_wave, interaction_constraints = groups[1], seed = 2)), "interaction_constraints")
 })
+
+test_that("penalties for features that are not used yet work with everything else", {
+	X_more = data.frame(X_split, d = X_reg$b[n : 1], e = rep(1 : 5, n / 5), g = X_reg$a[n : 1]) #so that mtry is 2 at least
+	for (y in list(y_wave, y_two)){
+		for (more in list(list(), list(factors = "ordered"), list(split_rule = "extratrees"), list(monotone = c(a = 1L)), list(interaction_constraints = list(c("a", "b", "c"))))){
+			#(with a chooseSplit() a penalty is an error, so this part of the test is without it)
+			expect_works_together(y, c(list(feature_penalty = 0.5), more), X = X_more, chooses = FALSE)
+		}
+	}
+	#how many columns are used
+	set.seed(3)
+	X = as.data.frame(matrix(rnorm(n * 30), n))
+	y = X[[1]] + rnorm(n, sd = 0.5)
+	for (j in 2 : 10) X[[j]] = X[[1]] + rnorm(n, sd = 0.3)
+	num_used = function(...) sum(query_variable_counts(fit(X, y, nodesize = 20, num_trees = 60, ...)) > 0)
+	expect_lt(num_used(feature_penalty = 0.95), num_used(feature_penalty = 0.5))
+	expect_lt(num_used(feature_penalty = 0.5), num_used())
+	expect_identical(with_cores(3, fit(X, y, feature_penalty = 0.5))$y_oob, fit(X, y, feature_penalty = 0.5)$y_oob)
+	#columns without a penalty are preferred
+	some = query_variable_counts(fit(X, y, nodesize = 20, feature_penalty = stats::setNames(rep(0.9, 9), names(X)[2 : 10]), mtry = "all"))
+	expect_gt(sum(unlist(some)[1]), sum(unlist(some)[2 : 10]))
+	#the levels of a factor are one column
+	mod = fit(X_split, y_wave, feature_penalty = c(f = 0.3))
+	expect_identical(mod$feature_penalty, c(a = 0, b = 0, c = 0, f = 0.3))
+	expect_identical(round_trip(mod)$feature_penalty, mod$feature_penalty)
+	expect_identical(fit(X_split, y_wave, feature_penalty = c(0, 0, 0, 0.3))$y_oob, mod$y_oob)
+	expect_identical(fit(X_split, y_wave, feature_penalty = rep(0.2, 4))$feature_penalty, 0.2)
+	expect_identical(fit(X_split, y_wave, feature_penalty = 0)$y_oob, fit(X_split, y_wave)$y_oob)
+	for (wrapper in list(YARFCART, YARFBAG)) expect_error(quiet(wrapper(X_split, y_wave, feature_penalty = 0.5, calculate_oob_error = FALSE, verbose = FALSE)), NA)
+	expect_error(quiet(cov_importance_test(mod, "a", num_permutation_samples = 2, plot = FALSE)), NA)
+	expect_warning(fit(X_split, y_wave, feature_penalty = 0.5, mtry = 1), "no effect")
+	for (penalty in list(1, -0.1, NA_real_, "a", c(0.1, 0.2), c(zzz = 0.1))) expect_error(fit(X_split, y_wave, feature_penalty = penalty), "feature_penalty")
+	expect_error(fit(X_split, y_wave, feature_penalty = 0.1, choose_split_script = js("function chooseSplit(node, c) { return 0; }")), "choose_split_script")
+	expect_error(YARF_merge(mod, fit(X_split, y_wave, feature_penalty = 0.3, seed = 2)), "feature_penalty")
+})

@@ -45,6 +45,7 @@ YARF(
   num_random_splits = NULL,
   monotone = NULL,
   interaction_constraints = NULL,
+  feature_penalty = NULL,
   weights = NULL,
   class_weights = NULL,
   feature_weights = NULL,
@@ -347,7 +348,8 @@ factors are always numbers.}
                                             all nodes below: a leaf that would predict something beyond it predicts the bound. So each tree is monotone, not only each split, and with the trees the forest: the mean, the class probabilities, and the
                                             votes, where ties are decided in the same way for all observations. This holds up to rounding errors, for all split rules and for custom costs, and also after \code{\link{YARF_shrink}} and after both kinds of
                                             \code{\link{prune_YARF_model}}. Out-of-bag predictions need not be monotone, as each observation has trees of its own, and neither need those of \code{\link{predict_if}}. Missing values are neither
-                                            large nor small: they go where the cost is lower. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
+                                            large nor small: they go where the cost is lower. The bounds are strict: if other columns have large effects, a leaf may be cut off at a bound although its own prediction would not break the
+                                            order. So the constraint can raise the error, even if it is true, or lower it, above all if there is much noise and other columns matter less. Compare, and constrain only what must be. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
                                             \code{type = "gap"} is not the prediction. Custom functions for splits, for the predictions of leaves and for their aggregation are errors, as are missing responses. It takes about 1.5 times as long as without, and with weights 3 times.}
 
 \item{interaction_constraints}{Which columns of \code{X} may be split below one another: a list with the names (or numbers) of the columns in each group, such as \code{list(c("age", "income"), c("age", "region"))}. All splits on the way to a leaf are then on
@@ -361,6 +363,19 @@ factors are always numbers.}
                                             Such a constraint is for forests that must be explained, or must obey a rule. It seldom lowers the error, even if it is true: each tree knows only the group of its first splits, and the forest averages
                                             the trees instead of adding them up, so the effects of all groups are too small. (The random forests of LightGBM are the same in this.) In boosting, where each tree goes on with the residuals of those
                                             before it, as in the last example of \code{\link{YARF_custom_functions}}, a true constraint helps.}
+
+\item{feature_penalty}{For forests that use few columns of \code{X}: by which share the gain of a split, that is by how much it lowers the cost, counts less if its column is not used yet. With 0.2, a new column must gain
+                                            1.25 times as much as the best split of the columns in use. One number, a number for each column, or numbers with the names of some of them (the others have 0), at least 0 and below 1. The default is \code{NULL} for none. These are
+                                            the regularized random forests of Deng and Runger (2012), as in the RRF package, whose \code{coefReg} is 1 minus this. For their guided ones (2013), give each column a penalty that falls with its importance in a usual
+                                            forest: see the examples. All levels of a factor are one column.
+                                            Only the \code{mtry} features that a node draws are compared, so a new one is also split where no used one was drawn or none lowers the cost. So a larger \code{mtry} and \code{nodesize} make the
+                                            penalty stronger, and of few columns all are used in the end.
+
+                                            Used are the columns that are split in the same tree so far, or in the trees that it knows. RRF and ranger grow one tree after the other, each of which knows all before it. Here, trees grow at the same time, and the
+                                            forest must not depend on the number of cores. So it grows in rounds that double: tree 2 knows tree 1, trees 3 and 4 know the first 2, trees 5 to 8 the first 4, and so on, so each tree
+                                            knows at least about half of those before it. \code{\link{YARF_add_trees}} gives the same forest as all trees at once; of merged models, each part knows its own trees only. The forests are
+                                            seldom better, and the trees more alike, but fewer columns need to be measured. The importance of columns that carry the same information goes to few of them. \code{fit_until_convergence} takes the trees as independent, which they are not quite.
+                                            A \code{choose_split_script} is an error.}
 
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
@@ -598,6 +613,21 @@ fit = YARF(iris[, 2:4], iris$Sepal.Length, split_rule = "extratrees", num_random
   num_trees = 50, seed = 1, verbose = FALSE)
 fit$rmse_oob
 
+# predictions that only rise with the width of the petal, and no split of the species below one of the sepal
+fit = YARF(iris[, 2:5], iris$Sepal.Length, monotone = c(Petal.Width = 1),
+  interaction_constraints = list(c("Sepal.Width", "Petal.Length", "Petal.Width"),
+    c("Petal.Length", "Petal.Width", "Species")), num_trees = 50, seed = 1, verbose = FALSE)
+fit$rmse_oob
+
+# few features: those that matter less in a usual forest must gain more
+usual = YARF(mtcars[, -1], mtcars$mpg, num_trees = 50, seed = 1, verbose = FALSE)
+importance = YARF_importance(usual, num_subsamples = 0)$table
+relative = setNames(pmax(0, importance$importance) / max(importance$importance),
+  importance[[1]])
+fit = YARF(mtcars[, -1], mtcars$mpg, feature_penalty = 0.1 + 0.5 * (1 - relative),
+  num_trees = 50, seed = 1, verbose = FALSE)
+query_variable_counts(fit)
+
 # counts, by their Poisson deviance
 fit = YARF(warpbreaks[, 2:3], warpbreaks$breaks, split_rule = "poisson", factors = "ordered",
   num_trees = 50, seed = 1, verbose = FALSE)
@@ -658,6 +688,12 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Chen, C., Liaw, A. and Breiman, L. (2004). Using random forest to learn imbalanced data. Technical report 666, Department of Statistics,
   University of California, Berkeley.
+
+  Deng, H. and Runger, G. (2012). Feature selection via regularized trees. The 2012 International Joint Conference on Neural Networks,
+  \doi{10.1109/IJCNN.2012.6252640}.
+
+  Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. Pattern Recognition 46(12), 3483-3489,
+  \doi{10.1016/j.patcog.2013.05.018}.
 
   Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. Machine Learning 63(1), 3-42, \doi{10.1007/s10994-006-6226-1}.
 

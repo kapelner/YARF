@@ -53,6 +53,7 @@ constant nodes below. Only then were the random numbers and the regression split
 
 * `monotone = c(age = 1, distance = -1)`: predictions only rise, or only fall, in these columns. This holds for every tree, the forest, class probabilities and votes, also after pruning and shrinking.
 * `interaction_constraints = list(c("age", "income"), c("age", "region"))`: only columns of the same group are split below one another. A column in no group only meets itself.
+* `feature_penalty = 0.5`: the gain of a split counts less if its column is not used yet, so that the forest uses fewer columns (regularized random forests, Deng and Runger, 2012).
 * `split_rule = "entropy"` splits classifications by the information gain, instead of the Gini impurity.
 * `split_rule = "poisson"`, `"absolute"` and `"rank"` split regressions by Poisson deviances, absolute errors (leaves then predict medians) and ranks (Wilcoxon forests), for counts, heavy tails and outliers.
 * `factors = "ordered"` splits the levels of a factor into two groups, instead of splitting off one level at a time: the levels are ordered by the response, once for each tree. A factor is then one feature.

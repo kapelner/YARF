@@ -32,6 +32,7 @@ dedd6a31b935fc5a logarithms, exponentials and powers
 06077e300c6b140f monotone features
 b9ad3de72abf04d9 monotone features of a classification
 aba2740f064afeb8 monotone features with absolute errors and weights
+eec2d1975a6ea35b penalties for new features
 d0358eb37d455a99 permutation importance
 e27c4993e850bfac random numbers
 78932c0a546c24ed ranks

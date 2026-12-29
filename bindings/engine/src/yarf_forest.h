@@ -82,6 +82,11 @@ struct Settings {
   // several groups; one in none may only be split below itself. The mtry features are drawn from those that are allowed in the node. Empty: no such constraint. As in XGBoost (interaction_constraints);
   // LightGBM never uses the features in no group.
   std::vector<std::vector<int>> interaction_groups;
+  // For each feature, by which share the gain of a split of it (how much the split lowers the cost) counts less as long as the feature is not used: at least 0 and below 1. Empty: not at all. Regularized
+  // random forests (Deng and Runger 2012, Feature selection via regularized trees, https://doi.org/10.1109/IJCNN.2012.6252640; 2013, Gene selection with guided regularized random forest,
+  // https://doi.org/10.1016/j.patcog.2013.05.018), whose lambda is 1 minus this. Used is a feature that is split in the same tree so far, or in one that the tree knows: see num_known_trees(). The features of
+  // a group in TrainingData::feature_groups are one feature here.
+  std::vector<double> feature_penalties;
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
   // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
@@ -131,10 +136,15 @@ typedef std::vector<std::unique_ptr<Node>> SpareNodes;
 // Does build_tree() look at the ranks of the values with these settings?
 bool needs_ranks(const Settings& settings, const Hooks& hooks);
 
+// With penalties for features that are not used yet, tree t (from 0) knows the features of the trees before this one: 0, 1, 2, 2, 4, 4, 4, 4, 8, ... So the trees t, ..., 2 t - 1 can grow at the same time, and
+// what a tree knows depends on its number only, not on the number of threads or on when the trees after the first ones are added. Deng and Runger let each tree know all before it, which needs one thread.
+int num_known_trees(int t);
+
 // Grows one tree from its samples, seed, responses and weights. Returns false if `stop` was set before the end; the tree is then of no use. Throws
 // std::runtime_error if a custom function fails or returns what makes no sense. `ranks` must have been computed from the same training data, unless they are not needed.
+// used: for each feature whether a tree before uses it. Only with penalties for the others
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-                const std::atomic<bool>& stop, SpareNodes& spare);
+                const std::atomic<bool>& stop, SpareNodes& spare, const std::vector<char>& used = {});
 
 // The default costs, predictions and aggregations. No vector may be empty and no response missing.
 // The sum of squared errors around the mean, the cost of a regression as in CART (Breiman, Friedman, Olshen and Stone 1984, Classification and regression
@@ -390,6 +400,7 @@ class ForestModel {
   void prune(int t);
   // for each feature the number of nodes, or of trees, that split on it
   std::vector<int> attribute_counts(bool by_tree) const;
+  void visit_features(int t, const std::function<void(int)>& visit) const;  // of all splits of a completed tree
   std::vector<int> interaction_counts() const;  // p x p, column-major, upper triangle
   std::string print_at(const Node& node);       // the custom text of a node; "" if there is none
 
@@ -454,6 +465,9 @@ class ForestModel {
   int num_rounds_prepared_ = 0;
   int num_trees_done_ = 0;
   bool preparing_ = false;  // one thread is at it
+  // With penalties for features that are not used yet: which ones the first num_trees_looked_at_ trees use, and how many trees are completed without a gap. For round_mutex_ too
+  std::vector<char> used_features_;
+  int num_trees_looked_at_ = 0, num_in_a_row_ = 0;
 
   mutable std::mutex mutex_;  // for hooks_, error_ and the threads' last steps
   std::condition_variable finished_;
@@ -510,13 +524,14 @@ class ForestModel {
 
   Hooks hooks() const;  // a copy
   void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
-  void check_constraints(const Hooks& hooks) const;  // the same for monotone features and groups of features
+  void check_constraints(const Hooks& hooks) const;  // the same for monotone features, groups of features and penalties
   void run_worker();    // what each thread does. Throws nothing.
   int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);
   void stop_all();                                 // the threads stop as soon as they notice
   bool wait_for_round(int t, const Hooks& hooks);  // false: stopped
   void prepare_tree(Tree& tree, const Hooks& hooks);  // calls the hook and checks what it has set
+  bool wait_for_known_trees(int t, std::vector<char>& used);  // sets which features they use. false: stopped
   void tree_done();                                // counts a tree of the round
   void draw_sample(Tree& tree) const;    // if it has none yet
   void check_samples(Tree& tree) const;  // and set is_oob

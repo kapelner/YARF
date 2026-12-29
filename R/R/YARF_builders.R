@@ -267,7 +267,8 @@
 #' 											all nodes below: a leaf that would predict something beyond it predicts the bound. So each tree is monotone, not only each split, and with the trees the forest: the mean, the class probabilities, and the
 #' 											votes, where ties are decided in the same way for all observations. This holds up to rounding errors, for all split rules and for custom costs, and also after \code{\link{YARF_shrink}} and after both kinds of
 #' 											\code{\link{prune_YARF_model}}. Out-of-bag predictions need not be monotone, as each observation has trees of its own, and neither need those of \code{\link{predict_if}}. Missing values are neither
-#' 											large nor small: they go where the cost is lower. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
+#' 											large nor small: they go where the cost is lower. The bounds are strict: if other columns have large effects, a leaf may be cut off at a bound although its own prediction would not break the
+#' 											order. So the constraint can raise the error, even if it is true, or lower it, above all if there is much noise and other columns matter less. Compare, and constrain only what must be. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
 #' 											\code{type = "gap"} is not the prediction. Custom functions for splits, for the predictions of leaves and for their aggregation are errors, as are missing responses. It takes about 1.5 times as long as without, and with weights 3 times.
 #' @param interaction_constraints			Which columns of \code{X} may be split below one another: a list with the names (or numbers) of the columns in each group, such as \code{list(c("age", "income"), c("age", "region"))}. All splits on the way to a leaf are then on
 #' 											columns of one group, so a tree never combines income and region, and the forest is a sum of functions of one group each. The default is \code{NULL} for no constraint.
@@ -280,6 +281,18 @@
 #' 											Such a constraint is for forests that must be explained, or must obey a rule. It seldom lowers the error, even if it is true: each tree knows only the group of its first splits, and the forest averages
 #' 											the trees instead of adding them up, so the effects of all groups are too small. (The random forests of LightGBM are the same in this.) In boosting, where each tree goes on with the residuals of those
 #' 											before it, as in the last example of \code{\link{YARF_custom_functions}}, a true constraint helps.
+#' @param feature_penalty				For forests that use few columns of \code{X}: by which share the gain of a split, that is by how much it lowers the cost, counts less if its column is not used yet. With 0.2, a new column must gain
+#' 											1.25 times as much as the best split of the columns in use. One number, a number for each column, or numbers with the names of some of them (the others have 0), at least 0 and below 1. The default is \code{NULL} for none. These are
+#' 											the regularized random forests of Deng and Runger (2012), as in the RRF package, whose \code{coefReg} is 1 minus this. For their guided ones (2013), give each column a penalty that falls with its importance in a usual
+#' 											forest: see the examples. All levels of a factor are one column.
+#' 											Only the \code{mtry} features that a node draws are compared, so a new one is also split where no used one was drawn or none lowers the cost. So a larger \code{mtry} and \code{nodesize} make the
+#' 											penalty stronger, and of few columns all are used in the end.
+#'
+#' 											Used are the columns that are split in the same tree so far, or in the trees that it knows. RRF and ranger grow one tree after the other, each of which knows all before it. Here, trees grow at the same time, and the
+#' 											forest must not depend on the number of cores. So it grows in rounds that double: tree 2 knows tree 1, trees 3 and 4 know the first 2, trees 5 to 8 the first 4, and so on, so each tree
+#' 											knows at least about half of those before it. \code{\link{YARF_add_trees}} gives the same forest as all trees at once; of merged models, each part knows its own trees only. The forests are
+#' 											seldom better, and the trees more alike, but fewer columns need to be measured. The importance of columns that carry the same information goes to few of them. \code{fit_until_convergence} takes the trees as independent, which they are not quite.
+#' 											A \code{choose_split_script} is an error.
 #' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
 #' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
 #' 											that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
@@ -459,6 +472,12 @@
 #'   Chen, C., Liaw, A. and Breiman, L. (2004). Using random forest to learn imbalanced data. Technical report 666, Department of Statistics,
 #'   University of California, Berkeley.
 #'
+#'   Deng, H. and Runger, G. (2012). Feature selection via regularized trees. The 2012 International Joint Conference on Neural Networks,
+#'   \doi{10.1109/IJCNN.2012.6252640}.
+#'
+#'   Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. Pattern Recognition 46(12), 3483-3489,
+#'   \doi{10.1016/j.patcog.2013.05.018}.
+#'
 #'   Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. Machine Learning 63(1), 3-42, \doi{10.1007/s10994-006-6226-1}.
 #'
 #'   Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. Canadian Journal of
@@ -518,6 +537,21 @@
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, split_rule = "extratrees", num_random_splits = 3,
 #'   num_trees = 50, seed = 1, verbose = FALSE)
 #' fit$rmse_oob
+#'
+#' # predictions that only rise with the width of the petal, and no split of the species below one of the sepal
+#' fit = YARF(iris[, 2:5], iris$Sepal.Length, monotone = c(Petal.Width = 1),
+#'   interaction_constraints = list(c("Sepal.Width", "Petal.Length", "Petal.Width"),
+#'     c("Petal.Length", "Petal.Width", "Species")), num_trees = 50, seed = 1, verbose = FALSE)
+#' fit$rmse_oob
+#'
+#' # few features: those that matter less in a usual forest must gain more
+#' usual = YARF(mtcars[, -1], mtcars$mpg, num_trees = 50, seed = 1, verbose = FALSE)
+#' importance = YARF_importance(usual, num_subsamples = 0)$table
+#' relative = setNames(pmax(0, importance$importance) / max(importance$importance),
+#'   importance[[1]])
+#' fit = YARF(mtcars[, -1], mtcars$mpg, feature_penalty = 0.1 + 0.5 * (1 - relative),
+#'   num_trees = 50, seed = 1, verbose = FALSE)
+#' query_variable_counts(fit)
 #'
 #' # counts, by their Poisson deviance
 #' fit = YARF(warpbreaks[, 2:3], warpbreaks$breaks, split_rule = "poisson", factors = "ordered",
@@ -613,6 +647,7 @@ YARF = function(
 		num_random_splits = NULL,
 		monotone = NULL,
 		interaction_constraints = NULL,
+		feature_penalty = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -679,6 +714,7 @@ YARF = function(
 		num_random_splits = num_random_splits,
 		monotone = monotone,
 		interaction_constraints = interaction_constraints,
+		feature_penalty = feature_penalty,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -790,6 +826,7 @@ prepare_YARF = function(
 		num_random_splits = NULL,
 		monotone = NULL,
 		interaction_constraints = NULL,
+		feature_penalty = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -1179,9 +1216,13 @@ prepare_YARF = function(
 	of_column = cpp_feature_columns(data_columns(X, values = FALSE, grouped = grouped)) #the column of X for each feature
 	monotone = monotone_columns(monotone, X, y, pred_type, y_levels, custom_functions)
 	interaction_constraints = groups_of_columns(interaction_constraints, X)
+	feature_penalty = penalties_of_columns(feature_penalty, X, choose_split_script)
 	feature_weights = weights_of_columns(feature_weights, X)
 	if (!is.null(always_try)){
 		always_try = names(X)[sort(columns_of_X(always_try, X, "always_try"))]
+	}
+	if (mtry_used == 1 && is.null(always_try) && is.null(mtry_script) && !is.null(feature_penalty)){
+		warning("Only one feature is tried in a node (mtry = 1), so there is no other that 'feature_penalty' could prefer, and it has no effect. Give a larger 'mtry'.", call. = FALSE)
 	}
 	if (mtry_used == p && (!is.null(always_try) || (!is.null(feature_weights) && all(feature_weights > 0)))){
 		warning("All features are tried in every node (mtry = ", p, "), so 'feature_weights' and 'always_try' have no effect.", call. = FALSE)
@@ -1239,6 +1280,7 @@ prepare_YARF = function(
 		num_random_splits = if (!is.null(num_random_splits)) as.integer(num_random_splits),
 		monotone = monotone,
 		interaction_constraints = interaction_constraints,
+		feature_penalty = feature_penalty,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -1617,6 +1659,31 @@ groups_of_columns = function(interaction_constraints, X){
 	unique(groups[lengths(groups) > 1])
 }
 
+##private: checks `feature_penalty`, and returns one number, or one with the name of each column of X if they differ; NULL if all are 0
+penalties_of_columns = function(feature_penalty, X, choose_split_script){
+	if (is.null(feature_penalty)){
+		return(NULL)
+	}
+	if (!testNumeric(feature_penalty, lower = 0, finite = TRUE, any.missing = FALSE, min.len = 1) || any(feature_penalty >= 1)){
+		stop("'feature_penalty' must be at least 0 and below 1: by which share the gain of a feature that is not used yet counts less.", call. = FALSE)
+	}
+	penalties = stats::setNames(rep(0, ncol(X)), names(X))
+	if (!is.null(names(feature_penalty))){
+		penalties[columns_of_X(names(feature_penalty), X, "feature_penalty")] = feature_penalty
+	} else if (length(feature_penalty) %in% c(1, ncol(X))){
+		penalties[] = feature_penalty
+	} else {
+		stop("'feature_penalty' must be one number, have names, or a number for each of the ", ncol(X), " columns of X.", call. = FALSE)
+	}
+	if (all(penalties == 0)){
+		return(NULL)
+	}
+	if (!is.null(choose_split_script)){
+		stop("Your 'choose_split_script' chooses the splits, so 'feature_penalty' has no effect.", call. = FALSE)
+	}
+	if (all(penalties == penalties[1])) unname(penalties[1]) else penalties
+}
+
 ##private: how the trees are split, for the engine
 splitting_of = function(yarf_mod){
 	rule = .subset2(yarf_mod, "split_rule")
@@ -1625,6 +1692,7 @@ splitting_of = function(yarf_mod){
 	columns = training_columns(yarf_mod)
 	names_of_columns = vapply(columns, `[[`, character(1), "name")
 	of_column = cpp_feature_columns(columns) #the column of X for each feature
+	penalties = .subset2(yarf_mod, "feature_penalty")
 	groups = .subset2(yarf_mod, "interaction_constraints")
 	if (!is.null(groups)){ #the 0/1 columns of a factor that is in no group are one: they may meet each other
 		groups = c(groups, as.list(setdiff(names_of_columns[unique(of_column)], unlist(groups))))
@@ -1633,6 +1701,7 @@ splitting_of = function(yarf_mod){
 		split_rule = if (is.null(rule)) 0L else split_rules[[rule]],
 		num_random_splits = if (is.null(num_random_splits)) 1L else num_random_splits,
 		monotone = if (is.null(monotone)) integer() else ifelse(names_of_columns %in% names(monotone), monotone[names_of_columns], 0L)[of_column],
-		interaction_groups = lapply(groups, function(group) which(of_column %in% match(group, names_of_columns)) - 1L)
+		interaction_groups = lapply(groups, function(group) which(of_column %in% match(group, names_of_columns)) - 1L),
+		feature_penalties = if (is.null(penalties)) numeric() else rep_len(unname(penalties), length(columns))[of_column]
 	)
 }

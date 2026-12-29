@@ -168,6 +168,8 @@ YARF_import = function(file, custom_functions = FALSE){
 	of_column = cpp_feature_columns(yarf_mod$training_columns)
 	groups = lapply(model$splitting$interaction_groups, function(features) names(X)[sort(unique(of_column[features + 1]))])
 	yarf_mod["interaction_constraints"] = list(if (length(groups) > 0) groups[lengths(groups) > 1])
+	penalties = stats::setNames(model$splitting$feature_penalties[first_features], names(X))
+	yarf_mod["feature_penalty"] = list(if (length(model$splitting$feature_penalties) > 0) penalties_of_columns(ifelse(is.na(penalties), 0, penalties), X, NULL))
 	yarf_mod["feature_weights"] = list(if (length(model$feature_weights) > 0) stats::setNames(model$feature_weights[first_features], names(X)))
 	yarf_mod["always_try"] = list(if (length(model$always_try) > 0) names(X)[first_features %in% (model$always_try + 1)])
 	yarf_mod$fit_until_convergence = model$stop_at_convergence

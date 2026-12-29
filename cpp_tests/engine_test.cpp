@@ -343,6 +343,7 @@ void test_split_rules() {
       if (constrained) {
         settings.monotone = {1, 0, -1, 0};
         settings.interaction_groups = {{0, 1}, {1, 2, 3}};
+        settings.feature_penalties = {0.5, 0.5, 0.9, 0.5};
       }
       TrainingData data = make_model(regression)->data();
       data.levels = {{}, {"a", "b"}, {}, {}};  // feature 1 has the values 0, 1 and 2, or none

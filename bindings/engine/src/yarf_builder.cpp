@@ -371,8 +371,8 @@ void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>&
   }
 }
 
-// Extremely randomized trees whose random splits must be listed, as some of them must not be made: find_random_split() does not know which
-bool lists_random_splits(const Settings& settings) { return settings.split_rule == SplitRule::EXTRATREES && !settings.monotone.empty(); }
+// Extremely randomized trees whose random splits must be listed, as some of them must not be made, or count less: find_random_split() does not know which
+bool lists_random_splits(const Settings& settings) { return settings.split_rule == SplitRule::EXTRATREES && !(settings.monotone.empty() && settings.feature_penalties.empty()); }
 
 // The best split of a node so far
 struct Split {
@@ -401,13 +401,13 @@ struct FoundSplit {
 class TreeBuilder {
  public:
   TreeBuilder(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-              const std::atomic<bool>& stop, SpareNodes& spare)
+              const std::atomic<bool>& stop, SpareNodes& spare, const std::vector<char>& used)
       : tree_(tree), data_(*tree.data), y_(tree.responses()), weights_(tree.row_weights()),
         regression_(tree.is_a_regression), ranks_(ranks), settings_(settings), hooks_(hooks), stop_(stop), spare_(spare),
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
         by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
         // what a custom cost function sees of the other observations must not change when the side of missing values is drawn
-        monotone_(!settings.monotone.empty()), leaves_out_(monotone_ || settings.min_leaf_size > 1),
+        monotone_(!settings.monotone.empty()), penalized_(!settings.feature_penalties.empty()), leaves_out_(monotone_ || penalized_ || settings.min_leaf_size > 1),
         uses_candidates_(needs_candidates() || (!by_scores_ && (weights_ != nullptr || (settings.missing_by_quantile && !tree.other_indices.empty())))) {
     if (default_costs_ && !regression_) {
       for (Eigen::Index i = 0; i < data_.n; i++) {
@@ -416,6 +416,9 @@ class TreeBuilder {
       left_counts_.resize(num_classes_);
       right_counts_.resize(num_classes_);
       node_counts_.resize(num_classes_);
+    }
+    if (penalized_) {
+      prepare_penalties(used);
     }
   }
 
@@ -540,7 +543,8 @@ class TreeBuilder {
   const bool by_scores_;  // the fast way for the usual splits
   const bool monotone_;    // are predictions monotone in some features?
   const bool grouped_features_ = !settings_.interaction_groups.empty();  // may only some features be split below one another?
-  const bool leaves_out_;  // must some splits not be made, although they have observations on both sides?
+  const bool penalized_;  // do splits of features that are not used yet count less?
+  const bool leaves_out_;  // must some splits not be made, although they have observations on both sides, or do some count less?
   const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
   const bool any_grouped_ = !data_.levels.empty();  // is there a factor whose levels are split in groups?
@@ -1002,7 +1006,7 @@ class TreeBuilder {
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
-  bool needs_candidates() const { return lists_random_splits(settings_) || settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::ENTROPY && (weights_ != nullptr || hooks_.split_vals != nullptr)) || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
+  bool needs_candidates() const { return lists_random_splits(settings_) || (!settings_.feature_penalties.empty() && (!default_costs_ || hooks_.split_vals != nullptr)) || settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::ENTROPY && (weights_ != nullptr || hooks_.split_vals != nullptr)) || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -1029,6 +1033,7 @@ class TreeBuilder {
     if (monotone_) {
       prepare_monotone(node);
     }
+    cost_here_ = node.node_cost;
     if (uses_candidates()) {
       return find_candidate(node, features, first_direction, found);
     }
@@ -1094,7 +1099,7 @@ class TreeBuilder {
     if (by_scores_) {
       send_others(node, rule, *left, *right);
     }
-    rule.cost = best.cost;
+    rule.cost = !penalized_ ? best.cost : combine(left->node_cost, right->node_cost, weight_of(left->own_indices), weight_of(right->own_indices));  // not what it was judged by
     rule.left_cost = left->node_cost;
     rule.right_cost = right->node_cost;
     if (settings_.split_rule == SplitRule::RANK) {  // these are with the ranks in the node, but a daughter has ranks of its own
@@ -1194,6 +1199,11 @@ class TreeBuilder {
     if (grouped_features_) {
       pass_groups_down(node);
     }
+    if (penalized_) {
+      for (int j : features_of(node)) {
+        use(j);
+      }
+    }
     after_birth(*node.left);
     after_birth(*node.right);
   }
@@ -1254,6 +1264,57 @@ class TreeBuilder {
     const int place = place_of(groups_with(node, features_of(node)));
     allowed_of_node_.resize(tree_.nodes.size());
     allowed_of_node_[static_cast<std::size_t>(node.left->id)] = allowed_of_node_[static_cast<std::size_t>(node.right->id)] = place;
+  }
+
+  // --- Penalties for features that are not used yet: see Settings::feature_penalties. Within a feature, the best split stays the best, so only features are compared in another way. ---
+
+  std::vector<const std::vector<int>*> group_of_;  // for each feature, those that are one with it; nullptr: only itself
+  std::vector<double> gain_shares_;                // for each feature, which share of the gain counts now
+  double cost_here_ = 0;                           // of the node being split
+
+  YARF_COLD void prepare_penalties(const std::vector<char>& used) {
+    gain_shares_.clear();
+    for (double penalty : settings_.feature_penalties) {
+      gain_shares_.push_back(1 - penalty);
+    }
+    group_of_.assign(gain_shares_.size(), nullptr);
+    for (const std::vector<int>& group : data_.feature_groups) {
+      for (int j : group) {
+        group_of_[static_cast<std::size_t>(j)] = &group;
+      }
+    }
+    for (std::size_t j = 0; j < used.size(); j++) {
+      if (used[j]) {
+        use(static_cast<int>(j));
+      }
+    }
+  }
+
+  void use(int j) {
+    gain_shares_[static_cast<std::size_t>(j)] = 1;
+    if (group_of_[static_cast<std::size_t>(j)] != nullptr) {
+      for (int other : *group_of_[static_cast<std::size_t>(j)]) {
+        gain_shares_[static_cast<std::size_t>(other)] = 1;
+      }
+    }
+  }
+
+  // The cost by which a split of feature j is judged: that of the node less the gain that counts. The same for scores, if that of the node is given.
+  double judged(double cost, int j, double of_node) const {
+    const double share = gain_shares_[static_cast<std::size_t>(j)];
+    return share < 1 ? of_node + share * (cost - of_node) : cost;
+  }
+
+  // A custom split counts as its feature with the largest penalty
+  double judged(const Candidate& c, double cost) const {
+    if (c.custom == nullptr) {
+      return judged(cost, c.feature, cost_here_);
+    }
+    double highest = cost;
+    for (int j : c.custom->features) {
+      highest = std::max(highest, judged(cost, j, cost_here_));
+    }
+    return highest;
   }
 
   // --- Monotone features: see Bounds in yarf_forest.h ---
@@ -1796,7 +1857,7 @@ class TreeBuilder {
     const bool rounded = default_costs_ && (regression_ || weights_ != nullptr || settings_.split_rule == SplitRule::ENTROPY);
     double limit = std::numeric_limits<double>::infinity();
     for (const Candidate& c : candidates_) {
-      limit = std::min(limit, c.cost);
+      limit = std::min(limit, penalized_ ? judged(c, c.cost) : c.cost);
     }
     limit += !rounded ? 0 : regression_ ? 2 * tolerance_ : 1e-12;
     int best = -1;
@@ -1804,7 +1865,7 @@ class TreeBuilder {
     std::vector<int> left, right;
     for (int k = 0; k < num; k++) {
       double cost = candidates_[k].cost;
-      if (!(cost <= limit)) {
+      if (!((penalized_ ? judged(candidates_[k], cost) : cost) <= limit)) {
         continue;
       }
       if (rounded) {
@@ -1812,6 +1873,7 @@ class TreeBuilder {
         list_rows(k, true, right);
         cost = combine(cost_on_trial(left), cost_on_trial(right), weight_of(left), weight_of(right));
       }
+      cost = penalized_ ? judged(candidates_[k], cost) : cost;
       if (cost < lowest) {
         lowest = cost;
         best = k;
@@ -2472,7 +2534,7 @@ class TreeBuilder {
                    : settings_.split_rule == SplitRule::ENTROPY ? score_entropy(direction, missing_right, m, num_missing, count)
                                : score_classification(direction, missing_right, m, num_missing, count);
       if (leaves_out_) {
-        low = leave_out(direction, count, m, missing_right);
+        low = leave_out(j, direction, count, m, missing_right);
       }
       lowest = std::min(lowest, low);
     }
@@ -2520,8 +2582,8 @@ class TreeBuilder {
     std::swap(contender.sorted, current_);
   }
 
-  // Gives the splits that must not be made, as they leave too few observations on a side or are not monotone, an infinite score, and returns the lowest of the others. m: the present observations
-  double leave_out(int direction, int count, int m, bool missing_right) {
+  // Gives the splits that must not be made, as they leave too few observations on a side or are not monotone, an infinite score, and returns the lowest of the others. Penalizes these. j: the feature; m: the present observations
+  double leave_out(int j, int direction, int count, int m, bool missing_right) {
     double lowest = std::numeric_limits<double>::infinity();
     std::vector<double>& scores = scores_[direction];
     // without any missing ones on the right, the last split is none, and has no score
@@ -2530,6 +2592,8 @@ class TreeBuilder {
     for (int i = 0; i < scored; i++) {
       if (!large_enough(i + 1 + (missing_right ? 0 : more_left), num) || (monotone_ && i + 1 < m && allowed_[missing_right][static_cast<std::size_t>(i) + 1] == 0)) {
         scores[i] = std::numeric_limits<double>::infinity();
+      } else if (penalized_) {
+        scores[i] = judged(scores[i], j, to_beat_);
       }
       lowest = std::min(lowest, scores[i]);
     }
@@ -2720,7 +2784,7 @@ class TreeBuilder {
           if (std::isfinite(score)) {
             const bool on_missing = i + 1 == m;
             const int num_left = on_missing ? current_.size() : num_at_or_below(j, value_after(i));
-            score = may_split(num_left, missing_right, on_missing) ? score : std::numeric_limits<double>::infinity();
+            score = !may_split(num_left, missing_right, on_missing) ? std::numeric_limits<double>::infinity() : penalized_ ? judged(score, j, to_beat_) : score;
             lowest = std::min(lowest, score);
           }
         }
@@ -2912,7 +2976,8 @@ class TreeBuilder {
         double left_size, right_size;
         const double left_cost = exact_weighted_cost(sorted, 0, c.num_left, !c.missing_right, left_size);
         const double right_cost = exact_weighted_cost(sorted, c.num_left, sorted.size(), c.missing_right, right_size);
-        const double cost = combine(left_cost, right_cost, left_size, right_size);
+        double cost = combine(left_cost, right_cost, left_size, right_size);
+        cost = penalized_ ? judged(cost, contender.attribute, cost_here_) : cost;
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;
@@ -3027,7 +3092,8 @@ class TreeBuilder {
           right_cost = (n_right * n_right - c.right_sq) / (n_right * n_right);
         }
         // the total over the observations for regression, the mean for classification
-        const double cost = regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
+        double cost = regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
+        cost = penalized_ ? judged(cost, contender.attribute, cost_here_) : cost;
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;
@@ -3144,8 +3210,8 @@ bool needs_ranks(const Settings& settings, const Hooks& hooks) {
 }
 
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-                const std::atomic<bool>& stop, SpareNodes& spare) {
-  return TreeBuilder(tree, ranks, settings, hooks, stop, spare).build();
+                const std::atomic<bool>& stop, SpareNodes& spare, const std::vector<char>& used) {
+  return TreeBuilder(tree, ranks, settings, hooks, stop, spare, used).build();
 }
 
 }  // namespace yarf

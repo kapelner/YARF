@@ -1,4 +1,4 @@
-// Constraints on the trees: monotone features and groups of features, against their definitions
+// Constraints on the trees: monotone features, groups of features and penalties for new ones, against their definitions
 #include "yarf_javascript.h"
 #include "yarf_options.h"
 
@@ -602,4 +602,215 @@ TEST_CASE("groups of features that make no sense are errors") {
   for (const std::vector<std::vector<int>>& groups : std::vector<std::vector<std::vector<int>>>{{{0, 4}}, {{-1}}, {{}}, {{1, 1}}}) {
     CHECK_THROWS_WITH(forest_of(data, [&](Settings& s) { s.interaction_groups = groups; }), ContainsSubstring("groups of features"));
   }
+}
+
+// --- Penalties for features that are not used yet ---
+
+namespace {
+
+// how many trees a tree knows: all before the last power of 2 up to its number (from 0)
+int num_known(int t) {
+  int first = t > 0 ? 1 : 0;
+  while (2 * first <= t && first > 0) {
+    first *= 2;
+  }
+  return first;
+}
+
+int num_used(ForestModel& model) {
+  const std::vector<int> counts = model.attribute_counts(false);
+  return static_cast<int>(std::count_if(counts.begin(), counts.end(), [](int count) { return count > 0; }));
+}
+
+// one useful feature and copies of it with noise, and features that say nothing
+TrainingData redundant_data(int num_classes = 0) {
+  Random rng(12);
+  TrainingData data = example_data(200, 40, num_classes, 31);
+  for (int i = 0; i < data.n; i++) {
+    for (int j = 1; j < 20; j++) {
+      data.X(i, j) = data.X(i, 0) + 0.3 * rng.rand();
+    }
+  }
+  return data;
+}
+
+}  // namespace
+
+TEST_CASE("the split with the largest gain is made, where those of features that are not used yet count less") {
+  const std::vector<double> penalties = {0.6, 0.6, 0.3, 0.6, 0.6};
+  for (int num_classes : {0, 2}) {
+    for (bool weighted : {false, true}) {
+      TrainingData data = wavy_data(num_classes, weighted, 120);
+      data.p = 5;  // the last one is another column of the same factor as feature 1
+      data.X.conservativeResize(data.n, 5);
+      Random rng(3);
+      for (int i = 0; i < data.n; i++) {
+        data.X(i, 4) = rng.rand();
+      }
+      data.feature_groups = {{0}, {1, 4}, {2}, {3}};
+      const std::vector<std::size_t> column = {0, 1, 2, 3, 1};
+      const auto model = forest_of(data, [&](Settings& s) {
+        s.mtry = 5;
+        s.nodesize = 12;
+        s.max_depth = 4;
+        s.feature_penalties = penalties;
+      }, {}, 3, 12);
+      std::vector<std::vector<char>> used_in(12, std::vector<char>(4, 0));
+      int num_splits = 0, num_better = 0;
+      for (int t = 0; t < 12; t++) {
+        std::vector<char> used(4, 0);
+        for (int s = 0; s < num_known(t); s++) {
+          for (std::size_t g = 0; g < 4; g++) {
+            used[g] = used[g] || used_in[static_cast<std::size_t>(s)][g];
+          }
+        }
+        std::vector<const Node*> todo(1, model->tree(t).root);
+        while (!todo.empty()) {  // in the order in which the tree has grown
+          const Node& node = *todo.back();
+          todo.pop_back();
+          const std::vector<int> rows = node.indices();
+          double total;
+          const double before = default_cost(data, rows, total);
+          const auto gain = [&](int j, const std::vector<int>& left, const std::vector<int>& right) {
+            double l, r;
+            const double left_cost = default_cost(data, left, l), right_cost = default_cost(data, right, r);
+            const double share = used[column[static_cast<std::size_t>(j)]] ? 1 : 1 - penalties[static_cast<std::size_t>(j)];
+            return !(l > 0 && r > 0) ? 0 : share * (before - (num_classes == 0 ? left_cost + right_cost : (l * left_cost + r * right_cost) / (l + r)));
+          };
+          if (node.is_leaf) {
+            continue;
+          }
+          num_splits++;
+          const double found = gain(node.split_attribute, node.left->indices(), node.right->indices());
+          CHECK(found > 0);
+          for (int j = 0; j < 5; j++) {
+            for (int at : rows) {
+              for (bool missing_left : {false, true}) {
+                std::vector<int> left, right;
+                for (int row : rows) {
+                  const double x = data.X(row, j), cut = data.X(at, j);
+                  ((is_missing(cut) ? !is_missing(x) : is_missing(x) ? missing_left : x <= cut) ? left : right).push_back(row);
+                }
+                const double other = gain(j, left, right);
+                CHECK(other <= found + 1e-9);
+                num_better += !used[column[static_cast<std::size_t>(j)]] && other / (1 - penalties[static_cast<std::size_t>(j)]) > found + 1e-9;
+              }
+            }
+          }
+          used[column[static_cast<std::size_t>(node.split_attribute)]] = 1;
+          used_in[static_cast<std::size_t>(t)][column[static_cast<std::size_t>(node.split_attribute)]] = 1;
+          todo.push_back(node.right);
+          todo.push_back(node.left);
+        }
+      }
+      CHECK(num_splits > 40);
+      CHECK(num_better > 0);  // the penalty has mattered
+    }
+  }
+}
+
+TEST_CASE("forests with a penalty use fewer features, and are the same on any number of threads and in any way to search splits") {
+  struct Way {
+    std::string name;
+    Change set;
+    Scripts scripts;
+    bool regression, classification;
+  };
+  const std::vector<Way> ways = {
+      {"usual", [](Settings&) {}, {}, true, true},
+      {"extratrees", [](Settings& s) { s.split_rule = SplitRule::EXTRATREES; s.num_random_splits = 3; }, {}, true, true},
+      {"absolute", [](Settings& s) { s.split_rule = SplitRule::ABSOLUTE; }, {}, true, false},
+      {"rank", [](Settings& s) { s.split_rule = SplitRule::RANK; }, {}, true, false},
+      {"entropy", [](Settings& s) { s.split_rule = SplitRule::ENTROPY; }, {}, false, true},
+      {"best first", [](Settings& s) { s.max_leaves = 15; }, {}, true, true},
+      {"leaf size", [](Settings& s) { s.min_leaf_size = 6; }, {}, true, true},
+      {"nodes", [](Settings&) {}, WITH_NODES, true, true},
+      {"monotone", [](Settings& s) { s.monotone.assign(40, 0); s.monotone[0] = s.monotone[1] = 1; }, {}, true, true},
+      {"groups", [](Settings& s) { s.interaction_groups = {{0, 1, 2, 3, 4, 5}, {5, 6, 7}}; }, {}, true, true},
+      {"trimmed", [](Settings& s) { s.trim_alpha = 0.5; }, {}, true, false},
+  };
+  for (const Way& way : ways) {
+    for (int num_classes : {0, 2}) {
+      for (bool weighted : {false, true}) {
+        if (num_classes == 0 ? !way.regression : !way.classification) {
+          continue;
+        }
+        INFO(way.name << ", classes: " << num_classes << ", weighted: " << weighted);
+        TrainingData data = redundant_data(num_classes);
+        if (weighted) {
+          Random rng(2);
+          for (int i = 0; i < data.n; i++) {
+            data.weights.push_back(rng.rand_int(4));
+          }
+        }
+        const auto with = [&](double penalty) {
+          return [&, penalty](Settings& s) {
+            way.set(s);
+            s.mtry = 13;
+            s.nodesize = 20;
+            s.feature_penalties.assign(40, penalty);
+          };
+        };
+        const auto usual = forest_of(data, with(0), way.scripts, 2, 40), some = forest_of(data, with(0.5), way.scripts, 1, 40), strong = forest_of(data, with(0.99), way.scripts, 1, 40);
+        CHECK(num_used(*some) <= num_used(*usual));
+        CHECK(num_used(*strong) < 0.7 * num_used(*usual));
+        for (int num_threads : {2, 5}) {
+          CHECK(some->predict(data.X.data(), data.n, 1, no_poll) == forest_of(data, with(0.5), way.scripts, num_threads, 40)->predict(data.X.data(), data.n, 1, no_poll));
+        }
+      }
+    }
+  }
+  // none at all is no penalty
+  const TrainingData data = redundant_data();
+  CHECK(forest_of(data, [](Settings&) {})->predict(data.X.data(), data.n, 1, no_poll) ==
+        forest_of(data, [](Settings& s) { s.feature_penalties.assign(40, 0); })->predict(data.X.data(), data.n, 1, no_poll));
+}
+
+TEST_CASE("the same forest with penalties, whether it is built at once, in steps, until it converges or from copied trees") {
+  const TrainingData data = redundant_data();
+  Settings settings;
+  settings.mtry = 13;
+  settings.nodesize = 20;
+  settings.sample_size = data.n;
+  settings.feature_penalties.assign(40, 0.5);
+  const auto model_of = [&](const Settings& s, int num_trees) { return std::unique_ptr<ForestModel>(new ForestModel(data, s, {}, {}, tree_seeds(3, num_trees), 3)); };
+  const auto predictions = [&](ForestModel& model) { return model.predict(data.X.data(), data.n, 1, no_poll); };
+  const auto once = model_of(settings, 50), steps = model_of(settings, 50), copied = model_of(settings, 50), few = model_of(settings, 21);
+  once->build(3);
+  once->wait(no_poll);
+  for (int num : {5, 21, 50}) {
+    steps->build(3, num);
+    steps->wait(no_poll);
+  }
+  CHECK(predictions(*steps) == predictions(*once));
+  few->build(2);
+  few->wait(no_poll);
+  for (int t = 0; t < 21; t++) {
+    copied->copy_tree(*few, t, t);
+  }
+  copied->build(3);
+  copied->wait(no_poll);
+  CHECK(predictions(*copied) == predictions(*once));
+  settings.stop_at_convergence = true;
+  settings.tolerance = 0.01;
+  const auto a = model_of(settings, 2000), b = model_of(settings, 2000);
+  a->build(1);
+  a->wait(no_poll);
+  b->build(5);
+  b->wait(no_poll);
+  CHECK(a->converged());
+  CHECK(a->progress() == b->progress());
+  CHECK(predictions(*a) == predictions(*b));
+  // stopped while threads wait for others
+  const auto stopped = model_of(settings, 2000);
+  stopped->build(5);
+  stopped->stop_building();
+}
+
+TEST_CASE("penalties that make no sense are errors") {
+  const TrainingData data = wavy_data(0, false);
+  for (const std::vector<double>& penalties : std::vector<std::vector<double>>{{0.5}, {0.5, 0.5, 0.5, 1}, {-0.1, 0, 0, 0}, {yarf::MISSING, 0, 0, 0}}) {
+    CHECK_THROWS_WITH(forest_of(data, [&](Settings& s) { s.feature_penalties = penalties; }), ContainsSubstring("penalty"));
+  }
+  CHECK_THROWS_WITH(forest_of(data, [](Settings& s) { s.feature_penalties.assign(4, 0.5); }, LISTED), ContainsSubstring("choose_split_script"));
 }

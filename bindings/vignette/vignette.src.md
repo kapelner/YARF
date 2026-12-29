@@ -212,6 +212,7 @@ By default, a node tries every value between two neighbors, for each feature tha
 - `factors = "ordered"` splits the levels of a factor into two groups. They are put in the order of their mean response, once for each tree and only with its own sample, and then split like numbers (Wright and König, 2019). This helps factors with many levels, and makes little difference for a few.
 - `split_rule = "extratrees"` tries only `num_random_splits` random values of each feature (Geurts et al., 2006). The trees are more different from each other, and nothing needs to be sorted.
 - `split_rule` can also be `"poisson"`, for counts, `"absolute"`, for absolute errors and leaves that predict medians, or `"rank"`, which looks only at the order of the responses in a node. These are for regressions.
+- `split_rule = "entropy"` is for classifications: the split with the largest information gain, instead of the lowest Gini impurity. The two seldom differ much.
 
 <!-- only r -->
 ```{r other-splits}
@@ -233,6 +234,30 @@ c(usual = typed_by(), usual_large_leaves = typed_by(min_leaf_size = 10), absolut
 <!-- end only -->
 
 The medians hardly notice the wrong prices, as long as a leaf has enough right ones: this is why `min_leaf_size` is 10. Absolute errors take longer to compute than squared ones, many times as long for large data.
+
+### Rules that a forest must keep
+
+A forest knows only the data, and sometimes you know more, or need a forest that you can defend. Three settings restrict the splits:
+
+- `monotone` says in which features the predictions may only rise (1) or only fall (-1). This holds for each tree, for the forest, and for the probabilities of two classes, not only on average.
+- `interaction_constraints` has groups of features. Only features of the same group are split below one another, so the forest is a sum of functions of one group each.
+- `feature_penalty` makes splits of features that the forest does not use yet count less (Deng and Runger, 2013). For data with hundreds of features this leaves a few that suffice. Of the nine here, all would still be used.
+
+No agent can explain to a seller why the forest would pay more for the same home if it were 1 km farther from the station:
+
+<!-- only r -->
+```{r monotone}
+priced = function(...) YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE, ...)
+farther = transform(new, distance = distance + 1)
+judge = function(model) c(error = rmse(model), dearer_farther_away = mean(predict(model, farther) > predict(model, new)))
+rbind(usual = judge(priced()), monotone = judge(priced(monotone = c(garden = 1, distance = -1))),
+  size_too = judge(priced(monotone = c(garden = 1, distance = -1, size = 1))))
+```
+<!-- end only -->
+
+The usual forest does so for almost one in five homes, and the monotone one never does. The rule has a price: the error rises a little, although the rule is true. With `size`, whose effect depends much on the area, it rises more. This is because a split of such a feature sets a bound
+between its two sides, which no leaf below may cross, whatever the other features say. If the data are noisy and few other features matter, the error falls instead. So compare, and ask only for what must be. The same holds for groups of features: each
+tree then knows only one of the groups, so the error usually rises.
 
 ### Validation and test
 
@@ -1365,6 +1390,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+- Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
