@@ -2,42 +2,27 @@
 #include "yarf_forest.h"
 
 #include "rcpp_convert.h"
+#include "rcpp_plots.h"
 #include "yarf_plots.h"
 #include "yarf_tree_picture.h"
 
 namespace {
 
-Rcpp::NumericVector range_of(const yarf::Limits& limits) { return Rcpp::NumericVector::create(limits.low, limits.high); }
-
-SEXP text_or_null(const std::string& text) { return text.empty() ? R_NilValue : Rcpp::wrap(yarf_r::utf8({text})); }
-
-Rcpp::List list_of(const yarf::Labels& labels) {
-  return Rcpp::List::create(Rcpp::_["title"] = text_or_null(labels.title), Rcpp::_["subtitle"] = text_or_null(labels.subtitle), Rcpp::_["x"] = text_or_null(labels.x),
-                            Rcpp::_["y"] = text_or_null(labels.y));
-}
-
 // the columns x and y
 Rcpp::List list_of(const yarf::Curve& curve, const yarf::Labels& labels) {
-  return Rcpp::List::create(Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["x"] = curve.x, Rcpp::_["y"] = curve.y), Rcpp::_["x_limits"] = range_of(curve.x_limits),
-                            Rcpp::_["y_limits"] = range_of(curve.y_limits), Rcpp::_["labels"] = list_of(labels));
+  return Rcpp::List::create(Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["x"] = curve.x, Rcpp::_["y"] = curve.y), Rcpp::_["x_limits"] = yarf_r::range_of(curve.x_limits),
+                            Rcpp::_["y_limits"] = yarf_r::range_of(curve.y_limits), Rcpp::_["labels"] = yarf_r::list_of(labels));
 }
 
 Rcpp::List list_of(const yarf::Bars& bars) {
   Rcpp::DataFrame table = bars.low.empty()
                               ? Rcpp::DataFrame::create(Rcpp::_["name"] = yarf_r::utf8(bars.names), Rcpp::_["value"] = bars.value)
                               : Rcpp::DataFrame::create(Rcpp::_["name"] = yarf_r::utf8(bars.names), Rcpp::_["value"] = bars.value, Rcpp::_["low"] = bars.low, Rcpp::_["high"] = bars.high);
-  return Rcpp::List::create(Rcpp::_["bars"] = table, Rcpp::_["value_limits"] = range_of(bars.value_limits), Rcpp::_["labels"] = list_of(bars.labels));
+  return Rcpp::List::create(Rcpp::_["bars"] = table, Rcpp::_["value_limits"] = yarf_r::range_of(bars.value_limits), Rcpp::_["labels"] = yarf_r::list_of(bars.labels));
 }
 
 yarf::ErrorKind kind_of(bool custom_cost, bool regression) {
   return custom_cost ? yarf::ErrorKind::CUSTOM : regression ? yarf::ErrorKind::REGRESSION : yarf::ErrorKind::CLASSIFICATION;
-}
-
-std::vector<int> from_0(std::vector<int> numbers) {
-  for (int& number : numbers) {
-    number--;
-  }
-  return numbers;
 }
 
 }  // namespace
@@ -63,13 +48,13 @@ Rcpp::CharacterVector cpp_permutation_title(std::vector<std::string> covariates)
 Rcpp::List cpp_permutation_histogram(std::vector<double> permuted, double observed, double p_value, std::vector<std::string> covariates, bool custom_cost, bool regression) {
   const yarf::Histogram h = yarf::permutation_histogram(permuted, observed, p_value, covariates, kind_of(custom_cost, regression));
   return Rcpp::List::create(Rcpp::_["bins"] = Rcpp::DataFrame::create(Rcpp::_["left"] = h.left, Rcpp::_["right"] = h.right, Rcpp::_["count"] = h.count), Rcpp::_["line"] = h.line,
-                            Rcpp::_["x_limits"] = range_of(h.x_limits), Rcpp::_["y_limits"] = range_of(h.y_limits), Rcpp::_["labels"] = list_of(h.labels));
+                            Rcpp::_["x_limits"] = yarf_r::range_of(h.x_limits), Rcpp::_["y_limits"] = yarf_r::range_of(h.y_limits), Rcpp::_["labels"] = yarf_r::list_of(h.labels));
 }
 
 // `first` and `second`: features from 1
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_interaction_bars(std::vector<int> first, std::vector<int> second, std::vector<int> count, std::vector<std::string> feature_names, int most) {
-  return list_of(yarf::interaction_bars(from_0(first), from_0(second), count, feature_names, most));
+  return list_of(yarf::interaction_bars(yarf_r::from_0(first), yarf_r::from_0(second), count, feature_names, most));
 }
 
 // [[Rcpp::export(rng = false)]]
@@ -105,7 +90,7 @@ Rcpp::List cpp_tuning_plot(std::vector<std::string> names, Rcpp::List values, st
   if (yarf::settings_that_differ(settings).size() > 2) {
     const yarf::TuningPanels p = yarf::tuning_panels(settings, error, best - 1, error_name, num_trees);
     return Rcpp::List::create(Rcpp::_["points"] = table_of(p, p.all), Rcpp::_["medians"] = table_of(p, p.medians), Rcpp::_["best"] = table_of(p, p.best),
-                              Rcpp::_["y_limits"] = range_of(p.y_limits), Rcpp::_["labels"] = list_of(p.labels));
+                              Rcpp::_["y_limits"] = yarf_r::range_of(p.y_limits), Rcpp::_["labels"] = yarf_r::list_of(p.labels));
   }
   const yarf::TuningCurves c = yarf::tuning_curves(settings, error, best - 1, error_name, num_trees);
   Rcpp::RObject lines = R_NilValue, x_names = R_NilValue;
@@ -115,9 +100,9 @@ Rcpp::List cpp_tuning_plot(std::vector<std::string> names, Rcpp::List values, st
   if (!c.x_names.empty()) {
     x_names = yarf_r::utf8(c.x_names);
   }
-  return Rcpp::List::create(Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["x"] = c.x, Rcpp::_["y"] = c.y), Rcpp::_["line"] = lines, Rcpp::_["legend"] = text_or_null(c.legend),
+  return Rcpp::List::create(Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["x"] = c.x, Rcpp::_["y"] = c.y), Rcpp::_["line"] = lines, Rcpp::_["legend"] = yarf_r::text_or_null(c.legend),
                             Rcpp::_["best"] = Rcpp::DataFrame::create(Rcpp::_["x"] = c.best_x, Rcpp::_["y"] = c.best_y), Rcpp::_["x_marks"] = c.x_marks,
-                            Rcpp::_["x_names"] = x_names, Rcpp::_["x_limits"] = range_of(c.x_limits), Rcpp::_["y_limits"] = range_of(c.y_limits), Rcpp::_["labels"] = list_of(c.labels));
+                            Rcpp::_["x_names"] = x_names, Rcpp::_["x_limits"] = yarf_r::range_of(c.x_limits), Rcpp::_["y_limits"] = yarf_r::range_of(c.y_limits), Rcpp::_["labels"] = yarf_r::list_of(c.labels));
 }
 
 // Tree t (from 0), in pixels from the upper left corner: the nodes and the lines
@@ -178,7 +163,7 @@ Rcpp::List cpp_tree_picture(SEXP forest, int t, Rcpp::List options) {
                               Rcpp::_["width"] = p.line_width, Rcpp::_["on_path"] = Rcpp::LogicalVector(p.line_on_path.begin(), p.line_on_path.end()));
   const yarf::TreePicture::Legend& l = p.legend;
   return Rcpp::List::create(Rcpp::_["width"] = p.width, Rcpp::_["height"] = p.height, Rcpp::_["nodes"] = nodes, Rcpp::_["lines"] = lines,
-                            Rcpp::_["legend"] = Rcpp::List::create(Rcpp::_["title"] = text_or_null(l.title), Rcpp::_["title_x"] = l.title_x, Rcpp::_["title_y"] = l.title_y, Rcpp::_["size"] = l.size,
+                            Rcpp::_["legend"] = Rcpp::List::create(Rcpp::_["title"] = yarf_r::text_or_null(l.title), Rcpp::_["title_x"] = l.title_x, Rcpp::_["title_y"] = l.title_y, Rcpp::_["size"] = l.size,
                                                                    Rcpp::_["items"] = Rcpp::DataFrame::create(Rcpp::_["x"] = l.x, Rcpp::_["y"] = l.y, Rcpp::_["label_x"] = l.label_x,
                                                                                                               Rcpp::_["class"] = l.color_class, Rcpp::_["shade"] = l.shade,
                                                                                                               Rcpp::_["label"] = yarf_r::utf8(l.label), Rcpp::_["stringsAsFactors"] = false)));

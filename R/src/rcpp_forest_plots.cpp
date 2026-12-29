@@ -1,0 +1,21 @@
+// The interface to R of yarf_forest_plots.h: as in rcpp_plots.cpp
+#include "yarf_forest.h"
+
+#include "rcpp_convert.h"
+#include "rcpp_plots.h"
+#include "yarf_forest_plots.h"
+
+// features: from 1. levels: empty for a number. num_bins: 0 for the usual ones
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_split_values(SEXP forest, std::vector<int> features, std::vector<std::string> levels, int num_bins, std::string name) {
+  const yarf::SplitValues s = yarf::split_values(yarf_r::forest_of(forest), yarf_r::from_0(features), levels, num_bins, name);
+  Rcpp::RObject x_marks = R_NilValue, x_names = R_NilValue;
+  if (!s.x_names.empty()) {
+    x_marks = Rcpp::wrap(s.x_marks);
+    x_names = yarf_r::utf8(s.x_names);
+  }
+  return Rcpp::List::create(Rcpp::_["bins"] = Rcpp::DataFrame::create(Rcpp::_["left"] = s.left, Rcpp::_["right"] = s.right, Rcpp::_["count"] = s.count),
+                            Rcpp::_["num_splits"] = s.num_splits, Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["num_custom"] = s.num_custom, Rcpp::_["num_infinite"] = s.num_infinite,
+                            Rcpp::_["x_marks"] = x_marks, Rcpp::_["x_names"] = x_names, Rcpp::_["turn_names"] = s.turn_names, Rcpp::_["x_limits"] = yarf_r::range_of(s.x_limits),
+                            Rcpp::_["y_limits"] = yarf_r::range_of(s.y_limits), Rcpp::_["labels"] = yarf_r::list_of(s.labels));
+}

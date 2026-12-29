@@ -205,6 +205,19 @@ std::string permutation_title(const std::vector<std::string>& covariates) {
   return "YARF test for importance of " + std::to_string(covariates.size()) + " covariates";
 }
 
+std::vector<int> counts_in_bins(const std::vector<double>& values, const std::vector<double>& borders) {
+  const double tolerance = 1e-8 * (borders[1] - borders[0]);
+  std::vector<int> count(borders.size() - 1, 0);
+  for (double value : values) {
+    std::size_t bin = 0;
+    while (bin + 2 < borders.size() && value > borders[bin + 1] + tolerance) {
+      bin++;
+    }
+    count[bin]++;
+  }
+  return count;
+}
+
 Histogram permutation_histogram(const std::vector<double>& permuted, double observed, double p_value, const std::vector<std::string>& covariates, ErrorKind kind) {
   Histogram result;
   std::vector<double> known;
@@ -215,16 +228,7 @@ Histogram permutation_histogram(const std::vector<double>& permuted, double obse
     if (borders.size() < 2) {
       borders = {known[0] - 0.005, known[0] + 0.005};
     }
-    // a value that rounding puts slightly beyond a border still belongs to it
-    const double tolerance = 1e-8 * (borders[1] - borders[0]);
-    result.count.assign(borders.size() - 1, 0);
-    for (double error : known) {
-      std::size_t bin = 0;
-      while (bin + 2 < borders.size() && error > borders[bin + 1] + tolerance) {
-        bin++;
-      }
-      result.count[bin]++;
-    }
+    result.count = counts_in_bins(known, borders);
     for (std::size_t bin = 0; bin < result.count.size(); bin++) {
       result.left.push_back(borders[bin]);
       result.right.push_back(borders[bin + 1]);

@@ -130,6 +130,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_split_values
+Rcpp::List cpp_split_values(SEXP forest, std::vector<int> features, std::vector<std::string> levels, int num_bins, std::string name);
+RcppExport SEXP _YARF_cpp_split_values(SEXP forestSEXP, SEXP featuresSEXP, SEXP levelsSEXP, SEXP num_binsSEXP, SEXP nameSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type features(featuresSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type levels(levelsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_bins(num_binsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type name(nameSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_split_values(forest, features, levels, num_bins, name));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_write_model
 Rcpp::RawVector cpp_write_model(Rcpp::List model);
 RcppExport SEXP _YARF_cpp_write_model(SEXP modelSEXP) {
@@ -995,6 +1009,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_feature_columns", (DL_FUNC) &_YARF_cpp_feature_columns, 1},
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
+    {"_YARF_cpp_split_values", (DL_FUNC) &_YARF_cpp_split_values, 5},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},

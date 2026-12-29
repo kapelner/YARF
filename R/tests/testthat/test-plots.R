@@ -105,3 +105,30 @@ test_that("the path of an observation is drawn, for rows of the training data an
 	expect_error(illustrate_trees(mod, trees = 1, observation = 151), "observation")
 	expect_error(illustrate_trees(mod, trees = 1, observation = X_split[1 : 2, ]), "one row")
 })
+
+test_that("the split values are those of the trees", {
+	X = data.frame(X_split, o = factor(c("low", "middle", "high"))[1 + X_reg$c %% 3], stringsAsFactors = TRUE)
+	X$o = factor(X$o, c("low", "middle", "high"), ordered = TRUE)
+	for (factors in c("dummies", "ordered")){
+		mod = fit(X, y_reg, factors = factors, weights = rep(1 : 3, 50))
+		tabs = do.call(rbind, all_trees(mod))
+		of_feature = function(name) tabs[!tabs$is_leaf & tabs$split_attribute %in% which(mod$training_data_features == name), ]
+		for (name in c("a", "o")){
+			layer = layers_of(drawn_by(plot_split_values(mod, name)))[[1]]
+			splits = of_feature(name)
+			values = splits$split_value[!is.na(splits$split_value)]
+			expect_equal(sum(layer$ymax), length(values))
+			borders = c(layer$xmin, tail(layer$xmax, 1))
+			expect_equal(layer$ymax, as.vector(table(cut(values - 1e-9 * diff(borders)[1], borders, include.lowest = TRUE))))
+			if (name == "o") expect_equal(borders, 1 : 3)
+		}
+		levels = drawn_by(plot_split_values(mod, "f"))
+		if (factors == "dummies") expect_equal(layers_of(levels)[[1]]$ymax, unname(query_variable_counts(mod)[c("f_u", "f_v", "f_w")]))
+	}
+	expect_match(drawn_by(plot_split_values(mod, 1, num_bins = 5))$labels$subtitle, "on whether it is missing")
+	expect_error(plot_split_values(mod, "f", num_bins = 5), "num_bins")
+	expect_error(plot_split_values(mod, "z"), "not among")
+	expect_error(plot_split_values(mod, 1.5))
+	#a feature without splits
+	expect_length(drawn_by(plot_split_values(fit(X_reg, y_reg, max_depth = 1), "a"))$layers, 0)
+})

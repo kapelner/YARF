@@ -105,3 +105,15 @@ colors_of = function(shade, class = 0, num_classes = max(class)){
 }
 ##the first ones of viridis are too dark for text and for each other
 class_colors = function(num_classes) grDevices::hcl.colors(101, "viridis")[round(seq(26, 101, length.out = num_classes))]
+
+##private: names on the x axis are turned if the engine says that they are too long
+turned_names = function(turn) if (turn) theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+##private: a histogram of the cutoffs of a feature, or bars for its levels. tables: of cpp_split_values()
+split_values_picture = function(tables){
+	picture = picture_of(tables$bins, tables) + theme(plot.title.position = "plot") + turned_names(tables$turn_names)
+	if (nrow(tables$bins) == 0){
+		return(picture)
+	}
+	picture + geom_rect(aes(xmin = .data[["left"]], xmax = .data[["right"]], ymin = 0, ymax = .data[["count"]]), fill = "#257de0", color = "white")
+}

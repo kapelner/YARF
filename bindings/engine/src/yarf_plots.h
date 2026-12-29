@@ -71,6 +71,9 @@ Histogram permutation_histogram(const std::vector<double>& permuted, double obse
 std::string permutation_title(const std::vector<std::string>& covariates);
 // Round numbers at equal distances that cover low, ..., high with about `num` intervals: those of pretty() in R (Becker, Chambers and Wilks 1988, The new S language)
 std::vector<double> round_borders(double low, double high, int num);
+// How many of the finite values are in each bin between two of the ascending borders. A value on a border belongs to the bin on its left, but the lowest border to the first one; one that rounding puts slightly
+// beyond a border still belongs to it.
+std::vector<int> counts_in_bins(const std::vector<double>& values, const std::vector<double>& borders);
 
 // --- Bars ---
 
