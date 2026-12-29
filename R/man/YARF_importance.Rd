@@ -11,13 +11,15 @@ YARF_importance(
   num_permutations = NULL,
   num_subsamples = 0,
   subsample_size = NULL,
-  seed = NULL
+  seed = NULL,
+  min_correlation = NULL,
+  min_cell_size = NULL
 )
 }
 \arguments{
 \item{yarf_mod}{The YARF model object. If it is not completed, the trees that there are are used.}
 
-\item{type}{The type of importance: \code{"permutation"}, \code{"sobol"}, \code{"impurity_oob"} or \code{"impurity"}. See below.}
+\item{type}{The type of importance: \code{"permutation"}, \code{"sobol"}, \code{"conditional"}, \code{"impurity_oob"} or \code{"impurity"}. See below.}
 
 \item{covariates}{The names or numbers of the columns of \code{X} whose importance you want. A list has a group in each element, whose columns are permuted together, and the names of the list are those of the
 groups. Groups may overlap. The default, \code{NULL}, is for all columns, each by itself. A factor is one variable.}
@@ -30,6 +32,10 @@ groups. Groups may overlap. The default, \code{NULL}, is for all columns, each b
 
 \item{seed}{A seed for other permutations and subsamples. The default, \code{NULL}, is for the seed of the model, so the same call gives the same result.
 An error if nothing is random.}
+
+\item{min_correlation}{Only for \code{type = "conditional"}: variables with at least this absolute rank correlation go together, from 0 (all) to 1. The default, \code{NULL}, is for 0.2.}
+
+\item{min_cell_size}{Only for \code{type = "conditional"}: the smallest number of observations out of bag in a cell of the grid. The default, \code{NULL}, is for 5.}
 }
 \value{
 A list of class \code{YARF_importance}, the same for all types, with
@@ -52,6 +58,7 @@ How much each variable, or group of variables, matters for the predictions of th
   \item{\code{"sobol"}}{How much the squared error of the forest out of bag rises if its trees \emph{ignore the splits} on the variable: the Sobol-MDA (Bénard et al., 2022). An observation goes to both sides of such a split, and is predicted by the
     observations that end in the same leaves. So nothing is permuted, and what a correlated variable tells as well does not count: see below. It is about as much as the error rises when the forest is built again without the variable, but
     without building it. For a classification, the error is the Brier score of the class probabilities.}
+  \item{\code{"conditional"}}{How much the loss of a tree rises when the values are permuted only among observations that are \emph{alike in the variables that are correlated} with it (Strobl et al., 2008). See below.}
   \item{\code{"impurity_oob"}}{How much the splits on the variable lower the squared error, or for a classification the Gini impurity, measured on the observations out of bag (Li et al., 2019). Much faster, as nothing is
     permuted. Each split moves the prediction of an observation from the mean of its node, \eqn{m}, to that of a daughter, \eqn{d}. The mean of \eqn{(d - m)(y - o)} over the observations out of bag, where \eqn{y} is the response and \eqn{o} its mean over those in the node, says whether that was
     in the right direction. In the samples, this would be the decrease in impurity. It is added up over the splits on the variable, and averaged over the trees.}
@@ -75,13 +82,24 @@ the probabilities are the shares of the classes. ranger and randomForest give th
 
 Permuting makes observations that cannot exist if variables are correlated, such as homes with 200 square meters and one room. The forest must \emph{extrapolate} there, where it has seen no data, and its errors at such places
 count as importance (Hooker et al., 2021). Also, correlated variables stand in for each other in the trees, so the importance of what they tell is divided among them. Two remedies: permute
-them together, as one group, or ask what the forest loses without a variable that the others do not replace, with \code{type = "sobol"}. \code{\link{cov_importance_test}} tests whether a variable helps at all.
+them together, as one group, or ask what the forest loses without a variable that the others do not replace, with \code{type = "sobol"} or \code{"conditional"}. \code{\link{cov_importance_test}} tests whether a variable helps at all.
 
 In simulations with 1,500 observations, a useless copy of the best variable (with a correlation of 0.96) was more important by permutation than another variable with an effect: 1.3 against 1.1. By \code{"sobol"} they had 0.02 and 0.67, and the error of forests that
 were built again without them rose by 0.03 and 0.70. If two variables tell the same, neither is important by \code{"sobol"}, as each can replace the other. Then ask for both as a group. Noise has values a little below 0, as the forest is better without its splits.
 
 The original Sobol-MDA is divided by the variance of the response. Here it is in units of the squared error, as all else. The forest must predict the mean of its trees, and the trees that of their leaves, so there is
 none with custom functions for the predictions of leaves or for the aggregation. The leaves have the means of their samples, with \code{split_rule = "absolute"} their medians, also if they were shrunk or are bounded by \code{monotone}. A custom out-of-bag cost plays no role.
+}
+
+\section{Conditional permutation}{
+
+With \code{type = "conditional"}, every tree makes a grid of its splits on the variables that go with the one that is permuted, and permutes only within the cells of this grid. So no home with 200 square meters gets one room, and what the correlated variables tell already
+does not count. As in the paper, and unlike \code{"permutation"}, the value is the rise of the loss of single trees, averaged over them, as each has its own grid.
+
+Variables go together if their rank correlation (Spearman) is at least \code{min_correlation}, or that of a level of a factor. The paper tests whether they are associated, so that with many observations all are. Relations that no rank correlation shows, as that of \eqn{x} and \eqn{x^2}, need
+\code{min_correlation = 0}, which is for all variables. A cell is not divided if a part would have fewer than \code{min_cell_size} observations out of bag; the splits near the root come first. The paper has the whole grid, \code{min_cell_size = 1}. But its trees were
+small. In a deep tree nearly every observation is alone in its cell of the whole grid, so there is nothing to permute: in simulations with 500 observations and 12 variables with correlations of 0.7, the importance of the best one was 0.0007 with the whole grid and 2.1 with cells of 5
+or more, against 4.2 for \code{"permutation"}. Larger cells are less alike: with cells of 20, a useless copy of the best variable had 0.4 of the importance of another variable with an effect, and 0.1 with cells of 5 (300 observations). With \code{"permutation"}, it had 1.7.
 }
 
 \section{How it differs from other packages}{
@@ -118,6 +136,9 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution.
   BMC Bioinformatics 8, 25, \doi{10.1186/1471-2105-8-25}.
+
+  Strobl, C., Boulesteix, A.-L., Kneib, T., Augustin, T. and Zeileis, A. (2008). Conditional variable importance for random forests. BMC Bioinformatics 9, 307,
+  \doi{10.1186/1471-2105-9-307}.
 
   Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. Advances in Neural Information
   Processing Systems 32, \href{https://arxiv.org/abs/1906.10845}{arXiv:1906.10845}.

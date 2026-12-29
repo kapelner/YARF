@@ -228,16 +228,85 @@ test_that("the Sobol-MDA is that of forests projected by hand", {
 	expect_identical(result$unit, "Brier score")
 })
 
-test_that("a useless copy of a useful feature has no Sobol-MDA, though permuting it does harm", {
+test_that("a useless copy of a useful feature matters neither by the Sobol-MDA nor by conditional permutation, though permuting it does harm", {
 	values = sapply(1 : 10, function(r){
 		set.seed(r)
 		a = rnorm(300)
 		X = data.frame(a, copy = a + rnorm(300, sd = 0.3), other = rnorm(300))
 		mod = fit(X, 2 * a + 0.8 * X$other + rnorm(300), num_trees = 100, seed = r)
-		c(values_of(YARF_importance(mod), names(X)), values_of(YARF_importance(mod, type = "sobol"), names(X)))
+		c(values_of(YARF_importance(mod), names(X)), values_of(YARF_importance(mod, type = "sobol"), names(X)),
+			values_of(YARF_importance(mod, type = "conditional"), names(X)))
 	})
 	means = rowMeans(values)
+	expect_lt(means[8], 0.2 * means[9])
+	expect_gt(means[7], 0)
 	expect_gt(means[2], means[3]) #permutation: the copy matters more than a feature that has an effect
 	expect_lt(means[5], 0.1 * means[6])
 	expect_gt(means[4], 0)
+})
+
+#Strobl et al. (2008): in each tree, the splits on the features that go with `name` cut the whole space into a grid, and `name` is permuted within its cells. The mean over all permutations is that over all observations of the cell
+conditional_by_hand = function(mod, X, y, w, name, conditions, smallest){
+	M = YARF:::pre_process_new_data(X, mod)
+	feature = YARF:::cpp_feature_columns(YARF:::training_columns(mod))
+	own = which(feature == match(name, names(X)))
+	given = which(feature %in% match(conditions, names(X)))
+	loss = function(y_hat, i) if (is.factor(y)) y_hat != as.integer(y)[i] else (y_hat - y[i])^2
+	goes_right = function(node, x) if (is.na(x)) node$send_missing_data_right else if (node$split_on_missing) !node$send_missing_data_right else x > node$split_value
+	mean(sapply(1 : mod$num_trees, function(t){
+		tab = tree_table(mod, t)
+		find = function(id) tab[match(id, tab$id), ]
+		oob = setdiff(seq_len(nrow(X)), mod$bootstrap_indices[[t]])
+		cells = list(oob)
+		queue = tab$id[1]
+		while (length(queue)){
+			node = find(queue[1])
+			queue = queue[-1]
+			if (node$is_leaf) next
+			queue = c(queue, node$left, node$right)
+			if (node$split_attribute %in% given) cells = unlist(lapply(cells, function(cell){
+				right = vapply(cell, function(i) goes_right(node, M[i, node$split_attribute]), NA)
+				if (min(sum(right), sum(!right)) >= smallest) list(cell[!right], cell[right]) else list(cell)
+			}), recursive = FALSE)
+		}
+		predicted = function(x){
+			node = tab[1, ]
+			while (!node$is_leaf) node = find(if (goes_right(node, x[node$split_attribute])) node$right else node$left)
+			node$y_pred
+		}
+		sum(sapply(cells, function(cell) sum(sapply(cell, function(i) w[i] * (mean(sapply(cell, function(k){
+			x = M[i, ]
+			x[own] = M[k, own]
+			loss(predicted(x), i)
+		})) - loss(predicted(M[i, ]), i)))))) / sum(w[oob])
+	}))
+}
+
+test_that("the conditional permutation is that within the cells of a grid, by hand", {
+	set.seed(4)
+	X = data.frame(a = X_imp$a, near = round(X_reg$a + rnorm(n, sd = 0.5), 2), f = factor(ifelse(X_reg$a + rnorm(n) > 0, "u", "v")), far = X_reg$b)
+	w = rep(c(0.5, 2, 1), n / 3)
+	for (y in list(y_imp, y_cls)) for (smallest in c(1, 6)){
+		mod = fit(X, y, num_trees = 3, weights = w)
+		result = YARF_importance(mod, type = "conditional", num_permutations = 2000, min_correlation = 0.25, min_cell_size = smallest)
+		by_hand = c(conditional_by_hand(mod, X, y, w, "a", c("near", "f"), smallest), conditional_by_hand(mod, X, y, w, "far", character(), smallest))
+		expect_equal(values_of(result, c("a", "far")), by_hand, tolerance = 0.03)
+		expect_identical(result$loss, YARF_importance(mod)$loss)
+	}
+	alone = YARF_importance(mod, type = "conditional", covariates = "a", num_permutations = 2000, min_correlation = 0.25, min_cell_size = 6)
+	expect_identical(values_of(alone, "a"), values_of(result, "a"))
+	expect_error(YARF_importance(mod, min_correlation = 0.5), "min_correlation")
+	expect_error(YARF_importance(mod, type = "sobol", min_cell_size = 3), "min_cell_size")
+})
+
+test_that("with many correlated features, the whole grid leaves nothing to permute, but cells of some size do", {
+	set.seed(2)
+	common = rnorm(300)
+	X = data.frame(sapply(1 : 8, function(j) common + rnorm(300, sd = 0.7)))
+	mod = fit(X, 2 * X[, 1] + rnorm(300), num_trees = 50)
+	first = function(...) values_of(YARF_importance(mod, ...), "X1")
+	expect_lt(first(type = "conditional", min_cell_size = 1), 0.02 * first())
+	expect_gt(first(type = "conditional"), 0.2 * first())
+	useless = YARF_importance(mod, type = "conditional")$table
+	expect_lt(max(useless$importance[-1]), 0.05 * useless$importance[1])
 })

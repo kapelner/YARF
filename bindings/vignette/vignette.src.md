@@ -642,13 +642,13 @@ The *decrease in impurity*, or Gini importance, is what most packages show: how 
 <!-- only r -->
 ```{r importance-types}
 of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
-signif(sapply(c("impurity", "impurity_oob", "permutation", "sobol"), of_type), 2)
+signif(sapply(c("impurity", "impurity_oob", "permutation", "conditional", "sobol"), of_type), 2)
 ```
 <!-- end only -->
 
 By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the predictions get if the variable tells nothing any more.
 
-The last type, `"sobol"`, asks what the forest loses without the variable if it may use all others: its trees ignore the splits on it (Bénard et al., 2022). The rooms are the case for it. They look important to the other three, but they tell only what the size tells better, so without them the forest is as good. It is nearly what we would get by building the forest again without the variable.
+The last two are for correlated variables. The type `"conditional"` permutes a variable only among homes that are alike in the variables that go with it, so that no large home gets one room (Strobl et al., 2008). The type `"sobol"` asks what the forest loses without the variable if it may use all others: its trees ignore the splits on it (Bénard et al., 2022). The rooms are the case for it. They look important to the first three, but they tell only what the size tells better, so without them the forest is as good. It is nearly what we would get by building the forest again without the variable.
 
 ### What moved a prediction?
 
@@ -1422,6 +1422,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
 - Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
+- Strobl, C., Boulesteix, A.-L., Kneib, T., Augustin, T. and Zeileis, A. (2008). Conditional variable importance for random forests. *BMC Bioinformatics* 9, 307. [doi:10.1186/1471-2105-9-307](https://doi.org/10.1186/1471-2105-9-307)
 - Surjanovic, N., Henrey, A. and Loughin, T. M. (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)

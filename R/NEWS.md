@@ -81,6 +81,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_importance()` tells how much the out-of-bag error rises when a variable, or a group of variables, is permuted. It works with every cost and aggregation of your own, and
   gives standard errors from subsamples if you ask for them. `benchmarking/reference_packages.R` compares it with ranger and randomForest.
 * `YARF_importance(type = "sobol")` is the Sobol-MDA (Bénard et al., 2022): how much worse the forest gets if its trees ignore the splits on a variable. A useless variable that is correlated with a useful one is not important, as it can be by permutation.
+* `YARF_importance(type = "conditional")` permutes a variable only among observations that are alike in the variables that are correlated with it (Strobl et al., 2008). `min_correlation` and `min_cell_size` tell which these are, and how much alike.
 * `YARF_importance(type = "impurity_oob")` is the decrease in impurity, measured out of bag (Li et al., 2019), so that noise with many values is not important. It takes about as long as a prediction. `type = "impurity"` is the usual
   one, or Gini importance, in the samples of the trees, for comparison.
 * `plot()` draws the importance of the variables as bars, with their standard errors.

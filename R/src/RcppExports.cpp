@@ -413,19 +413,21 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_importance
-Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores);
-RcppExport SEXP _YARF_cpp_importance(SEXP forestSEXP, SEXP typeSEXP, SEXP groupsSEXP, SEXP num_permutationsSEXP, SEXP num_subsamplesSEXP, SEXP subsample_sizeSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, double min_correlation, int min_cell_size, int num_subsamples, int subsample_size, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_importance(SEXP forestSEXP, SEXP typeSEXP, SEXP groupsSEXP, SEXP num_permutationsSEXP, SEXP min_correlationSEXP, SEXP min_cell_sizeSEXP, SEXP num_subsamplesSEXP, SEXP subsample_sizeSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type groups(groupsSEXP);
     Rcpp::traits::input_parameter< int >::type num_permutations(num_permutationsSEXP);
+    Rcpp::traits::input_parameter< double >::type min_correlation(min_correlationSEXP);
+    Rcpp::traits::input_parameter< int >::type min_cell_size(min_cell_sizeSEXP);
     Rcpp::traits::input_parameter< int >::type num_subsamples(num_subsamplesSEXP);
     Rcpp::traits::input_parameter< int >::type subsample_size(subsample_sizeSEXP);
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_importance(forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_importance(forest, type, groups, num_permutations, min_correlation, min_cell_size, num_subsamples, subsample_size, seed, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1014,7 +1016,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_importance_types", (DL_FUNC) &_YARF_cpp_importance_types, 0},
     {"_YARF_cpp_importance_permutes", (DL_FUNC) &_YARF_cpp_importance_permutes, 1},
-    {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 8},
+    {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 10},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
     {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 10},

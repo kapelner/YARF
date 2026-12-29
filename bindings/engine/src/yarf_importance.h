@@ -28,8 +28,18 @@ enum class ImportanceType {
   // of such a split. It is predicted by the mean of those of the sample that end in the same set of leaves, or if there are none, that were in the same set of nodes on the last level where there were some. So nothing is
   // permuted, no prediction is for a place without data, and what a correlated feature tells as well does not count. It estimates how much worse the best prediction gets without the features (the total
   // Sobol index times the variance). For a classification, the same with the probabilities of the classes, whose squared error is the Brier score: the paper is about regressions.
-  SOBOL
+  SOBOL,
+  // The conditional permutation of Strobl, Boulesteix, Kneib, Augustin and Zeileis (2008, Conditional variable importance for random forests, https://doi.org/10.1186/1471-2105-9-307): in each tree, the features of a
+  // group are permuted only among observations out of bag that are alike in the features that go with them, so no observation gets values that do not go with its others. Alike are those in the same cell of the
+  // grid that all splits of the tree on these other features make, each through the whole space. As in the paper, the value is the mean over the trees of the rise of the loss of the single tree, not that of the forest,
+  // as each tree has a grid of its own; for custom aggregations, that of a forest of this tree alone. Different here:
+  // - The features that go with a group have a rank correlation of at least min_correlation with it, see there. The paper tests the association, so that more observations give more such features.
+  // - No cell is divided if a part would have fewer than min_cell_size observations; the splits near the root come first. In a fully grown tree, the whole grid leaves nearly every observation alone in its cell. Then
+  //   nothing could be permuted, and every feature would look useless. A size of 1 is the grid of the paper.
+  CONDITIONAL
 };
+constexpr double DEFAULT_MIN_CORRELATION = 0.2;
+constexpr int DEFAULT_MIN_CELL_SIZE = 5;
 bool permutes(ImportanceType type);  // does ImportanceOptions::num_permutations matter?
 const std::vector<std::string>& importance_types();                   // their names, in the order of the enum
 ImportanceType importance_type_called(const std::string& name);  // throws std::invalid_argument with the names that there are
@@ -38,6 +48,9 @@ struct ImportanceOptions {
   ImportanceType type = ImportanceType::PERMUTATION;
   std::vector<std::vector<int>> groups;  // of features (from 0), which are permuted together and may overlap. Empty: the columns of the original data
   int num_permutations = 0;              // the importance is the mean over so many. 0: 5 if the type permutes. An error for the other types
+  // Only for CONDITIONAL, an error for the others. MISSING and 0: the defaults
+  double min_correlation = MISSING;  // from 0, for all features, to 1
+  int min_cell_size = 0;
   // For standard errors: so many forests like this one, each on another part of the observations, drawn without replacement. 0: no standard errors
   int num_subsamples = 0;
   int subsample_size = 0;  // 0: default_subsample_size()

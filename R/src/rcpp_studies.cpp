@@ -71,13 +71,15 @@ std::vector<std::string> cpp_importance_types() { return yarf::importance_types(
 // [[Rcpp::export(rng = false)]]
 bool cpp_importance_permutes(std::string type) { return yarf::permutes(yarf::importance_type_called(type)); }
 
-// `groups`: for each the columns of the matrix (from 1). num_permutations 0: as many as is usual for the type. In the result, the most important one is first, and `group` is its number (from 1).
+// `groups`: for each the columns of the matrix (from 1). num_permutations 0, min_correlation NaN, min_cell_size 0: what is usual for the type. In the result, the most important one is first, and `group` is its number (from 1).
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores) {
+Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, double min_correlation, int min_cell_size, int num_subsamples, int subsample_size, double seed, int num_cores) {
   yarf::ImportanceOptions options;
   options.type = yarf::importance_type_called(type);
   options.groups = yarf_r::rows_from(groups);
   options.num_permutations = num_permutations;
+  options.min_correlation = min_correlation;
+  options.min_cell_size = min_cell_size;
   options.num_subsamples = num_subsamples;
   options.subsample_size = subsample_size;
   options.seed = static_cast<std::int64_t>(seed);

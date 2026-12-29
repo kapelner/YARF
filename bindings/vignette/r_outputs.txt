@@ -446,17 +446,17 @@ YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("ar
 #>  age          341
 #### Other kinds of importance
 of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
-signif(sapply(c("impurity", "impurity_oob", "permutation", "sobol"), of_type), 2)
-#>          impurity impurity_oob permutation sobol
-#> size        11000         9700     19000.0  6600
-#> rooms        4400         3900      2200.0    17
-#> built         620           32        24.0  -100
-#> distance      570           68       140.0    20
-#> energy        780          190       300.0    99
-#> garden        160           62        81.0    39
-#> photos        430          -12        -6.7   -92
-#> staged        120           28        67.0    31
-#> area        10000        10000     23000.0 12000
+signif(sapply(c("impurity", "impurity_oob", "permutation", "conditional", "sobol"), of_type), 2)
+#>          impurity impurity_oob permutation conditional sobol
+#> size        11000         9700     19000.0      7300.0  6600
+#> rooms        4400         3900      2200.0        83.0    17
+#> built         620           32        24.0        43.0  -100
+#> distance      570           68       140.0       160.0    20
+#> energy        780          190       300.0       210.0    99
+#> garden        160           62        81.0        74.0    39
+#> photos        430          -12        -6.7        -3.8   -92
+#> staged        120           28        67.0        71.0    31
+#> area        10000        10000     23000.0     22000.0 12000
 ### What moved a prediction?
 shap = predict(fit, new[1:3, ], type = "shap")
 round(cbind(baseline = attr(shap, "baseline"), shap, prediction = predict(fit, new[1:3, ])))

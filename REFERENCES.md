@@ -84,6 +84,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138.
   [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
   — `compute_raw_proximity_info()`, `tree_average_proximity_info()`
+- Strobl, C., Boulesteix, A.-L., Kneib, T., Augustin, T. and Zeileis, A. (2008). Conditional variable importance for random forests. *BMC Bioinformatics* 9, 307.
+  [doi:10.1186/1471-2105-9-307](https://doi.org/10.1186/1471-2105-9-307)
+  — `YARF_importance(type = "conditional")`
 - Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution. *BMC Bioinformatics* 8, 25.
   [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25)
   — the limits of `query_variable_counts()` and of `YARF_importance(type = "impurity")`

@@ -125,8 +125,8 @@ cpp_importance_permutes <- function(type) {
     .Call(`_YARF_cpp_importance_permutes`, type)
 }
 
-cpp_importance <- function(forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores) {
-    .Call(`_YARF_cpp_importance`, forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores)
+cpp_importance <- function(forest, type, groups, num_permutations, min_correlation, min_cell_size, num_subsamples, subsample_size, seed, num_cores) {
+    .Call(`_YARF_cpp_importance`, forest, type, groups, num_permutations, min_correlation, min_cell_size, num_subsamples, subsample_size, seed, num_cores)
 }
 
 cpp_simpson_auc <- function(x, y) {

@@ -12,7 +12,7 @@
 namespace yarf {
 
 const std::vector<std::string>& importance_types() {
-  static const std::vector<std::string> names = {"permutation", "impurity", "impurity_oob", "sobol"};
+  static const std::vector<std::string> names = {"permutation", "impurity", "impurity_oob", "sobol", "conditional"};
   return names;
 }
 
@@ -29,7 +29,7 @@ ImportanceType importance_type_called(const std::string& name) {
   return static_cast<ImportanceType>(found - names.begin());
 }
 
-bool permutes(ImportanceType type) { return type == ImportanceType::PERMUTATION; }
+bool permutes(ImportanceType type) { return type == ImportanceType::PERMUTATION || type == ImportanceType::CONDITIONAL; }
 
 // The loss of an observation of the training data for the predictions of these trees
 double ForestModel::loss_of(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& y_hat) {
@@ -709,6 +709,281 @@ ForestModel::ValuesOfGroups ForestModel::projected_losses(const std::vector<std:
   return result;
 }
 
+namespace {
+
+// How much features go together: the largest absolute rank correlation (Spearman) between one of the first and one of the others. A factor whose levels are split in groups counts as a 0 or 1 for each level. An
+// observation without one of the two values is left out, and the ranks are those among all observations.
+class RankCorrelations {
+ public:
+  RankCorrelations(const TrainingData& data, int num_threads, const Poll& poll) : columns_(data.p) {
+    ForestModel::parallel_for(data.p, num_threads, poll, [&](int j) {
+      const double* x = data.X.col(j).data();
+      const std::vector<double> values(x, x + data.n);
+      if (!data.is_grouped(j)) {
+        columns_[j].push_back(ranks(values));
+        return;
+      }
+      for (std::size_t level = 1; level <= data.levels[j].size(); level++) {
+        std::vector<double> is_level;
+        for (double value : values) {
+          is_level.push_back(is_missing(value) ? MISSING : value == static_cast<double>(level) ? 1 : 0);
+        }
+        columns_[j].push_back(ranks(is_level));
+      }
+    });
+  }
+  double largest(int j, int k) const {
+    double result = 0;
+    for (const std::vector<double>& a : columns_[j]) {
+      for (const std::vector<double>& b : columns_[k]) {
+        result = std::max(result, std::abs(correlation(a, b)));
+      }
+    }
+    return result;
+  }
+
+ private:
+  std::vector<std::vector<std::vector<double>>> columns_;  // of each feature, one or one for each level
+
+  static std::vector<double> ranks(const std::vector<double>& values) {
+    std::vector<int> order;
+    for (std::size_t i = 0; i < values.size(); i++) {
+      if (!is_missing(values[i])) {
+        order.push_back(static_cast<int>(i));
+      }
+    }
+    std::sort(order.begin(), order.end(), [&](int a, int b) { return values[a] < values[b]; });
+    std::vector<double> result(values.size(), MISSING);
+    for (std::size_t begin = 0, end; begin < order.size(); begin = end) {
+      for (end = begin; end < order.size() && values[order[end]] == values[order[begin]]; end++) {
+      }
+      for (std::size_t k = begin; k < end; k++) {
+        result[order[k]] = static_cast<double>(begin + end) / 2;  // ties share the middle one
+      }
+    }
+    return result;
+  }
+  static double correlation(const std::vector<double>& a, const std::vector<double>& b) {
+    Sum sum_a, sum_b, products, squares_a, squares_b;
+    int num = 0;
+    const auto both = [&](std::size_t i) { return !is_missing(a[i]) && !is_missing(b[i]); };
+    for (std::size_t i = 0; i < a.size(); i++) {
+      if (both(i)) {
+        sum_a.add(a[i]);
+        sum_b.add(b[i]);
+        num++;
+      }
+    }
+    const double mean_a = sum_a.value() / std::max(num, 1), mean_b = sum_b.value() / std::max(num, 1);
+    for (std::size_t i = 0; i < a.size(); i++) {
+      if (both(i)) {
+        products.add((a[i] - mean_a) * (b[i] - mean_b));
+        squares_a.add((a[i] - mean_a) * (a[i] - mean_a));
+        squares_b.add((b[i] - mean_b) * (b[i] - mean_b));
+      }
+    }
+    const double scale = std::sqrt(squares_a.value()) * std::sqrt(squares_b.value());
+    return scale > 0 ? products.value() / scale : 0;  // a constant goes with nothing
+  }
+};
+
+}  // namespace
+
+ForestModel::ValuesOfGroups ForestModel::conditionally_permuted_losses(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll) {
+  const Hooks hooks = this->hooks();
+  const TrainingData& data = forest_.data;
+  const std::vector<std::vector<int>>& groups = options.groups;
+  const std::size_t G = groups.size(), width = static_cast<std::size_t>(p()), R = static_cast<std::size_t>(options.num_permutations);
+  ValuesOfGroups result;
+  result.loss = permuted_losses({}, {}, num_threads, poll).loss;  // of the forest as it is
+  const int num_values = num_outputs();
+  const std::vector<std::vector<int>> groups_of = groups_of_features(groups, p());
+  // For each group the features that go with it. All levels of a factor go together.
+  std::vector<std::vector<char>> goes_with(G);
+  {
+    const RankCorrelations correlations(data, num_threads, poll);
+    std::vector<std::vector<int>> columns = data.feature_groups;
+    for (int j = 0; data.feature_groups.empty() && j < p(); j++) {
+      columns.push_back({j});
+    }
+    parallel_for(static_cast<int>(G), num_threads, poll, [&](int g) {
+      goes_with[g].assign(width, 0);
+      for (const std::vector<int>& others : columns) {
+        double largest = 0;
+        for (int j : groups[g]) {
+          for (int k : others) {
+            largest = std::max(largest, correlations.largest(j, k));
+          }
+        }
+        for (int k : others) {
+          goes_with[g][k] = largest >= options.min_correlation ? 1 : 0;
+        }
+      }
+      for (int j : groups[g]) {
+        goes_with[g][j] = 0;
+      }
+    });
+  }
+  const std::vector<std::int64_t> seeds = yarf::tree_seeds(seed ^ 0x434F4E444954494FLL, forest_.num_trees);  // "CONDITIO"
+  std::vector<std::vector<double>> of_trees(forest_.num_trees);                                               // empty: the tree tells nothing
+  parallel_for(forest_.num_trees, num_threads, poll, [&](int t) {
+    if (!completed(t)) {
+      return;
+    }
+    const std::vector<char>& is_oob = forest_.trees[t]->is_oob;
+    std::vector<int> judges;
+    Sum weights;
+    const auto weight_of = [&](int row) { return hooks.oob_cost != nullptr || data.weights.empty() ? 1 : data.weights[row]; };
+    for (int i = 0; i < n(); i++) {
+      if (is_oob[i] && (hooks.oob_cost != nullptr || (!is_missing(data.y[i]) && weight_of(i) > 0))) {
+        judges.push_back(i);
+        weights.add(weight_of(i));
+      }
+    }
+    if (judges.empty()) {
+      return;
+    }
+    // With custom predictions in the leaves any feature can matter, not only those on the way
+    const bool any_matters = hooks.leaf_predict != nullptr;
+    std::vector<const Node*> level_order;  // the splits, those near the root first
+    std::vector<std::vector<int>> of_split;
+    std::vector<char> used(G, any_matters ? 1 : 0);
+    std::vector<std::vector<int>> donors(G);  // for each group, permutation and judge the observation whose values it gets
+    with_nodes(t, [&](Node& root) {
+      Way way(data, hooks);
+      level_order.push_back(&root);
+      for (std::size_t k = 0; k < level_order.size(); k++) {
+        const Node* node = level_order[k];
+        of_split.push_back(node->is_leaf ? std::vector<int>() : groups_of_split(*node, groups_of));
+        for (int g : of_split.back()) {
+          used[g] = 1;
+        }
+        if (!node->is_leaf) {
+          level_order.push_back(node->left);
+          level_order.push_back(node->right);
+        }
+      }
+      std::vector<int> place(static_cast<std::size_t>(n()));
+      for (std::size_t i = 0; i < judges.size(); i++) {
+        place[judges[i]] = static_cast<int>(i);
+      }
+      for (std::size_t g = 0; g < G; g++) {
+        if (!used[g] || groups[g].empty()) {
+          continue;
+        }
+        const std::size_t smallest = static_cast<std::size_t>(options.min_cell_size);
+        std::vector<std::vector<int>> open(1, judges), closed, next;  // the cells that can still be divided, and the others
+        for (std::size_t k = 0; k < level_order.size() && !open.empty(); k++) {
+          const Node& node = *level_order[k];
+          if (node.is_leaf || std::binary_search(of_split[k].begin(), of_split[k].end(), static_cast<int>(g))) {
+            continue;
+          }
+          const std::vector<int> features = features_of(node);
+          if (std::none_of(features.begin(), features.end(), [&](int j) { return goes_with[g][j] != 0; })) {
+            continue;
+          }
+          next.clear();
+          for (std::vector<int>& cell : open) {
+            std::vector<int> left, right;
+            if (cell.size() >= 2 * smallest) {
+              way.divide(node, cell, left, right);
+            } else {
+              closed.push_back(std::move(cell));
+              continue;
+            }
+            if (left.size() < smallest || right.size() < smallest) {
+              next.push_back(std::move(cell));
+            } else {
+              next.push_back(std::move(left));
+              next.push_back(std::move(right));
+            }
+          }
+          open.swap(next);
+        }
+        closed.insert(closed.end(), std::make_move_iterator(open.begin()), std::make_move_iterator(open.end()));
+        Random rng = sampling_rng(seeds[t]);
+        donors[g].resize(R * judges.size());
+        for (std::size_t r = 0; r < R; r++) {
+          for (const std::vector<int>& cell : closed) {
+            std::vector<int> permuted = cell;
+            rng.shuffle(permuted);
+            for (std::size_t i = 0; i < cell.size(); i++) {
+              donors[g][r * judges.size() + static_cast<std::size_t>(place[cell[i]])] = permuted[i];
+            }
+          }
+        }
+      }
+    });
+    const bool plain = hooks.aggregation == nullptr && hooks.leaf_predict == nullptr && hooks.oob_cost == nullptr && num_values == 1;
+    if (!plain) {
+      restore_nodes(t);
+    }
+    std::vector<double> x(width), y_hat(num_values), of_loss;
+    const auto loss = [&](std::uint32_t leaf, int row) {
+      if (plain) {
+        const double error = flat_[t].y_preds[leaf] - data.y[row];
+        return data.is_a_regression ? error * error : error == 0 ? 0 : 1;
+      }
+      const Node& node = *forest_.trees[t]->nodes[leaf];
+      outputs_of(node, x.data(), hooks, num_values, y_hat.data());
+      TreesOfRow alone;
+      alone.y_hats = y_hat;
+      alone.trees.push_back(t);
+      alone.leaves.push_back(&node);
+      return loss_of(alone, num_values, x.data(), row, hooks, of_loss);
+    };
+    std::vector<Sum> rises(G);
+    std::vector<char> on_way(G);
+    for (std::size_t i = 0; i < judges.size(); i++) {
+      const int row = judges[i];
+      for (std::size_t j = 0; j < width; j++) {
+        x[j] = data.X(row, static_cast<Eigen::Index>(j));
+      }
+      on_way.assign(G, any_matters ? 1 : 0);
+      const std::uint32_t leaf = walk(t, x.data(), hooks, [&](int j) {
+        for (int g : groups_of[j]) {
+          on_way[g] = 1;
+        }
+      });
+      const double as_it_is = loss(leaf, row);
+      for (std::size_t g = 0; g < G; g++) {
+        if (!on_way[g] || donors[g].empty()) {
+          continue;
+        }
+        for (std::size_t r = 0; r < R; r++) {
+          const int donor = donors[g][r * judges.size() + i];
+          if (donor == row) {
+            continue;
+          }
+          for (int j : groups[g]) {
+            x[static_cast<std::size_t>(j)] = data.X(donor, j);
+          }
+          const std::uint32_t other = walk(t, x.data(), hooks, [](int) {});
+          if (other != leaf || any_matters) {
+            rises[g].add(weight_of(row) * (loss(other, row) - as_it_is) / static_cast<double>(R));
+          }
+        }
+        for (int j : groups[g]) {
+          x[static_cast<std::size_t>(j)] = data.X(row, j);
+        }
+      }
+    }
+    for (const Sum& rise : rises) {
+      of_trees[t].push_back(rise.value() / weights.value());
+    }
+  });
+  for (std::size_t g = 0; g < G; g++) {
+    std::vector<double> values;
+    for (const std::vector<double>& of_tree : of_trees) {
+      if (!of_tree.empty()) {
+        values.push_back(of_tree[g]);
+      }
+    }
+    result.values.push_back(mean_of(values));
+  }
+  return result;
+}
+
 // the squared error of the forest as it is, out of bag: of the numbers or of the class probabilities
 double ForestModel::squared_error_out_of_bag(int num_threads, const Poll& poll) {
   const TrainingData& data = forest_.data;
@@ -831,6 +1106,7 @@ ForestModel::ValuesOfGroups ForestModel::values_of_groups(const ImportanceOption
     case ImportanceType::IMPURITY: return impurity_decreases(options.groups, false, num_threads, poll);
     case ImportanceType::IMPURITY_OOB: return impurity_decreases(options.groups, true, num_threads, poll);
     case ImportanceType::SOBOL: return projected_losses(options.groups, num_threads, poll);
+    case ImportanceType::CONDITIONAL: return conditionally_permuted_losses(options, seed, num_threads, poll);
   }
   throw std::logic_error("no such type of importance");
 }
@@ -933,6 +1209,15 @@ Importance importance(ForestModel& model, const ImportanceOptions& options, int 
   }
   if (options.num_permutations == 0 && permutes(options.type)) {
     complete.num_permutations = 5;
+  }
+  const bool conditional = options.type == ImportanceType::CONDITIONAL;
+  if (!conditional && (!is_missing(options.min_correlation) || options.min_cell_size != 0)) {
+    throw std::invalid_argument("importance: min_correlation and min_cell_size have an effect only for the conditional permutation");
+  }
+  complete.min_correlation = is_missing(options.min_correlation) ? DEFAULT_MIN_CORRELATION : options.min_correlation;
+  complete.min_cell_size = options.min_cell_size == 0 ? DEFAULT_MIN_CELL_SIZE : options.min_cell_size;
+  if (!(complete.min_correlation >= 0 && complete.min_correlation <= 1) || complete.min_cell_size < 1) {
+    throw std::invalid_argument("importance: min_correlation must be between 0 and 1, and min_cell_size at least 1");
   }
   Importance result = model.importance_of_groups(complete, num_threads, poll);
   std::stable_sort(result.groups.begin(), result.groups.end(), [](const Importance::Group& a, const Importance::Group& b) {
