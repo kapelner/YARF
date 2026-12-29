@@ -7,7 +7,8 @@
 
 namespace yarf {
 
-GrownTree::GrownTree(const Node& root, std::size_t num_ids) : num_ids_(num_ids) {
+GrownTree::GrownTree(const Node& root, std::size_t num_ids, const std::vector<int>& monotone) : num_ids_(num_ids) {
+  const std::vector<double> bounded = monotone.empty() ? std::vector<double>() : bounded_values(root, num_ids, monotone, SplitRule::USUAL);  // no medians: see check_leaves_can_change()
   const Tree& tree = *root.tree;
   const std::vector<double>* weights = tree.row_weights();
   const double* y = tree.responses();
@@ -36,6 +37,11 @@ GrownTree::GrownTree(const Node& root, std::size_t num_ids) : num_ids_(num_ids) 
     known.mean = weights == nullptr ? sum / static_cast<double>(ys.size()) : weighted_mean(ys, ws);
     known.weight = sum_of(ws);
     known.squares = weights == nullptr ? sum_sq_err(ys) : weighted_sum_sq_err(ys, ws);
+    if (!bounded.empty()) {
+      const double mean = bounded[static_cast<std::size_t>(node.id)];
+      known.squares += known.weight * ((known.mean - mean) * (known.mean - mean));
+      known.mean = mean;
+    }
     nodes_.push_back(known);
     if (!node.is_leaf) {
       todo.push_back(std::make_pair(node.right, place));
@@ -122,11 +128,11 @@ GrownTree::Leaves GrownTree::leaves(const LeafSettings& settings) const {
   return result;
 }
 
-void change_leaves(Tree& tree, const LeafSettings& settings) {
+void change_leaves(Tree& tree, const LeafSettings& settings, const std::vector<int>& monotone) {
   if (!(settings.alpha > 0) && !(settings.lambda > 0)) {
     return;
   }
-  const GrownTree::Leaves leaves = GrownTree(*tree.root, tree.nodes.size()).leaves(settings);
+  const GrownTree::Leaves leaves = GrownTree(*tree.root, tree.nodes.size(), monotone).leaves(settings);
   std::vector<Node*> todo(1, tree.root);
   std::vector<char> stays(tree.nodes.size(), 0);
   while (!todo.empty()) {
@@ -178,7 +184,7 @@ std::vector<double> errors_of_leaves(ForestModel& model, const std::vector<LeafS
   ForestModel::parallel_for(model.num_trees(), num_threads, poll, [&](int t) {
     if (model.completed(t)) {
       before[t] = model.leaf_predictions(t);
-      model.with_nodes(t, [&](Node& root) { trees[t].reset(new GrownTree(root, before[t].size())); });
+      model.with_nodes(t, [&](Node& root) { trees[t].reset(new GrownTree(root, before[t].size(), model.settings().monotone)); });
     }
   });
   const auto set = [&](const LeafSettings* wanted) {

@@ -214,6 +214,66 @@ std::vector<double> balanced_class_weights(const std::vector<double>& y, int num
   return result;
 }
 
+double value_of_leaf(const Tree& tree, const std::vector<int>& rows, SplitRule rule) {
+  const double* y = tree.responses();
+  const std::vector<double>* weights = tree.row_weights();
+  std::vector<double> ys, ws;
+  for (int row : rows) {
+    ys.push_back(tree.is_a_regression ? y[row] : y[row] == 2 ? 1 : 0);
+    if (weights != nullptr) {
+      ws.push_back((*weights)[static_cast<std::size_t>(row)]);
+    }
+  }
+  if (rule == SplitRule::ABSOLUTE) {
+    return weighted_median(ys, ws);
+  }
+  return weights != nullptr ? weighted_mean(ys, ws) : total_of(ys) / static_cast<double>(ys.size());
+}
+
+void separate_bounds(const Node& node, const std::vector<int>& monotone, double left_value, double right_value, Bounds& left, Bounds& right) {
+  const int sign = node.split_on_missing || node.custom_split ? 0 : monotone[static_cast<std::size_t>(node.split_attribute)];
+  if (sign != 0) {
+    const double middle = left_value / 2 + right_value / 2;
+    Bounds &lower = sign > 0 ? left : right, &upper = sign > 0 ? right : left;
+    lower.high = std::min(lower.high, middle);
+    upper.low = std::max(upper.low, middle);
+  }
+}
+
+std::vector<double> bounded_values(const Node& root, std::size_t num_ids, const std::vector<int>& monotone, SplitRule rule) {
+  std::vector<double> values(num_ids, MISSING);
+  std::vector<Bounds> bounds(num_ids);
+  std::vector<const Node*> todo(1, &root);
+  values[static_cast<std::size_t>(root.id)] = value_of_leaf(*root.tree, root.indices(), rule);
+  while (!todo.empty()) {
+    const Node& node = *todo.back();
+    todo.pop_back();
+    const std::size_t id = static_cast<std::size_t>(node.id);
+    if (!node.is_leaf) {
+      const std::size_t left = static_cast<std::size_t>(node.left->id), right = static_cast<std::size_t>(node.right->id);
+      values[left] = value_of_leaf(*root.tree, node.left->indices(), rule);
+      values[right] = value_of_leaf(*root.tree, node.right->indices(), rule);
+      bounds[left] = bounds[right] = bounds[id];
+      separate_bounds(node, monotone, values[left], values[right], bounds[left], bounds[right]);
+      todo.push_back(node.left);
+      todo.push_back(node.right);
+    }
+    values[id] = bounds[id].clip(values[id]);
+  }
+  return values;
+}
+
+double vote_of_share(const Tree& tree, double share) {
+  if (std::abs(share - 0.5) > 1e-12) {
+    return share > 0.5 ? 2 : 1;
+  }
+  unsigned drawn = 0;
+  for (int row : tree.bootstrap_indices) {
+    drawn ^= static_cast<unsigned>(row);
+  }
+  return 1 + static_cast<double>(drawn & 1);
+}
+
 void check_weights(const std::vector<double>& weights, int n, const std::string& whose) {
   bool any = false;
   for (double weight : weights) {
@@ -310,6 +370,9 @@ void sort_on_ranks(std::vector<std::uint64_t>& keys, std::vector<std::uint64_t>&
   }
 }
 
+// Extremely randomized trees whose random splits must be listed, as some of them must not be made: find_random_split() does not know which
+bool lists_random_splits(const Settings& settings) { return settings.split_rule == SplitRule::EXTRATREES && !settings.monotone.empty(); }
+
 // The best split of a node so far
 struct Split {
   double cost = 0;  // to beat
@@ -343,6 +406,7 @@ class TreeBuilder {
         default_costs_(hooks.cost_single_node == nullptr && hooks.cost_both_children == nullptr),
         by_scores_(default_costs_ && hooks.split_vals == nullptr && !needs_candidates()),
         // what a custom cost function sees of the other observations must not change when the side of missing values is drawn
+        monotone_(!settings.monotone.empty()), leaves_out_(monotone_ || settings.min_leaf_size > 1),
         uses_candidates_(needs_candidates() || (!by_scores_ && (weights_ != nullptr || (settings.missing_by_quantile && !tree.other_indices.empty())))) {
     if (default_costs_ && !regression_) {
       for (Eigen::Index i = 0; i < data_.n; i++) {
@@ -370,6 +434,9 @@ class TreeBuilder {
                                  (regression_ ? "regression" : "classification"));
       }
       prepare_responses();
+    }
+    if (monotone_) {
+      check_monotone_responses();
     }
     tree_.num_leaves = 1;  // custom functions may look at it from the cost of the root on
     compute_cost(*tree_.root);
@@ -470,6 +537,8 @@ class TreeBuilder {
   SpareNodes& spare_;
   const bool default_costs_;
   const bool by_scores_;  // the fast way for the usual splits
+  const bool monotone_;    // are predictions monotone in some features?
+  const bool leaves_out_;  // must some splits not be made, although they have observations on both sides?
   const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
   const bool any_grouped_ = !data_.levels.empty();  // is there a factor whose levels are split in groups?
@@ -546,6 +615,12 @@ class TreeBuilder {
   };
   RandomSide random_left_, random_all_, random_missing_;
   int num_random_missing_ = 0;
+
+  // of "Monotone features"
+  std::vector<Bounds> bounds_;       // for each node of the tree, by its id: between which numbers all predictions below it are
+  Bounds bounds_here_;               // those of the node being split
+  std::vector<double> node_values_;  // of its observations: the responses, or 1 for the second class and 0 for the first
+  std::vector<char> allowed_[2];     // for current_, and for each number of present observations on the left: may it be split there, with the missing ones on the left [0] or right [1]?
 
   // of orders_of() and places_of()
   const std::vector<int> ONE_ORDER = {0};
@@ -763,6 +838,10 @@ class TreeBuilder {
       assign_custom_prediction(hooks_, node);
       return;
     }
+    if (monotone_) {
+      assign_bounded(node);
+      return;
+    }
     const std::vector<double> ys = ys_of(node.own_indices);
     if (settings_.split_rule == SplitRule::ABSOLUTE) {
       node.y_pred = weighted_median(ys, weights_ == nullptr ? std::vector<double>() : weights_of(node.own_indices));
@@ -888,7 +967,7 @@ class TreeBuilder {
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
-  bool needs_candidates() const { return settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::ENTROPY && (weights_ != nullptr || hooks_.split_vals != nullptr)) || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
+  bool needs_candidates() const { return lists_random_splits(settings_) || settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::ENTROPY && (weights_ != nullptr || hooks_.split_vals != nullptr)) || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -911,6 +990,9 @@ class TreeBuilder {
     const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
     if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
       return false;
+    }
+    if (monotone_) {
+      prepare_monotone(node);
     }
     if (uses_candidates()) {
       return find_candidate(node, features, first_direction, found);
@@ -1071,8 +1153,86 @@ class TreeBuilder {
     node.size = static_cast<int>(node.own_indices.size());
     std::vector<int>().swap(node.own_indices);
     std::vector<int>().swap(node.own_other_indices);
+    if (monotone_) {
+      pass_bounds_down(node);
+    }
     after_birth(*node.left);
     after_birth(*node.right);
+  }
+
+  // --- Monotone features: see Bounds in yarf_forest.h ---
+
+  YARF_COLD void check_monotone_responses() const {
+    const std::string of_tree = " of tree " + std::to_string(tree_.tree_num + 1);
+    if (regression_ != data_.is_a_regression) {
+      throw std::runtime_error("monotone predictions are of the same kind in all trees, but the responses" + of_tree + " are of another");
+    }
+    if (std::any_of(tree_.bootstrap_indices.begin(), tree_.bootstrap_indices.end(), [this](int row) { return is_missing(y_[row]) || (!regression_ && y_[row] > 2); })) {
+      throw std::runtime_error("monotone predictions need responses that are numbers or two classes, and none may be missing, unlike those" + of_tree);
+    }
+  }
+
+  // for the daughters of a node
+  YARF_COLD void pass_bounds_down(const Node& node) {
+    bounds_.resize(tree_.nodes.size());
+    const std::size_t left = static_cast<std::size_t>(node.left->id), right = static_cast<std::size_t>(node.right->id);
+    bounds_[left] = bounds_[right] = bounds_[static_cast<std::size_t>(node.id)];
+    separate_bounds(node, settings_.monotone, value_of_leaf(tree_, node.left->own_indices, settings_.split_rule), value_of_leaf(tree_, node.right->own_indices, settings_.split_rule), bounds_[left], bounds_[right]);
+  }
+
+  // sets Node::y_pred
+  YARF_COLD void assign_bounded(Node& node) {
+    bounds_.resize(tree_.nodes.size());
+    const double value = bounds_[static_cast<std::size_t>(node.id)].clip(value_of_leaf(tree_, node.own_indices, settings_.split_rule));
+    node.y_pred = regression_ ? value : vote_of_share(tree_, value);
+  }
+
+  YARF_COLD void prepare_monotone(const Node& node) {
+    bounds_.resize(tree_.nodes.size());
+    bounds_here_ = bounds_[static_cast<std::size_t>(node.id)];
+    node_values_.clear();
+    for (int row : node.own_indices) {
+      node_values_.push_back(regression_ ? y_[row] : y_[row] == 2 ? 1 : 0);
+    }
+    if (weights_ != nullptr) {
+      node_weights_ = weights_of(node.own_indices);
+    }
+  }
+
+  // for each split of current_ into two values: are the predictions of the daughters in the right order and within the bounds of the node?
+  YARF_COLD void find_allowed(int j) {
+    const bool any_missing = !current_.missing.empty();
+    const int m = current_.size(), sign = settings_.monotone[static_cast<std::size_t>(j)];
+    if (sign == 0) {
+      allowed_[0].assign(static_cast<std::size_t>(m) + 1, 1);
+      allowed_[1].assign(static_cast<std::size_t>(m) + 1, 1);
+      return;
+    }
+    const auto is_within = [this](double value) { return value >= bounds_here_.low && value <= bounds_here_.high; };
+    for (int right = 0; right < 2; right++) {
+      std::vector<char>& allowed = allowed_[right];
+      if (right == 1 && !any_missing) {
+        allowed = allowed_[0];
+        break;
+      }
+      if (settings_.split_rule == SplitRule::ABSOLUTE) {
+        sum_absolute(right == 1, true);
+      } else {
+        double sum = 0;
+        sum_from_both_ends(right == 1, true, [&] { sum = 0; }, [&](int position, double weight) { sum += weight * node_values_[static_cast<std::size_t>(position)]; }, [&](double n) { return sum / n; });
+      }
+      const std::vector<double> &lefts = left_costs_[right], &rights = right_costs_[right];
+      allowed.resize(static_cast<std::size_t>(m) + 1);
+      for (std::size_t i = 0; i < allowed.size(); i++) {
+        allowed[i] = is_within(lefts[i]) && is_within(rights[i]) && sign * (rights[i] - lefts[i]) >= 0;
+      }
+    }
+  }
+
+  // may current_ be split so, for all that is known besides the costs? num_left: of the present observations
+  bool may_split(int num_left, bool missing_right, bool on_missing) const {
+    const int num_missing = static_cast<int>(current_.missing.size()), left = num_left + (missing_right ? 0 : num_missing);
+    return large_enough(left, current_.size() + num_missing) && (!monotone_ || on_missing || allowed_[missing_right][static_cast<std::size_t>(num_left)] != 0);
   }
 
   // --- Extremely randomized trees ---
@@ -1485,7 +1645,7 @@ class TreeBuilder {
     const int num_missing = static_cast<int>(current_.missing.size());
     c.num_left = num_left + (c.missing_right ? 0 : num_missing);
     c.num_right = node.nodeSize() - c.num_left;
-    if (c.num_left == 0 || c.num_right == 0 || !large_enough(c.num_left, node.nodeSize())) {
+    if (c.num_left == 0 || c.num_right == 0 || (leaves_out_ && !may_split(num_left, c.missing_right, c.on_missing))) {
       return;
     }
     if (weights_ != nullptr) {
@@ -1670,7 +1830,8 @@ class TreeBuilder {
   }
 
   // The sums of the absolute differences to the median. The observations below it, with at least half of the weight, and those above it are in a heap each, with the ones next to the median on top.
-  void sum_absolute(bool missing_right) {
+  // medians: the medians instead of these sums
+  void sum_absolute(bool missing_right, bool medians = false) {
     typedef std::pair<double, double> Entry;  // the centered response and its weight
     const auto is_higher = [](const Entry& a, const Entry& b) { return a.first > b.first; };
     const auto is_lower = [](const Entry& a, const Entry& b) { return a.first < b.first; };
@@ -1701,7 +1862,7 @@ class TreeBuilder {
                          if (!(weight > 0)) {
                            return;
                          }
-                         const Entry e(node_centered_ys_[position], weight);
+                         const Entry e(medians ? node_values_[position] : node_centered_ys_[position], weight);
                          push(e, low_heap_.empty() || e.first <= low_heap_.front().first);
                          while (low_weight < high_weight && !high_heap_.empty()) {  // it can be empty and have a weight, by rounding
                            push(pop(false), true);
@@ -1712,6 +1873,9 @@ class TreeBuilder {
                        },
                        [&](double) {
                          const double median = low_heap_.front().first;
+                         if (medians) {
+                           return low_weight == high_weight && !high_heap_.empty() ? median / 2 + high_heap_.front().first / 2 : median;
+                         }
                          return std::max(0.0, median * low_weight - low_sum + (high_sum - median * high_weight));
                        });
   }
@@ -2020,6 +2184,9 @@ class TreeBuilder {
     }
     current_.present.resize(num_present);
     sort_on_ranks(current_.present, sort_buffer_, ranks_.num_values(j));
+    if (monotone_) {
+      find_allowed(j);
+    }
   }
 
   YARF_COLD void sort_levels(const Node& node, int j, int order_class) {
@@ -2039,6 +2206,9 @@ class TreeBuilder {
       }
     }
     sort_on_ranks(current_.present, sort_buffer_, static_cast<int>(places.size()));
+    if (monotone_) {
+      find_allowed(j);
+    }
   }
 
   // what all features need of a node
@@ -2202,8 +2372,8 @@ class TreeBuilder {
       double low = regression_ ? score_regression(direction, missing_right, m, num_missing, count)
                    : settings_.split_rule == SplitRule::ENTROPY ? score_entropy(direction, missing_right, m, num_missing, count)
                                : score_classification(direction, missing_right, m, num_missing, count);
-      if (settings_.min_leaf_size > 1) {
-        low = leave_out_small(direction, count, m + num_missing, missing_right ? 0 : num_missing);
+      if (leaves_out_) {
+        low = leave_out(direction, count, m, missing_right);
       }
       lowest = std::min(lowest, low);
     }
@@ -2251,14 +2421,15 @@ class TreeBuilder {
     std::swap(contender.sorted, current_);
   }
 
-  // Gives the splits that leave too few observations on a side an infinite score, and returns the lowest of the others. more_left: the missing ones that go left
-  double leave_out_small(int direction, int count, int num, int more_left) {
+  // Gives the splits that must not be made, as they leave too few observations on a side or are not monotone, an infinite score, and returns the lowest of the others. m: the present observations
+  double leave_out(int direction, int count, int m, bool missing_right) {
     double lowest = std::numeric_limits<double>::infinity();
     std::vector<double>& scores = scores_[direction];
     // without any missing ones on the right, the last split is none, and has no score
-    const int scored = more_left > 0 ? std::min(count, current_.size() - 2) : count;
+    const int scored = missing_right ? count : std::min(count, m - 1);
+    const int num = m + static_cast<int>(current_.missing.size()), more_left = num - m;
     for (int i = 0; i < scored; i++) {
-      if (!large_enough(i + 1 + more_left, num)) {
+      if (!large_enough(i + 1 + (missing_right ? 0 : more_left), num) || (monotone_ && i + 1 < m && allowed_[missing_right][static_cast<std::size_t>(i) + 1] == 0)) {
         scores[i] = std::numeric_limits<double>::infinity();
       }
       lowest = std::min(lowest, scores[i]);
@@ -2428,7 +2599,7 @@ class TreeBuilder {
     if (!any_weight_0_) {
       current_.present.pop_back();
     }
-    const bool limited = settings_.min_leaf_size > 1 && count > 0;
+    const bool limited = leaves_out_ && count > 0;
     if (!limited && (count <= 0 || !(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_)) {
       return;
     }
@@ -2442,15 +2613,15 @@ class TreeBuilder {
     }
     if (limited) {
       // Observations with weight 0 count too, so the sizes follow from the split values
-      const int num = current_.size() + static_cast<int>(current_.missing.size()), num_missing = static_cast<int>(current_.missing.size());
       lowest = std::numeric_limits<double>::infinity();
       for (int direction = 0; direction < num_directions; direction++) {
         const bool missing_right = direction == 0 ? first_direction : !first_direction;
         for (int i = 0; i < m; i++) {
           double& score = scores_[direction][i];
           if (std::isfinite(score)) {
-            const int num_left = i + 1 < m ? num_at_or_below(j, value_after(i)) + (missing_right ? 0 : num_missing) : current_.size();
-            score = large_enough(num_left, num) ? score : std::numeric_limits<double>::infinity();
+            const bool on_missing = i + 1 == m;
+            const int num_left = on_missing ? current_.size() : num_at_or_below(j, value_after(i));
+            score = may_split(num_left, missing_right, on_missing) ? score : std::numeric_limits<double>::infinity();
             lowest = std::min(lowest, score);
           }
         }
@@ -2712,7 +2883,7 @@ class TreeBuilder {
         if (num_left == m && !(num_missing > 0 && first_direction && direction == 0)) {
           score = INF;  // nothing is on the right
         } else if (num_left != i + 1) {
-          score = scores_[direction][num_left - 1];
+          score = monotone_ && num_left == m && !allowed_[1][static_cast<std::size_t>(m)] ? INF : scores_[direction][num_left - 1];  // the last score is that of a split on missingness
         }
         lowest = std::min(lowest, score);
       }
@@ -2848,7 +3019,7 @@ class TreeBuilder {
     if (left.own_indices.empty() || right.own_indices.empty()) {
       return false;
     }
-    if (!large_enough(left.nodeSize(), node.nodeSize())) {
+    if (leaves_out_ && !may_split(split.num_left, split.missing_right, split.on_missing)) {
       return true;
     }
     Candidate rule = rule_of(split);
@@ -2870,7 +3041,7 @@ class TreeBuilder {
 }  // namespace
 
 bool needs_ranks(const Settings& settings, const Hooks& hooks) {
-  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks);
+  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks) || lists_random_splits(settings);
 }
 
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,

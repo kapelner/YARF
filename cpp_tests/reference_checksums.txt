@@ -28,6 +28,9 @@ e5f9745fed030c07 extremely randomized trees
 b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
 dedd6a31b935fc5a logarithms, exponentials and powers
+06077e300c6b140f monotone features
+b9ad3de72abf04d9 monotone features of a classification
+aba2740f064afeb8 monotone features with absolute errors and weights
 d0358eb37d455a99 permutation importance
 e27c4993e850bfac random numbers
 78932c0a546c24ed ranks

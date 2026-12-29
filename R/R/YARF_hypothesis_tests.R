@@ -216,6 +216,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		factors = if (is.null(yarf_mod$factors)) "dummies" else yarf_mod$factors,
 		split_rule = yarf_mod$split_rule,
 		num_random_splits = yarf_mod$num_random_splits,
+		monotone = yarf_mod$monotone,
 		weights = yarf_mod$weights,
 		class_weights = yarf_mod$class_weights,
 		feature_weights = yarf_mod$feature_weights,

@@ -49,6 +49,7 @@ yarf::ModelFile example_file() {
   m.settings.min_leaf_size = 3;
   m.settings.split_rule = yarf::SplitRule::EXTRATREES;
   m.settings.num_random_splits = 4;
+  m.settings.monotone = {0, -1, 1};
   m.settings.feature_weights = {1, 0, 2.5, 2.5};
   m.settings.always_try = {1, 3};
   m.weights.assign(30, 0.5);
@@ -105,6 +106,7 @@ TEST_CASE("a model file gives back what was written") {
   CHECK(back.settings.min_leaf_size == 3);
   CHECK(back.settings.split_rule == yarf::SplitRule::EXTRATREES);
   CHECK(back.settings.num_random_splits == 4);
+  CHECK(back.settings.monotone == m.settings.monotone);
   CHECK(back.settings.feature_weights == m.settings.feature_weights);
   CHECK(back.settings.always_try == m.settings.always_try);
   CHECK(back.weights == m.weights);
@@ -130,6 +132,7 @@ TEST_CASE("a file of version 2, which had fewer settings, can still be read") {
   m.settings.min_leaf_size = 1;
   m.settings.split_rule = yarf::SplitRule::USUAL;
   m.settings.num_random_splits = 1;
+  m.settings.monotone.clear();
   m.settings.feature_weights.clear();
   m.settings.always_try.clear();
   const std::vector<unsigned char> bytes = yarf::write_model(m);
@@ -139,7 +142,7 @@ TEST_CASE("a file of version 2, which had fewer settings, can still be read") {
   const std::vector<unsigned char> different = yarf::write_model(other);
   const auto at = std::mismatch(bytes.begin(), bytes.end(), different.begin()).first;
   std::vector<unsigned char> old(bytes.begin(), at);
-  old.insert(old.end(), at + (4 + 1 + 1 + 4 + 4 + 4 + 3 * 8) + (2 * 4 + 3 * 4) + 2 * 4, bytes.end());
+  old.insert(old.end(), at + (4 + 1 + 1 + 4 + 4 + 4 + 3 * 8) + (2 * 4 + 3 * 4) + 2 * 4 + 4, bytes.end());
   old[7] = '2';
   old = with_checksum(old);
   CHECK(yarf::write_model(yarf::read_model(old.data(), old.size())) == bytes);

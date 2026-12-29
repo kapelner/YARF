@@ -324,6 +324,26 @@ TEST_CASE("forests that split by the entropy") {
   check_forest("entropy with weights", example);
 }
 
+TEST_CASE("forests with constraints") {
+  Example example;
+  example.set = [](Settings& settings) { settings.monotone = {1, -1, 0, 1, 0}; };
+  check_forest("monotone features", example);
+  example.weighted = true;
+  example.set = [](Settings& settings) {
+    settings.monotone = {-1, 0, 1, 1, 0};
+    settings.split_rule = SplitRule::ABSOLUTE;
+    settings.min_leaf_size = 3;
+  };
+  check_forest("monotone features with absolute errors and weights", example);
+  example.num_classes = 2;
+  example.class_weights = {1, 1.7};
+  example.set = [](Settings& settings) {
+    settings.monotone = {1, -1, 1, -1, 0};
+    settings.max_leaves = 20;
+  };
+  check_forest("monotone features of a classification", example);
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;

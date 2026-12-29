@@ -342,7 +342,10 @@ bool ForestModel::samples_were_changed() const {
 
 void ForestModel::set_hooks(const std::function<void(Hooks&)>& change) {
   std::unique_lock<std::mutex> lock(mutex_);
-  change(hooks_);
+  Hooks changed = hooks_;
+  change(changed);
+  check_constraints(changed);
+  hooks_ = std::move(changed);
   keep_nodes_ = keep_nodes_ || any_hook(hooks_);
   lock.unlock();
   if (keep_nodes_) {
@@ -392,6 +395,7 @@ void ForestModel::build(int num_threads, int num_trees) {
     throw std::invalid_argument("an mtry_script chooses all features that are tried, so feature weights and features that are always tried have no effect");
   }
   check_split_rule(hooks_);
+  check_constraints(hooks_);
   if (!threads_.empty()) {
     if (is_building() || stop_ || limit_ >= forest_.num_trees) {
       throw std::logic_error("the forest was built already");
@@ -459,6 +463,31 @@ void ForestModel::check_split_rule(const Hooks& hooks) const {
   }
 }
 
+void ForestModel::check_constraints(const Hooks& hooks) const {
+  const std::vector<int>& monotone = settings_.monotone;
+  if (monotone.empty()) {
+    return;
+  }
+  const TrainingData& d = forest_.data;
+  if (monotone.size() != static_cast<std::size_t>(d.p) || std::any_of(monotone.begin(), monotone.end(), [](int sign) { return sign < -1 || sign > 1; })) {
+    throw std::invalid_argument("there must be a number for each feature that says whether predictions are monotone in it: 1, -1 or 0");
+  }
+  for (std::size_t j = 0; j < d.levels.size(); j++) {
+    if (monotone[j] != 0 && !d.levels[j].empty()) {
+      throw std::invalid_argument("the levels of a factor have no order, so predictions cannot be monotone in it");
+    }
+  }
+  if (hooks.prepare_tree == nullptr && std::any_of(d.y.data(), d.y.data() + d.n, [](double y) { return is_missing(y); })) {
+    throw std::invalid_argument("monotone predictions need all responses, but there are missing ones");
+  }
+  if (!d.is_a_regression && std::any_of(d.y.data(), d.y.data() + d.n, [](double y) { return y > 2; })) {
+    throw std::invalid_argument("predictions can only be monotone for numbers and for two classes");
+  }
+  if (hooks.node_assign != nullptr || hooks.leaf_predict != nullptr || hooks.aggregation != nullptr || hooks.split_candidates != nullptr) {
+    throw std::invalid_argument("a custom function for splits, for the predictions of leaves or for their aggregation can do anything, so the forest would not be monotone");
+  }
+}
+
 void ForestModel::stop_at_convergence(bool stop, double tolerance) {
   if (is_building()) {
     throw std::logic_error("the rule for the number of trees cannot change while the forest is being built");
@@ -492,7 +521,7 @@ void ForestModel::run_worker() {
       draw_sample(*forest_.trees[t]);
       bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, spare);
       if (is_completed) {
-        change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda});
+        change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda}, settings_.monotone);
         flatten(t);
         if (in_rounds) {
           compute_fitted(t, hooks);
@@ -1709,8 +1738,11 @@ std::vector<double> ForestModel::predict_rows(const double* X, int num_rows, boo
   });
   // Ties are broken at random, in the order of the rows, but the same way in every call
   Random rng(seed_);
+  const std::size_t always = settings_.monotone.empty() ? 0 : static_cast<std::size_t>(rng.rand_int(2));  // for all rows, as in vote_of_share()
   for (int i = 0; vote && i < num_rows; i++) {
-    if (!modes[i].empty()) {
+    if (!settings_.monotone.empty() && !modes[i].empty()) {
+      result[i] = modes[i][std::min(always, modes[i].size() - 1)];
+    } else if (!modes[i].empty()) {
       result[i] = modes[i][rng.rand_int(static_cast<int>(modes[i].size()))];
     }
   }
@@ -1855,6 +1887,22 @@ std::vector<double> ForestModel::class_shares(int t, int num_classes) const {
       of_leaf[k] = total > 0 ? of_leaf[k] / total : MISSING;
     }
   };
+  if (!settings_.monotone.empty() && K == 2) {
+    // the same within the bounds of the leaves, which are for shares with the weights of the classes
+    with_nodes(t, [&](Node& root) {
+      const std::vector<double> bounded = bounded_values(root, flat_[t].y_preds.size(), settings_.monotone, settings_.split_rule);
+      const std::vector<double>& of_classes = forest_.data.class_weights;
+      const double first = of_classes.empty() ? 1 : of_classes[0], second = of_classes.empty() ? 1 : of_classes[1];
+      visit_nodes(&root, [&](Node& node) {
+        if (node.is_leaf) {
+          const double share = bounded[static_cast<std::size_t>(node.id)], x = share / second, y = (1 - share) / first;
+          shares[static_cast<std::size_t>(node.id) * K] = y / (x + y);
+          shares[static_cast<std::size_t>(node.id) * K + 1] = x / (x + y);
+        }
+      });
+    });
+    return shares;
+  }
   std::lock_guard<std::mutex> lock(node_mutexes_[t]);
   if (dropped_[t]) {
     const FlatTree& flat = flat_[t];
@@ -2183,9 +2231,9 @@ void ForestModel::change_all_leaves(double alpha, double lambda, int num_threads
     restore_nodes(t);
     Tree& tree = *forest_.trees[t];
     if (undo) {
-      set_leaf_predictions(t, GrownTree(*tree.root, tree.nodes.size()).leaves(LeafSettings()).y_pred);
+      set_leaf_predictions(t, GrownTree(*tree.root, tree.nodes.size(), settings_.monotone).leaves(LeafSettings()).y_pred);
     } else {
-      change_leaves(tree, LeafSettings{alpha, lambda});
+      change_leaves(tree, LeafSettings{alpha, lambda}, settings_.monotone);
     }
     flatten(t);
     drop_nodes(t);
@@ -2196,6 +2244,7 @@ void ForestModel::change_all_leaves(double alpha, double lambda, int num_threads
 
 // Turns the nodes into leaves for which the custom function says so. about_to_prune(node) is called before a node is changed.
 void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune) {
+  const std::vector<double> bounded = settings_.monotone.empty() ? std::vector<double>() : bounded_values(*tree.root, tree.nodes.size(), settings_.monotone, settings_.split_rule);
   std::vector<Node*> todo(1, tree.root);
   while (!todo.empty()) {
     Node& node = *todo.back();
@@ -2215,6 +2264,10 @@ void ForestModel::prune_nodes(Tree& tree, const Hooks& hooks, const std::functio
     node.y_preds.clear();
     if (hooks.node_assign != nullptr) {
       assign_custom_prediction(hooks, node);
+    } else if (!settings_.monotone.empty() && !tree.is_a_regression) {
+      node.y_pred = vote_of_share(tree, bounded[static_cast<std::size_t>(node.id)]);
+    } else if (!settings_.monotone.empty()) {
+      node.y_pred = bounded[static_cast<std::size_t>(node.id)];
     } else if (tree.row_weights() != nullptr) {
       const VectorXd ys = node.node_ys(), w = node.weights();
       const std::vector<double> values(ys.data(), ys.data() + ys.size()), weights(w.data(), w.data() + w.size());

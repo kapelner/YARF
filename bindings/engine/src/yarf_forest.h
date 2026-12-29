@@ -75,6 +75,9 @@ struct Settings {
   // For each feature, how likely it is to be drawn as one of the mtry; not negative. Empty: all are equally likely. One with weight 0 is never drawn.
   std::vector<double> feature_weights;
   std::vector<int> always_try;  // features (from 0, ascending) that are tried in every node, besides mtry others
+  // For each feature 1 if predictions may only rise in it, -1 if they may only fall, 0 if they may do both. Empty: no such constraint. For numbers, and for the probability of the second of two
+  // classes. All trees are monotone, and so the forest is: see Bounds.
+  std::vector<int> monotone;
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
   // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
@@ -152,6 +155,29 @@ double commons_mean(const double* values, int n);  // of n > 0 values
 std::vector<double> modes_of(const std::vector<double>& values);  // the most frequent values, ascending
 // one of them, each with the same probability; MISSING if there are no values
 double random_mode(const std::vector<double>& values, Random& rng);
+
+// --- Monotone features: predictions may only rise, or only fall, in them, as with monotonic_cst in scikit-learn. A split of such a feature is only made if the prediction of its right daughter is not on the
+// wrong side of that of the left one. This is not enough: further down, a leaf on the left could predict more than one on the right. So the middle of the two predictions is a bound for all that is below, up to
+// which the one side and from which on the other may go. Other splits pass the bounds on, and what a leaf predicts is moved to the next bound if it is outside of them. (Such a split may have such daughters, but one of a
+// monotone feature may not, so that the middle is within the bounds.)
+// So, with all else equal, two values of the feature part at one split, on whose sides the predictions are in the right order: each tree is monotone, and with it their mean, or the votes.
+// Nodes that are not leaves have such a prediction too. So a tree stays monotone if they become leaves (pruning), and also if it is shrunk: with weights a = 1 / (1 + lambda / n) that do not grow
+// from a node to those below it, the shrunk predictions below a daughter with prediction m, upper bound b and shrunk prediction s, of a node with weight a, are at most s + a (b - m) = s' + a (b - m'), where m'
+// and s' are those of the node itself, and those below the other daughter are at least that.
+// Of a classification with two classes, the share of the second one is monotone. The weights of classes count in it, but not in class probabilities: these are an increasing function of it. ---
+struct Bounds {
+  double low = -std::numeric_limits<double>::infinity(), high = std::numeric_limits<double>::infinity();
+  double clip(double value) const { return value < low ? low : value > high ? high : value; }
+};
+// What a leaf with these rows predicts without bounds: a mean, a median (ABSOLUTE), or for a classification the share of class 2
+double value_of_leaf(const Tree& tree, const std::vector<int>& rows, SplitRule rule);
+// left and right: the bounds of the node, which become those of its daughters, whose observations have these values. monotone: as in Settings
+void separate_bounds(const Node& node, const std::vector<int>& monotone, double left_value, double right_value, Bounds& left, Bounds& right);
+// for each node of a tree, by its id (below num_ids), its value within its bounds
+std::vector<double> bounded_values(const Node& root, std::size_t num_ids, const std::vector<int>& monotone, SplitRule rule);
+// The class that a leaf with this share of class 2 votes for. If it is 1/2, or nearly so, all leaves of a tree must decide alike, or it could count as the second class here and as the first one where the share
+// is as large or larger. So that is drawn once for the tree: from its sample, which it keeps in files and copies.
+double vote_of_share(const Tree& tree, double share);
 
 // calls a custom function and throws what went wrong there
 template <class... Params, class... Args>
@@ -480,6 +506,7 @@ class ForestModel {
 
   Hooks hooks() const;  // a copy
   void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
+  void check_constraints(const Hooks& hooks) const;  // the same for monotone features
   void run_worker();    // what each thread does. Throws nothing.
   int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);

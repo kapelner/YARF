@@ -95,10 +95,11 @@ inline Rcpp::CharacterVector names_of_levels(const yarf::TrainingData& data, int
 inline void set_splitting(yarf::Settings& settings, const Rcpp::List& splitting) {
   settings.split_rule = static_cast<yarf::SplitRule>(Rcpp::as<int>(splitting["split_rule"]));
   settings.num_random_splits = Rcpp::as<int>(splitting["num_random_splits"]);
+  settings.monotone = Rcpp::as<std::vector<int>>(splitting["monotone"]);
 }
 
 inline Rcpp::List splitting_of(const yarf::Settings& settings) {
-  return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits);
+  return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits, Rcpp::_["monotone"] = settings.monotone);
 }
 
 }  // namespace yarf_r

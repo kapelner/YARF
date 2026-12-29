@@ -29,6 +29,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | features of the matrix that are tried in every node | list of `i32` |
 | weight of each class; none if not used | list of `f64` |
 | split rule: 0 the usual one, 1 extremely randomized trees, 2 Poisson deviance, 3 absolute errors, 4 ranks, 5 entropy; random splits of each feature in each node | `i32`, `i32` |
+| for each feature of the matrix, 1 if predictions may only rise in it, -1 if they may only fall, 0 if both; none if not used | list of `i32` |
 | weights of the observations; none if not used | list of `f64` |
 | seed of the model | `i64` |
 | seeds of the trees | list of `i64`; its length is the number of trees |
@@ -41,7 +42,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
 
-Files that begin with `YARFMOD2` do not have the six rows from the largest depth to the split rule: there were no such settings. They can still be read.
+Files that begin with `YARFMOD2` do not have the rows from the largest depth to that on monotone features: there were no such settings. They can still be read.
 
 A column is its name (text), whether it is a factor (`u8`: 0 no, 1 yes, 2 yes, and its levels are split in groups), its levels (list of text) and its n values (list of `f64`). The values of a factor are the numbers of
 its levels. A column that is no factor but has levels is ordered: the trees split on the numbers.

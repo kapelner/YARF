@@ -26,7 +26,8 @@ struct LeafSettings {
 class GrownTree {
  public:
   // num_ids: the ids of the nodes are below it
-  GrownTree(const Node& root, std::size_t num_ids);
+  // monotone: as in Settings. The predictions are then within the bounds of the nodes.
+  GrownTree(const Node& root, std::size_t num_ids, const std::vector<int>& monotone);
   struct Leaves {
     std::vector<char> is_leaf;  // after trimming, for each node that is still in the tree
     std::vector<double> y_pred;  // of all nodes that were leaves or are now: the prediction for observations that get there in the tree as it was
@@ -37,7 +38,7 @@ class GrownTree {
   struct Known {
     int id = 0, left = -1, right = -1, parent = -1;  // the last three are places in nodes_
     int size = 0;
-    double weight = 0, mean = 0, squares = 0;  // squares: the sum of squared errors
+    double weight = 0, mean = 0, squares = 0;  // squares: the sum of squared errors around `mean`
   };
   std::vector<Known> nodes_;  // parents first
   std::size_t num_ids_ = 0;
@@ -45,7 +46,7 @@ class GrownTree {
 };
 
 // Changes the Node objects of the tree. It must have been grown by the default rules for predictions.
-void change_leaves(Tree& tree, const LeafSettings& settings);
+void change_leaves(Tree& tree, const LeafSettings& settings, const std::vector<int>& monotone);
 
 // throws std::invalid_argument if the leaves of this kind of forest cannot be trimmed or shrunk
 void check_leaves_can_change(const TrainingData& data, const Hooks& hooks, SplitRule rule, bool trims);

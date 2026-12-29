@@ -161,8 +161,10 @@ YARF_import = function(file, custom_functions = FALSE){
 	yarf_mod["split_rule"] = list(if (model$splitting$split_rule > 0) names(split_rules)[match(model$splitting$split_rule, split_rules)])
 	yarf_mod["num_random_splits"] = list(if (model$splitting$num_random_splits > 1) model$splitting$num_random_splits)
 	#those that were given: for each class and column of X
-	yarf_mod["class_weights"] = list(if (isTRUE(options$balanced_classes)) "balanced" else if (length(model$class_weights) > 0) stats::setNames(model$class_weights, model$y_levels))
 	first_features = match(seq_along(X), cpp_feature_columns(yarf_mod$training_columns)) #of each column; NA if it has none
+	monotone = stats::setNames(model$splitting$monotone[first_features], names(X))
+	yarf_mod["monotone"] = list(if (any(monotone %in% c(-1L, 1L))) monotone[monotone %in% c(-1L, 1L)])
+	yarf_mod["class_weights"] = list(if (isTRUE(options$balanced_classes)) "balanced" else if (length(model$class_weights) > 0) stats::setNames(model$class_weights, model$y_levels))
 	yarf_mod["feature_weights"] = list(if (length(model$feature_weights) > 0) stats::setNames(model$feature_weights[first_features], names(X)))
 	yarf_mod["always_try"] = list(if (length(model$always_try) > 0) names(X)[first_features %in% (model$always_try + 1)])
 	yarf_mod$fit_until_convergence = model$stop_at_convergence

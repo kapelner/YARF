@@ -259,6 +259,16 @@
 #' 											\code{oob_cost_calculation_script}. Weights count in all of them. They cannot be combined with custom costs or missing responses. \code{\link{YARF_shrink}} works with \code{"poisson"} and \code{"rank"}, but not with medians, and
 #' 											\code{prune = "alpha"}, which judges splits by squared errors, with none of them. With \code{"absolute"}, the average of the responses with the proximities of \code{type = "gap"} is not the prediction.
 #' @param num_random_splits				Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.
+#' @param monotone						In which columns of \code{X} the predictions may only rise (1) or only fall (-1), with all other columns as they are: numbers with the names of these columns, such as \code{c(age = 1, distance = -1)}, or a number
+#' 											for each column, with 0 for no constraint. The default is \code{NULL} for none. For a classification with two classes, it is the probability of the second level of \code{y} that rises or falls, and so do the votes
+#' 											for it; more classes are an error. The columns must be numbers or ordered factors.
+#'
+#' 											This is done as in the \code{monotonic_cst} of scikit-learn. A split of such a column is only made if the predictions of its two sides are in the right order. The middle of the two is then a bound for
+#' 											all nodes below: a leaf that would predict something beyond it predicts the bound. So each tree is monotone, not only each split, and with the trees the forest: the mean, the class probabilities, and the
+#' 											votes, where ties are decided in the same way for all observations. This holds up to rounding errors, for all split rules and for custom costs, and also after \code{\link{YARF_shrink}} and after both kinds of
+#' 											\code{\link{prune_YARF_model}}. Out-of-bag predictions need not be monotone, as each observation has trees of its own, and neither need those of \code{\link{predict_if}}. Missing values are neither
+#' 											large nor small: they go where the cost is lower. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
+#' 											\code{type = "gap"} is not the prediction. Custom functions for splits, for the predictions of leaves and for their aggregation are errors, as are missing responses. It takes about 1.5 times as long as without, and with weights 3 times.
 #' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
 #' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
 #' 											that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
@@ -590,6 +600,7 @@ YARF = function(
 		factors = "dummies",
 		split_rule = NULL,
 		num_random_splits = NULL,
+		monotone = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -654,6 +665,7 @@ YARF = function(
 		factors = factors,
 		split_rule = split_rule,
 		num_random_splits = num_random_splits,
+		monotone = monotone,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -763,6 +775,7 @@ prepare_YARF = function(
 		factors = "dummies",
 		split_rule = NULL,
 		num_random_splits = NULL,
+		monotone = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -1150,6 +1163,7 @@ prepare_YARF = function(
 	check_split_rule(split_rule, num_random_splits, split_vals_script, y, pred_type, custom_cost = !is.null(cost_single_node_calc_script) || !is.null(cost_both_children_calc_script))
 	
 	of_column = cpp_feature_columns(data_columns(X, values = FALSE, grouped = grouped)) #the column of X for each feature
+	monotone = monotone_columns(monotone, X, y, pred_type, y_levels, custom_functions)
 	feature_weights = weights_of_columns(feature_weights, X)
 	if (!is.null(always_try)){
 		always_try = names(X)[sort(columns_of_X(always_try, X, "always_try"))]
@@ -1208,6 +1222,7 @@ prepare_YARF = function(
 		factors = factors,
 		split_rule = split_rule,
 		num_random_splits = if (!is.null(num_random_splits)) as.integer(num_random_splits),
+		monotone = monotone,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -1535,12 +1550,55 @@ check_split_rule = function(split_rule, num_random_splits, split_vals_script, y,
 	}
 }
 
+##private: checks `monotone`, and returns 1 or -1 with the names of the columns of X in which predictions must rise or fall; NULL if there are none
+monotone_columns = function(monotone, X, y, pred_type, y_levels, custom_functions){
+	if (is.null(monotone)){
+		return(NULL)
+	}
+	if (!testNumeric(monotone, any.missing = FALSE) || !all(monotone %in% c(-1, 0, 1))){
+		stop("'monotone' must have 1 for columns in which the predictions may only rise, -1 for those in which they may only fall, and 0 for others.", call. = FALSE)
+	}
+	if (is.null(names(monotone))){
+		if (length(monotone) != ncol(X)){
+			stop("'monotone' must have names, or a number for each of the ", ncol(X), " columns of X.", call. = FALSE)
+		}
+		names(monotone) = names(X)
+	}
+	monotone = monotone[order(columns_of_X(names(monotone), X, "monotone"))]
+	monotone = stats::setNames(as.integer(monotone), names(monotone))[monotone != 0]
+	if (length(monotone) == 0){
+		return(NULL)
+	}
+	for (name in names(monotone)){
+		if (is.character(X[[name]]) || is.factor(X[[name]]) && !is.ordered(X[[name]])){
+			stop("The levels of '", name, "' have no order, so predictions cannot be 'monotone' in it. Make it an ordered factor or a number, if they have one.", call. = FALSE)
+		}
+	}
+	if (pred_type == "classification" && length(y_levels) != 2){
+		stop("'monotone' is for regressions and for classifications with two classes, where the probability of the second one rises or falls. Here there are ", length(y_levels), " classes.", call. = FALSE)
+	}
+	if (anyNA(y)){
+		stop("'monotone' needs all responses, so 'y' cannot have missing values.", call. = FALSE)
+	}
+	for (hook in c("node_assign", "leaf_predict", "aggregation", "split_candidates")){
+		if (!is.null(custom_functions[[hook]])){
+			stop("'", custom_function_specs()[[hook]]$arg, "' can do anything, so the predictions would not be 'monotone'.", call. = FALSE)
+		}
+	}
+	monotone
+}
+
 ##private: how the trees are split, for the engine
 splitting_of = function(yarf_mod){
 	rule = .subset2(yarf_mod, "split_rule")
 	num_random_splits = .subset2(yarf_mod, "num_random_splits")
+	monotone = .subset2(yarf_mod, "monotone")
+	columns = training_columns(yarf_mod)
+	names_of_columns = vapply(columns, `[[`, character(1), "name")
+	of_column = cpp_feature_columns(columns) #the column of X for each feature
 	list(
 		split_rule = if (is.null(rule)) 0L else split_rules[[rule]],
-		num_random_splits = if (is.null(num_random_splits)) 1L else num_random_splits
+		num_random_splits = if (is.null(num_random_splits)) 1L else num_random_splits,
+		monotone = if (is.null(monotone)) integer() else ifelse(names_of_columns %in% names(monotone), monotone[names_of_columns], 0L)[of_column]
 	)
 }

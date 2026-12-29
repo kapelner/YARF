@@ -42,6 +42,7 @@ YARFBAG(
   factors = "dummies",
   split_rule = NULL,
   num_random_splits = NULL,
+  monotone = NULL,
   weights = NULL,
   class_weights = NULL,
   feature_weights = NULL,
@@ -329,6 +330,17 @@ factors are always numbers.}
                                             \code{prune = "alpha"}, which judges splits by squared errors, with none of them. With \code{"absolute"}, the average of the responses with the proximities of \code{type = "gap"} is not the prediction.}
 
 \item{num_random_splits}{Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.}
+
+\item{monotone}{In which columns of \code{X} the predictions may only rise (1) or only fall (-1), with all other columns as they are: numbers with the names of these columns, such as \code{c(age = 1, distance = -1)}, or a number
+                                            for each column, with 0 for no constraint. The default is \code{NULL} for none. For a classification with two classes, it is the probability of the second level of \code{y} that rises or falls, and so do the votes
+                                            for it; more classes are an error. The columns must be numbers or ordered factors.
+
+                                            This is done as in the \code{monotonic_cst} of scikit-learn. A split of such a column is only made if the predictions of its two sides are in the right order. The middle of the two is then a bound for
+                                            all nodes below: a leaf that would predict something beyond it predicts the bound. So each tree is monotone, not only each split, and with the trees the forest: the mean, the class probabilities, and the
+                                            votes, where ties are decided in the same way for all observations. This holds up to rounding errors, for all split rules and for custom costs, and also after \code{\link{YARF_shrink}} and after both kinds of
+                                            \code{\link{prune_YARF_model}}. Out-of-bag predictions need not be monotone, as each observation has trees of its own, and neither need those of \code{\link{predict_if}}. Missing values are neither
+                                            large nor small: they go where the cost is lower. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
+                                            \code{type = "gap"} is not the prediction. Custom functions for splits, for the predictions of leaves and for their aggregation are errors, as are missing responses. It takes about 1.5 times as long as without, and with weights 3 times.}
 
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the
