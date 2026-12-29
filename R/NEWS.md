@@ -74,6 +74,7 @@ constant nodes below. Only then were the random numbers and the regression split
     * `strata` and `sample_sizes` draw so many observations of each group. `sample_sizes = "balanced"` gives each tree as many of a rare class as of the others.
     * `clusters` keeps observations that belong together, such as those of a patient, in or out of bag together, so that the out-of-bag error is that for new clusters.
       Nor are they divided by `YARF_update_with_oob_validation_results()` and by the halves of the data that `YARF_tune()` corrects its error with.
+      Whether other settings are clearly better than the default is judged there by the clusters too.
 * Models can be given as formulas: `YARF(log(price) ~ . - year, data = homes)`, also for `YARFBAG()`, `YARFCART()` and `YARF_tune()`. New data are transformed in the same way.
 * `max_seconds` limits the time for building the trees. The model has the trees that there was time for, and tells how many. With this number as `num_trees`, the same seed gives the same forest.
 * The format of model files is now `YARFMOD3`, as it has these settings too. Files with `YARFMOD2` can still be read.

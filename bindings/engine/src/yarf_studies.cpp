@@ -920,7 +920,24 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
         num++;
       }
     }
-    const double standard_error = num > 1 ? std::sqrt(around_mean / sum_weights / (num - 1)) : 0;
+    double standard_error = num > 1 ? std::sqrt(around_mean / sum_weights / (num - 1)) : 0;
+    const std::vector<int>& clusters = model.settings().clusters;
+    if (!clusters.empty()) {  // rows of a cluster are not independent, but their sums are
+      std::vector<double> of_cluster(num_groups(clusters), 0);
+      std::vector<char> counts(of_cluster.size(), 0);
+      for (int i : parts[part]) {
+        const double weight = std::min(usual.weights[i], other.weights[i]);
+        if (weight > 0) {
+          of_cluster[clusters[i]] += weight * (usual.errors[i] - other.errors[i] - mean);
+          counts[clusters[i]] = 1;
+        }
+      }
+      const double num_clusters = static_cast<double>(std::count(counts.begin(), counts.end(), 1));
+      if (num_clusters < 2) {
+        return 0;  // one cluster cannot tell how much others would differ
+      }
+      standard_error = std::sqrt(sum_of(of_cluster, [](double sum) { return sum * sum; }) * num_clusters / (num_clusters - 1)) / sum_weights;
+    }
     return mean > standard_error ? best : 0;
   };
 

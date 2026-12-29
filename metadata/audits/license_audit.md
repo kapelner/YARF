@@ -49,6 +49,10 @@ The Java libraries of YARF 1.x (Trove, LGPL; Commons Math, Apache 2.0) are no lo
 
 * The engine is written for YARF. `configure`, the workflows and scripts derive from bartMachine and EDI, by the same author.
 * xoshiro256++ and SplitMix64 are implemented from their published algorithms, whose reference code is in the public domain (CC0).
+* `YARF_select()` (2026-12-29) is the method of Kursa and Rudnicki (2010), the package Boruta. As the article could not be reached, the R source of that package (GPL >= 2) was read to learn the
+  method. No code was copied, and a comparison with `Boruta.default()` of version 8.0.0 on the same day found none: `select_features()` in `yarf_studies.cpp` is C++ around YARF's own engine, with
+  another structure, other names, seeds of its own, exact binomial sums and groups of features. What agrees is the method, which copyright does not cover: shadows by permutation, at least 5 of them,
+  the highest shadow as the threshold, binomial tests with Bonferroni's correction, the level 0.01, at most 100 rounds, and the words confirmed, tentative and rejected.
 * No file has a copyright or license header. This is allowed, since `LICENSE` and `DESCRIPTION` cover them.
 
 ## Contributors

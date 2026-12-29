@@ -10,6 +10,7 @@
 #'
 #' The defaults of \code{\link{YARF}} are good for most data, and the best of many combinations is often better only by chance. So the default stays until the end of the race, and wins unless the
 #' error of the best is lower by more than one standard error of the difference. This is so if the default is among the values that are tried, as it is if you give none.
+#' With \code{clusters}, this standard error is that among clusters, as observations of the same cluster are alike.
 #'
 #' The number of trees is not a part of the race, as more trees do not make a forest worse on average. If it is tuned, the best forest grows until more trees would hardly
 #' change its error: see \code{fit_until_convergence} of \code{\link{YARF}}.

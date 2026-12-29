@@ -364,6 +364,72 @@ TEST_CASE("the halves for the corrected error of tuning have whole clusters") {
   CHECK_THROWS(yarf::tune(model, options, 1, ignore, no_poll));  // the size of samples of clusters
 }
 
+TEST_CASE("whether other settings are clearly better is judged by whole clusters") {
+  int num_other = 0, num_kept_by_clusters_only = 0;
+  for (int seed = 1; seed <= 40; seed++) {
+    // each cluster has a level of its own, so its rows have similar errors
+    yarf::TrainingData data = example_data(120, 4, 0, seed);
+    yarf::Random rng(seed);
+    yarf::Settings settings;
+    settings.nodesize = 5;
+    settings.sample_size = data.n;
+    std::vector<double> level(12);
+    for (double& l : level) {
+      l = 4 * rng.rand();
+    }
+    for (int i = 0; i < data.n; i++) {
+      settings.clusters.push_back(i % 12);
+      data.y[i] += level[i % 12];
+      data.weights.push_back(1 + i % 3);
+    }
+    const yarf::ForestModel model(data, settings, {}, {}, yarf::tree_seeds(seed, 20), seed);
+    yarf::TuneOptions options;
+    options.grid = {{1, 5}, {4, 20}};
+    options.first_is_default = true;
+    options.first_trees = options.last_trees = 20;  // one round
+    options.seed = seed;
+    const int best = yarf::tune(model, options, 1, ignore, no_poll).best;
+
+    std::vector<std::vector<double>> y_hats;
+    for (const yarf::TuneSettings& tried : options.grid) {
+      yarf::Refit change;
+      change.mtry = tried.mtry;
+      change.nodesize = tried.nodesize;
+      int num_outputs = 0;
+      y_hats.push_back(model.refit(change, 1, no_poll)->predict_out_of_bag(1, no_poll, &num_outputs));
+    }
+    std::vector<double> gains, weights;
+    std::vector<int> clusters;
+    double sum = 0, sum_weights = 0;
+    for (int i = 0; i < data.n; i++) {
+      if (!yarf::is_missing(y_hats[0][i])) {
+        gains.push_back(std::pow(y_hats[0][i] - data.y[i], 2) - std::pow(y_hats[1][i] - data.y[i], 2));
+        weights.push_back(data.weights[i]);
+        clusters.push_back(settings.clusters[i]);
+        sum += weights.back() * gains.back();
+        sum_weights += weights.back();
+      }
+    }
+    const double mean = sum / sum_weights;
+    std::vector<double> of_cluster(12, 0);
+    double by_rows = 0, by_clusters = 0;
+    for (std::size_t k = 0; k < gains.size(); k++) {
+      of_cluster[clusters[k]] += weights[k] * (gains[k] - mean);
+      by_rows += weights[k] * (gains[k] - mean) * (gains[k] - mean);
+    }
+    by_rows = std::sqrt(by_rows / sum_weights / (static_cast<double>(gains.size()) - 1));
+    for (double total : of_cluster) {
+      by_clusters += total * total;
+    }
+    by_clusters = std::sqrt(by_clusters * 12 / 11) / sum_weights;
+    CHECK(best == (mean > by_clusters ? 1 : 0));
+    num_other += best;
+    num_kept_by_clusters_only += mean > by_rows && mean <= by_clusters ? 1 : 0;
+  }
+  CHECK(num_other > 0);
+  CHECK(num_kept_by_clusters_only > 0);
+}
+
 TEST_CASE("tuning keeps the default unless something is clearly better") {
   int num_default = 0;
   for (int seed = 0; seed < 20; seed++) {
