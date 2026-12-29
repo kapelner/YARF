@@ -405,15 +405,18 @@ repeat {
   progress = YARF_progress(natural)
   if (isTRUE(progress$gap <= 0.00001)) break
 }
-#> 4041 / 1e+06 trees completed (0.4% done in 0min).
+#> 3445 / 1e+06 trees completed (0.3% done in 0min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 3.6e-05. A tolerance of 1e-05 needs about 14732 trees.
-#> 8286 / 1e+06 trees completed (0.8% done in 0min).
+#> Not converged: the estimated gap to infinitely many trees is 4.3e-05. A tolerance of 1e-05 needs about 14696 trees.
+#> 6970 / 1e+06 trees completed (0.7% done in 0min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.8e-05. A tolerance of 1e-05 needs about 14770 trees.
-#> 12222 / 1e+06 trees completed (1.2% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 2.1e-05. A tolerance of 1e-05 needs about 14756 trees.
+#> 10402 / 1e+06 trees completed (1% done in 0.1min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14814 trees.
+#> Not converged: the estimated gap to infinitely many trees is 1.4e-05. A tolerance of 1e-05 needs about 14821 trees.
+#> 13813 / 1e+06 trees completed (1.4% done in 0.1min).
+#> Estimated time until completion: 0min.
+#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14824 trees.
 #> This model converged in 14831 trees (estimated gap to infinitely many trees: 1e-05 with tolerance 1e-05)
 #> within 0.1 min.
 ```
@@ -432,12 +435,12 @@ natural = YARF_wait(natural)
 manual = start()
 Sys.sleep(1)
 progress = YARF_progress(manual)
-#> 4232 / 1e+06 trees completed (0.4% done in 0min).
+#> 3460 / 1e+06 trees completed (0.3% done in 0min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 3.5e-05. A tolerance of 1e-05 needs about 14740 trees.
+#> Not converged: the estimated gap to infinitely many trees is 4.2e-05. A tolerance of 1e-05 needs about 14692 trees.
 rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 #>           [,1] [,2] [,3] [,4] [,5]
-#> predicted  264  394  630  354  205
+#> predicted  265  394  629  355  206
 #> price      268  408  634  319  196
 ```
 
@@ -446,7 +449,7 @@ rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:
 ```r
 manual = YARF_update_with_oob_results(manual)
 round(manual$rmse_oob, 1)
-#> [1] 41.9
+#> [1] 41.8
 ```
 
 **Stop.** That is good enough. `YARF_stop()` halts the forest. The completed trees stay, and it is a forest like any other from then on:
@@ -466,7 +469,7 @@ data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), t
   out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
 #>        forest trees out_of_bag_rmse rmse_next_year
 #> 1 natural end 14831            41.8           43.3
-#> 2 manual stop  5009            41.8           43.2
+#> 2 manual stop  4095            41.8           43.2
 trees(manual) < trees(natural)
 #> [1] TRUE
 ```
@@ -774,20 +777,22 @@ The *decrease in impurity*, or Gini importance, is what most packages show: how 
 
 ```r
 of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
-signif(sapply(c("impurity", "impurity_oob", "permutation"), of_type), 2)
-#>          impurity impurity_oob permutation
-#> size        11000         9700     19000.0
-#> rooms        4400         3900      2200.0
-#> built         620           32        24.0
-#> distance      570           68       140.0
-#> energy        780          190       300.0
-#> garden        160           62        81.0
-#> photos        430          -12        -6.7
-#> staged        120           28        67.0
-#> area        10000        10000     23000.0
+signif(sapply(c("impurity", "impurity_oob", "permutation", "sobol"), of_type), 2)
+#>          impurity impurity_oob permutation sobol
+#> size        11000         9700     19000.0  6600
+#> rooms        4400         3900      2200.0    17
+#> built         620           32        24.0  -100
+#> distance      570           68       140.0    20
+#> energy        780          190       300.0    99
+#> garden        160           62        81.0    39
+#> photos        430          -12        -6.7   -92
+#> staged        120           28        67.0    31
+#> area        10000        10000     23000.0 12000
 ```
 
-By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All three are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the forest gets without what the variable tells.
+By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the predictions get if the variable tells nothing any more.
+
+The last type, `"sobol"`, asks what the forest loses without the variable if it may use all others: its trees ignore the splits on it (Bénard et al., 2022). The rooms are the case for it. They look important to the other three, but they tell only what the size tells better, so without them the forest is as good. It is nearly what we would get by building the forest again without the variable.
 
 ### What moved a prediction?
 
@@ -1044,7 +1049,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0.07 minutes.
+#> Model construction completed within 0.02 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 53.259 
 #>   median cost: 40.778 
@@ -2292,6 +2297,7 @@ The help pages of each function have more examples and all details. If you write
 # References
 
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+- Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)

@@ -176,3 +176,68 @@ test_that("the decrease in impurity: groups, standard errors and what has no eff
 	raw = YARF_importance(given, type = "impurity")
 	expect_true(is.na(raw$loss) && raw$table$importance[1] > 0)
 })
+
+#The projected tree of Bénard, Da Veiga and Scornet (2022), algorithm 3, as it is written there: level by level, every row has the set of nodes that it is in, as splits on the feature send it to both sides
+projected_by_hand = function(mod, X, codes, w, name){
+	M = YARF:::pre_process_new_data(X, mod)
+	ignored = if (is.null(name)) integer() else which(YARF:::cpp_feature_columns(YARF:::training_columns(mod)) == match(name, names(X)))
+	sums = matrix(0, nrow(X), ncol(codes))
+	counts = numeric(nrow(X))
+	for (t in 1 : mod$num_trees){
+		tab = tree_table(mod, t)
+		sample = mod$bootstrap_indices[[t]]
+		oob = setdiff(seq_len(nrow(X)), sample)
+		sets = rep(list(tab$id[1]), nrow(X))
+		result = matrix(NA, nrow(X), ncol(codes))
+		repeat {
+			key = vapply(sets, function(set) paste(sort(set), collapse = " "), "")
+			for (i in oob){
+				same = sample[key[sample] == key[i]]
+				if (sum(w[same]) > 0) result[i, ] = colSums(codes[same, , drop = FALSE] * w[same]) / sum(w[same])
+				else key[i] = sets[[i]] = NA #empty: the prediction stays that of the level before
+			}
+			nodes = unlist(sets)
+			if (all(tab$is_leaf[match(nodes[!is.na(nodes)], tab$id)])) break
+			sets = lapply(1 : nrow(X), function(i) unlist(lapply(sets[[i]], function(id){
+				if (is.na(id)) return(NA)
+				node = tab[match(id, tab$id), ]
+				if (node$is_leaf) return(id)
+				if (node$split_attribute %in% ignored) return(c(node$left, node$right))
+				x = M[i, node$split_attribute]
+				right = if (is.na(x)) node$send_missing_data_right else if (node$split_on_missing) !node$send_missing_data_right else x > node$split_value
+				if (right) node$right else node$left
+			})))
+		}
+		sums[oob, ] = sums[oob, ] + result[oob, ]
+		counts[oob] = counts[oob] + 1
+	}
+	known = counts > 0
+	sum(w[known] * rowSums((sums / counts - codes)[known, , drop = FALSE]^2)) / sum(w[known])
+}
+
+test_that("the Sobol-MDA is that of forests projected by hand", {
+	for (y in list(y_imp, y_cls)) for (w in list(rep(1, n), rep(c(0.5, 2, 0), n / 3))){
+		codes = if (is.factor(y)) sapply(levels(y), function(level) as.numeric(y == level)) else cbind(y)
+		mod = fit(X_imp, y, num_trees = 3, weights = if (all(w == 1)) NULL else w, nodesize = 8)
+		result = YARF_importance(mod, type = "sobol")
+		usual = projected_by_hand(mod, X_imp, codes, w, NULL)
+		expect_equal(result$loss, usual)
+		expect_equal(values_of(result, names(X_imp)), sapply(names(X_imp), function(name) projected_by_hand(mod, X_imp, codes, w, name)) - usual, ignore_attr = TRUE)
+	}
+	expect_equal(result$loss, quiet(YARF_update_with_oob_results(mod, probabilities = TRUE))$brier_score_oob)
+	expect_identical(result$unit, "Brier score")
+})
+
+test_that("a useless copy of a useful feature has no Sobol-MDA, though permuting it does harm", {
+	values = sapply(1 : 10, function(r){
+		set.seed(r)
+		a = rnorm(300)
+		X = data.frame(a, copy = a + rnorm(300, sd = 0.3), other = rnorm(300))
+		mod = fit(X, 2 * a + 0.8 * X$other + rnorm(300), num_trees = 100, seed = r)
+		c(values_of(YARF_importance(mod), names(X)), values_of(YARF_importance(mod, type = "sobol"), names(X)))
+	})
+	means = rowMeans(values)
+	expect_gt(means[2], means[3]) #permutation: the copy matters more than a feature that has an effect
+	expect_lt(means[5], 0.1 * means[6])
+	expect_gt(means[4], 0)
+})

@@ -17,7 +17,7 @@ YARF_importance(
 \arguments{
 \item{yarf_mod}{The YARF model object. If it is not completed, the trees that there are are used.}
 
-\item{type}{The type of importance: \code{"permutation"}, \code{"impurity_oob"} or \code{"impurity"}. See below.}
+\item{type}{The type of importance: \code{"permutation"}, \code{"sobol"}, \code{"impurity_oob"} or \code{"impurity"}. See below.}
 
 \item{covariates}{The names or numbers of the columns of \code{X} whose importance you want. A list has a group in each element, whose columns are permuted together, and the names of the list are those of the
 groups. Groups may overlap. The default, \code{NULL}, is for all columns, each by itself. A factor is one variable.}
@@ -49,6 +49,9 @@ How much each variable, or group of variables, matters for the predictions of th
   \item{\code{"permutation"}}{How much the out-of-bag loss of the forest rises when the values of the variable are permuted among
     the observations (Breiman, 2001). Permuting takes away what the variable tells, and leaves all else as it is. The loss is the mean squared error for a regression, the misclassification rate for a classification, or
     the average cost of your \code{oob_cost_calculation_script}. If the model has \code{weights}, the errors are weighted.}
+  \item{\code{"sobol"}}{How much the squared error of the forest out of bag rises if its trees \emph{ignore the splits} on the variable: the Sobol-MDA (Bénard et al., 2022). An observation goes to both sides of such a split, and is predicted by the
+    observations that end in the same leaves. So nothing is permuted, and what a correlated variable tells as well does not count: see below. It is about as much as the error rises when the forest is built again without the variable, but
+    without building it. For a classification, the error is the Brier score of the class probabilities.}
   \item{\code{"impurity_oob"}}{How much the splits on the variable lower the squared error, or for a classification the Gini impurity, measured on the observations out of bag (Li et al., 2019). Much faster, as nothing is
     permuted. Each split moves the prediction of an observation from the mean of its node, \eqn{m}, to that of a daughter, \eqn{d}. The mean of \eqn{(d - m)(y - o)} over the observations out of bag, where \eqn{y} is the response and \eqn{o} its mean over those in the node, says whether that was
     in the right direction. In the samples, this would be the decrease in impurity. It is added up over the splits on the variable, and averaged over the trees.}
@@ -72,7 +75,13 @@ the probabilities are the shares of the classes. ranger and randomForest give th
 
 Permuting makes observations that cannot exist if variables are correlated, such as homes with 200 square meters and one room. The forest must \emph{extrapolate} there, where it has seen no data, and its errors at such places
 count as importance (Hooker et al., 2021). Also, correlated variables stand in for each other in the trees, so the importance of what they tell is divided among them. Two remedies: permute
-them together, as one group, or leave a variable out, build the forest again and compare the errors. \code{\link{cov_importance_test}} tests whether a variable helps at all.
+them together, as one group, or ask what the forest loses without a variable that the others do not replace, with \code{type = "sobol"}. \code{\link{cov_importance_test}} tests whether a variable helps at all.
+
+In simulations with 1,500 observations, a useless copy of the best variable (with a correlation of 0.96) was more important by permutation than another variable with an effect: 1.3 against 1.1. By \code{"sobol"} they had 0.02 and 0.67, and the error of forests that
+were built again without them rose by 0.03 and 0.70. If two variables tell the same, neither is important by \code{"sobol"}, as each can replace the other. Then ask for both as a group. Noise has values a little below 0, as the forest is better without its splits.
+
+The original Sobol-MDA is divided by the variance of the response. Here it is in units of the squared error, as all else. The forest must predict the mean of its trees, and the trees that of their leaves, so there is
+none with custom functions for the predictions of leaves or for the aggregation. The leaves have the means of their samples, with \code{split_rule = "absolute"} their medians, also if they were shrunk or are bounded by \code{monotone}. A custom out-of-bag cost plays no role.
 }
 
 \section{How it differs from other packages}{
@@ -103,6 +112,9 @@ YARF_importance(fit, num_subsamples = 20,
 }
 \references{
 Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+
+  Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. Biometrika
+  109(4), 881-900, \doi{10.1093/biomet/asac017}.
 
   Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution.
   BMC Bioinformatics 8, 25, \doi{10.1186/1471-2105-8-25}.

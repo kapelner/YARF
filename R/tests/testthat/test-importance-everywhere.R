@@ -49,7 +49,8 @@ forests = list(
 	custom_cost = function() fit(X_all, y_all, oob_cost_calculation_script = js("function oobCost(y_hat, y) { return Math.abs(y_hat - y); }")),
 	several_numbers = function() suppressMessages(fit(X_all, y_all, node_assign_script = script$pairs)))
 #what cannot be, and why: a part of the message
-errors = list(permutation = c(several_numbers = "oob_cost_calculation_script"))
+errors = list(permutation = c(several_numbers = "oob_cost_calculation_script"),
+	sobol = c(several_numbers = "node_assign_script", custom_aggregation = "aggregation_script"))
 no_standard_errors = c("pruned", "given", "honest")
 
 for (kind in names(forests)) test_that(paste("all types of importance work for the forest", kind), {

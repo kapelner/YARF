@@ -642,11 +642,13 @@ The *decrease in impurity*, or Gini importance, is what most packages show: how 
 <!-- only r -->
 ```{r importance-types}
 of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
-signif(sapply(c("impurity", "impurity_oob", "permutation"), of_type), 2)
+signif(sapply(c("impurity", "impurity_oob", "permutation", "sobol"), of_type), 2)
 ```
 <!-- end only -->
 
-By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All three are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the forest gets without what the variable tells.
+By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the predictions get if the variable tells nothing any more.
+
+The last type, `"sobol"`, asks what the forest loses without the variable if it may use all others: its trees ignore the splits on it (Bénard et al., 2022). The rooms are the case for it. They look important to the other three, but they tell only what the size tells better, so without them the forest is as good. It is nearly what we would get by building the forest again without the variable.
 
 ### What moved a prediction?
 
@@ -1401,6 +1403,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 # References
 
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+- Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)

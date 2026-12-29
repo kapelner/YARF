@@ -596,6 +596,7 @@ class ForestModel {
   // by how much the loss rises on average over the permutations (of the rows) when the features of each group are permuted
   ValuesOfGroups permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads, const Poll& poll);
   ValuesOfGroups impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll);
+  ValuesOfGroups projected_losses(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
   double squared_error_out_of_bag(int num_threads, const Poll& poll);
   std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,

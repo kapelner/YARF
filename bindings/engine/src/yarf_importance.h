@@ -22,7 +22,13 @@ enum class ImportanceType {
   // the observations out of bag is about 0 for a feature that tells nothing, where m and d are still those of the sample. But the shares of the two daughters are not quite the same out of bag. So here y is taken
   // less its mean out of bag in the node, a covariance: then the expected value for such a feature is exactly 0, and a constant that is added to the response changes nothing. (With 200 observations,
   // the noise in test-importance.R had 3% of its decrease in the samples left with the formula of the paper, and none with this one.) For classes, y and the means have a number for each class, and the products are added up.
-  IMPURITY_OOB
+  IMPURITY_OOB,
+  // How much the squared error of the forest out of bag rises if its trees ignore the splits on the features of a group: the Sobol-MDA of Bénard, Da Veiga and Scornet (2022, Mean decrease accuracy for
+  // random forests: inconsistency, and a practical solution via the Sobol-MDA, https://doi.org/10.1093/biomet/asac017, algorithm 3; they divide it by the variance of the response). An observation goes to both sides
+  // of such a split. It is predicted by the mean of those of the sample that end in the same set of leaves, or if there are none, that were in the same set of nodes on the last level where there were some. So nothing is
+  // permuted, no prediction is for a place without data, and what a correlated feature tells as well does not count. It estimates how much worse the best prediction gets without the features (the total
+  // Sobol index times the variance). For a classification, the same with the probabilities of the classes, whose squared error is the Brier score: the paper is about regressions.
+  SOBOL
 };
 bool permutes(ImportanceType type);  // does ImportanceOptions::num_permutations matter?
 const std::vector<std::string>& importance_types();                   // their names, in the order of the enum
@@ -40,6 +46,9 @@ struct ImportanceOptions {
 
 // The loss is the mean over the observations that some tree predicts out of bag: of the squared errors for a regression, of the errors for a classification, both with
 // the weights of the observations, or of the custom cost. If classes are tied for the most votes, the error is the probability that the draw between them is wrong.
+//
+// The Sobol-MDA has the squared error of the forest whose leaves predict the mean of their sample (with the split rule ABSOLUTE the median), or the shares of the classes, with the weights of the trees. Shrinking and the
+// bounds of monotone features play no role, as the cells of projected trees have none. Custom costs do not either, and custom predictions and aggregations are errors.
 //
 // For the decrease in impurity, the loss is the squared error too, also if there is a custom cost, or that of the class probabilities, the Brier score: in a sample, that of the shares of the classes is their Gini
 // impurity. The split rule and custom costs of nodes play no role: this is what their splits do for the squared error. What the leaves predict plays none either, so shrinking changes nothing. The means have the

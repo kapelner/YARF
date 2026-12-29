@@ -30,6 +30,7 @@ b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
 143f5643e89a7655 importance impurity
 6a9eb65eebcd07b8 importance impurity_oob
+e10397ffd33336a0 importance sobol
 dedd6a31b935fc5a logarithms, exponentials and powers
 06077e300c6b140f monotone features
 b9ad3de72abf04d9 monotone features of a classification

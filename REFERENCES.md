@@ -66,6 +66,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Importance, tests, proximity and ROC curves
 
+- Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900.
+  [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
+  — `YARF_importance(type = "sobol")`
 - Fawcett, T. (2006). An introduction to ROC analysis. *Pattern Recognition Letters* 27(8), 861-874.
   [doi:10.1016/j.patrec.2005.10.010](https://doi.org/10.1016/j.patrec.2005.10.010)
   — `YARFROC()`, `calcAUC()`
