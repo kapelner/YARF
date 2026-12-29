@@ -23,6 +23,7 @@ struct TreePicture {
   double width = 0, height = 0;
   std::vector<int> id;  // of the nodes, parents first and left before right
   std::vector<double> x, y, left, right, top, bottom;
+  std::vector<double> prediction;  // of a split node what it would predict if it were a leaf; MISSING if that is not known
   std::vector<int> color_class;
   std::vector<double> shade;
   std::vector<int> on_path;  // 1: the observation gets there

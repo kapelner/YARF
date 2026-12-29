@@ -4,6 +4,7 @@
 #include "rcpp_convert.h"
 #include "rcpp_plots.h"
 #include "yarf_plots.h"
+#include "yarf_tree_html.h"
 #include "yarf_tree_picture.h"
 
 namespace {
@@ -167,4 +168,18 @@ Rcpp::List cpp_tree_picture(SEXP forest, int t, Rcpp::List options) {
                                                                    Rcpp::_["items"] = Rcpp::DataFrame::create(Rcpp::_["x"] = l.x, Rcpp::_["y"] = l.y, Rcpp::_["label_x"] = l.label_x,
                                                                                                               Rcpp::_["class"] = l.color_class, Rcpp::_["shade"] = l.shade,
                                                                                                               Rcpp::_["label"] = yarf_r::utf8(l.label), Rcpp::_["stringsAsFactors"] = false)));
+}
+
+// The same as one HTML file, in UTF-8. Colors: red, green and blue in 0, ..., 255
+// [[Rcpp::export(rng = false)]]
+Rcpp::CharacterVector cpp_tree_html(SEXP forest, int t, Rcpp::List options, std::string title, std::string font_family, std::vector<int> background, std::vector<int> lines, std::vector<int> text) {
+  yarf::HtmlStyle style;
+  style.title = title;
+  style.font_family = font_family;
+  for (std::size_t part = 0; part < 3; part++) {
+    style.background[part] = background.at(part);
+    style.lines[part] = lines.at(part);
+    style.text[part] = text.at(part);
+  }
+  return yarf_r::utf8({yarf::tree_html(yarf_r::forest_of(forest), t, tree_picture_options(options), style)});
 }

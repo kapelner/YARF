@@ -702,6 +702,7 @@ TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& op
   const int num_classes = data.is_a_regression ? 0 : num_classes_of(data, options);
   for (const Box& box : boxes) {
     const double value = predictions[static_cast<std::size_t>(box.node->id)];
+    result.prediction.push_back(value);
     const int predicted = options.color ? texts.class_of(*box.node) : 0;
     result.color_class.push_back(predicted);
     if (!options.color || !std::isfinite(value) || (!data.is_a_regression && predicted == 0)) {

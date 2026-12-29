@@ -404,6 +404,23 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_tree_html
+Rcpp::CharacterVector cpp_tree_html(SEXP forest, int t, Rcpp::List options, std::string title, std::string font_family, std::vector<int> background, std::vector<int> lines, std::vector<int> text);
+RcppExport SEXP _YARF_cpp_tree_html(SEXP forestSEXP, SEXP tSEXP, SEXP optionsSEXP, SEXP titleSEXP, SEXP font_familySEXP, SEXP backgroundSEXP, SEXP linesSEXP, SEXP textSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type t(tSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type options(optionsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type title(titleSEXP);
+    Rcpp::traits::input_parameter< std::string >::type font_family(font_familySEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type background(backgroundSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type lines(linesSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type text(textSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_tree_html(forest, t, options, title, font_family, background, lines, text));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_yarf_nodes
 Rcpp::List cpp_yarf_nodes(SEXP forest_pointer, SEXP forest, int t, Rcpp::IntegerVector ids);
 RcppExport SEXP _YARF_cpp_yarf_nodes(SEXP forest_pointerSEXP, SEXP forestSEXP, SEXP tSEXP, SEXP idsSEXP) {
@@ -1145,6 +1162,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_tuning_plot", (DL_FUNC) &_YARF_cpp_tuning_plot, 6},
     {"_YARF_cpp_tree_drawing", (DL_FUNC) &_YARF_cpp_tree_drawing, 9},
     {"_YARF_cpp_tree_picture", (DL_FUNC) &_YARF_cpp_tree_picture, 3},
+    {"_YARF_cpp_tree_html", (DL_FUNC) &_YARF_cpp_tree_html, 8},
     {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},

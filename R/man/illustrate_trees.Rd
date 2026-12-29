@@ -81,12 +81,12 @@ is \code{70}.}
 
                                         \}}
 
-\item{file_format}{The image format of the resulting illustration. Legal values are "png" and "jpg". Default is "png".}
+\item{file_format}{The format of the resulting files: \code{"png"} (the default), \code{"jpg"}, or \code{"html"} for pages that can be zoomed, folded and asked about their nodes (see below).}
 
 \item{use_real_names}{In the illustrations of split rules, set this to \code{TRUE} to use the names in the data frame
 and \code{FALSE} to use "X_1", "X_2", etc. Default is \code{TRUE}.}
 
-\item{title}{The name of the file, which may begin with the path of a directory; otherwise the file is in the
+\item{title}{The name of the files, which may begin with the path of a directory; otherwise the file is in the
 working directory. Note that "_00t.png" will be added where "t"
 is the tree index and "00" is an appropriate number of leading zeroes.
 Default is "yarf_mod_tree".}
@@ -122,6 +122,10 @@ In the plots of \code{show_data}, the feature goes from its lowest to its highes
 observation that is several times in the sample is one point, but counts as often in the histogram of a classification, where the weights of observations and classes count too. Of more than 200
 observations of a regression, 200 are drawn at random. Missing values are in a strip at the side where they go, and spread at random. If the levels of a factor are split into groups, each has a
 column, and a custom split has one for each side.
+
+With \code{file_format = "html"}, each tree is a page of its own for a browser, with all that the images can have. It needs neither a server nor the internet, so it can be sent to others, but it has the
+names, levels and rules of the tree and, with \code{show_data}, observations. A click on a node, or the arrow keys, tell its whole rule with all levels, the way to it from the root, its cost and the
+shares of the classes. A double click, or Enter, folds what is below a node, \code{+} and \code{-} change the size, and \code{0} fits the tree into the window. Trees with more than 32 leaves are folded at first.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
@@ -133,6 +137,8 @@ list.files(tempdir(), "my_tree")
 illustrate_trees(fit, trees = 2, max_depth = 4, title = file, font_family = "sans",
   print_at_leaf_script =
     js("function printAtLeaf(node) { return 'cost ' + node.cost().toFixed(2); }"))
+# a page for the browser, with the data
+illustrate_trees(fit, trees = 1, title = file, file_format = "html", show_data = TRUE)
 unlink(list.files(tempdir(), "my_tree", full.names = TRUE))
 
 }

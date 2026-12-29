@@ -248,3 +248,23 @@ test_that("importance and interactions are in one matrix", {
 	expect_equal(nrow(drawn_by(plot_importance_matrix(mod, YARF_importance(mod, covariates = list(both = c("a", "f"), "b"))))$data), 4)
 	expect_error(plot_importance_matrix(mod, importance = 3), "importance")
 })
+
+test_that("a tree is written as one HTML file, whose names cannot do harm", {
+	evil = "</script><script>alert('x')</script>\"&"
+	X = setNames(data.frame(X_miss, factor(c(evil, "<b>gr\u00f6\u00dfe</b>", "w"))[1 + X_reg$c %% 3]), c("a", "<img src=x onerror=alert(1)>", "c", evil))
+	for (factors in c("dummies", "ordered")){
+		mod = fit(X, factor(c("<!--", "</svg>", "\"'&"))[as.integer(y_cls)], factors = factors)
+		title = tempfile("page")
+		expect_null(illustrate_trees(mod, trees = 1 : 2, title = title, file_format = "html", color_by = "prediction", show_data = TRUE, branch_width = 9, observation = 1))
+		files = paste0(title, "_0", 1 : 2, ".html")
+		page = paste(readLines(files[1], encoding = "UTF-8"), collapse = "\n")
+		count = function(what) lengths(regmatches(page, gregexpr(what, page, fixed = TRUE)))
+		expect_equal(count("<script"), 1)
+		expect_equal(count("<img"), 0)
+		expect_equal(count("<!--"), 0)
+		expect_equal(count("role=\"treeitem\""), nrow(tree_table(mod)))
+		expect_gt(count("&lt;b&gt;gr\u00f6\u00dfe&lt;/b&gt;"), 0)
+	}
+	expect_error(illustrate_trees(mod, trees = 1, title = title, file_format = "html", font_family = "a;}"), "font")
+	expect_error(illustrate_trees(mod, trees = 1, title = title, file_format = "gif"), "file_format")
+})

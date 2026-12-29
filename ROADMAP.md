@@ -61,12 +61,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 |---|---|---|---|---|
 | **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize`, `sample_fraction`, `max_leaves` and the number of trees | A loop of your own | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()`, if `benchmarking/tuning` shows that they help: `max_leaves` did not | S |
 
-#### Plots
-
-| Method | What it is | Today | What YARF would add | Size |
-|---|---|---|---|---|
-| **Interactive trees** | Trees that can be zoomed, folded and asked about their nodes | – | One HTML file for a tree, which needs neither a server nor the internet. The engine writes it for all languages. Compare with supertree | M |
-
 ### 2.3 Uncertainty and causal forests
 
 #### Uncertainty and probabilities
@@ -267,6 +261,7 @@ has an example of each.
 | **Calibrated probabilities** | `YARF_calibrate()`, `plot_calibration()` | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones, with the same curves as scikit-learn. The scores after it come from curves that did not see the observations. In simulations, the logistic one improves the log score in nearly all cases, and the monotone one often harms it: see `benchmarking/calibration` |
 | **Data inside the tree** | `show_data = TRUE` in `illustrate_trees()` | A small plot in each node: the responses of a regression against the feature with its cutoff, or a histogram of the classes along it, as in dtreeviz |
 | **Importance and interactions in one picture** | `plot_importance_matrix()` | A heatmap of the features, with their importance on the diagonal and, beside it, how often they are split right below one another, as in vivid and bartMan |
+| **Interactive trees** | `illustrate_trees(file_format = "html")` | One HTML file for a tree, written by the engine, which needs neither a server nor the internet. It can be zoomed, folded and asked about its nodes, also by keyboard, as in supertree |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

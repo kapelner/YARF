@@ -121,6 +121,10 @@ cpp_tree_picture <- function(forest, t, options) {
     .Call(`_YARF_cpp_tree_picture`, forest, t, options)
 }
 
+cpp_tree_html <- function(forest, t, options, title, font_family, background, lines, text) {
+    .Call(`_YARF_cpp_tree_html`, forest, t, options, title, font_family, background, lines, text)
+}
+
 cpp_yarf_nodes <- function(forest_pointer, forest, t, ids) {
     .Call(`_YARF_cpp_yarf_nodes`, forest_pointer, forest, t, ids)
 }

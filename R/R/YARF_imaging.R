@@ -12,6 +12,10 @@
 #' observations of a regression, 200 are drawn at random. Missing values are in a strip at the side where they go, and spread at random. If the levels of a factor are split into groups, each has a
 #' column, and a custom split has one for each side.
 #'
+#' With \code{file_format = "html"}, each tree is a page of its own for a browser, with all that the images can have. It needs neither a server nor the internet, so it can be sent to others, but it has the
+#' names, levels and rules of the tree and, with \code{show_data}, observations. A click on a node, or the arrow keys, tell its whole rule with all levels, the way to it from the root, its cost and the
+#' shares of the classes. A double click, or Enter, folds what is below a node, \code{+} and \code{-} change the size, and \code{0} fits the tree into the window. Trees with more than 32 leaves are folded at first.
+#'
 #' @param yarf_mod						The YARF model whose trees are to be illustrated
 #' @param trees 						A vector of the tree indices (a subset of 1...num_trees). The default, \code{NULL}, is for all trees.
 #' @param max_depth						Illustrate the tree only up to this depth. Default is \code{-1}
@@ -51,10 +55,10 @@
 #'
 #' 										\}
 #'
-#' @param file_format					The image format of the resulting illustration. Legal values are "png" and "jpg". Default is "png".
+#' @param file_format					The format of the resulting files: \code{"png"} (the default), \code{"jpg"}, or \code{"html"} for pages that can be zoomed, folded and asked about their nodes (see below).
 #' @param use_real_names				In the illustrations of split rules, set this to \code{TRUE} to use the names in the data frame
 #' 										and \code{FALSE} to use "X_1", "X_2", etc. Default is \code{TRUE}.
-#' @param title 						The name of the file, which may begin with the path of a directory; otherwise the file is in the
+#' @param title 						The name of the files, which may begin with the path of a directory; otherwise the file is in the
 #' 										working directory. Note that "_00t.png" will be added where "t"
 #' 										is the tree index and "00" is an appropriate number of leading zeroes.
 #' 										Default is "yarf_mod_tree".
@@ -81,6 +85,8 @@
 #' illustrate_trees(fit, trees = 2, max_depth = 4, title = file, font_family = "sans",
 #'   print_at_leaf_script =
 #'     js("function printAtLeaf(node) { return 'cost ' + node.cost().toFixed(2); }"))
+#' # a page for the browser, with the data
+#' illustrate_trees(fit, trees = 1, title = file, file_format = "html", show_data = TRUE)
 #' unlink(list.files(tempdir(), "my_tree", full.names = TRUE))
 #'
 #' @author Adam Kapelner
@@ -117,7 +123,7 @@ illustrate_trees = function(yarf_mod,
 	}
 	num_tree_digits = nchar(as.character(yarf_mod$num_trees))
 
-	assertChoice(file_format, c("png", "jpg", "jpeg"))
+	assertChoice(file_format, c("png", "jpg", "jpeg", "html"))
 	set_custom_functions(yarf_mod, list(print_at_split_node = print_at_split_node_script, print_at_leaf = print_at_leaf_script))
 	pointer = forest_pointer(yarf_mod)
 	boxes = !is.null(color_by) || !is.null(branch_width) || !is.null(observation) || show_data
@@ -127,6 +133,15 @@ illustrate_trees = function(yarf_mod,
 
 	for (t in trees){
 		filename = paste(title, "_", str_pad(t, num_tree_digits, pad = "0"), ".", file_format, sep = "")
+		if (file_format == "html"){
+			page = cpp_tree_html(pointer, as.integer(t) - 1L, options, paste("Tree", t, "of", yarf_mod$num_trees), font_family, as.integer(background_rgb_color), as.integer(line_rgb_color), as.integer(text_rgb_color))
+			writeLines(page, connection <- file(filename, "wb"), useBytes = TRUE)
+			close(connection)
+			if (open_file & t == trees[1]){
+				utils::browseURL(normalizePath(filename))
+			}
+			next
+		}
 		drawing = if (boxes) cpp_tree_picture(pointer, t - 1L, options) else cpp_tree_drawing(pointer, t - 1L, as.integer(max_depth), use_real_names, margin_in_px, 4 * length_in_px_per_half_split, depth_in_px_per_split, character_width_in_px, font_size)
 		draw_tree(drawing, filename, file_format,
 			colors = lapply(list(background = background_rgb_color, line = line_rgb_color, text = text_rgb_color),
