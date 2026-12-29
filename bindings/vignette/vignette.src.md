@@ -628,6 +628,16 @@ pairs$sorted_counts
 
 This is right: a square meter costs more in the center than in the suburbs.
 
+{{interactions}} looks for sets of any size that often share a path in the trees, and tells how *stable* each is: in what share of forests for other samples of the homes it is found (iterative random forests: Basu et al., 2018).
+
+<!-- only r -->
+```{r stable-interactions}
+print(YARF_interactions(shallow, seed = 1), num_rows = 4)
+```
+<!-- end only -->
+
+A stable set is a hint, not a proof. Variables whose effects only add up share paths too, if they matter much.
+
 ### How much does each variable matter?
 
 {{importance}} permutes one variable after the other among the homes and tells how much the error of the forest rises. The error is out of bag, and the forest is not built again. The rise is in the units of the squared error, so its root is in thousand dollars.
@@ -648,6 +658,23 @@ The area and the size matter by far the most, and the photos do not matter, as w
 YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("area", "distance"), age = c("built", "energy")))
 ```
 <!-- end only -->
+
+#### Other kinds of importance
+
+The *decrease in impurity*, or Gini importance, is what most packages show: how much the splits on a variable lower the squared error, or the Gini impurity of the classes. It comes for free with the trees, but it is measured on the homes that the splits were chosen for. So even a variable that tells nothing looks important, the more so the more values it has. The type `"impurity_oob"` measures the same on the homes that are out of bag (Li et al., 2019), where splits on noise are as often wrong as right.
+
+<!-- only r -->
+```{r importance-types}
+of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
+signif(sapply(c("impurity", "impurity_oob", "permutation", "conditional", "sobol"), of_type), 2)
+```
+<!-- end only -->
+
+By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the predictions get if the variable tells nothing any more.
+
+The last two are for correlated variables. The type `"conditional"` permutes a variable only among homes that are alike in the variables that go with it, so that no large home gets one room (Strobl et al., 2008). The type `"sobol"` asks what the forest loses without the variable if it may use all others: its trees ignore the splits on it (Bénard et al., 2022). The rooms are the case for it. They look important to the first three, but they tell only what the size tells better, so without them the forest is as good. It is nearly what we would get by building the forest again without the variable.
+
+There is one more type, `"mdi_plus"`, for small and noisy data (Agarwal et al., 2023). It sees a tree as a regression on its splits, and measures what each variable explains in a better regression. It ranks useful variables above useless ones more reliably, but takes long for thousands of observations.
 
 <!-- only r -->
 ### More pictures
@@ -680,10 +707,38 @@ new[1:3, ]
 ```{r importance, fig.width=8, fig.height=3.2, fig.alt="A histogram of the R squared of forests with shuffled distance and garden, all below that of the real forest, a blue line."}
 cov_importance_test(fit, c("distance", "garden"), num_permutation_samples = 100)
 cov_importance_test(fit, "photos", num_permutation_samples = 100, plot = FALSE)
+cov_importance_test(fit, "photos", method = "exchange")
 ```
 <!-- end only -->
 
 The first $p$-value is the smallest that 100 permutations can give. It says that the distance and the garden help to predict, not by how much: how far the blue line is from most of the histogram shows that. The photos do not help, in spite of all their splits.
+
+The last test needs two small forests instead of a hundred large ones, one with the real photos and one with shuffled ones. If the photos do not matter, their trees can be exchanged without making a difference (Coleman et al., 2019). With hundreds of variables, the method `"negative"` tests all of them at once.
+
+### Which variables matter at all?
+
+{{select}} compares each variable with *shadows*, copies of all variables whose rows are shuffled (Boruta: Kursa and Rudnicki, 2010). It builds one forest after the other, each with new shadows. A variable that beats all shadows significantly more often than by chance is confirmed, and one that does so less often is rejected.
+
+<!-- only r -->
+```{r select}
+YARF_select(fit, type = "impurity_oob", max_rounds = 50)
+```
+<!-- end only -->
+
+It looks for *all* variables that are related to the price, so it also keeps those that only stand in for others. Do not judge a forest with the confirmed variables by its out-of-bag error: the same homes have chosen them.
+
+### Can a person read it?
+
+{{rules}} replaces the forest by a few rules (SIRUS: Bénard et al., 2021). It keeps the rules that are in most trees of a forest of small trees, and chooses how many by cross-validation, so that they predict well and are nearly the same for other samples of the homes.
+
+<!-- only r -->
+```{r rules}
+rules = YARF_rules(fit, max_rules = 8)
+rules
+```
+<!-- end only -->
+
+The prediction for a home is the constant plus, for each rule, its weight times the value after `then` or `else`. So it can be worked out by hand, and is less exact than that of the forest. `predict()` does it for you.
 
 ### Is a simpler model enough?
 
@@ -1416,9 +1471,14 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 
 # References
 
+- Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. Preprint. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+- Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
+- Bénard, C., Biau, G., Da Veiga, S. and Scornet, E. (2021). Interpretable random forests via rule extraction. *Proceedings of the 24th International Conference on Artificial Intelligence and Statistics*, PMLR 130, 937-945. [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
+- Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+- Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. Preprint. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
@@ -1428,12 +1488,15 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
+- Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13. [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
+- Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
 - Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
+- Strobl, C., Boulesteix, A.-L., Kneib, T., Augustin, T. and Zeileis, A. (2008). Conditional variable importance for random forests. *BMC Bioinformatics* 9, 307. [doi:10.1186/1471-2105-9-307](https://doi.org/10.1186/1471-2105-9-307)
 - Surjanovic, N., Henrey, A. and Loughin, T. M. (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)

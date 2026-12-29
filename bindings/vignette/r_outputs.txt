@@ -223,18 +223,24 @@ repeat {
   progress = YARF_progress(natural)
   if (isTRUE(progress$gap <= 0.00001)) break
 }
-#> 3187 / 1e+06 trees completed (0.3% done in 0min).
+#> 2487 / 1e+06 trees completed (0.2% done in 0min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 4.6e-05. A tolerance of 1e-05 needs about 14676 trees.
-#> 6429 / 1e+06 trees completed (0.6% done in 0min).
+#> Not converged: the estimated gap to infinitely many trees is 5.9e-05. A tolerance of 1e-05 needs about 14675 trees.
+#> 5104 / 1e+06 trees completed (0.5% done in 0min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 2.3e-05. A tolerance of 1e-05 needs about 14740 trees.
-#> 9581 / 1e+06 trees completed (1% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 2.9e-05. A tolerance of 1e-05 needs about 14735 trees.
+#> 7574 / 1e+06 trees completed (0.8% done in 0.1min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.9e-05. A tolerance of 1e-05 needs about 14761 trees.
+#> 9885 / 1e+06 trees completed (1% done in 0.1min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14802 trees.
-#> 12645 / 1e+06 trees completed (1.3% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14819 trees.
+#> 12293 / 1e+06 trees completed (1.2% done in 0.1min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14826 trees.
+#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14810 trees.
+#> 14468 / 1e+06 trees completed (1.4% done in 0.1min).
+#> Estimated time until completion: 0min.
+#> Not converged: the estimated gap to infinitely many trees is 1e-05. A tolerance of 1e-05 needs about 14832 trees.
 #> This model converged in 14831 trees (estimated gap to infinitely many trees: 1e-05 with tolerance 1e-05)
 #> within 0.1 min.
 natural = YARF_wait(natural)
@@ -242,12 +248,12 @@ natural = YARF_wait(natural)
 manual = start()
 Sys.sleep(1)
 progress = YARF_progress(manual)
-#> 2786 / 1e+06 trees completed (0.3% done in 0min).
-#> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 5.3e-05. A tolerance of 1e-05 needs about 14670 trees.
+#> 1955 / 1e+06 trees completed (0.2% done in 0min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 7.5e-05. A tolerance of 1e-05 needs about 14714 trees.
 rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 #>           [,1] [,2] [,3] [,4] [,5]
-#> predicted  265  394  629  355  205
+#> predicted  265  394  628  356  207
 #> price      268  408  634  319  196
 manual = YARF_update_with_oob_results(manual)
 round(manual$rmse_oob, 1)
@@ -262,7 +268,7 @@ data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), t
   out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
 #>        forest trees out_of_bag_rmse rmse_next_year
 #> 1 natural end 14831            41.8           43.3
-#> 2 manual stop  3483            41.8           43.2
+#> 2 manual stop  2590            41.8           43.2
 trees(manual) < trees(natural)
 #> [1] TRUE
 ## Tuning the forest
@@ -429,6 +435,10 @@ pairs$sorted_counts
 #>                      200                        9                        6 
 #> area_hills x area_suburb 
 #>                        6
+print(YARF_interactions(shallow, seed = 1), num_rows = 4)
+#> 1 set of variables that share paths
+#>         name stability prevalence by_chance
+#>  size x area         1          1         1
 ### How much does each variable matter?
 importance = YARF_importance(fit, num_subsamples = 50)
 print(importance, num_rows = 9)
@@ -452,6 +462,19 @@ YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("ar
 #>  space      29400
 #>  place      23500
 #>  age          341
+#### Other kinds of importance
+of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
+signif(sapply(c("impurity", "impurity_oob", "permutation", "conditional", "sobol"), of_type), 2)
+#>          impurity impurity_oob permutation conditional sobol
+#> size        11000         9700     19000.0      7300.0  6600
+#> rooms        4400         3900      2200.0        83.0    17
+#> built         620           32        24.0        43.0  -100
+#> distance      570           68       140.0       160.0    20
+#> energy        780          190       300.0       210.0    99
+#> garden        160           62        81.0        74.0    39
+#> photos        430          -12        -6.7        -3.8   -92
+#> staged        120           28        67.0        71.0    31
+#> area        10000        10000     23000.0     22000.0 12000
 ### More pictures
 plot_boundaries(fit, c("size", "distance"), num_cells = 40, num_points = 200)
 ### What moved a prediction?
@@ -478,6 +501,32 @@ cov_importance_test(fit, "photos", num_permutation_samples = 100, plot = FALSE)
 #> ..................................................
 #> 
 #> p_val =  0.75248
+cov_importance_test(fit, "photos", method = "exchange")
+#> p_val =  0.71429
+### Which variables matter at all?
+YARF_select(fit, type = "impurity_oob", max_rounds = 50)
+#> Selection after 50 rounds: 7 confirmed, 1 tentative, 1 rejected
+#>      name  decision importance hits rounds
+#>      area confirmed    10088.4   50     50
+#>      size confirmed     9573.0   50     50
+#>     rooms confirmed     3716.2   50     50
+#>    energy confirmed      159.7   50     50
+#>    garden confirmed       52.3   48     50
+#>  distance confirmed       46.8   48     50
+#>     built confirmed       35.9   45     50
+#>    staged tentative       15.7   23     50
+#>    photos  rejected      -10.5    0     10
+### Can a person read it?
+rules = YARF_rules(fit, max_rules = 8)
+rules
+#> 5 rules: the prediction is -434 plus the sum of weight * value
+#>  weight                             rule then else frequency
+#>   0.841 if not area_suburb                448  268     0.226
+#>   0.338 if rooms < 5                      317  506     0.185
+#>   0.146 if size < 121                     327  562     0.160
+#>   0.452 if size < 108                     312  517     0.121
+#>   0.379 if size >= 121 & not area_suburb  685  333     0.106
+#> cross-validation: 27.3% of the variance unexplained, stability 0.713
 ### Is a simpler model enough?
 known = subset(X, select = -energy)               # a linear model cannot use missing values
 linear = lm(homes$price ~ ., known)
@@ -566,7 +615,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0.11 minutes.
+#> Model construction completed within 0.13 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 53.259 
 #>   median cost: 40.778 

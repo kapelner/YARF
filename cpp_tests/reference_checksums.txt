@@ -7,6 +7,7 @@ bb440fa561525fee a classification
 604b3373e6c57357 a classification with limits and class weights
 53b54572cc0f7f97 a classification with weights
 38a37e7afecb0c4a a histogram and the drawing of a tree
+473e7953b587a9b1 a list of rules
 d96b74da852c8824 a permutation test
 cc7a8d132986f3dc a regression
 8621816d7c6057d5 a regression until convergence
@@ -27,9 +28,16 @@ b86cbfc10a74c51c corrected probabilities
 d5ce153be7dddcc5 entropy with weights
 e5f9745fed030c07 extremely randomized trees
 082c008c10fffa0b extremely randomized trees of a classification with weights
+abb408ddcdc348f4 fast tests
+e2f25cf184f9855a feature selection
 1ae54c8351468108 groups of features
 b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
+dab54edb9d84c7c4 importance conditional
+143f5643e89a7655 importance impurity
+6a9eb65eebcd07b8 importance impurity_oob
+c62e88cd511ec917 importance mdi_plus
+e10397ffd33336a0 importance sobol
 dedd6a31b935fc5a logarithms, exponentials and powers
 06077e300c6b140f monotone features
 b9ad3de72abf04d9 monotone features of a classification
@@ -40,4 +48,5 @@ d0358eb37d455a99 permutation importance
 e27c4993e850bfac random numbers
 78932c0a546c24ed ranks
 bfad94368c0c59be samples, seeds and the validation part
+dba034af37c4de61 stable interactions
 d73dee8f62b07a28 sums and quantiles

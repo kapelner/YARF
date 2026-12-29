@@ -47,6 +47,75 @@ Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, 
                             Rcpp::_["p_value"] = test.p_value);
 }
 
+// `features` (from 1): the columns of the matrix to permute; none: y
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_tree_exchange_test(SEXP forest, std::vector<int> features, int num_exchanges, double seed, int num_cores) {
+  for (int& j : features) {
+    j--;
+  }
+  yarf::ExchangeOptions options;
+  options.num_exchanges = num_exchanges;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::PermutationTest test = yarf::tree_exchange_test(forest_of(forest), features, options, num_cores, [] { Rcpp::checkUserInterrupt(); });
+  return Rcpp::List::create(Rcpp::_["observed"] = test.observed, Rcpp::_["permuted"] = test.permuted, Rcpp::_["p_value"] = test.p_value);
+}
+
+// groups: for each the columns of the matrix (from 1). on_round: an R function of the round and of how many are confirmed, rejected and tentative
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_select_features(SEXP forest, Rcpp::List groups, std::string type, double alpha, int max_rounds, int num_trees, double seed, Rcpp::Function on_round, int num_cores) {
+  yarf::SelectOptions options;
+  options.groups = yarf_r::rows_from(groups);
+  options.type = yarf::importance_type_called(type);
+  options.alpha = alpha;
+  options.max_rounds = max_rounds;
+  options.num_trees = num_trees;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::Selection result = yarf::select_features(forest_of(forest), options, num_cores,
+      [&](int round, int confirmed, int rejected, int tentative) { on_round(round, confirmed, rejected, tentative); }, [] { Rcpp::checkUserInterrupt(); });
+  return Rcpp::List::create(Rcpp::_["decision"] = std::vector<int>(result.decisions.begin(), result.decisions.end()), Rcpp::_["hits"] = result.hits, Rcpp::_["rounds"] = result.rounds,
+                            Rcpp::_["importance"] = result.importance, Rcpp::_["highest_shadow"] = result.highest_shadow);
+}
+
+// `sets`: of columns of the original data, from 1
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_prevalence_on_paths(SEXP forest, Rcpp::List sets, int of_class, int num_cores) {
+  return yarf::prevalence_on_paths(forest_of(forest), yarf_r::rows_from(sets), of_class, num_cores, [] { Rcpp::checkUserInterrupt(); });
+}
+
+// of_class: from 1; 0: all. The features of the sets are columns of the original data, from 1
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_stable_interactions(SEXP forest, int num_iterations, int num_bootstraps, int num_intersections, int depth, int of_class, double seed, int num_cores) {
+  yarf::InteractionOptions options;
+  options.num_iterations = num_iterations;
+  options.num_bootstraps = num_bootstraps;
+  options.num_intersections = num_intersections;
+  options.depth = depth;
+  options.of_class = of_class;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::StableInteractions result = yarf::stable_interactions(forest_of(forest), options, num_cores, [] { Rcpp::checkUserInterrupt(); });
+  Rcpp::List features(result.sets.size());
+  std::vector<double> stability, prevalence, by_chance;
+  for (std::size_t s = 0; s < result.sets.size(); s++) {
+    std::vector<int> numbers = result.sets[s].features;
+    for (int& g : numbers) {
+      g++;
+    }
+    features[s] = numbers;
+    stability.push_back(result.sets[s].stability);
+    prevalence.push_back(result.sets[s].prevalence);
+    by_chance.push_back(result.sets[s].by_chance);
+  }
+  return Rcpp::List::create(Rcpp::_["features"] = features, Rcpp::_["stability"] = stability, Rcpp::_["prevalence"] = prevalence, Rcpp::_["by_chance"] = by_chance,
+                            Rcpp::_["losses"] = result.losses, Rcpp::_["weights"] = result.weights);
+}
+
+// of all columns of the original data
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores) {
+  const yarf::NegativeImportances test = yarf::negative_importances_test(forest_of(forest), {}, static_cast<std::int64_t>(seed), num_cores, [] { Rcpp::checkUserInterrupt(); });
+  return Rcpp::List::create(Rcpp::_["importance"] = test.importance, Rcpp::_["p_value"] = test.p_values, Rcpp::_["num_negative"] = test.num_negative);
+}
+
 // `forest` need not be built. `on_step`: an R function of the matrix of the points so far (x, y, p_pos)
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double use_proportion, double min_proportion,
@@ -68,13 +137,18 @@ Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, do
 // [[Rcpp::export(rng = false)]]
 std::vector<std::string> cpp_importance_types() { return yarf::importance_types(); }
 
-// `groups`: for each the columns of the matrix (from 1). In the result, the most important one is first, and `group` is its number (from 1).
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores) {
+bool cpp_importance_permutes(std::string type) { return yarf::permutes(yarf::importance_type_called(type)); }
+
+// `groups`: for each the columns of the matrix (from 1). num_permutations 0, min_correlation NaN, min_cell_size 0: what is usual for the type. In the result, the most important one is first, and `group` is its number (from 1).
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, double min_correlation, int min_cell_size, int num_subsamples, int subsample_size, double seed, int num_cores) {
   yarf::ImportanceOptions options;
   options.type = yarf::importance_type_called(type);
   options.groups = yarf_r::rows_from(groups);
   options.num_permutations = num_permutations;
+  options.min_correlation = min_correlation;
+  options.min_cell_size = min_cell_size;
   options.num_subsamples = num_subsamples;
   options.subsample_size = subsample_size;
   options.seed = static_cast<std::int64_t>(seed);

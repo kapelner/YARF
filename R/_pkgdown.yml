@@ -102,7 +102,14 @@ reference:
   - query_variable_counts
   - query_variable_proportions_across_trees
   - first_order_interaction_investigator
+  - YARF_interactions
+  - print.YARF_interactions
   - cov_importance_test
+  - YARF_select
+  - print.YARF_selection
+  - YARF_rules
+  - predict.YARF_rules
+  - print.YARF_rules
   - model_fit_test
 
 - title: Utilities

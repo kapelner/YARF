@@ -302,6 +302,19 @@ class ForestModel {
   // The same, but without trees
   std::unique_ptr<ForestModel> prepare_refit(const Refit& change) const;
 
+  // Forests with all other settings and custom functions of this one, for tests that need one or two more. Not built. Both throw std::invalid_argument if the samples of this one were given, or if a custom
+  // function prepares its trees or has pruned them.
+  // With all observations, but the trees have only seen these rows: their samples are as large a part of them as before, and all other rows are out of bag for all trees
+  std::unique_ptr<ForestModel> prepare_with_part(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
+  // With other features: new feature j has the values X (column-major, as many rows) and the name, levels, weight, penalty and constraints of feature from[j] of this one. groups: of the new features, as in
+  // TrainingData::feature_groups, each named after that of this forest which has its first feature. An mtry that was the default is that for the new number of features, and others are the same part of it. Given samples stay as they are. max_depth: 0: that of this one.
+  // Throws std::invalid_argument if there are custom functions, as these can ask for features by their numbers, except those for the out-of-bag cost and the aggregation.
+  std::unique_ptr<ForestModel> prepare_with_features(const std::vector<double>& X, const std::vector<int>& from, const std::vector<std::vector<int>>& groups, int num_trees, std::int64_t seed, int max_depth = 0) const;
+  // With these rows of this one, which may be there several times, and their strata and clusters. feature_weights: as in Settings; empty: those of this one. Custom functions are kept, also those that prepare trees
+  std::unique_ptr<ForestModel> prepare_on_rows(const std::vector<int>& rows, const std::vector<double>& feature_weights, int num_trees, std::int64_t seed) const;
+  // With samples of about this size (the strata in proportion). X (column-major) and y: empty: those of this one
+  std::unique_ptr<ForestModel> prepare_with_small_samples(const std::vector<double>& X, const std::vector<double>& y, int sample_size, int num_trees, std::int64_t seed) const;
+
   // Copies a completed tree of another forest for the same data, with the same settings and custom functions, to the place `to`, where none is yet. Its seed there must be that
   // of the tree, and so must its sample if they are given. build() then builds only the trees that are missing, as if it had built all.
   void copy_tree(const ForestModel& from, int t, int to);
@@ -373,7 +386,7 @@ class ForestModel {
   // The weight of a row in this tree, without that of its class, which does not count in probabilities
   double observation_weight(const Tree& tree, int row) const;
   // for importance() in yarf_importance.h, which checks the options: call that. In the order of the groups
-  Importance permutation_importance(const ImportanceOptions& options, int num_threads, const Poll& poll);
+  Importance importance_of_groups(const ImportanceOptions& options, int num_threads, const Poll& poll);
   // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
@@ -583,18 +596,26 @@ class ForestModel {
                                             const Passes* passes = nullptr);
   std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll, int* num_outputs,
                                    const Passes* passes = nullptr);
-  // The next four are in yarf_importance.cpp
+  // From here to on_rows() all is in yarf_importance.cpp
   double loss_of(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& y_hat);
   template <class Visit>
   std::uint32_t walk(int t, const double* x, const Hooks& hooks, Visit visit) const;
-  // the mean out-of-bag loss, and by how much it rises on average over the permutations (of the rows) when the features of each group are permuted
-  struct PermutedLosses {
+  // the importance of each group, before anything is sorted, and the mean out-of-bag loss of the forest as it is, unless the type leaves it MISSING
+  struct ValuesOfGroups {
     double loss = MISSING;
-    std::vector<double> increases;
+    std::vector<double> values;
   };
-  PermutedLosses permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads,
-                                 const Poll& poll);
-  std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
+  ValuesOfGroups values_of_groups(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll);  // of the type in the options
+  // by how much the loss rises on average over the permutations (of the rows) when the features of each group are permuted
+  ValuesOfGroups permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads, const Poll& poll);
+  ValuesOfGroups impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll);
+  ValuesOfGroups projected_losses(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
+  ValuesOfGroups conditionally_permuted_losses(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll);
+  ValuesOfGroups regression_decreases(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
+  double squared_error_out_of_bag(int num_threads, const Poll& poll);
+  void check_drawn_and_unpruned() const;
+  std::unique_ptr<ForestModel> with_samples(TrainingData data, std::vector<std::vector<int>> samples, std::vector<std::vector<int>> others, const std::vector<std::int64_t>& seeds, std::int64_t seed) const;
+  std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed, const std::vector<double>& feature_weights = {}) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
                                                const Poll& poll, int* num_outputs, const Passes* passes);
 };

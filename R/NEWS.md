@@ -80,6 +80,16 @@ constant nodes below. Only then were the random numbers and the regression split
   `benchmarking/reference_packages.R` compares them with `ranger(probability = TRUE)`.
 * `YARF_importance()` tells how much the out-of-bag error rises when a variable, or a group of variables, is permuted. It works with every cost and aggregation of your own, and
   gives standard errors from subsamples if you ask for them. `benchmarking/reference_packages.R` compares it with ranger and randomForest.
+* `YARF_importance(type = "sobol")` is the Sobol-MDA (Bénard et al., 2022): how much worse the forest gets if its trees ignore the splits on a variable. A useless variable that is correlated with a useful one is not important, as it can be by permutation.
+* `YARF_importance(type = "conditional")` permutes a variable only among observations that are alike in the variables that are correlated with it (Strobl et al., 2008). `min_correlation` and `min_cell_size` tell which these are, and how much alike.
+* `YARF_importance(type = "impurity_oob")` is the decrease in impurity, measured out of bag (Li et al., 2019), so that noise with many values is not important. It takes about as long as a prediction. `type = "impurity"` is the usual
+  one, or Gini importance, in the samples of the trees, for comparison.
+* `cov_importance_test(method = "exchange")` tests covariates with two forests of small trees, which are exchanged at random (Coleman et al., 2019), and `method = "negative"` gives p-values for all covariates at once, from the importances that are
+  negative by chance (Janitza et al., 2016). Neither builds a forest for each permutation.
+* `YARF_select()` finds the variables that matter: Boruta (Kursa and Rudnicki, 2010), which compares each with copies whose rows are permuted.
+* `YARF_interactions()` finds sets of two or more variables that often share a path in the trees, and how stable they are over bootstrap samples: iterative random forests (Basu et al., 2018).
+* `YARF_importance(type = "mdi_plus")` is MDI+ (Agarwal et al., 2023): the decrease in impurity as what a ridge regression on the splits and the variables explains, with each observation left out. Good at ranking variables if there is much noise.
+* `YARF_rules()` replaces a forest by a short list of rules that is nearly the same for other samples of the data: SIRUS (Bénard et al., 2021). `predict()` predicts with them.
 * `plot()` draws the importance of the variables as bars, with their standard errors.
 * `illustrate_trees(color_by = "prediction")` colors the nodes, and `branch_width` makes branches as wide as their share of the observations. The nodes are then boxes that do not overlap, with the names of the classes.
 * `illustrate_trees(observation = )` highlights the way of an observation through each tree, with its own value at each split.

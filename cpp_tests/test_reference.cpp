@@ -14,6 +14,7 @@
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
 #include "yarf_plots.h"
+#include "yarf_rules.h"
 #include "yarf_tree_html.h"
 #include "yarf_studies.h"
 
@@ -393,6 +394,42 @@ TEST_CASE("studies") {
   const auto regression = build(example, 2);
   const PermutationTest test = permutation_test(*regression, 0, false, {0}, 10, 2026, 2, [](int) {}, no_poll);
   check("a permutation test", Checksum().add(test.observed).add(test.permuted).add(test.p_value));
+  const PermutationTest exchange = tree_exchange_test(*regression, {0}, ExchangeOptions(), 2, no_poll);
+  const NegativeImportances negative = negative_importances_test(*regression, {}, 2026, 2, no_poll);
+  check("fast tests", Checksum().add(exchange.observed).add(exchange.permuted).add(exchange.p_value).add(negative.importance).add(negative.p_values));
+  SelectOptions of_selection;
+  of_selection.max_rounds = 12;
+  const Selection selection = select_features(*regression, of_selection, 2, [](int, int, int, int) {}, no_poll);
+  check("feature selection", Checksum().add(selection.decisions).add(selection.hits).add(selection.importance).add(selection.highest_shadow));
+  InteractionOptions of_interactions;
+  of_interactions.num_bootstraps = 4;
+  Checksum of_sets;
+  for (int num_classes : {0, 3}) {
+    example.num_classes = num_classes;
+    of_interactions.of_class = num_classes == 0 ? 0 : 2;
+    const StableInteractions interactions = stable_interactions(*build(example, 2), of_interactions, 2, no_poll);
+    of_sets.add(interactions.losses).add(interactions.weights);
+    for (const StableInteractions::Set& set : interactions.sets) {
+      of_sets.add(set.features).add(set.stability).add(set.prevalence).add(set.by_chance);
+    }
+  }
+  example.num_classes = 0;
+  check("stable interactions", of_sets);
+  RuleOptions of_rules;
+  of_rules.num_trees = 100;
+  const RuleList list = extract_rules(*regression, of_rules, 2, no_poll);
+  Checksum of_list;
+  of_list.add(list.constant).add(list.min_frequency).add(list.penalty);
+  for (const Rule& rule : list.rules) {
+    of_list.add(rule.frequency).add(rule.weight).add(rule.if_true).add(rule.if_false);
+    for (const Condition& condition : rule.conditions) {
+      of_list.add(static_cast<double>(condition.feature)).add(condition.value);
+    }
+  }
+  for (const RuleList::Tried& one : list.tried) {
+    of_list.add(one.unexplained).add(one.stability);
+  }
+  check("a list of rules", of_list);
   const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
   const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
   Checksum of_plots;
@@ -404,16 +441,19 @@ TEST_CASE("studies") {
   check("counts", Checksum().add(regression->attribute_counts(false)).add(regression->attribute_counts(true)).add(regression->interaction_counts()));
   ImportanceOptions of_importance;
   of_importance.num_subsamples = 4;
-  Checksum checksum;
-  for (int num_classes : {0, 3}) {
-    example.num_classes = num_classes;
-    const Importance result = importance(*build(example, 2), of_importance, 2, no_poll);
-    checksum.add(result.loss);
-    for (const Importance::Group& group : result.groups) {
-      checksum.add(static_cast<double>(group.number)).add(group.value).add(group.standard_error);
+  for (const std::string& type : importance_types()) {
+    of_importance.type = importance_type_called(type);
+    Checksum checksum;
+    for (int num_classes : {0, 3}) {
+      example.num_classes = num_classes;
+      const Importance result = importance(*build(example, 2), of_importance, 2, no_poll);
+      checksum.add(result.loss);
+      for (const Importance::Group& group : result.groups) {
+        checksum.add(static_cast<double>(group.number)).add(group.value).add(group.standard_error);
+      }
     }
+    check(type == "permutation" ? "permutation importance" : "importance " + type, checksum);
   }
-  check("permutation importance", checksum);
   example.num_classes = 2;
   RocOptions options;
   options.seed = 2026;

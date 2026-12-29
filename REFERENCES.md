@@ -66,21 +66,51 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Importance, tests, proximity and ROC curves
 
+- Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
+  — `YARF_importance(type = "mdi_plus")`
+- Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948.
+  [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
+  — `YARF_interactions()`
+- Bénard, C., Biau, G., Da Veiga, S. and Scornet, E. (2021). Interpretable random forests via rule extraction. *Proceedings of the 24th International Conference on Artificial Intelligence and Statistics*, PMLR 130, 937-945.
+  [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
+  — `YARF_rules()`
+- Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900.
+  [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
+  — `YARF_importance(type = "sobol")`
+- Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
+  — `cov_importance_test(method = "exchange")`
 - Fawcett, T. (2006). An introduction to ROC analysis. *Pattern Recognition Letters* 27(8), 861-874.
   [doi:10.1016/j.patrec.2005.10.010](https://doi.org/10.1016/j.patrec.2005.10.010)
   — `YARFROC()`, `calcAUC()`
+- Janitza, S., Celik, E. and Boulesteix, A.-L. (2016). A computationally fast variable importance test for random forests for high-dimensional data. *Advances in Data Analysis and Classification* 12, 885-915.
+  [doi:10.1007/s11634-016-0276-4](https://doi.org/10.1007/s11634-016-0276-4)
+  — `cov_importance_test(method = "negative")`
 - Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. *Journal of Statistical Software* 70(4), 1-40.
   [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
   — `cov_importance_test()`, `model_fit_test()`, `first_order_interaction_investigator()`
+- Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13.
+  [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
+  — `YARF_select()`
+- Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32.
+  [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
+  — `YARF_importance(type = "impurity_oob")`
 - Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly drawn.
   *Statistical Applications in Genetics and Molecular Biology* 9(1), Article 39. [doi:10.2202/1544-6115.1585](https://doi.org/10.2202/1544-6115.1585)
   — the p-value of `cov_importance_test()`
+- Shah, R. D. and Meinshausen, N. (2014). Random intersection trees. *Journal of Machine Learning Research* 15, 629-654. [jmlr.org](https://jmlr.org/papers/v15/shah14a.html)
+  — `YARF_interactions()`
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138.
   [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
   — `compute_raw_proximity_info()`, `tree_average_proximity_info()`
+- Strobl, C., Boulesteix, A.-L., Kneib, T., Augustin, T. and Zeileis, A. (2008). Conditional variable importance for random forests. *BMC Bioinformatics* 9, 307.
+  [doi:10.1186/1471-2105-9-307](https://doi.org/10.1186/1471-2105-9-307)
+  — `YARF_importance(type = "conditional")`
 - Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution. *BMC Bioinformatics* 8, 25.
   [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25)
-  — the limits of `query_variable_counts()`
+  — the limits of `query_variable_counts()` and of `YARF_importance(type = "impurity")`
+
+- Golub, G. H. and Van Loan, C. F. (2013). *Matrix computations*, 4th edition. Johns Hopkins University Press.
+  — the eigenvalues for `YARF_importance(type = "mdi_plus")`
 
 ## Data in the package
 

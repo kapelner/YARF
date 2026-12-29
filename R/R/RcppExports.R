@@ -149,12 +149,40 @@ cpp_proximity_map <- function(forest, num_dimensions, seed, num_cores) {
     .Call(`_YARF_cpp_proximity_map`, forest, num_dimensions, seed, num_cores)
 }
 
+cpp_extract_rules <- function(forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores) {
+    .Call(`_YARF_cpp_extract_rules`, forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores)
+}
+
+cpp_predict_rules <- function(rules, conditions, constant, X) {
+    .Call(`_YARF_cpp_predict_rules`, rules, conditions, constant, X)
+}
+
 cpp_shap_values <- function(forest, X, num_classes, num_cores) {
     .Call(`_YARF_cpp_shap_values`, forest, X, num_classes, num_cores)
 }
 
 cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores) {
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
+}
+
+cpp_tree_exchange_test <- function(forest, features, num_exchanges, seed, num_cores) {
+    .Call(`_YARF_cpp_tree_exchange_test`, forest, features, num_exchanges, seed, num_cores)
+}
+
+cpp_select_features <- function(forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores) {
+    .Call(`_YARF_cpp_select_features`, forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores)
+}
+
+cpp_prevalence_on_paths <- function(forest, sets, of_class, num_cores) {
+    .Call(`_YARF_cpp_prevalence_on_paths`, forest, sets, of_class, num_cores)
+}
+
+cpp_stable_interactions <- function(forest, num_iterations, num_bootstraps, num_intersections, depth, of_class, seed, num_cores) {
+    .Call(`_YARF_cpp_stable_interactions`, forest, num_iterations, num_bootstraps, num_intersections, depth, of_class, seed, num_cores)
+}
+
+cpp_negative_importances_test <- function(forest, seed, num_cores) {
+    .Call(`_YARF_cpp_negative_importances_test`, forest, seed, num_cores)
 }
 
 cpp_roc_search <- function(forest, x, y, use_proportion, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores) {
@@ -165,8 +193,12 @@ cpp_importance_types <- function() {
     .Call(`_YARF_cpp_importance_types`)
 }
 
-cpp_importance <- function(forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores) {
-    .Call(`_YARF_cpp_importance`, forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores)
+cpp_importance_permutes <- function(type) {
+    .Call(`_YARF_cpp_importance_permutes`, type)
+}
+
+cpp_importance <- function(forest, type, groups, num_permutations, min_correlation, min_cell_size, num_subsamples, subsample_size, seed, num_cores) {
+    .Call(`_YARF_cpp_importance`, forest, type, groups, num_permutations, min_correlation, min_cell_size, num_subsamples, subsample_size, seed, num_cores)
 }
 
 cpp_simpson_auc <- function(x, y) {

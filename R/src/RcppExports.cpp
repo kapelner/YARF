@@ -500,6 +500,38 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_extract_rules
+Rcpp::List cpp_extract_rules(SEXP forest, int depth, int num_quantiles, int num_trees, int max_rules, double min_frequency, int num_folds, std::vector<bool> is_level, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_extract_rules(SEXP forestSEXP, SEXP depthSEXP, SEXP num_quantilesSEXP, SEXP num_treesSEXP, SEXP max_rulesSEXP, SEXP min_frequencySEXP, SEXP num_foldsSEXP, SEXP is_levelSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type depth(depthSEXP);
+    Rcpp::traits::input_parameter< int >::type num_quantiles(num_quantilesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< int >::type max_rules(max_rulesSEXP);
+    Rcpp::traits::input_parameter< double >::type min_frequency(min_frequencySEXP);
+    Rcpp::traits::input_parameter< int >::type num_folds(num_foldsSEXP);
+    Rcpp::traits::input_parameter< std::vector<bool> >::type is_level(is_levelSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_extract_rules(forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_predict_rules
+Rcpp::List cpp_predict_rules(Rcpp::DataFrame rules, Rcpp::DataFrame conditions, double constant, Rcpp::NumericMatrix X);
+RcppExport SEXP _YARF_cpp_predict_rules(SEXP rulesSEXP, SEXP conditionsSEXP, SEXP constantSEXP, SEXP XSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::DataFrame >::type rules(rulesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::DataFrame >::type conditions(conditionsSEXP);
+    Rcpp::traits::input_parameter< double >::type constant(constantSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_predict_rules(rules, conditions, constant, X));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_shap_values
 Rcpp::List cpp_shap_values(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int num_cores);
 RcppExport SEXP _YARF_cpp_shap_values(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP num_coresSEXP) {
@@ -527,6 +559,80 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     rcpp_result_gen = Rcpp::wrap(cpp_permutation_test(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_tree_exchange_test
+Rcpp::List cpp_tree_exchange_test(SEXP forest, std::vector<int> features, int num_exchanges, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_tree_exchange_test(SEXP forestSEXP, SEXP featuresSEXP, SEXP num_exchangesSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type features(featuresSEXP);
+    Rcpp::traits::input_parameter< int >::type num_exchanges(num_exchangesSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_tree_exchange_test(forest, features, num_exchanges, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_select_features
+Rcpp::List cpp_select_features(SEXP forest, Rcpp::List groups, std::string type, double alpha, int max_rounds, int num_trees, double seed, Rcpp::Function on_round, int num_cores);
+RcppExport SEXP _YARF_cpp_select_features(SEXP forestSEXP, SEXP groupsSEXP, SEXP typeSEXP, SEXP alphaSEXP, SEXP max_roundsSEXP, SEXP num_treesSEXP, SEXP seedSEXP, SEXP on_roundSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type groups(groupsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< int >::type max_rounds(max_roundsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type on_round(on_roundSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_select_features(forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_prevalence_on_paths
+std::vector<double> cpp_prevalence_on_paths(SEXP forest, Rcpp::List sets, int of_class, int num_cores);
+RcppExport SEXP _YARF_cpp_prevalence_on_paths(SEXP forestSEXP, SEXP setsSEXP, SEXP of_classSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type sets(setsSEXP);
+    Rcpp::traits::input_parameter< int >::type of_class(of_classSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_prevalence_on_paths(forest, sets, of_class, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_stable_interactions
+Rcpp::List cpp_stable_interactions(SEXP forest, int num_iterations, int num_bootstraps, int num_intersections, int depth, int of_class, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_stable_interactions(SEXP forestSEXP, SEXP num_iterationsSEXP, SEXP num_bootstrapsSEXP, SEXP num_intersectionsSEXP, SEXP depthSEXP, SEXP of_classSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_iterations(num_iterationsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_bootstraps(num_bootstrapsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_intersections(num_intersectionsSEXP);
+    Rcpp::traits::input_parameter< int >::type depth(depthSEXP);
+    Rcpp::traits::input_parameter< int >::type of_class(of_classSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_stable_interactions(forest, num_iterations, num_bootstraps, num_intersections, depth, of_class, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_negative_importances_test
+Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_negative_importances_test(SEXP forestSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_negative_importances_test(forest, seed, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -559,20 +665,32 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_importance_permutes
+bool cpp_importance_permutes(std::string type);
+RcppExport SEXP _YARF_cpp_importance_permutes(SEXP typeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_importance_permutes(type));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_importance
-Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores);
-RcppExport SEXP _YARF_cpp_importance(SEXP forestSEXP, SEXP typeSEXP, SEXP groupsSEXP, SEXP num_permutationsSEXP, SEXP num_subsamplesSEXP, SEXP subsample_sizeSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, double min_correlation, int min_cell_size, int num_subsamples, int subsample_size, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_importance(SEXP forestSEXP, SEXP typeSEXP, SEXP groupsSEXP, SEXP num_permutationsSEXP, SEXP min_correlationSEXP, SEXP min_cell_sizeSEXP, SEXP num_subsamplesSEXP, SEXP subsample_sizeSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type groups(groupsSEXP);
     Rcpp::traits::input_parameter< int >::type num_permutations(num_permutationsSEXP);
+    Rcpp::traits::input_parameter< double >::type min_correlation(min_correlationSEXP);
+    Rcpp::traits::input_parameter< int >::type min_cell_size(min_cell_sizeSEXP);
     Rcpp::traits::input_parameter< int >::type num_subsamples(num_subsamplesSEXP);
     Rcpp::traits::input_parameter< int >::type subsample_size(subsample_sizeSEXP);
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_importance(forest, type, groups, num_permutations, num_subsamples, subsample_size, seed, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_importance(forest, type, groups, num_permutations, min_correlation, min_cell_size, num_subsamples, subsample_size, seed, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1169,11 +1287,19 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_proximities", (DL_FUNC) &_YARF_cpp_proximities, 6},
     {"_YARF_cpp_outlier_scores", (DL_FUNC) &_YARF_cpp_outlier_scores, 3},
     {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
+    {"_YARF_cpp_extract_rules", (DL_FUNC) &_YARF_cpp_extract_rules, 10},
+    {"_YARF_cpp_predict_rules", (DL_FUNC) &_YARF_cpp_predict_rules, 4},
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
+    {"_YARF_cpp_tree_exchange_test", (DL_FUNC) &_YARF_cpp_tree_exchange_test, 5},
+    {"_YARF_cpp_select_features", (DL_FUNC) &_YARF_cpp_select_features, 9},
+    {"_YARF_cpp_prevalence_on_paths", (DL_FUNC) &_YARF_cpp_prevalence_on_paths, 4},
+    {"_YARF_cpp_stable_interactions", (DL_FUNC) &_YARF_cpp_stable_interactions, 8},
+    {"_YARF_cpp_negative_importances_test", (DL_FUNC) &_YARF_cpp_negative_importances_test, 3},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_importance_types", (DL_FUNC) &_YARF_cpp_importance_types, 0},
-    {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 8},
+    {"_YARF_cpp_importance_permutes", (DL_FUNC) &_YARF_cpp_importance_permutes, 1},
+    {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 10},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
     {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 10},

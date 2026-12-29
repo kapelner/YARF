@@ -3,6 +3,7 @@
 #define YARF_STUDIES_H
 
 #include "yarf_forest.h"
+#include "yarf_importance.h"
 
 // What needs more than one forest, or orders what is known about one
 namespace yarf {
@@ -22,6 +23,89 @@ struct PermutationTest {
 PermutationTest permutation_test(ForestModel& model, int num_classes, bool custom_cost, const std::vector<int>& features,
                                  int num_permutations, std::int64_t seed, int num_threads,
                                  const std::function<void(int)>& on_step, const Poll& poll);
+
+// Two forests of small trees: one for the data, and one for data in which the rows of these features (or y, if there are none) are permuted once. If the features do not matter, it makes no difference which of the two
+// a tree is from. So the difference of the out-of-bag errors of the two forests is compared with those after the trees were exchanged at random (Coleman, Peng and Mentch 2019, Scalable and efficient hypothesis testing with random
+// forests, https://arxiv.org/abs/1904.07830, algorithm 1). The errors are squared, or for a classification those of the class probabilities (the Brier score). observed: how much larger the error of the second forest is;
+// permuted: the same after each exchange. The trees of a forest share its data, so the test only holds for small samples and few trees. By default these are those of the paper: n^0.6 observations and 125 trees.
+struct ExchangeOptions {
+  int num_exchanges = 1000;
+  int num_trees = 125;  // of each forest
+  int sample_size = 0;  // 0: n^0.6
+  std::int64_t seed = 0;
+};
+// Throws std::invalid_argument for forests that are no mean of numbers in the leaves, and as ForestModel::prepare_with_small_samples()
+PermutationTest tree_exchange_test(ForestModel& model, const std::vector<int>& features, const ExchangeOptions& options, int num_threads, const Poll& poll);
+
+// p-values for all features at once (Janitza, Celik and Boulesteix 2016, A computationally fast variable importance test for random forests for high-dimensional data, https://doi.org/10.1007/s11634-016-0276-4). The importance of
+// a feature that tells nothing is as often below 0 as above, so those that are negative, the same with the other sign, and those that are 0 show how it is distributed. For this it must be measured on
+// observations that no tree has seen: out of bag is not enough, as a feature that is correlated with the response by chance is so in and out of bag. So, as there, the observations are divided into halves (of whole clusters), a forest is built on
+// each and judged on the other, and the mean is taken. Here the importance is ImportanceType::IMPURITY_OOB, there it is by permutation: in simulations, the p-values for noise were closer to uniform for classifications.
+struct NegativeImportances {
+  std::vector<double> importance;  // of each group
+  std::vector<double> p_values;    // (1 + the number of values of the null distribution that are at least as large) / (1 + their number)
+  int num_negative = 0;            // the fewer there are, the coarser the p-values
+};
+// groups: of features, as in ImportanceOptions; empty: the columns of the original data. Throws std::invalid_argument if no importance is negative, and as ForestModel::prepare_with_part().
+NegativeImportances negative_importances_test(ForestModel& model, const std::vector<std::vector<int>>& groups, std::int64_t seed, int num_threads, const Poll& poll);
+
+// Which features matter at all: Boruta (Kursa and Rudnicki 2010, Feature selection with the Boruta package, https://doi.org/10.18637/jss.v036.i11). Each round builds a forest with a shadow of each feature, a copy whose rows are permuted. A
+// feature has a hit if it is more important than all shadows. If it does not matter, it has a hit in at most half of the rounds. So a feature is confirmed once it has significantly more hits than that, and
+// rejected once it has significantly fewer, by binomial tests for which the p-values are multiplied by the number of features (Bonferroni). Rejected features leave the data, with their shadows. There are
+// at least 5 shadows. Undecided features are tentative when the rounds are over.
+struct SelectOptions {
+  std::vector<std::vector<int>> groups;  // of features, which stay together; each is in one at most. Those in none are always in the forest, without a shadow. Empty: the columns of the original data
+  ImportanceType type = ImportanceType::PERMUTATION;
+  double alpha = 0.01;  // the level of the tests
+  int max_rounds = 100;
+  int num_trees = 0;  // 0: those of the model
+  std::int64_t seed = 0;
+};
+struct Selection {
+  enum Decision { TENTATIVE = 0, CONFIRMED = 1, REJECTED = 2 };
+  std::vector<Decision> decisions;          // of each group
+  std::vector<int> hits, rounds;            // and in how many rounds it took part
+  std::vector<double> importance;           // the median over these
+  std::vector<double> highest_shadow;       // of each round
+};
+// on_round(round from 1, the numbers of confirmed, rejected and tentative groups) is called on this thread after each. Throws what ForestModel::prepare_with_features() and importance() do.
+Selection select_features(ForestModel& model, const SelectOptions& options, int num_threads, const std::function<void(int, int, int, int)>& on_round, const Poll& poll);
+// The probability of at least k successes in n fair trials, or of at most k
+double fair_trials_at_least(int k, int n);
+inline double fair_trials_at_most(int k, int n) { return fair_trials_at_least(n - k, n); }
+
+// Which features often share a path from the root to a leaf, whatever their number: iterative random forests (Basu, Kumbier, Brown and Yu 2018, Iterative random forests to discover predictive and stable high-order interactions,
+// https://doi.org/10.1073/pnas.1711236115).
+// 1. Forests are built one after the other, in each of which a feature is drawn with a probability in proportion to its decrease in impurity in the one before. The weights of the features in the model count too.
+// 2. With the last weights, a forest is built for each of several bootstrap samples of the observations (of whole clusters). In each, random intersection trees (Shah and Meinshausen 2014, Random intersection trees,
+//    https://jmlr.org/papers/v15/shah14a.html) find sets of features: those that are on all of `depth` + 1 paths, each that of a random observation in a random tree. Paths near the root of an intersection tree are shared by those below, so that
+//    this needs few of them.
+// 3. The stability of a set is the share of the bootstrap samples in which it was found.
+// Features are the columns of the original data here.
+struct InteractionOptions {
+  int num_iterations = 3;       // forests of step 1, at least 1. The first has the weights of the model
+  int num_bootstraps = 20;
+  int num_intersections = 500;  // intersection trees for each bootstrap sample
+  int depth = 5;                // of these
+  int num_children = 2;         // of each of their nodes
+  int of_class = 0;             // for a classification: the paths of the observations of this class, from 1. 0: all observations
+  int num_trees = 0;            // of each forest; 0: those of the model
+  std::int64_t seed = 0;
+};
+struct StableInteractions {
+  struct Set {
+    std::vector<int> features;  // ascending, at least two
+    double stability = 0;
+    double prevalence = 0;  // the share of the paths, of all these observations in all trees of the last forest of step 1, that have all of these features. With the weights of the observations
+    double by_chance = 0;   // the product of these shares for its single features: the prevalence if they were on paths independently
+  };
+  std::vector<Set> sets;                    // the most stable first, then those with the highest prevalence, then in the order of the features
+  std::vector<double> losses;               // of each forest of step 1, out of bag: its squared error, or the Brier score
+  std::vector<double> weights;              // of each feature in the last one, with the sum 1
+};
+// For each set of original columns (from 0), the share of the paths of all observations (of a class) in all trees that have all of them
+std::vector<double> prevalence_on_paths(ForestModel& model, const std::vector<std::vector<int>>& sets, int of_class, int num_threads, const Poll& poll);
+StableInteractions stable_interactions(ForestModel& model, const InteractionOptions& options, int num_threads, const Poll& poll);
 
 // Rates of a classification into 1, the positive class, and 2: true positives among the actual ones, false negatives, false
 // positives, true negatives; positive predictive value, false discovery rate, false omission rate, negative predictive value

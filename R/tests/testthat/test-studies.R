@@ -143,3 +143,54 @@ test_that("the permutation test returns its histogram, which has all models and 
 	expect_equal(sum(ggplot2::ggplot_build(picture(rep(0.2, 5), 0.2))$data[[1]]$ymax), 5)
 	expect_no_error(ggplot2::ggplot_build(picture(c(NaN, NaN), NaN)))
 })
+
+test_that("tests without a refit for each permutation: exchanged trees", {
+	test = function(...) quiet(cov_importance_test(..., method = "exchange"))
+	mod = fit(X_reg, y_reg)
+	useful = test(mod, "a")
+	expect_equal(useful$pval, 1 / 1001)
+	expect_length(useful$permutation_samples_of_error, 1000)
+	expect_equal(useful$pval, (1 + sum(useful$permutation_samples_of_error >= useful$observed_error_estimate)) / 1001)
+	expect_identical(with_cores(3, test(mod, "a")), useful)
+	expect_false(identical(test(mod, "a", seed = 2), useful))
+	expect_lt(test(mod)$pval, 0.01)
+	expect_lt(test(fit(X_miss, y_cls, weights = rep(c(1, 2, 0), n / 3)), "a", num_permutation_samples = 200)$pval, 0.01)
+	#noise: the p-values are not too small
+	set.seed(3)
+	noise = sapply(1 : 40, function(r) test(fit(data.frame(X_reg, noise = rnorm(n)), y_reg, seed = r, num_trees = 2), "noise", num_permutation_samples = 99)$pval)
+	expect_lte(mean(noise <= 0.1), 0.25)
+	expect_gt(mean(noise), 0.35)
+	expect_error(test(mod, "a", plot = TRUE), "plot")
+	expect_error(test(fit(X_reg, y_reg, bootstrap_indices = same_rows(20)), "a"), "bootstrap_indices")
+	expect_error(test(fit(X_reg, y_reg, aggregation_script = js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return 0; }")), "a"), "aggregation_script")
+	expect_error(test(fit(X_reg, y_reg, prepare_tree_script = js("function prepareTree(tree, forest) { }")), "a"), "prepare_tree_script")
+	pruned = fit(X_reg, y_reg)
+	prune_YARF_model(pruned, js("function pruneIf(node) { return node.depth >= 3; }"))
+	expect_error(test(pruned, "a"), "pruned")
+	expect_warning(test(fit(X_reg, y_reg, clusters = rep(1 : 50, 3)), "a"), "clusters")
+})
+
+test_that("tests without a refit for each permutation: negative importances", {
+	set.seed(6)
+	many = data.frame(X_reg, matrix(rnorm(n * 200), n))
+	for (y in list(y_reg, y_cls)){
+		mod = fit(many, y, num_trees = 200)
+		result = quiet(cov_importance_test(mod, method = "negative"))
+		expect_setequal(result$table$name, names(many))
+		expect_identical(result$table$name[1], "a")
+		expect_lt(result$table$pval[1], 0.02)
+		noise = result$table$pval[startsWith(result$table$name, "X")]
+		expect_lt(mean(noise <= 0.05), 0.12)
+		expect_lt(abs(mean(noise) - 0.5), 0.1)
+		value = result$table$importance
+		chance = c(value[value <= 0], -value[value < 0])
+		expect_equal(result$table$pval, sapply(value, function(v) (1 + sum(chance >= v)) / (1 + length(chance))))
+		expect_identical(with_cores(3, quiet(cov_importance_test(mod, method = "negative"))), result)
+	}
+	some = quiet(cov_importance_test(mod, c("b", "a"), method = "negative"))$table
+	expect_equal(some, result$table[result$table$name %in% c("a", "b"), ], ignore_attr = TRUE)
+	expect_error(cov_importance_test(mod, method = "negative", num_permutation_samples = 10), "num_permutation_samples")
+	expect_warning(try(quiet(cov_importance_test(fit(data.frame(X_reg, matrix(rnorm(n * 20), n)), y_reg), method = "negative")), silent = TRUE), "coarse")
+	clustered = fit(many, y_reg, clusters = rep(1 : 50, 3), strata = NULL)
+	expect_lt(quiet(cov_importance_test(clustered, "a", method = "negative"))$table$pval, 0.05)
+})
