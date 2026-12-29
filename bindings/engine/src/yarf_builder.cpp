@@ -16,6 +16,7 @@
 
 #include <deque>
 #include <iterator>
+#include <numeric>
 
 // For what only some forests need: kept out of the functions that all of them spend their time in
 #if defined(__GNUC__)
@@ -538,16 +539,30 @@ class TreeBuilder {
   const bool default_costs_;
   const bool by_scores_;  // the fast way for the usual splits
   const bool monotone_;    // are predictions monotone in some features?
+  const bool grouped_features_ = !settings_.interaction_groups.empty();  // may only some features be split below one another?
   const bool leaves_out_;  // must some splits not be made, although they have observations on both sides?
   const bool uses_candidates_;
   const Kernels& kernels_ = kernels();
   const bool any_grouped_ = !data_.levels.empty();  // is there a factor whose levels are split in groups?
 
   std::vector<int> all_features_;  // in the order that the last draw left
-  // of chosen_features()
-  std::vector<double> drawable_weights_, weight_up_to_;
-  std::vector<char> is_drawn_;
-  int num_drawable_ = 0;
+  // Features of which some are drawn and others always tried: all of them, or those that are allowed in a node
+  struct Choice {
+    std::vector<int> features, always;
+    std::vector<double> weights, weight_up_to;  // of `features`, 0 for those in `always`, and their running sums
+    int num_drawable = 0;                       // how many have a weight
+  };
+  std::unique_ptr<Choice> choice_;  // of all
+  std::vector<char> is_drawn_;      // of chosen_features()
+  // of "Which features may be split below one another": the groups that have all features on the way to a node, and what may be split there
+  struct Allowed {
+    std::vector<int> groups;  // places in groups_
+    Choice choice;
+  };
+  std::vector<std::vector<int>> groups_;  // those of the settings, ascending each, and one for each feature that is in none
+  std::vector<std::unique_ptr<Allowed>> allowed_sets_;
+  std::map<std::vector<int>, int> place_of_allowed_;  // in allowed_sets_, by the groups
+  std::vector<int> allowed_of_node_;                  // for each node of the tree, by its id: a place in allowed_sets_
   SortedFeature current_;  // the feature being tried
   const int* sorted_rows_ = nullptr;  // the observations of the node that the positions in a SortedFeature refer to
   std::vector<std::uint64_t> sort_buffer_;
@@ -890,11 +905,23 @@ class TreeBuilder {
                                    ", but features are 0, ..., " + std::to_string(data_.p - 1));
         }
       }
+      if (grouped_features_) {
+        const std::vector<int>& allowed = allowed_in(node).choice.features;
+        features.erase(std::remove_if(features.begin(), features.end(), [&](int j) { return !std::binary_search(allowed.begin(), allowed.end(), j); }), features.end());
+      }
       tree_.rng.shuffle(features);
       return features;
     }
+    if (grouped_features_) {
+      return chosen_features(allowed_in(node).choice);
+    }
     if (!settings_.feature_weights.empty() || !settings_.always_try.empty()) {
-      return chosen_features();
+      if (!choice_) {
+        std::vector<int> all(static_cast<std::size_t>(data_.p));
+        std::iota(all.begin(), all.end(), 0);
+        choice_.reset(new Choice(choice_among(all)));
+      }
+      return chosen_features(*choice_);
     }
     // The first mtry steps of a shuffle. It can start from the order that the last node left: any order does.
     if (all_features_.empty()) {
@@ -909,43 +936,50 @@ class TreeBuilder {
     return std::vector<int>(all_features_.begin(), all_features_.begin() + settings_.mtry);
   }
 
-  // The features that are always tried, and mtry of the others, drawn one after the other with probabilities proportional to their weights, or all that have a weight if these are fewer
-  std::vector<int> chosen_features() {
-    const std::size_t p = static_cast<std::size_t>(data_.p);
-    if (weight_up_to_.empty()) {  // the running sums of the weights of the features that are drawn
-      drawable_weights_ = settings_.feature_weights.empty() ? std::vector<double>(p, 1) : settings_.feature_weights;
-      for (int j : settings_.always_try) {
-        drawable_weights_[j] = 0;
+  // features: ascending
+  Choice choice_among(const std::vector<int>& features) const {
+    Choice choice;
+    choice.features = features;
+    double sum = 0;
+    for (int j : features) {
+      const bool always = std::binary_search(settings_.always_try.begin(), settings_.always_try.end(), j);
+      const double weight = always ? 0 : settings_.feature_weights.empty() ? 1 : settings_.feature_weights[static_cast<std::size_t>(j)];
+      if (always) {
+        choice.always.push_back(j);
       }
-      double sum = 0;
-      for (double weight : drawable_weights_) {
-        weight_up_to_.push_back(sum += weight);
-      }
-      num_drawable_ = static_cast<int>(std::count_if(drawable_weights_.begin(), drawable_weights_.end(), [](double weight) { return weight > 0; }));
-      is_drawn_.assign(p, 0);
+      choice.weights.push_back(weight);
+      choice.weight_up_to.push_back(sum += weight);
+      choice.num_drawable += weight > 0;
     }
-    std::vector<int> features;
-    const int num = std::min(settings_.mtry, num_drawable_);
+    return choice;
+  }
+
+  // The features that are always tried, and mtry of the others, drawn one after the other with probabilities proportional to their weights, or all that have a weight if these are fewer
+  std::vector<int> chosen_features(const Choice& from) {
+    const std::size_t p = from.features.size();
+    is_drawn_.resize(std::max(is_drawn_.size(), p), 0);
+    std::vector<int> features;  // places in from.features
+    const int num = std::min(settings_.mtry, from.num_drawable);
     while (static_cast<int>(features.size()) < num) {
       // If the feature was drawn before, draw again: that is the same as drawing from the rest. After some times in vain, sum up the weights of the rest instead.
       int chosen = -1;
       for (int tries = 0; tries < 8 && chosen < 0; tries++) {
-        const double at = tree_.rng.rand() * weight_up_to_.back();
-        const std::size_t j = static_cast<std::size_t>(std::upper_bound(weight_up_to_.begin(), weight_up_to_.end(), at) - weight_up_to_.begin());
-        chosen = j < p && drawable_weights_[j] > 0 && !is_drawn_[j] ? static_cast<int>(j) : -1;
+        const double at = tree_.rng.rand() * from.weight_up_to.back();
+        const std::size_t j = static_cast<std::size_t>(std::upper_bound(from.weight_up_to.begin(), from.weight_up_to.end(), at) - from.weight_up_to.begin());
+        chosen = j < p && from.weights[j] > 0 && !is_drawn_[j] ? static_cast<int>(j) : -1;
       }
       if (chosen < 0) {
         double left = 0;
         for (std::size_t j = 0; j < p; j++) {
-          left += is_drawn_[j] ? 0 : drawable_weights_[j];
+          left += is_drawn_[j] ? 0 : from.weights[j];
         }
         double at = tree_.rng.rand() * left;
         for (std::size_t j = 0; j < p; j++) {
-          if (is_drawn_[j] || !(drawable_weights_[j] > 0)) {
+          if (is_drawn_[j] || !(from.weights[j] > 0)) {
             continue;
           }
           chosen = static_cast<int>(j);  // the last one if rounding leads past it
-          at -= drawable_weights_[j];
+          at -= from.weights[j];
           if (at < 0) {
             break;
           }
@@ -954,10 +988,11 @@ class TreeBuilder {
       is_drawn_[chosen] = 1;
       features.push_back(chosen);
     }
-    for (int j : features) {
+    for (int& j : features) {
       is_drawn_[j] = 0;
+      j = from.features[static_cast<std::size_t>(j)];
     }
-    features.insert(features.end(), settings_.always_try.begin(), settings_.always_try.end());
+    features.insert(features.end(), from.always.begin(), from.always.end());
     tree_.rng.shuffle(features);  // ties between features are broken by their order, not by their weights
     return features;
   }
@@ -1156,8 +1191,69 @@ class TreeBuilder {
     if (monotone_) {
       pass_bounds_down(node);
     }
+    if (grouped_features_) {
+      pass_groups_down(node);
+    }
     after_birth(*node.left);
     after_birth(*node.right);
+  }
+
+  // --- Which features may be split below one another: see Settings::interaction_groups ---
+
+  // that with these groups, which are ascending and have at least one
+  int place_of(const std::vector<int>& groups) {
+    const auto known = place_of_allowed_.find(groups);
+    if (known != place_of_allowed_.end()) {
+      return known->second;
+    }
+    std::vector<int> features;
+    for (int g : groups) {
+      features.insert(features.end(), groups_[static_cast<std::size_t>(g)].begin(), groups_[static_cast<std::size_t>(g)].end());
+    }
+    std::sort(features.begin(), features.end());
+    features.erase(std::unique(features.begin(), features.end()), features.end());
+    allowed_sets_.emplace_back(new Allowed{groups, choice_among(features)});
+    return place_of_allowed_[groups] = static_cast<int>(allowed_sets_.size()) - 1;
+  }
+
+  YARF_COLD const Allowed& allowed_in(const Node& node) {
+    if (allowed_sets_.empty()) {  // the root
+      std::vector<char> is_in_one(static_cast<std::size_t>(data_.p), 0);
+      groups_ = settings_.interaction_groups;
+      for (std::vector<int>& group : groups_) {
+        std::sort(group.begin(), group.end());
+        for (int j : group) {
+          is_in_one[static_cast<std::size_t>(j)] = 1;
+        }
+      }
+      for (int j = 0; j < data_.p; j++) {
+        if (!is_in_one[static_cast<std::size_t>(j)]) {
+          groups_.emplace_back(1, j);
+        }
+      }
+      std::vector<int> all(groups_.size());
+      std::iota(all.begin(), all.end(), 0);
+      allowed_of_node_.assign(1, place_of(all));
+    }
+    return *allowed_sets_[static_cast<std::size_t>(allowed_of_node_[static_cast<std::size_t>(node.id)])];
+  }
+
+  // the groups that are allowed in this node and have all these features
+  std::vector<int> groups_with(const Node& node, const std::vector<int>& features) {
+    std::vector<int> groups;
+    for (int g : allowed_in(node).groups) {
+      const std::vector<int>& group = groups_[static_cast<std::size_t>(g)];
+      if (std::all_of(features.begin(), features.end(), [&](int j) { return std::binary_search(group.begin(), group.end(), j); })) {
+        groups.push_back(g);
+      }
+    }
+    return groups;
+  }
+
+  YARF_COLD void pass_groups_down(const Node& node) {
+    const int place = place_of(groups_with(node, features_of(node)));
+    allowed_of_node_.resize(tree_.nodes.size());
+    allowed_of_node_[static_cast<std::size_t>(node.left->id)] = allowed_of_node_[static_cast<std::size_t>(node.right->id)] = place;
   }
 
   // --- Monotone features: see Bounds in yarf_forest.h ---
@@ -1606,6 +1702,9 @@ class TreeBuilder {
           throw std::runtime_error("the custom function of split_candidates_script returned a split on feature " + std::to_string(j) +
                                    ", but features are 0, ..., " + std::to_string(data_.p - 1));
         }
+      }
+      if (grouped_features_ && groups_with(node, split.features).empty()) {
+        continue;
       }
       std::vector<char>& sides = custom_sides_[k];
       sides.resize(rows.size());

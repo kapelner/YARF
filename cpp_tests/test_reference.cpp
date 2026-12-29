@@ -342,6 +342,11 @@ TEST_CASE("forests with constraints") {
     settings.max_leaves = 20;
   };
   check_forest("monotone features of a classification", example);
+  example.set = [](Settings& settings) {
+    settings.interaction_groups = {{0, 1}, {1, 2, 3}};
+    settings.feature_weights = {1, 2, 1, 1, 0.5};
+  };
+  check_forest("groups of features", example);
 }
 
 TEST_CASE("forests that are built until they converge") {

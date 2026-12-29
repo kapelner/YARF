@@ -464,6 +464,13 @@ void ForestModel::check_split_rule(const Hooks& hooks) const {
 }
 
 void ForestModel::check_constraints(const Hooks& hooks) const {
+  for (const std::vector<int>& group : settings_.interaction_groups) {
+    std::vector<int> sorted = group;
+    std::sort(sorted.begin(), sorted.end());
+    if (group.empty() || sorted.front() < 0 || sorted.back() >= p() || std::adjacent_find(sorted.begin(), sorted.end()) != sorted.end()) {
+      throw std::invalid_argument("the groups of features that may be split below one another must have features, and each of them once");
+    }
+  }
   const std::vector<int>& monotone = settings_.monotone;
   if (monotone.empty()) {
     return;

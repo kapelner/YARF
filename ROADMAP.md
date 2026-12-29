@@ -76,7 +76,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Interaction constraints** | Only features of the same group may be split below one another | `choose_split_script` | `interaction_constraints`. Compare with LightGBM | M |
 | **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
 | **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize`, `sample_fraction`, `max_leaves` and the number of trees | A loop of your own | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()`, if `benchmarking/tuning` shows that they help: `max_leaves` did not | S |
 | **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `predict(type = "prob")` without a correction | `YARF_calibrate()`. Compare with scikit-learn | S |
@@ -263,6 +262,7 @@ has an example of each.
 | **More trees, and merged forests** | `YARF_add_trees()`, `YARF_merge()` | Adds trees to a finished forest, with the same trees as if all had been fitted at once, or joins forests that were fitted apart on the same data, say on several computers |
 | **SHAP values** [31] | `predict(type = "shap")` | How much each feature moved one prediction, exact for trees, with factors as one feature. For the classes of a classification, the probabilities are explained |
 | **Monotone features** [15] | `monotone = c(age = 1)` | Predictions may only rise, or only fall, in a feature: those of every tree and so of the forest, for regressions and for the probabilities and votes of two classes, also after pruning and shrinking. The same trees as scikit-learn |
+| **Interaction constraints** | `interaction_constraints = list(c("age", "income"), c("age", "region"))` | Only features of the same group may be split below one another, so the forest is a sum of functions of one group each. A feature in no group only meets itself, as in XGBoost |
 | **Entropy** | `split_rule = "entropy"` | The split with the largest information gain, instead of the lowest Gini impurity, for classifications. The trees seldom differ much. The same splits as rpart, and forests as good as those of scikit-learn |
 | **More split rules** [9, 10] | `split_rule = "poisson"`, `"absolute"`, `"rank"` | Poisson deviance for counts, absolute error with medians in the leaves for heavy tails, ranks (Wilcoxon) for outliers and mixed scales. Compared with rpart and ranger |
 | **Splits on groups of categories** [7, 8] | `factors = "ordered"` | Levels are put in the order of the response and split as a number, so a factor is one feature, not one for each level. The order comes from the sample of each tree, so out-of-bag errors stay honest, and levels that a tree has not seen go where most observations go. Compared with ranger |

@@ -165,6 +165,9 @@ YARF_import = function(file, custom_functions = FALSE){
 	monotone = stats::setNames(model$splitting$monotone[first_features], names(X))
 	yarf_mod["monotone"] = list(if (any(monotone %in% c(-1L, 1L))) monotone[monotone %in% c(-1L, 1L)])
 	yarf_mod["class_weights"] = list(if (isTRUE(options$balanced_classes)) "balanced" else if (length(model$class_weights) > 0) stats::setNames(model$class_weights, model$y_levels))
+	of_column = cpp_feature_columns(yarf_mod$training_columns)
+	groups = lapply(model$splitting$interaction_groups, function(features) names(X)[sort(unique(of_column[features + 1]))])
+	yarf_mod["interaction_constraints"] = list(if (length(groups) > 0) groups[lengths(groups) > 1])
 	yarf_mod["feature_weights"] = list(if (length(model$feature_weights) > 0) stats::setNames(model$feature_weights[first_features], names(X)))
 	yarf_mod["always_try"] = list(if (length(model$always_try) > 0) names(X)[first_features %in% (model$always_try + 1)])
 	yarf_mod$fit_until_convergence = model$stop_at_convergence

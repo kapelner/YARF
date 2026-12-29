@@ -70,3 +70,53 @@ test_that("monotone features are given by names or for all columns, and must hav
 	#a formula names the columns
 	expect_identical(fit(y ~ ., data = data.frame(X_split, y = y_wave), monotone = c(b = -1, a = 1))$y_oob, by_name$y_oob)
 })
+
+#the columns that are split on the way to each split node of the forest, with its own
+paths = function(mod){
+	column = YARF:::cpp_feature_columns(mod$training_columns)
+	unique(unlist(lapply(all_trees(mod), function(tab){
+		on_path = vector("list", nrow(tab))
+		for (r in which(!tab$is_leaf)){ #parents come first
+			on_path[[r]] = sort(unique(c(on_path[[r]], names(mod$X)[column[tab$split_attribute[r]]])))
+			for (side in c("left", "right")) on_path[[match(tab[[side]][r], tab$id)]] = on_path[[r]]
+		}
+		vapply(on_path[!tab$is_leaf], paste, character(1), collapse = "+")
+	})))
+}
+
+test_that("groups of features work with everything else", {
+	groups = list(c("a", "b"), c("b", "c", "f"))
+	in_a_group = function(mod) for (path in strsplit(paths(mod), "+", fixed = TRUE)) expect_true(length(path) == 1 || any(sapply(groups, function(group) all(path %in% group))))
+	for (y in list(y_wave, y_two)){
+		for (more in list(list(), list(factors = "ordered"), list(split_rule = "extratrees"), list(monotone = c(a = 1L)))){
+			mod = expect_works_together(y, c(list(interaction_constraints = groups), more))
+			in_a_group(mod)
+			expect_true(any(lengths(strsplit(paths(mod), "+", fixed = TRUE)) > 1))
+		}
+	}
+	free = fit(X_split, y_wave)
+	expect_true("a+b+c" %in% paths(free))
+	#a column in no group is alone, but all levels of a factor belong together
+	mod = fit(X_split, y_wave + 2 * (X_split$f == "u") + (X_split$f == "v"), interaction_constraints = list(c("a", "b")), nodesize = 1)
+	expect_setequal(paths(mod), c("a", "b", "a+b", "c", "f"))
+	below_itself = sapply(all_trees(mod), function(tab) any(tab$split_attribute >= 4 & tab$depth > 1, na.rm = TRUE))
+	expect_true(any(below_itself))
+	#an additive model: with all else equal, a step in one column changes the prediction by the same amount wherever the others are
+	additive = fit(X_split, y_wave, interaction_constraints = list(), mtry = "all")
+	expect_true(all(paths(additive) %in% names(X_split)))
+	step = predict(additive, transform(X_split, a = 1)) - predict(additive, transform(X_split, a = -1))
+	expect_lt(diff(range(step)), 1e-10)
+	expect_identical(fit(X_split, y_wave, interaction_constraints = list("a", "b"), mtry = "all")$y_oob, additive$y_oob)
+	expect_identical(additive$interaction_constraints, list())
+	expect_identical(round_trip(additive)$interaction_constraints, list())
+	#numbers instead of names, another order, and custom functions
+	expect_identical(fit(X_split, y_wave, interaction_constraints = list(c(2, 1), 2 : 4))$y_oob, fit(X_split, y_wave, interaction_constraints = groups)$y_oob)
+	in_a_group(fit(X_split, y_wave, interaction_constraints = groups, mtry_script = js("function tryVars(node) { return [0, 1, 2, 3]; }")))
+	in_a_group(fit(X_split, y_wave, interaction_constraints = groups, feature_weights = c(c = 0), always_try = "a"))
+	for (wrapper in list(YARFCART, YARFBAG)) in_a_group(quiet(wrapper(X_split, y_wave, interaction_constraints = groups, calculate_oob_error = FALSE, verbose = FALSE)))
+	expect_error(quiet(cov_importance_test(mod, "a", num_permutation_samples = 2, plot = FALSE)), NA)
+	expect_error(fit(X_split, y_wave, interaction_constraints = c("a", "b")), "list")
+	expect_error(fit(X_split, y_wave, interaction_constraints = list(c("a", "zzz"))), "zzz")
+	expect_error(fit(X_split, y_wave, interaction_constraints = list(c("a", "a"))), "interaction_constraints")
+	expect_error(YARF_merge(fit(X_split, y_wave, interaction_constraints = groups), fit(X_split, y_wave, interaction_constraints = groups[1], seed = 2)), "interaction_constraints")
+})

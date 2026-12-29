@@ -96,10 +96,16 @@ inline void set_splitting(yarf::Settings& settings, const Rcpp::List& splitting)
   settings.split_rule = static_cast<yarf::SplitRule>(Rcpp::as<int>(splitting["split_rule"]));
   settings.num_random_splits = Rcpp::as<int>(splitting["num_random_splits"]);
   settings.monotone = Rcpp::as<std::vector<int>>(splitting["monotone"]);
+  settings.interaction_groups.clear();
+  const Rcpp::List groups = splitting["interaction_groups"];
+  for (R_xlen_t g = 0; g < groups.size(); g++) {
+    settings.interaction_groups.push_back(Rcpp::as<std::vector<int>>(groups[g]));
+  }
 }
 
 inline Rcpp::List splitting_of(const yarf::Settings& settings) {
-  return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits, Rcpp::_["monotone"] = settings.monotone);
+  return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits, Rcpp::_["monotone"] = settings.monotone,
+                            Rcpp::_["interaction_groups"] = Rcpp::wrap(settings.interaction_groups));
 }
 
 }  // namespace yarf_r

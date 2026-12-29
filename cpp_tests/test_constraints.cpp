@@ -1,4 +1,4 @@
-// Constraints on the trees: monotone features, against their definitions
+// Constraints on the trees: monotone features and groups of features, against their definitions
 #include "yarf_javascript.h"
 #include "yarf_options.h"
 
@@ -459,4 +459,147 @@ TEST_CASE("what cannot be monotone is an error") {
   // boosting: trees for residuals are monotone, and so is their sum
   const Scripts residuals = {{"prepare_tree", "function prepareTree(tree, yarf) { if (tree.tree_num > 0) tree.y = Array.from(yarf.data.y, (y, i) => y - yarf.fitted(tree.tree_num - 1)[i]); }"}};
   CHECK(worst_step(*forest_of(data, with(SIGNS), residuals), SIGNS) <= 1e-12);
+}
+
+// --- Which features may be split below one another ---
+
+namespace {
+
+// the features that are split on the way to each node that is split, with its own
+void check_paths(ForestModel& model, const std::vector<std::set<int>>& groups, int& num_with_two) {
+  const auto is_below = [](const Node* node, std::set<int>& features) {
+    for (; node != nullptr; node = node->parent) {
+      const std::vector<int> of_node = features_of(*node);
+      features.insert(of_node.begin(), of_node.end());
+    }
+  };
+  for_nodes(model, [&](const Node& node) {
+    if (node.is_leaf) {
+      return;
+    }
+    std::set<int> features;
+    is_below(&node, features);
+    num_with_two += features.size() > 1;
+    const bool alone = features.size() == 1;
+    CHECK((alone || std::any_of(groups.begin(), groups.end(), [&](const std::set<int>& group) { return std::includes(group.begin(), group.end(), features.begin(), features.end()); })));
+  });
+}
+
+}  // namespace
+
+TEST_CASE("only features of a common group are split below one another, however splits are searched") {
+  const std::vector<std::vector<int>> groups = {{0, 1}, {1, 2}};  // 1 is in two, 3 in none
+  const std::vector<std::set<int>> sets = {{0, 1}, {1, 2}};
+  struct Way {
+    std::string name;
+    Change set;
+    Scripts scripts;
+  };
+  const Scripts oblique = {{"split_candidates", "function trySplits(node) { const s = []; for (const f of [[0, 1], [0, 2], [1, 3], [3]]) for (const v of [0.3, 0.8, 2]) s.push({features: f, values: [v]}); return s; }"},
+                           {"split_direction", "function goesRight(x, split) { let s = 0; for (const j of split.features) s += isNaN(x[j]) ? 0 : x[j]; return s > split.values[0]; }"}};
+  const std::vector<Way> ways = {
+      {"usual", [](Settings&) {}, {}},
+      {"extratrees", [](Settings& s) { s.split_rule = SplitRule::EXTRATREES; }, {}},
+      {"best first", [](Settings& s) { s.max_leaves = 12; }, {}},
+      {"weights of features", [](Settings& s) { s.feature_weights = {1, 5, 0, 1}; s.always_try = {2}; s.mtry = 1; }, {}},
+      {"listed", [](Settings&) {}, LISTED},
+      {"nodes", [](Settings&) {}, WITH_NODES},
+      {"chosen features", [](Settings&) {}, {{"mtry", "function tryVars(node) { return [3, 0, 1, 2]; }"}}},
+      {"custom splits", [](Settings& s) { s.mtry = 1; }, oblique},
+      {"monotone", [](Settings& s) { s.monotone = {1, 0, -1, 0}; }, {}},
+  };
+  for (const Way& way : ways) {
+    for (int num_classes : {0, 2}) {
+      INFO(way.name << ", classes: " << num_classes);
+      const TrainingData data = wavy_data(num_classes, num_classes > 0, 300);
+      const Change set = [&](Settings& s) {
+        way.set(s);
+        s.interaction_groups = groups;
+      };
+      const auto model = forest_of(data, set, way.scripts);
+      int num_with_two = 0;
+      check_paths(*model, sets, num_with_two);
+      CHECK(num_with_two > 50);
+      std::map<int, int> at_root;
+      for (int t = 0; t < 20; t++) {
+        for (int j : features_of(*model->tree(t).root)) {
+          at_root[j]++;
+        }
+      }
+      CHECK((at_root.size() > 1 || way.name != "usual"));
+      CHECK(model->predict(data.X.data(), data.n, 1, no_poll) == forest_of(data, set, way.scripts, 1)->predict(data.X.data(), data.n, 1, no_poll));
+    }
+  }
+}
+
+TEST_CASE("among the features that are allowed, all are tried, or drawn with the same or their own chances") {
+  TrainingData data = example_data(400, 4, 0, 5);
+  // all are in a group: the same forest as without
+  // (In large nodes, where two features do not make the same split. Which one it is would be drawn.)
+  const auto all = [](Settings& s) {
+    s.mtry = 4;
+    s.nodesize = 60;
+  };
+  const auto grouped = [&](std::vector<std::vector<int>> groups) {
+    return [=](Settings& s) {
+      s.mtry = 4;
+      s.nodesize = 60;
+      s.interaction_groups = groups;
+    };
+  };
+  const auto predictions = [&](const Change& set) { return forest_of(data, set)->predict(data.X.data(), data.n, 1, no_poll); };
+  CHECK(predictions(all) == predictions(grouped({{0, 1, 2, 3}})));
+  CHECK(predictions(all) == predictions(grouped({{0, 1, 2, 3}, {1, 2}})));
+  const TrainingData wavy = wavy_data(0, false);
+  CHECK(forest_of(wavy, all)->predict(wavy.X.data(), wavy.n, 1, no_poll) != forest_of(wavy, grouped({{0, 1, 2}}))->predict(wavy.X.data(), wavy.n, 1, no_poll));
+  // nobody may meet another: each tree has one feature
+  const auto alone = forest_of(wavy_data(0, false), grouped({{0}}));
+  for (int t = 0; t < 20; t++) {
+    std::set<int> features;
+    for (const std::unique_ptr<Node>& node : alone->tree(t).nodes) {
+      if (!node->is_leaf) {
+        features.insert(node->split_attribute);
+      }
+    }
+    CHECK(features.size() == 1);
+  }
+  // Responses that have nothing to do with the features, and one that is drawn. Below a split on feature 0, one of 0, 1 and 2 is, and never 3
+  Random rng(9);
+  for (double& y : data.y) {
+    y = rng.rand();
+  }
+  const auto counts_below = [&](const std::vector<double>& weights) {
+    const auto model = forest_of(data, [&](Settings& s) {
+      s.mtry = 1;
+      s.max_depth = 3;
+      s.feature_weights = weights;
+      s.interaction_groups = {{0, 1, 2}};
+    }, {}, 2, 6000);
+    std::vector<double> counts(4, 0);
+    double total = 0;
+    for_nodes(*model, [&](const Node& node) {
+      if (!node.is_leaf && node.parent != nullptr && node.parent->split_attribute == 0) {
+        counts[static_cast<std::size_t>(node.split_attribute)]++;
+        total++;
+      }
+    });
+    REQUIRE(total > 1000);
+    for (double& count : counts) {
+      count /= total;
+    }
+    return counts;
+  };
+  const std::vector<double> even = counts_below({}), uneven = counts_below({1, 1, 2, 1});
+  for (std::size_t j = 0; j < 3; j++) {
+    CHECK(even[j] == Approx(1 / 3.0).margin(0.03));
+    CHECK(uneven[j] == Approx(j == 2 ? 0.5 : 0.25).margin(0.04));
+  }
+  CHECK(even[3] == 0);
+}
+
+TEST_CASE("groups of features that make no sense are errors") {
+  const TrainingData data = wavy_data(0, false);
+  for (const std::vector<std::vector<int>>& groups : std::vector<std::vector<std::vector<int>>>{{{0, 4}}, {{-1}}, {{}}, {{1, 1}}}) {
+    CHECK_THROWS_WITH(forest_of(data, [&](Settings& s) { s.interaction_groups = groups; }), ContainsSubstring("groups of features"));
+  }
 }

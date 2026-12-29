@@ -328,6 +328,7 @@ void test_finished() {
 // other ways to split a node, on several threads
 void test_split_rules() {
   for (SplitRule rule : {SplitRule::USUAL, SplitRule::EXTRATREES, SplitRule::POISSON, SplitRule::ABSOLUTE, SplitRule::RANK, SplitRule::ENTROPY}) {
+  for (bool constrained : {false, true}) {
   for (bool regression : {true, false}) {
     if (rule != SplitRule::USUAL && rule != SplitRule::EXTRATREES && regression == (rule == SplitRule::ENTROPY)) {
       continue;
@@ -339,14 +340,22 @@ void test_split_rules() {
       settings.sample_size = N;
       settings.split_rule = rule;
       settings.num_random_splits = 3;
+      if (constrained) {
+        settings.monotone = {1, 0, -1, 0};
+        settings.interaction_groups = {{0, 1}, {1, 2, 3}};
+      }
       TrainingData data = make_model(regression)->data();
       data.levels = {{}, {"a", "b"}, {}, {}};  // feature 1 has the values 0, 1 and 2, or none
+      if (constrained && !regression) {
+        data.y = data.y.cwiseMin(2.0);  // two classes
+      }
       ForestModel model(data, settings, {}, {}, std::vector<std::int64_t>(TREES, 5), 3);
       model.build(num_threads);
       model.wait(NO_POLL);
       y_hats.push_back(model.predict_out_of_bag(num_threads, NO_POLL));
     }
     CHECK(same(y_hats[0], y_hats[1]));
+  }
   }
   }
 }

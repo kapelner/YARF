@@ -44,6 +44,7 @@ YARF(
   split_rule = NULL,
   num_random_splits = NULL,
   monotone = NULL,
+  interaction_constraints = NULL,
   weights = NULL,
   class_weights = NULL,
   feature_weights = NULL,
@@ -348,6 +349,18 @@ factors are always numbers.}
                                             \code{\link{prune_YARF_model}}. Out-of-bag predictions need not be monotone, as each observation has trees of its own, and neither need those of \code{\link{predict_if}}. Missing values are neither
                                             large nor small: they go where the cost is lower. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
                                             \code{type = "gap"} is not the prediction. Custom functions for splits, for the predictions of leaves and for their aggregation are errors, as are missing responses. It takes about 1.5 times as long as without, and with weights 3 times.}
+
+\item{interaction_constraints}{Which columns of \code{X} may be split below one another: a list with the names (or numbers) of the columns in each group, such as \code{list(c("age", "income"), c("age", "region"))}. All splits on the way to a leaf are then on
+                                            columns of one group, so a tree never combines income and region, and the forest is a sum of functions of one group each. The default is \code{NULL} for no constraint.
+
+                                            A column can be in several groups; after a split on \code{age}, both groups are still possible, and after one on \code{income} only the first. A column in no group may only be split below itself, as in XGBoost;
+                                            LightGBM does not use such columns at all, and scikit-learn puts all of them into one more group. So \code{list()} is an additive model. All levels of a factor belong to its column.
+                                            The \code{mtry} columns of a node are drawn from those that are allowed there, or all of them are tried if there are fewer, and \code{always_try} counts only where the column is allowed. Columns
+                                            that an \code{mtry_script} chooses and custom splits (by their \code{features}) are left out where they are not allowed.
+
+                                            Such a constraint is for forests that must be explained, or must obey a rule. It seldom lowers the error, even if it is true: each tree knows only the group of its first splits, and the forest averages
+                                            the trees instead of adding them up, so the effects of all groups are too small. (The random forests of LightGBM are the same in this.) In boosting, where each tree goes on with the residuals of those
+                                            before it, as in the last example of \code{\link{YARF_custom_functions}}, a true constraint helps.}
 
 \item{weights}{A number for each observation of the training data: finite, not negative and not all zero. Costs, predictions of leaves (averages, or the class with the largest
 total weight), and the default out-of-bag costs and errors are weighted. Trees count equally in the forest, \code{nodesize} counts observations, the

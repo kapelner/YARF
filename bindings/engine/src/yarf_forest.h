@@ -78,6 +78,10 @@ struct Settings {
   // For each feature 1 if predictions may only rise in it, -1 if they may only fall, 0 if they may do both. Empty: no such constraint. For numbers, and for the probability of the second of two
   // classes. All trees are monotone, and so the forest is: see Bounds.
   std::vector<int> monotone;
+  // Groups of features, each once in a group: only features that have a group in common may be split below one another, so all splits on the way to a leaf are on features of one group. A feature can be in
+  // several groups; one in none may only be split below itself. The mtry features are drawn from those that are allowed in the node. Empty: no such constraint. As in XGBoost (interaction_constraints);
+  // LightGBM never uses the features in no group.
+  std::vector<std::vector<int>> interaction_groups;
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
   // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
@@ -506,7 +510,7 @@ class ForestModel {
 
   Hooks hooks() const;  // a copy
   void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
-  void check_constraints(const Hooks& hooks) const;  // the same for monotone features
+  void check_constraints(const Hooks& hooks) const;  // the same for monotone features and groups of features
   void run_worker();    // what each thread does. Throws nothing.
   int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);

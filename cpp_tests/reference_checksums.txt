@@ -25,6 +25,7 @@ a4719aa77f3ca136 class probabilities with weights
 d5ce153be7dddcc5 entropy with weights
 e5f9745fed030c07 extremely randomized trees
 082c008c10fffa0b extremely randomized trees of a classification with weights
+1ae54c8351468108 groups of features
 b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
 dedd6a31b935fc5a logarithms, exponentials and powers

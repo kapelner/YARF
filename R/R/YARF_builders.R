@@ -269,6 +269,17 @@
 #' 											\code{\link{prune_YARF_model}}. Out-of-bag predictions need not be monotone, as each observation has trees of its own, and neither need those of \code{\link{predict_if}}. Missing values are neither
 #' 											large nor small: they go where the cost is lower. As leaves do not always predict the average of their responses, the average of the responses with the proximities of
 #' 											\code{type = "gap"} is not the prediction. Custom functions for splits, for the predictions of leaves and for their aggregation are errors, as are missing responses. It takes about 1.5 times as long as without, and with weights 3 times.
+#' @param interaction_constraints			Which columns of \code{X} may be split below one another: a list with the names (or numbers) of the columns in each group, such as \code{list(c("age", "income"), c("age", "region"))}. All splits on the way to a leaf are then on
+#' 											columns of one group, so a tree never combines income and region, and the forest is a sum of functions of one group each. The default is \code{NULL} for no constraint.
+#'
+#' 											A column can be in several groups; after a split on \code{age}, both groups are still possible, and after one on \code{income} only the first. A column in no group may only be split below itself, as in XGBoost;
+#' 											LightGBM does not use such columns at all, and scikit-learn puts all of them into one more group. So \code{list()} is an additive model. All levels of a factor belong to its column.
+#' 											The \code{mtry} columns of a node are drawn from those that are allowed there, or all of them are tried if there are fewer, and \code{always_try} counts only where the column is allowed. Columns
+#' 											that an \code{mtry_script} chooses and custom splits (by their \code{features}) are left out where they are not allowed.
+#'
+#' 											Such a constraint is for forests that must be explained, or must obey a rule. It seldom lowers the error, even if it is true: each tree knows only the group of its first splits, and the forest averages
+#' 											the trees instead of adding them up, so the effects of all groups are too small. (The random forests of LightGBM are the same in this.) In boosting, where each tree goes on with the residuals of those
+#' 											before it, as in the last example of \code{\link{YARF_custom_functions}}, a true constraint helps.
 #' @param convergence_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that decides whether there are enough trees. It is called once for each tree, in the order of their numbers, one call at a time. It needs 
 #' 											\code{fit_until_convergence = TRUE} and replaces the rule described there, so \code{tolerance} is not used. It may read the trees
 #' 											that have a cost, \code{yarf.trees[t]} for \code{t < oob_costs.size()}. Later ones may be completed too, but which ones depends on the number of cores.
@@ -601,6 +612,7 @@ YARF = function(
 		split_rule = NULL,
 		num_random_splits = NULL,
 		monotone = NULL,
+		interaction_constraints = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -666,6 +678,7 @@ YARF = function(
 		split_rule = split_rule,
 		num_random_splits = num_random_splits,
 		monotone = monotone,
+		interaction_constraints = interaction_constraints,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -776,6 +789,7 @@ prepare_YARF = function(
 		split_rule = NULL,
 		num_random_splits = NULL,
 		monotone = NULL,
+		interaction_constraints = NULL,
 		weights = NULL,
 		class_weights = NULL,
 		feature_weights = NULL,
@@ -1164,6 +1178,7 @@ prepare_YARF = function(
 	
 	of_column = cpp_feature_columns(data_columns(X, values = FALSE, grouped = grouped)) #the column of X for each feature
 	monotone = monotone_columns(monotone, X, y, pred_type, y_levels, custom_functions)
+	interaction_constraints = groups_of_columns(interaction_constraints, X)
 	feature_weights = weights_of_columns(feature_weights, X)
 	if (!is.null(always_try)){
 		always_try = names(X)[sort(columns_of_X(always_try, X, "always_try"))]
@@ -1223,6 +1238,7 @@ prepare_YARF = function(
 		split_rule = split_rule,
 		num_random_splits = if (!is.null(num_random_splits)) as.integer(num_random_splits),
 		monotone = monotone,
+		interaction_constraints = interaction_constraints,
 		weights = weights,
 		class_weights = class_weights,
 		feature_weights = feature_weights,
@@ -1588,6 +1604,19 @@ monotone_columns = function(monotone, X, y, pred_type, y_levels, custom_function
 	monotone
 }
 
+##private: checks `interaction_constraints`, and returns a list with the names of the columns of X in each group. A group of one column says no more than none, so it is left out: list() if no two
+##columns may meet. NULL if there is no constraint.
+groups_of_columns = function(interaction_constraints, X){
+	if (is.null(interaction_constraints)){
+		return(NULL)
+	}
+	if (!is.list(interaction_constraints)){
+		stop("'interaction_constraints' must be a list with the names or numbers of the columns of X in each group, such as list(c(\"age\", \"income\"), c(\"age\", \"region\")).", call. = FALSE)
+	}
+	groups = lapply(unname(interaction_constraints), function(group) names(X)[sort(columns_of_X(group, X, "interaction_constraints"))])
+	unique(groups[lengths(groups) > 1])
+}
+
 ##private: how the trees are split, for the engine
 splitting_of = function(yarf_mod){
 	rule = .subset2(yarf_mod, "split_rule")
@@ -1596,9 +1625,14 @@ splitting_of = function(yarf_mod){
 	columns = training_columns(yarf_mod)
 	names_of_columns = vapply(columns, `[[`, character(1), "name")
 	of_column = cpp_feature_columns(columns) #the column of X for each feature
+	groups = .subset2(yarf_mod, "interaction_constraints")
+	if (!is.null(groups)){ #the 0/1 columns of a factor that is in no group are one: they may meet each other
+		groups = c(groups, as.list(setdiff(names_of_columns[unique(of_column)], unlist(groups))))
+	}
 	list(
 		split_rule = if (is.null(rule)) 0L else split_rules[[rule]],
 		num_random_splits = if (is.null(num_random_splits)) 1L else num_random_splits,
-		monotone = if (is.null(monotone)) integer() else ifelse(names_of_columns %in% names(monotone), monotone[names_of_columns], 0L)[of_column]
+		monotone = if (is.null(monotone)) integer() else ifelse(names_of_columns %in% names(monotone), monotone[names_of_columns], 0L)[of_column],
+		interaction_groups = lapply(groups, function(group) which(of_column %in% match(group, names_of_columns)) - 1L)
 	)
 }

@@ -217,6 +217,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		split_rule = yarf_mod$split_rule,
 		num_random_splits = yarf_mod$num_random_splits,
 		monotone = yarf_mod$monotone,
+		interaction_constraints = yarf_mod$interaction_constraints,
 		weights = yarf_mod$weights,
 		class_weights = yarf_mod$class_weights,
 		feature_weights = yarf_mod$feature_weights,
