@@ -533,6 +533,18 @@ round(c(small_leaves = distance(small_leaves), large_leaves = distance(large_lea
 
 The large leaves win. The log score punishes the most confident mistakes hardest: it is infinite for a home that went above after the forest had called that impossible. So YARF counts a probability of 0 as a tiny number, and tells how many there were.
 
+Or correct the probabilities. `YARF_calibrate()` fits a curve to the out-of-bag probabilities, and `predict()` uses it from then on. The out-of-bag scores after the correction come from curves that did not see the home:
+
+```{r calibrate}
+corrected = YARF_calibrate(small_leaves)
+round(corrected$calibration$scores, 3)
+round(c(before = distance(small_leaves), after = distance(corrected)), 3)
+```
+
+The log score is much better, as no home is called impossible any more. But the probabilities are no closer to the truth: a curve can only move them all together, while larger leaves make each of them better. So a correction does not replace good settings.
+
+`plot_calibration(corrected)` draws how often homes go above against how likely the forest says it is.
+
 ## Understanding a forest
 <!-- part understanding -->
 
@@ -569,6 +581,15 @@ The area and the size matter by far the most, and the photos do not matter, as w
 
 ```{r importance-groups}
 YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("area", "distance"), age = c("built", "energy")))
+```
+
+### More pictures
+
+`plot(fit)` shows the out-of-bag predictions and residuals of a regression, or the confusion matrix of a classification. `plot_split_values(fit, "size")` shows where the trees split a variable, `plot_first_depths(fit)` how early they split each, and `plot_importance_matrix(fit)` the importance together with the
+pairs that are split below one another. `plot_boundaries()` draws the predictions for two variables, with all others at their median or most frequent level, and the homes with their prices on top:
+
+```{r boundaries, fig.width=7, fig.height=3.5, fig.alt="The predicted price as a color, over the size and the distance to the center: it rises with the size, and a little towards the center."}
+plot_boundaries(fit, c("size", "distance"), num_cells = 40, num_points = 200)
 ```
 
 ### What moved a prediction?
@@ -609,6 +630,8 @@ The linear model explains a lot, but it leaves something out: that the price of 
 ### Looking at trees and nodes
 
 `illustrate_trees()` draws trees into image files. A line of your own can be added to each node: see [After the fit](#after-the-fit). The nodes are also there as data: `prediction_nodes()` gives, for each observation and tree, the leaf, and from it the way up to the root and the training observations in it.
+
+The drawings can say more: `color_by = "prediction"` colors the nodes, `branch_width` makes branches as wide as their share of the homes, `observation = 1` marks the way of the first home, and `show_data = TRUE` puts a small plot of the homes into each node. With `file_format = "html"`, a tree becomes a page that can be zoomed, folded and asked about its nodes, and needs no internet.
 
 ```{r nodes}
 sizes = get_tree_num_nodes_leaves_max_depths(fit)

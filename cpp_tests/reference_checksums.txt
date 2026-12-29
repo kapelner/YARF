@@ -15,11 +15,13 @@ cc7a8d132986f3dc a regression
 dbf4029955283287 a regression with limits and feature weights
 6bfbb87a0ccee64d a regression with weights
 0229a3232bb6afb7 a regression without replacement
+545da07f85e6f68a a tree as an HTML file
 a1d8411a32c314f2 absolute errors
 ae51c6515772db5c absolute errors as the split rule
 4d7e5e369ec2d2c2 boosting
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
+b86cbfc10a74c51c corrected probabilities
 88ca4d4d935bc75c counts
 16f53973a7c266a8 entropy
 d5ce153be7dddcc5 entropy with weights
@@ -34,6 +36,7 @@ b9ad3de72abf04d9 monotone features of a classification
 aba2740f064afeb8 monotone features with absolute errors and weights
 eec2d1975a6ea35b penalties for new features
 d0358eb37d455a99 permutation importance
+8205236889b4f517 plots of a forest
 e27c4993e850bfac random numbers
 78932c0a546c24ed ranks
 bfad94368c0c59be samples, seeds and the validation part

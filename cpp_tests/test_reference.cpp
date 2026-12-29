@@ -11,7 +11,10 @@
 #include "yarf_math.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
+#include "yarf_calibration.h"
+#include "yarf_forest_plots.h"
 #include "yarf_plots.h"
+#include "yarf_tree_html.h"
 #include "yarf_studies.h"
 
 #include "catch_amalgamated.hpp"
@@ -422,4 +425,36 @@ TEST_CASE("studies") {
     p.push_back(point.p_pos);
   }
   check("a ROC curve and its area", Checksum().add(x).add(y).add(p).add(simpson_auc(x, y)));
+}
+
+TEST_CASE("the tables of plots and the correction of probabilities") {
+  Example example;
+  example.num_classes = 3;
+  const auto model = build(example, 2);
+  const auto text = [](const std::string& of) { return Checksum().add(reinterpret_cast<const unsigned char*>(of.data()), of.size()); };
+  TreePictureOptions options;
+  options.color = options.show_data = true;
+  options.branch_width = 10;
+  options.class_names = {"a", "b", "c"};
+  check("a tree as an HTML file", text(tree_html(*model, 0, options, HtmlStyle())));
+  std::vector<std::vector<int>> groups;
+  std::vector<double> importance;
+  for (int j = 0; j < model->p(); j++) {
+    groups.push_back({j});
+    importance.push_back(1.0 / (j + 1));
+  }
+  const std::vector<std::string>& names = model->data().feature_names;
+  const SplitValues values = split_values(*model, {0}, {}, 0);
+  const FirstDepths depths = first_depths(*model, groups, names, 20);
+  const ImportanceMatrix matrix = importance_matrix(*model, groups, names, importance, "permutation", "", 20);
+  check("plots of a forest", Checksum().add(values.left).add(values.count).add(depths.mean).add(depths.count).add(matrix.value).add(matrix.shade));
+  const std::vector<double> raw = model->class_probabilities_out_of_bag(3, 2, no_poll), y(model->data().y.data(), model->data().y.data() + model->n());
+  Checksum corrected;
+  for (CalibrationMethod method : {CalibrationMethod::LOGISTIC, CalibrationMethod::ISOTONIC}) {
+    corrected.add(cross_calibrated(method, raw, 3, y, {}, {}, 1));
+    for (const CalibrationCurve& curve : fit_calibration(method, raw, 3, y, {}).curves) {
+      corrected.add(curve.numbers);
+    }
+  }
+  check("corrected probabilities", corrected);
 }
