@@ -44,7 +44,6 @@ Small ones, which need only what a forest has already. Each gets a function in `
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **The path of one observation** | Its way through a tree, highlighted, with the rule and its own value at each split | `prediction_nodes()`, `proximity_info()` | `observation = ` in `illustrate_trees()`. Compare with dtreeviz | S |
 | **Where a feature is split** | A histogram of its cutoffs over the forest | Walking the nodes | `plot_split_values()`. Compare with LightGBM's `plot_split_value_histogram()` | S |
 | **How early a feature is used** | The distribution over the trees of the depth where it is first split. Important features come early | Walking the nodes | `plot_first_depths()`. Compare with `plot_min_depth_distribution()` of randomForestExplainer | S |
 | **Diagnostics** | Predicted against actual responses, and the residuals, out of bag | `y_oob` and `residuals`, by hand | `plot()` for a regression | S |
@@ -277,6 +276,7 @@ has an example of each.
 | **Plots in ggplot2** | `YARF_convergence()`, `YARF_tune()`, `YARFROC()`, `calcAUC()`, `first_order_interaction_investigator()`, the permutation tests, which also return theirs, and `plot()` for `YARF_importance()` | One look for all plots but the drawings of trees. ROC curves join their points, without a smooth curve that suggests more detail than there is |
 | **Tuning the size of the samples and of the trees** [1, 2, 3, 13] | `"sample_fraction"` and `"max_leaves"` in the `tune` of `YARF_tune()` | Tuning the size of the samples and of the trees too. Forests with samples of different sizes get as many trees as make their out-of-bag forests equally large, and random combinations are tried. The size of the samples helped a little with regressions and the leaves did not, so neither is a default: see `benchmarking/tuning` |
 | **Richer drawings of trees** | `color_by`, `branch_width` in `illustrate_trees()` | Nodes colored by their prediction, and branches as wide as their share of the observations, as in rpart.plot. The boxes never overlap |
+| **The path of one observation** | `observation = ` in `illustrate_trees()` | Its way through a tree, highlighted, with the rule and its own value at each split, as in dtreeviz |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

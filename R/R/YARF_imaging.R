@@ -3,7 +3,7 @@
 #' Draws each tree to a file of its own. A split node shows its rule, where missing values go (\code{<-M} is left and \code{M->} right), the number of its
 #' observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
 #'
-#' With \code{color_by} or \code{branch_width}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
+#' With \code{color_by}, \code{branch_width} or \code{observation}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
 #' \code{node_assign_script}. Leaves are as far apart as the texts need, but at least four times \code{length_in_px_per_half_split}, and long names are cut. The texts are expected to be as wide as
 #' in Arial, or in proportion to \code{character_width_in_px}: with a wider font such as DejaVu Sans, take about \code{4.8} instead of \code{4.2}.
 #'
@@ -58,6 +58,8 @@
 #' 										the tree. The default, \code{NULL}, is for no colors.
 #' @param branch_width					The width in pixels of a branch that has all observations of the tree. All others are as wide as their share of the observations (not of their weights), but at least
 #' 										one pixel. The default, \code{NULL}, draws thin lines.
+#' @param observation					The path of this observation is drawn with thick lines, and each split on it also has its own value: the number of a row of the training data, or a data
+#' 										frame with one row of new data. The default, \code{NULL}, is for no path.
 #' @param open_file						Should the first file be opened by the operating system? Default is \code{FALSE}.
 #' @return 								\code{NULL}, invisibly. The function is called for the files that it writes.
 #'
@@ -95,7 +97,8 @@ illustrate_trees = function(yarf_mod,
 		title = "yarf_mod_tree",
 		open_file = FALSE,
 		color_by = NULL,
-		branch_width = NULL
+		branch_width = NULL,
+		observation = NULL
 	){
 	#assert TODO
 	assertChoice(color_by, "prediction", null.ok = TRUE)
@@ -108,10 +111,10 @@ illustrate_trees = function(yarf_mod,
 	assertChoice(file_format, c("png", "jpg", "jpeg"))
 	set_custom_functions(yarf_mod, list(print_at_split_node = print_at_split_node_script, print_at_leaf = print_at_leaf_script))
 	pointer = forest_pointer(yarf_mod)
-	boxes = !is.null(color_by) || !is.null(branch_width)
+	boxes = !is.null(color_by) || !is.null(branch_width) || !is.null(observation)
 	options = list(max_depth = as.integer(max_depth), real_names = use_real_names, margin = margin_in_px, leaf_distance = 4 * length_in_px_per_half_split,
 		depth_distance = depth_in_px_per_split, character_width = character_width_in_px, font_size = font_size, color = !is.null(color_by),
-		branch_width = if (is.null(branch_width)) 0 else branch_width, observation = numeric(), class_names = enc2utf8(as.character(yarf_mod$y_levels)))
+		branch_width = if (is.null(branch_width)) 0 else branch_width, observation = features_of_observation(yarf_mod, observation), class_names = enc2utf8(as.character(yarf_mod$y_levels)))
 
 	for (t in trees){
 		filename = paste(title, "_", str_pad(t, num_tree_digits, pad = "0"), ".", file_format, sep = "")
@@ -152,6 +155,21 @@ draw_tree = function(drawing, filename, file_format, colors, font_family, font_s
 	if (nrow(with_text) > 0){
 		text(with_text$text_x, with_text$text_y, with_text$text, adj = c(0, 1), col = colors$text)
 	}
+}
+
+##private: the features of the observation as the trees know them, one number for each; none for NULL
+features_of_observation = function(yarf_mod, observation){
+	if (is.null(observation)){
+		return(numeric())
+	}
+	if (is.data.frame(observation)){
+		if (nrow(observation) != 1){
+			stop("'observation' must be a data frame with one row, or the number of a row of the training data.")
+		}
+		return(as.numeric(prepare_new_data(yarf_mod, observation)))
+	}
+	assertInt(observation, lower = 1, upper = yarf_mod$n)
+	as.numeric(yarf_mod$model_matrix_training_data[observation, ])
 }
 
 ##private: draws what cpp_tree_picture() gives. A line of one pixel has the width 96 / 72 in a device with 72 pixels per inch.

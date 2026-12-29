@@ -24,7 +24,8 @@ illustrate_trees(
   title = "yarf_mod_tree",
   open_file = FALSE,
   color_by = NULL,
-  branch_width = NULL
+  branch_width = NULL,
+  observation = NULL
 )
 }
 \arguments{
@@ -97,6 +98,9 @@ the tree. The default, \code{NULL}, is for no colors.}
 
 \item{branch_width}{The width in pixels of a branch that has all observations of the tree. All others are as wide as their share of the observations (not of their weights), but at least
 one pixel. The default, \code{NULL}, draws thin lines.}
+
+\item{observation}{The path of this observation is drawn with thick lines, and each split on it also has its own value: the number of a row of the training data, or a data
+frame with one row of new data. The default, \code{NULL}, is for no path.}
 }
 \value{
 \code{NULL}, invisibly. The function is called for the files that it writes.
@@ -106,7 +110,7 @@ Draws each tree to a file of its own. A split node shows its rule, where missing
 observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
 }
 \details{
-With \code{color_by} or \code{branch_width}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
+With \code{color_by}, \code{branch_width} or \code{observation}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
 \code{node_assign_script}. Leaves are as far apart as the texts need, but at least four times \code{length_in_px_per_half_split}, and long names are cut. The texts are expected to be as wide as
 in Arial, or in proportion to \code{character_width_in_px}: with a wider font such as DejaVu Sans, take about \code{4.8} instead of \code{4.2}.
 }

@@ -78,3 +78,30 @@ test_that("trees are drawn with colors and widths", {
 	expect_error(illustrate_trees(mod, color_by = "size"), "color_by")
 	expect_error(illustrate_trees(mod, branch_width = 0), "branch_width")
 })
+
+test_that("the path of an observation is drawn, for rows of the training data and new ones", {
+	path_of = function(mod, observation){
+		p = YARF:::cpp_tree_picture(YARF:::forest_pointer(mod), 1L, list(max_depth = 0L, real_names = TRUE, margin = 70, leaf_distance = 80, depth_distance = 100, character_width = 4.2, font_size = 12,
+			color = FALSE, branch_width = 0, observation = YARF:::features_of_observation(mod, observation), class_names = as.character(mod$y_levels)))
+		p$nodes[p$nodes$on_path, ]
+	}
+	for (y in list(y_reg, y_cls)) for (factors in c("dummies", "ordered")){
+		mod = fit(X_split, y, factors = factors)
+		leaves = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[, 2]
+		for (i in c(1, 25, 77)){ #1 and 25 have missing values
+			path = path_of(mod, i)
+			expect_equal(tail(path$id, 1), leaves[i])
+			expect_equal(path_of(mod, X_split[i, ]), path)
+			own = strsplit(head(path$own_value, -1), "( = )|( is )")
+			for (value in own){
+				expected = if (value[1] %in% names(X_split)) X_split[i, value[1]] else as.numeric(paste0("f_", X_split$f[i]) == value[1])
+				expect_equal(value[2], if (is.na(expected)) "missing" else as.character(expected))
+			}
+		}
+	}
+	title = file.path(tempdir(), "path")
+	illustrate_trees(mod, trees = 1, observation = 3, title = title)
+	expect_gt(file.size(paste0(title, "_01.png")), 1000)
+	expect_error(illustrate_trees(mod, trees = 1, observation = 151), "observation")
+	expect_error(illustrate_trees(mod, trees = 1, observation = X_split[1 : 2, ]), "one row")
+})
