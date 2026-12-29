@@ -247,6 +247,10 @@ factors are always numbers.}
                                             a value is missing is tried as usual, and each other split with the missing values on both sides. Geurts et al. build each tree from all observations: add
                                             \code{replace = FALSE, sample_fraction = 1} for that, but then nothing is out of bag. Custom costs and other custom functions work with it, but not a \code{split_vals_script}.
 
+                                            For classifications, \code{"entropy"} makes the split with the largest information gain (Quinlan, 1986; the \code{split = "information"} of rpart and the
+                                            \code{criterion = "entropy"} of scikit-learn). The cost of a node is \eqn{-\sum_k p_k \log(p_k)}{-sum(p log(p))} of the shares of its classes, with natural logarithms; scikit-learn has the binary
+                                            ones, so its costs are 1.44 times as large. The forests seldom differ much from those with Gini impurities, and take about 1.5 times as long, with weights about 6 times. Class probabilities, votes and out-of-bag errors are as usual, and it cannot be combined with custom costs or missing responses.
+
                                             For regressions there are other costs, of all splits: \code{"poisson"}, the Poisson deviance, for counts and rates, whose variance grows with their mean. The responses must not be negative.
                                             \code{"absolute"}, the sum of the absolute errors, for heavy tails and outliers. Leaves then predict the median of their responses, and the forest the mean of these
                                             medians. The median of few observations is not robust, so give a \code{min_leaf_size} of 10 or so, or a larger \code{nodesize}. For 5,000 observations, this cost took 9 to 18 times as long as the usual one, and \code{"poisson"} 5 to 6 times. \code{"rank"}, the squared errors of the

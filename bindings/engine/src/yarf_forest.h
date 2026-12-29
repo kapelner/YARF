@@ -50,9 +50,15 @@ enum class SplitRule {
   ABSOLUTE = 3,
   // The sum of squared errors of the ranks that the responses have in the node, divided by the number of observations. The best split has the largest Wilcoxon rank sum statistic (Shi, Shepherd and Li
   // 2026, Wilcoxon random forests for robust distributional prediction, https://arxiv.org/abs/2609.31931). Ties share their ranks.
-  RANK = 4
+  RANK = 4,
+  // Classifications with the entropy -sum(share log(share)) of the classes, with natural logarithms, as the cost of a node: the split with the largest information gain, or lowest deviance (Quinlan 1986,
+  // Induction of decision trees, https://doi.org/10.1007/BF00116251; Breiman, Friedman, Olshen and Stone 1984, section 4.3)
+  ENTROPY = 5
 };
-constexpr SplitRule LAST_SPLIT_RULE = SplitRule::RANK;
+constexpr SplitRule LAST_SPLIT_RULE = SplitRule::ENTROPY;
+// the rules with a cost of their own, for one kind of response each
+inline bool is_for_regressions(SplitRule rule) { return rule == SplitRule::POISSON || rule == SplitRule::ABSOLUTE || rule == SplitRule::RANK; }
+inline bool has_own_cost(SplitRule rule) { return is_for_regressions(rule) || rule == SplitRule::ENTROPY; }
 
 struct Settings {
   int mtry = 1;      // features that are tried in a node; 0: only custom splits. At most p.

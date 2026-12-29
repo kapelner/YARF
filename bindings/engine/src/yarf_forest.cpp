@@ -440,9 +440,9 @@ void ForestModel::check_split_rule(const Hooks& hooks) const {
   if (settings_.num_random_splits < 1) {
     throw std::invalid_argument("num_random_splits must be at least 1");
   }
-  if (settings_.split_rule != SplitRule::USUAL && settings_.split_rule != SplitRule::EXTRATREES) {
-    if (!forest_.data.is_a_regression) {
-      throw std::invalid_argument("this split rule is for a regression");
+  if (has_own_cost(settings_.split_rule)) {
+    if (is_for_regressions(settings_.split_rule) != forest_.data.is_a_regression) {
+      throw std::invalid_argument(forest_.data.is_a_regression ? "this split rule is for a classification" : "this split rule is for a regression");
     }
     if (hooks.cost_single_node != nullptr || hooks.cost_both_children != nullptr) {
       throw std::invalid_argument("the costs of nodes are either those of the split rule or those of a custom function");

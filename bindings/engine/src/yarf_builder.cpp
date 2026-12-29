@@ -364,9 +364,10 @@ class TreeBuilder {
       throw std::runtime_error("the sample of tree " + std::to_string(tree_.tree_num + 1) +
                                " has no observation with a positive weight. Other bootstrap_indices are needed.");
     }
-    if (settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || settings_.split_rule == SplitRule::RANK) {
-      if (!regression_) {  // a prepare_tree_script has changed it
-        throw std::runtime_error("the split rule is for a regression, and tree " + std::to_string(tree_.tree_num + 1) + " is a classification");
+    if (has_own_cost(settings_.split_rule)) {
+      if (is_for_regressions(settings_.split_rule) != regression_) {  // a prepare_tree_script has changed it
+        throw std::runtime_error(std::string("the split rule is for a ") + (regression_ ? "classification" : "regression") + ", and tree " + std::to_string(tree_.tree_num + 1) + " is a " +
+                                 (regression_ ? "regression" : "classification"));
       }
       prepare_responses();
     }
@@ -556,6 +557,7 @@ class TreeBuilder {
 
   // of other split rules, for each row of the training data: y log(y), and the rank in the node that was looked at last
   std::vector<double> y_log_y_, ranks_in_node_;
+  std::vector<double> n_log_n_;  // of whole numbers, for entropies
   std::vector<double> ranks_in_tree_;  // the rank in the sample
   std::vector<std::pair<double, double>> low_heap_, high_heap_;  // of sum_absolute()
 
@@ -579,6 +581,7 @@ class TreeBuilder {
   std::vector<int> num_weighted_;
   int num_weighted_missing_ = 0;
   std::vector<double> class_weights_;  // the running sums of sum_classification()
+  std::vector<double> class_terms_;    // of sum_entropy()
   // the custom splits of the node, and for each of its observations, do they go right?
   std::vector<CustomSplit> custom_splits_;
   std::vector<std::vector<char>> custom_sides_;
@@ -610,7 +613,7 @@ class TreeBuilder {
     }
   }
 
-  // --- Other costs of a regression ---
+  // --- Other costs ---
 
   // for each row of the training data what the costs need
   void prepare_responses() {
@@ -628,6 +631,11 @@ class TreeBuilder {
       }
     } else if (settings_.split_rule == SplitRule::RANK) {
       ranks_in_node_.assign(static_cast<std::size_t>(data_.n), 0);
+    } else if (settings_.split_rule == SplitRule::ENTROPY && weights_ == nullptr) {
+      n_log_n_.assign(1, 0);
+      for (std::size_t n = 1; n <= tree_.bootstrap_indices.size(); n++) {
+        n_log_n_.push_back(static_cast<double>(n) * log_of(static_cast<double>(n)));
+      }
     }
   }
 
@@ -672,7 +680,7 @@ class TreeBuilder {
 
   double default_cost(const std::vector<int>& rows) const {
     const std::vector<double> ys = ys_of(rows);
-    if (settings_.split_rule != SplitRule::USUAL && settings_.split_rule != SplitRule::EXTRATREES) {
+    if (has_own_cost(settings_.split_rule)) {
       return other_cost(rows, ys);
     }
     if (weights_ != nullptr) {
@@ -682,7 +690,19 @@ class TreeBuilder {
     return regression_ ? sum_sq_err(ys) : gini(ys);
   }
 
-  // that of ABSOLUTE and POISSON; ys: the responses. The ranks of RANK depend on the node: see cost_on_trial()
+  // of classes with these weights, or numbers of observations: exactly 0 if there is only one
+  static double entropy(const std::vector<double>& of_class, double total) {
+    double sum = 0;
+    for (double weight : of_class) {
+      sum += weight > 0 && weight < total ? weight / total * log_of(total / weight) : 0;
+    }
+    return sum;
+  }
+
+  // The cost that a split must be below. One into daughters with the same shares of the classes does not lower the entropy, but can seem to by rounding.
+  double cost_to_beat(const Node& node) const { return settings_.split_rule == SplitRule::ENTROPY ? node.node_cost - 1e-14 : node.node_cost; }
+
+  // that of ABSOLUTE, POISSON and ENTROPY; ys: the responses. The ranks of RANK depend on the node: see cost_on_trial()
   YARF_COLD double other_cost(const std::vector<int>& rows, const std::vector<double>& ys) const {
     if (settings_.split_rule == SplitRule::ABSOLUTE) {
       const std::vector<double> weights = weights_ == nullptr ? std::vector<double>() : weights_of(rows);
@@ -692,6 +712,16 @@ class TreeBuilder {
         sum += (weights.empty() ? 1 : weights[i]) * std::abs(ys[i] - median);
       }
       return sum;
+    }
+    if (settings_.split_rule == SplitRule::ENTROPY) {
+      std::vector<double> of_class(static_cast<std::size_t>(num_classes_), 0);
+      double total = 0;
+      for (int row : rows) {
+        const double weight = weights_ == nullptr ? 1 : (*weights_)[static_cast<std::size_t>(row)];
+        of_class[static_cast<std::size_t>(class_of(row))] += weight;
+        total += weight;
+      }
+      return entropy(of_class, total);
     }
     double total = 0, sum = 0, sum_log = 0;  // POISSON
     for (int row : rows) {
@@ -858,7 +888,7 @@ class TreeBuilder {
 
   // must all splits be listed, instead of only keeping the best one?
   bool uses_candidates() const { return uses_candidates_; }
-  bool needs_candidates() const { return settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
+  bool needs_candidates() const { return settings_.split_rule == SplitRule::POISSON || settings_.split_rule == SplitRule::ABSOLUTE || (settings_.split_rule == SplitRule::ENTROPY && (weights_ != nullptr || hooks_.split_vals != nullptr)) || (settings_.split_rule == SplitRule::RANK && hooks_.split_vals != nullptr) || hooks_.split_candidates != nullptr || hooks_.choose_split != nullptr || hooks_.missing_direction != nullptr || (weights_ != nullptr && settings_.missing_by_quantile && !tree_.other_indices.empty()); }
 
   // False: the node stays a leaf.
   bool split(Node& node) {
@@ -896,7 +926,7 @@ class TreeBuilder {
       prepare(node);
     }
     Split best;
-    best.cost = node.node_cost;
+    best.cost = cost_to_beat(node);
     for (int j : features) {
       if (stop_) {
         return false;
@@ -1320,6 +1350,8 @@ class TreeBuilder {
           sum_poisson(node.own_indices, right == 1);
         } else if (settings_.split_rule == SplitRule::ABSOLUTE) {
           sum_absolute(right == 1);
+        } else if (settings_.split_rule == SplitRule::ENTROPY) {
+          sum_entropy(right == 1);
         } else if (regression_) {
           sum_regression(right == 1);
         } else {
@@ -1502,14 +1534,14 @@ class TreeBuilder {
     }
     // The first one with the lowest cost. The default costs are rounded, except those of classifications without weights, so those
     // within rounding of the lowest are computed again as the costs of nodes are.
-    const bool rounded = default_costs_ && (regression_ || weights_ != nullptr);
+    const bool rounded = default_costs_ && (regression_ || weights_ != nullptr || settings_.split_rule == SplitRule::ENTROPY);
     double limit = std::numeric_limits<double>::infinity();
     for (const Candidate& c : candidates_) {
       limit = std::min(limit, c.cost);
     }
     limit += !rounded ? 0 : regression_ ? 2 * tolerance_ : 1e-12;
     int best = -1;
-    double lowest = node.node_cost;
+    double lowest = cost_to_beat(node);
     std::vector<int> left, right;
     for (int k = 0; k < num; k++) {
       double cost = candidates_[k].cost;
@@ -1681,6 +1713,27 @@ class TreeBuilder {
                        [&](double) {
                          const double median = low_heap_.front().first;
                          return std::max(0.0, median * low_weight - low_sum + (high_sum - median * high_weight));
+                       });
+  }
+
+  // The entropies, from sums of n log(n) over the classes. An observation changes the term of its class only.
+  void sum_entropy(bool missing_right) {
+    sum_from_both_ends(missing_right, true,
+                       [&] {
+                         class_weights_.assign(static_cast<std::size_t>(num_classes_), 0);
+                         class_terms_.assign(static_cast<std::size_t>(num_classes_), 0);
+                       },
+                       [&](int position, double weight) {
+                         const std::size_t k = static_cast<std::size_t>(node_classes_[static_cast<std::size_t>(position)]);
+                         const double of_class = class_weights_[k] += weight;
+                         class_terms_[k] = weights_ == nullptr ? n_log_n_[static_cast<std::size_t>(of_class)] : of_class > 0 ? of_class * log_of(of_class) : 0;
+                       },
+                       [&](double n) {
+                         double sum = 0;
+                         for (double term : class_terms_) {
+                           sum += term;
+                         }
+                         return std::max(0.0, ((weights_ == nullptr ? n_log_n_[static_cast<std::size_t>(n)] : n * log_of(n)) - sum) / n);
                        });
   }
 
@@ -2010,7 +2063,7 @@ class TreeBuilder {
         node_counts_sq_ += count * count;
       }
       // the score is n (cost - 1)
-      tolerance_ = 1e-13 * static_cast<double>(n);
+      tolerance_ = (settings_.split_rule == SplitRule::ENTROPY ? 1e-12 : 1e-13) * static_cast<double>(n);
       to_beat_ = static_cast<double>(n) * (node.node_cost - 1);
       if (weights_ != nullptr) {  // there it is (cost - 1) times the total weight
         const double total = total_of(node_weights_);
@@ -2147,6 +2200,7 @@ class TreeBuilder {
       const bool missing_right = direction == 0 ? first_direction : !first_direction;
       scores_[direction].resize(m);
       double low = regression_ ? score_regression(direction, missing_right, m, num_missing, count)
+                   : settings_.split_rule == SplitRule::ENTROPY ? score_entropy(direction, missing_right, m, num_missing, count)
                                : score_classification(direction, missing_right, m, num_missing, count);
       if (settings_.min_leaf_size > 1) {
         low = leave_out_small(direction, count, m + num_missing, missing_right ? 0 : num_missing);
@@ -2177,7 +2231,7 @@ class TreeBuilder {
     const auto add = [&](int direction, int i, int num_left, int at) {
       const bool missing_right = i < 0 || (direction == 0 ? first_direction : !first_direction);
       NearLowest c{scores_[direction][at], i, num_left, missing_right, 0, 0};
-      if (!regression_) {
+      if (!regression_ && settings_.split_rule != SplitRule::ENTROPY) {
         c.left_sq = left_sq_[direction][num_left - 1];
         c.right_sq = right_sq_[direction][num_left - 1];
       }
@@ -2289,6 +2343,52 @@ class TreeBuilder {
     const int scored = missing_right ? count : m - 1;
     return kernels_.score_classification(keys, lefts, rights, scored,
                                          1 + (missing_right ? 0 : num_missing), m + num_missing, scores_[direction].data());
+  }
+
+  // The same for entropies: these, less 1, times the number of observations. The kernels of the others give equal values an infinite score, and so does this.
+  YARF_COLD double score_entropy(int direction, bool missing_right, int m, int num_missing, int count) {
+    std::int64_t *left = left_counts_.data(), *right = right_counts_.data();
+    std::fill(left_counts_.begin(), left_counts_.end(), 0);
+    std::copy(node_counts_.begin(), node_counts_.end(), right);
+    if (!missing_right) {
+      for (int position : current_.missing) {
+        left[node_classes_[position]]++;
+        right[node_classes_[position]]--;
+      }
+    }
+    const std::size_t n = static_cast<std::size_t>(m + num_missing);
+    const std::uint64_t* keys = current_.present.data();
+    double lowest = std::numeric_limits<double>::infinity();
+    double* scores = scores_[direction].data();
+    for (int i = 0; i < m; i++) {
+      const int k = node_classes_[keys[i] & 0xFFFFFFFFu];
+      left[k]++;
+      right[k]--;
+      scores[i] = std::numeric_limits<double>::infinity();
+      if (i < (missing_right ? count : m - 1) && (keys[i] >> 32) != (keys[i + 1] >> 32)) {
+        const std::size_t n_left = static_cast<std::size_t>(i + 1 + (missing_right ? 0 : num_missing));
+        double sum = 0;
+        for (int c = 0; c < num_classes_; c++) {
+          sum += n_log_n_[static_cast<std::size_t>(left[c])] + n_log_n_[static_cast<std::size_t>(right[c])];
+        }
+        scores[i] = n_log_n_[n_left] + n_log_n_[n - n_left] - sum - static_cast<double>(n);
+        lowest = std::min(lowest, scores[i]);
+      }
+    }
+    return lowest;
+  }
+
+  // the entropies of both daughters, as other_cost() computes them
+  YARF_COLD void exact_entropies(const SortedFeature& sorted, int num_left, bool missing_right, double& left_cost, double& right_cost) const {
+    std::vector<double> left(static_cast<std::size_t>(num_classes_), 0), right = left;
+    for (int i = 0; i < sorted.size(); i++) {
+      (i < num_left ? left : right)[static_cast<std::size_t>(node_classes_[static_cast<std::size_t>(sorted.position(i))])]++;
+    }
+    for (int position : sorted.missing) {
+      (missing_right ? right : left)[static_cast<std::size_t>(node_classes_[static_cast<std::size_t>(position)])]++;
+    }
+    left_cost = entropy(left, total_of(left));
+    right_cost = entropy(right, total_of(right));
   }
 
   // --- Scores with weights: as score() and choose(), with the splits, costs and choice of list_candidates() and choose_candidate(). Observations with
@@ -2650,8 +2750,10 @@ class TreeBuilder {
         double left_cost, right_cost;
         if (regression_) {
           exact_sses(c.num_left, sorted.size(), num_missing, c.missing_right, left_cost, right_cost);
+        } else if (settings_.split_rule == SplitRule::ENTROPY) {
+          exact_entropies(sorted, c.num_left, c.missing_right, left_cost, right_cost);
         } else {
-left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
+          left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
           right_cost = (n_right * n_right - c.right_sq) / (n_right * n_right);
         }
         // the total over the observations for regression, the mean for classification

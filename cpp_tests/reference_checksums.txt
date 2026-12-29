@@ -21,6 +21,8 @@ ae51c6515772db5c absolute errors as the split rule
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
 88ca4d4d935bc75c counts
+16f53973a7c266a8 entropy
+d5ce153be7dddcc5 entropy with weights
 e5f9745fed030c07 extremely randomized trees
 082c008c10fffa0b extremely randomized trees of a classification with weights
 b6bdae99bea8fb13 groups of levels

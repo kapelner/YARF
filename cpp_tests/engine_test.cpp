@@ -327,9 +327,9 @@ void test_finished() {
 
 // other ways to split a node, on several threads
 void test_split_rules() {
-  for (SplitRule rule : {SplitRule::USUAL, SplitRule::EXTRATREES, SplitRule::POISSON, SplitRule::ABSOLUTE, SplitRule::RANK}) {
+  for (SplitRule rule : {SplitRule::USUAL, SplitRule::EXTRATREES, SplitRule::POISSON, SplitRule::ABSOLUTE, SplitRule::RANK, SplitRule::ENTROPY}) {
   for (bool regression : {true, false}) {
-    if (!regression && rule != SplitRule::USUAL && rule != SplitRule::EXTRATREES) {
+    if (rule != SplitRule::USUAL && rule != SplitRule::EXTRATREES && regression == (rule == SplitRule::ENTROPY)) {
       continue;
     }
     std::vector<std::vector<double>> y_hats;

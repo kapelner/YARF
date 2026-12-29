@@ -156,6 +156,21 @@ test_that("other costs of a regression work with everything else", {
 	expect_true(all(unlist(lapply(all_trees(other), `[[`, "split_value")) %in% c(NA, 0, 0.5, 2)))
 })
 
+test_that("entropy works with everything else", {
+	for (more in list(list(), list(factors = "ordered"))) expect_works_together(y_cls, c(list(split_rule = "entropy"), more))
+	expect_error(fit(X_split, y_reg, split_rule = "entropy"), "is for a classification")
+	expect_error(fit(X_split, y_cls, split_rule = "entropy", cost_single_node_calc_script = js("function nodeCost(node) { return 1; }")), "cost_single_node_calc_script")
+	expect_error(quiet(YARFROC(X_reg, factor(y_reg > 0), split_rule = "entropy", num_trees = 20, desired_interval = 0.5, plot = FALSE, verbose = FALSE)), NA)
+	expect_error(quiet(cov_importance_test(fit(X_split, y_cls, split_rule = "entropy"), "a", num_permutation_samples = 2, plot = FALSE)), NA)
+	bag = quiet(YARFBAG(X_reg, y_cls, split_rule = "entropy", num_trees = 5, seed = 1, verbose = FALSE))
+	expect_identical(bag$y_oob, fit(X_reg, y_cls, split_rule = "entropy", num_trees = 5, mtry = "all")$y_oob)
+	#the same tree as rpart
+	skip_if_not_installed("rpart")
+	mod = fit(X_reg, y_cls, split_rule = "entropy", num_trees = 1, mtry = "all", bootstrap_indices = list(seq_len(n)), nodesize = 20)
+	by_rpart = rpart::rpart(y ~ ., data.frame(X_reg, y = y_cls), method = "class", parms = list(split = "information", prior = c(table(y_cls)) / n), control = rpart::rpart.control(cp = -1, minsplit = 20, minbucket = 1, xval = 0))
+	expect_equal(predict(mod, X_reg, type = "prob"), predict(by_rpart, X_reg), ignore_attr = TRUE)
+})
+
 test_that("the splits are the best by their definitions", {
 	complete = data.frame(X_reg, d = seq_len(n) %% 7)
 	best_root = function(y, cost){ #over all splits of one sample

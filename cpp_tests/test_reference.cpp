@@ -314,6 +314,16 @@ TEST_CASE("forests with other costs of a regression") {
   }
 }
 
+TEST_CASE("forests that split by the entropy") {
+  Example example;
+  example.num_classes = 3;
+  example.set = [](Settings& settings) { settings.split_rule = SplitRule::ENTROPY; };
+  check_forest("entropy", example);
+  example.weighted = true;
+  example.class_weights = {1, 2, 0.5};
+  check_forest("entropy with weights", example);
+}
+
 TEST_CASE("forests that are built until they converge") {
   Example regression;
   regression.num_trees = 2000;

@@ -80,7 +80,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 | **Interaction constraints** | Only features of the same group may be split below one another | `choose_split_script` | `interaction_constraints`. Compare with LightGBM | M |
 | **Penalties for new features** [14] | A feature that the forest does not use yet must gain more, so that fewer are used | `choose_split_script` | `feature_penalty` | S |
 | **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize`, `sample_fraction`, `max_leaves` and the number of trees | A loop of your own | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()`, if `benchmarking/tuning` shows that they help: `max_leaves` did not | S |
-| **Entropy** | The information gain as the cost of a classification, instead of the Gini impurity. The trees seldom differ much | `cost_single_node_calc_script` | `split_rule = "entropy"`, with a logarithm that is the same on every system (see 3.0). Compare with scikit-learn | S |
 | **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `predict(type = "prob")` without a correction | `YARF_calibrate()`. Compare with scikit-learn | S |
 
 #### Plots
@@ -264,6 +263,7 @@ has an example of each.
 | **Adaptive pruning** [12, 13] | `prune_YARF_model(prune = "alpha")` | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. For regressions |
 | **More trees, and merged forests** | `YARF_add_trees()`, `YARF_merge()` | Adds trees to a finished forest, with the same trees as if all had been fitted at once, or joins forests that were fitted apart on the same data, say on several computers |
 | **SHAP values** [31] | `predict(type = "shap")` | How much each feature moved one prediction, exact for trees, with factors as one feature. For the classes of a classification, the probabilities are explained |
+| **Entropy** | `split_rule = "entropy"` | The split with the largest information gain, instead of the lowest Gini impurity, for classifications. The trees seldom differ much. The same splits as rpart, and forests as good as those of scikit-learn |
 | **More split rules** [9, 10] | `split_rule = "poisson"`, `"absolute"`, `"rank"` | Poisson deviance for counts, absolute error with medians in the leaves for heavy tails, ranks (Wilcoxon) for outliers and mixed scales. Compared with rpart and ranger |
 | **Splits on groups of categories** [7, 8] | `factors = "ordered"` | Levels are put in the order of the response and split as a number, so a factor is one feature, not one for each level. The order comes from the sample of each tree, so out-of-bag errors stay honest, and levels that a tree has not seen go where most observations go. Compared with ranger |
 | **Extremely randomized trees** [6] | `split_rule = "extratrees"`, `num_random_splits` | Random split values instead of the best ones, without sorting. Faster, and the trees are more different from each other. Compared with ranger |

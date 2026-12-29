@@ -579,6 +579,94 @@ TEST_CASE("deviances, absolute errors and ranks: the best of all splits is made,
   }
 }
 
+// --- Entropy ---
+
+namespace {
+
+// the mean over the rows of -log(share of its class)
+double entropy_by_definition(const TrainingData& data, const std::vector<int>& rows, double& total) {
+  std::map<double, double> of_class;
+  total = 0;
+  for (int row : rows) {
+    const double weight = data.weights.empty() ? 1 : data.weights[row];
+    of_class[data.y[row]] += weight;
+    total += weight;
+  }
+  double sum = 0;
+  for (const auto& entry : of_class) {
+    sum -= entry.second > 0 ? entry.second / total * std::log(entry.second / total) : 0;
+  }
+  return sum;
+}
+
+}  // namespace
+
+TEST_CASE("entropy: the split with the largest information gain is made") {
+  for (int num_classes : {2, 4}) {
+    for (bool weighted : {false, true}) {
+      const TrainingData data = mixed_data(num_classes, weighted, 150);
+      const auto set = [&](Settings& s) {
+        s.split_rule = SplitRule::ENTROPY;
+        s.mtry = 4;
+        s.nodesize = 8;
+      };
+      const auto model = forest_of(data, set, {}, 2, 6);
+      CHECK(predictions(*model) == predictions(*forest_of(data, set, {}, 1, 6)));
+      int num_splits = 0, num_as_gini = 0;
+      for_nodes(*model, [&](const Node& node) {
+        const std::vector<int> rows = node.indices();
+        double total;
+        CHECK(node.cost() == Approx(entropy_by_definition(data, rows, total)).margin(1e-12));
+        if (node.is_leaf) {
+          return;
+        }
+        num_splits++;
+        const auto cost_of = [&](const std::vector<int>& left, const std::vector<int>& right) {
+          double l, r;
+          const double left_cost = entropy_by_definition(data, left, l), right_cost = entropy_by_definition(data, right, r);
+          return l > 0 && r > 0 ? (l * left_cost + r * right_cost) / (l + r) : std::numeric_limits<double>::infinity();
+        };
+        const double found = cost_of(node.left->indices(), node.right->indices());
+        CHECK(found < node.cost());
+        for (int j = 0; j < 4; j++) {
+          for (int at : rows) {
+            for (bool missing_left : {false, true}) {
+              std::vector<int> left, right;
+              for (int row : rows) {
+                const double x = data.X(row, j), cut = data.X(at, j);
+                ((is_missing(cut) ? !is_missing(x) : is_missing(x) ? missing_left : x <= cut) ? left : right).push_back(row);
+              }
+              CHECK(cost_of(left, right) >= found - 1e-12);
+            }
+          }
+        }
+      });
+      CHECK(num_splits > 15);
+      const auto gini = forest_of(data, [&](Settings& s) { set(s); s.split_rule = SplitRule::USUAL; }, {}, 2, 6);
+      for (int t = 0; t < 6; t++) {
+        num_as_gini += gini->tree(t).nodes.size() == model->tree(t).nodes.size();
+      }
+      CHECK(num_as_gini < 6);  // it is another rule
+      CHECK(forest_of(data, set, LISTED)->progress() == 20);
+    }
+  }
+}
+
+TEST_CASE("a pure node has the entropy 0, and entropy is for classifications without costs of one's own") {
+  TrainingData data = mixed_data(3, true);
+  const auto set = [](Settings& s) { s.split_rule = SplitRule::ENTROPY; };
+  data.class_weights = {1, 5, 0.3};
+  const auto model = forest_of(data, [&](Settings& s) { set(s); s.nodesize = 1; });
+  int num_pure = 0;
+  for_nodes(*model, [&](const Node& node) { num_pure += node.is_leaf && node.cost() == 0; });
+  CHECK(num_pure > 100);
+  CHECK_THROWS_WITH(forest_of(mixed_data(0, false), set), ContainsSubstring("classification"));
+  CHECK_THROWS_WITH(forest_of(mixed_data(3, false), set, WITH_NODES), ContainsSubstring("custom function"));
+  TrainingData unknown = mixed_data(3, false);
+  std::fill(unknown.y.begin(), unknown.y.begin() + unknown.n / 2, yarf::MISSING);
+  CHECK_THROWS_WITH(forest_of(unknown, set), ContainsSubstring("needs all responses"));
+}
+
 TEST_CASE("splits by ranks are the same for any increasing function of the responses") {
   TrainingData data = mixed_data(0, true), other = data;
   for (double& y : other.y) {
