@@ -37,13 +37,7 @@ All of it is [finished](#finished).
 
 ### 2.2 Importance, explanation and regularization
 
-#### Importance and explanation
-
-YARF counts splits (`query_variable_counts()`), tests covariates by refitting or with two forests (`cov_importance_test()`) and has the importance by permutation and by impurity (`YARF_importance()`). Both are known to be flawed, so they should come with their corrections. New types join `YARF_importance()`, whose result and plot are the same for all: see `yarf_importance.h`.
-
-| Method | What it is | Today | What YARF would add | Size |
-|---|---|---|---|---|
-| **Local MDI+** [33] | MDI+ for single observations: what each feature explains of one prediction | `YARF_importance(type = "mdi_plus")` for all together | A matrix as from `predict(type = "shap")` | M |
+All of it is [finished](#finished).
 
 ### 2.3 Uncertainty and causal forests
 
@@ -84,6 +78,7 @@ Where ordinary forests lose most: smooth or linear functions, and borders that a
 | **Sparse oblique splits** [62] | SPORF: splits on sums of a few random features. More accurate on a benchmark of more than 100 classification problems, and still robust to noise features | `split_candidates_script` and `split_direction_script` | `split_shape = "sparse_oblique"` with fast scoring in the engine | M |
 | **Supervised oblique splits** [63, 64] | Directions from a ridge regression or from canonical correlations in the node | As above | `split_shape = "ridge"`, `"cca"` | M |
 | **Rotations** [65] | A random rotation of the numeric features for each tree | – | Only if sparse oblique splits turn out not to be enough | S |
+| **Local MDI+** [33] | MDI+ for single observations: what each feature explains of one prediction | `YARF_importance(type = "mdi_plus")` for all together | A matrix as from `predict(type = "shap")`. Its regressions are those of linear leaves. SHAP values answer much the same question already | M |
 
 #### Boosting and weighted trees
 
