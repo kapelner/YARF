@@ -343,6 +343,38 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_extract_rules
+Rcpp::List cpp_extract_rules(SEXP forest, int depth, int num_quantiles, int num_trees, int max_rules, double min_frequency, int num_folds, std::vector<bool> is_level, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_extract_rules(SEXP forestSEXP, SEXP depthSEXP, SEXP num_quantilesSEXP, SEXP num_treesSEXP, SEXP max_rulesSEXP, SEXP min_frequencySEXP, SEXP num_foldsSEXP, SEXP is_levelSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type depth(depthSEXP);
+    Rcpp::traits::input_parameter< int >::type num_quantiles(num_quantilesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< int >::type max_rules(max_rulesSEXP);
+    Rcpp::traits::input_parameter< double >::type min_frequency(min_frequencySEXP);
+    Rcpp::traits::input_parameter< int >::type num_folds(num_foldsSEXP);
+    Rcpp::traits::input_parameter< std::vector<bool> >::type is_level(is_levelSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_extract_rules(forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_predict_rules
+Rcpp::List cpp_predict_rules(Rcpp::DataFrame rules, Rcpp::DataFrame conditions, double constant, Rcpp::NumericMatrix X);
+RcppExport SEXP _YARF_cpp_predict_rules(SEXP rulesSEXP, SEXP conditionsSEXP, SEXP constantSEXP, SEXP XSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::DataFrame >::type rules(rulesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::DataFrame >::type conditions(conditionsSEXP);
+    Rcpp::traits::input_parameter< double >::type constant(constantSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_predict_rules(rules, conditions, constant, X));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_shap_values
 Rcpp::List cpp_shap_values(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int num_cores);
 RcppExport SEXP _YARF_cpp_shap_values(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP num_coresSEXP) {
@@ -1085,6 +1117,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_proximities", (DL_FUNC) &_YARF_cpp_proximities, 6},
     {"_YARF_cpp_outlier_scores", (DL_FUNC) &_YARF_cpp_outlier_scores, 3},
     {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
+    {"_YARF_cpp_extract_rules", (DL_FUNC) &_YARF_cpp_extract_rules, 10},
+    {"_YARF_cpp_predict_rules", (DL_FUNC) &_YARF_cpp_predict_rules, 4},
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_tree_exchange_test", (DL_FUNC) &_YARF_cpp_tree_exchange_test, 5},

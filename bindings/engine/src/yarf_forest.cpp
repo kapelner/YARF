@@ -356,7 +356,8 @@ std::unique_ptr<ForestModel> ForestModel::prepare_with_part(const std::vector<in
   return with_samples(forest_.data, std::move(samples), std::vector<std::vector<int>>(num_trees, rows), part->tree_seeds_, seed);
 }
 
-std::unique_ptr<ForestModel> ForestModel::prepare_with_features(const std::vector<double>& X, const std::vector<int>& from, const std::vector<std::vector<int>>& groups, int num_trees, std::int64_t seed) const {
+std::unique_ptr<ForestModel> ForestModel::prepare_with_features(const std::vector<double>& X, const std::vector<int>& from, const std::vector<std::vector<int>>& groups, int num_trees, std::int64_t seed,
+                                                                int max_depth) const {
   Hooks same;
   same.oob_cost = hooks().oob_cost;
   same.aggregation = hooks().aggregation;
@@ -435,6 +436,7 @@ std::unique_ptr<ForestModel> ForestModel::prepare_with_features(const std::vecto
   if (!settings.feature_weights.empty()) {  // no more than can be drawn
     settings.mtry = std::min(settings.mtry, std::max(1, static_cast<int>(std::count_if(settings.feature_weights.begin(), settings.feature_weights.end(), [](double w) { return w > 0; }))));
   }
+  settings.max_depth = max_depth > 0 ? max_depth : settings.max_depth;
   settings.stop_at_convergence = false;
   settings.max_seconds = 0;
   std::vector<std::vector<int>> samples, others;

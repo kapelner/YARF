@@ -500,6 +500,17 @@ YARF_select(fit, type = "impurity_oob", max_rounds = 50)
 #>     built confirmed       35.9   45     50
 #>    staged tentative       15.7   23     50
 #>    photos  rejected      -10.5    0     10
+### Can a person read it?
+rules = YARF_rules(fit, max_rules = 8)
+rules
+#> 5 rules: the prediction is -434 plus the sum of weight * value
+#>  weight                             rule then else frequency
+#>   0.841 if not area_suburb                448  268     0.226
+#>   0.338 if rooms < 5                      317  506     0.185
+#>   0.146 if size < 121                     327  562     0.160
+#>   0.452 if size < 108                     312  517     0.121
+#>   0.379 if size >= 121 & not area_suburb  685  333     0.106
+#> cross-validation: 27.3% of the variance unexplained, stability 0.713
 ### Is a simpler model enough?
 known = subset(X, select = -energy)               # a linear model cannot use missing values
 linear = lm(homes$price ~ ., known)

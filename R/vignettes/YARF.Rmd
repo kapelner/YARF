@@ -875,6 +875,25 @@ YARF_select(fit, type = "impurity_oob", max_rounds = 50)
 
 It looks for *all* variables that are related to the price, so it also keeps those that only stand in for others. Do not judge a forest with the confirmed variables by its out-of-bag error: the same homes have chosen them.
 
+### Can a person read it?
+
+`YARF_rules()` replaces the forest by a few rules (SIRUS: Bénard et al., 2021). It keeps the rules that are in most trees of a forest of small trees, and chooses how many by cross-validation, so that they predict well and are nearly the same for other samples of the homes.
+
+```r
+rules = YARF_rules(fit, max_rules = 8)
+rules
+#> 5 rules: the prediction is -434 plus the sum of weight * value
+#>  weight                             rule then else frequency
+#>   0.841 if not area_suburb                448  268     0.226
+#>   0.338 if rooms < 5                      317  506     0.185
+#>   0.146 if size < 121                     327  562     0.160
+#>   0.452 if size < 108                     312  517     0.121
+#>   0.379 if size >= 121 & not area_suburb  685  333     0.106
+#> cross-validation: 27.3% of the variance unexplained, stability 0.713
+```
+
+The prediction for a home is the constant plus, for each rule, its weight times the value after `then` or `else`. So it can be worked out by hand, and is less exact than that of the forest. `predict()` does it for you.
+
 ### Is a simpler model enough?
 
 `model_fit_test()` builds a forest for the residuals of *your* model and tests whether anything is left that the covariates predict. If the $p$-value is small, your model misses something.
@@ -2337,6 +2356,7 @@ The help pages of each function have more examples and all details. If you write
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. Preprint. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
 - Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
+- Bénard, C., Biau, G., Da Veiga, S. and Scornet, E. (2021). Interpretable random forests via rule extraction. *Proceedings of the 24th International Conference on Artificial Intelligence and Statistics*, PMLR 130, 937-945. [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)

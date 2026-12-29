@@ -71,6 +71,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948.
   [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
   — `YARF_interactions()`
+- Bénard, C., Biau, G., Da Veiga, S. and Scornet, E. (2021). Interpretable random forests via rule extraction. *Proceedings of the 24th International Conference on Artificial Intelligence and Statistics*, PMLR 130, 937-945.
+  [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
+  — `YARF_rules()`
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900.
   [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
   — `YARF_importance(type = "sobol")`

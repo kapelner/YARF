@@ -12,6 +12,7 @@
 #include "yarf_oob.h"
 #include "yarf_options.h"
 #include "yarf_plots.h"
+#include "yarf_rules.h"
 #include "yarf_studies.h"
 
 #include "catch_amalgamated.hpp"
@@ -411,6 +412,21 @@ TEST_CASE("studies") {
   }
   example.num_classes = 0;
   check("stable interactions", of_sets);
+  RuleOptions of_rules;
+  of_rules.num_trees = 100;
+  const RuleList list = extract_rules(*regression, of_rules, 2, no_poll);
+  Checksum of_list;
+  of_list.add(list.constant).add(list.min_frequency).add(list.penalty);
+  for (const Rule& rule : list.rules) {
+    of_list.add(rule.frequency).add(rule.weight).add(rule.if_true).add(rule.if_false);
+    for (const Condition& condition : rule.conditions) {
+      of_list.add(static_cast<double>(condition.feature)).add(condition.value);
+    }
+  }
+  for (const RuleList::Tried& one : list.tried) {
+    of_list.add(one.unexplained).add(one.stability);
+  }
+  check("a list of rules", of_list);
   const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
   const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
   Checksum of_plots;

@@ -105,6 +105,14 @@ cpp_proximity_map <- function(forest, num_dimensions, seed, num_cores) {
     .Call(`_YARF_cpp_proximity_map`, forest, num_dimensions, seed, num_cores)
 }
 
+cpp_extract_rules <- function(forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores) {
+    .Call(`_YARF_cpp_extract_rules`, forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores)
+}
+
+cpp_predict_rules <- function(rules, conditions, constant, X) {
+    .Call(`_YARF_cpp_predict_rules`, rules, conditions, constant, X)
+}
+
 cpp_shap_values <- function(forest, X, num_classes, num_cores) {
     .Call(`_YARF_cpp_shap_values`, forest, X, num_classes, num_cores)
 }

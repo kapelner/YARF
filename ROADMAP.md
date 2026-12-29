@@ -61,7 +61,6 @@ YARF counts splits (`query_variable_counts()`), tests covariates by refitting or
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
 | **Local MDI+** [33] | MDI+ for single observations: what each feature explains of one prediction | `YARF_importance(type = "mdi_plus")` for all together | A matrix as from `predict(type = "shap")` | M |
-| **Rules** [37] | SIRUS: a short, stable list of rules from the paths that occur most often | `prediction_nodes()` | `YARF_rules()` | M |
 
 Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
 2.2 is final.
@@ -271,6 +270,7 @@ has an example of each.
 | **Feature selection** [29, 30] | `YARF_select()` | Boruta: a feature is kept if it is more important than permuted copies of all features, significantly more often than by chance. Copies have the weights, penalties and constraints of their features. The package Boruta was not there to compare with |
 | **Interactions** [34, 35] | `YARF_interactions()` | Iterative random forests: forests whose features are weighted by their importance in the one before, then random intersection trees find sets of any size that often share a path, and bootstrap samples tell how stable they are. Features whose effects only add up are as stable as those that interact, and interactions without main effects are still hard to find |
 | **MDI+** [32] | `YARF_importance(type = "mdi_plus")` | The impurity importance as what a regression on the splits explains, and a better regression: ridge, with the features themselves, and without the observation that is predicted. Best at ranking features in noisy data, and slow for more than some thousand observations. A direct calculation gives the same. Classes have squared errors, not a logistic regression |
+| **Rules** [37] | `YARF_rules()` | SIRUS: the rules that are in most trees of a forest of small trees, which split only at quantiles. Their weights are from a ridge regression without negative coefficients, and how often a rule must be there is chosen by cross-validation. For regressions and two classes. The package sirus was not there to compare with; the weights are those of glmnet |
 | **Impurity importance, corrected** [17, 18, 19, 20] | `YARF_importance(type = "impurity_oob")`; the raw one is `type = "impurity"` | The decrease in impurity favors features with many values and deep trees. Measured out of bag, as MDI-oob [19] but with the means of each node out of bag, that of noise is 0 on average, and about as fast as a prediction. The raw one is as in ranger and randomForest |
 | **Limits for depth and leaf size** | `max_depth`, `min_leaf_size` | Small trees and leaves that are not too small, however splits are searched. Compared with ranger |
 | **Feature weights** | `feature_weights`, `always_try` | Some features are tried more often than others, or at every split. Compared with ranger |

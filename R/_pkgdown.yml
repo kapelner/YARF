@@ -100,6 +100,9 @@ reference:
   - cov_importance_test
   - YARF_select
   - print.YARF_selection
+  - YARF_rules
+  - predict.YARF_rules
+  - print.YARF_rules
   - model_fit_test
 
 - title: Utilities
