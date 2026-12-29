@@ -545,6 +545,59 @@ The log score is much better, as no home is called impossible any more. But the 
 
 `plot_calibration(corrected)` draws how often homes go above against how likely the forest says it is.
 
+## How sure is a prediction?
+<!-- part sureness -->
+
+The agency sees one year of sales. With the homes of another year, the forest would be another one, and so would its predictions. How much would they differ? `predict()` with `se = TRUE` estimates this from the one forest that there is, as a standard error for each prediction.
+
+The idea is that each tree saw other homes. If the prediction of the trees for a home depends much on whether they saw this or that sale, it would also change much with other sales. This is the *infinitesimal jackknife* (Wager, Hastie and Efron, 2014). It needs many more trees than the prediction itself, better five for each observation, and works best if each tree gets a part of the homes, none of them twice:
+
+```{r se}
+fit = YARF(X, homes$price, num_trees = 5000, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE)
+some = 1:300                             # of the homes of the next year
+sure = predict(fit, new[some, ], se = TRUE)
+cbind(new[1:4, c("size", "area")], price = round(sure$fit[1:4]), se = round(sure$se.fit[1:4], 1))
+```
+
+Is this right? As the town is simulated, we can do what the agency cannot: live through 30 other years, build a forest for each, and look how much the predictions for the same homes really vary.
+
+```{r se-check}
+set.seed(2)
+others = replicate(30, {
+  h = make_homes(1000)
+  predict(YARF(h[, 1:9], h$price, num_trees = 500, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE), new[some, ])
+})
+spread = apply(others, 1, sd)
+quarter = cut(rank(sure$se.fit), 4, labels = c("most sure", "sure", "less sure", "least sure"))
+round(cbind(se = tapply(sure$se.fit, quarter, mean, na.rm = TRUE), spread = tapply(spread, quarter, mean)), 1)
+```
+
+On average, the standard errors are as large as the real spread, and they know which predictions to trust less: those for large homes, and for the center and the harbor, where a square meter costs most. They are noisy themselves, so the smallest are too small and the largest too large. (The forests of the other years have only 500 trees, which adds a little to the spread.)
+
+**A standard error is not a price range.** It tells how much the *prediction* would vary, not how far the price is from it:
+
+```{r se-inside}
+inside = function(what) round(mean(abs(what - sure$fit) <= 2 * sure$se.fit, na.rm = TRUE), 2)
+damp = ifelse(is.na(new$energy), 0.69, 0.03)     # how likely a home is damp, with and without a certificate
+c(mean_prediction = inside(rowMeans(others)), true_mean = inside((value(new_homes) - 60 * damp)[some]), price = inside(new_homes$price[some]))
+```
+
+Two standard errors to each side hold the average prediction of the other years for most homes. They hold the true mean price less often, as a forest is also *biased*: it makes expensive homes too cheap and cheap ones too expensive, and it would do so again with other sales. And they hold only half of the prices, which also depend on hidden faults and on luck. So do not use them as confidence or prediction intervals. For a range of prices, see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
+
+With too few trees, the standard errors are mostly noise. There is a warning, and where the estimated variance is negative, the standard error is `NA`:
+
+```{r se-few}
+few = YARF(X, homes$price, num_trees = 500, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE)
+noisy = predict(few, new[some, ], se = TRUE)$se.fit
+calibrated = predict(few, new[some, ], se = TRUE, se_calibrate = TRUE)$se.fit
+mean(is.na(noisy))
+round(sapply(list(trees_5000 = sure$se.fit, trees_500 = noisy, calibrated = calibrated), quantile, c(0.1, 0.5, 0.9), na.rm = TRUE), 1)
+```
+
+A third of the standard errors are missing, and those that are left are too large. More trees are the remedy, and `YARF_add_trees()` adds them to a finished forest. If that takes too long, `se_calibrate = TRUE` estimates the noise and takes it out of all standard errors together. The typical size is then right, and none is missing. But they are now nearly the same for most homes, and each depends on which other homes are predicted with it.
+
+`se_method = "jack"` is the jackknife after bootstrap (Efron, 1992), for regressions only. Both methods and the calibration are also in the package ranger, whose standard errors are calibrated unless there are 20 rows or fewer. For other samples than full bootstrap samples, such as the halves above, the jackknife of YARF differs from that of ranger on purpose, as its correction for the number of trees fits the size of the samples. For a classification, `type = "prob"` with `se = TRUE` gives the standard errors of the probabilities.
+
 ## Understanding a forest
 <!-- part understanding -->
 
@@ -2007,6 +2060,7 @@ The help pages of each function have more examples and all details. If you write
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. Preprint. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
+- Efron, B. (1992). Jackknife-after-bootstrap standard errors and influence functions. *Journal of the Royal Statistical Society: Series B* 54(1), 83-111. [doi:10.1111/j.2517-6161.1992.tb01866.x](https://doi.org/10.1111/j.2517-6161.1992.tb01866.x)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
@@ -2027,5 +2081,6 @@ The help pages of each function have more examples and all details. If you write
 - Surjanovic, N., Henrey, A. and Loughin, T. M. (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
+- Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. *Journal of Machine Learning Research* 15, 1625-1651. [jmlr.org](https://www.jmlr.org/papers/v15/wager14a.html)
 - Wright, M. N. and König, I. R. (2019). Splitting on categorical predictors in random forests. *PeerJ* 7, e6339. [doi:10.7717/peerj.6339](https://doi.org/10.7717/peerj.6339)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)

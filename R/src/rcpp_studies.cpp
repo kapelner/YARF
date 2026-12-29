@@ -180,15 +180,15 @@ Rcpp::List cpp_rank_interactions(std::vector<int> counts, int p, bool without_se
   return Rcpp::List::create(Rcpp::_["first"] = first, Rcpp::_["second"] = second, Rcpp::_["count"] = count);
 }
 
-// `mtrys`, `nodesizes`, `sample_sizes` and `max_leaves` belong together: one of each for each candidate. sample_size 0 and max_leaves -1: as in the forest. tolerance: 0, or the best
+// `mtrys`, `nodesizes`, `sample_sizes`, `max_leaves` and `redraws` (0 or 1) belong together: one of each for each candidate. sample_size 0, max_leaves -1 and redraw -1: as in the forest. tolerance: 0, or the best
 // forest stops at convergence. `on_step`: an R function of the number of trees and of forests. The forest in the result is a pointer as from cpp_forest_new().
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, bool first_is_default, double tolerance,
+Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, std::vector<int> redraws, bool first_is_default, double tolerance,
                     double seed, Rcpp::Function on_step, int num_cores) {
   yarf::TuneOptions options;
   options.first_is_default = first_is_default;
   for (std::size_t c = 0; c < mtrys.size(); c++) {
-    options.grid.push_back({mtrys[c], nodesizes.at(c), sample_sizes.at(c), max_leaves.at(c)});
+    options.grid.push_back({mtrys[c], nodesizes.at(c), sample_sizes.at(c), max_leaves.at(c), redraws.at(c)});
   }
   options.tolerance = tolerance;
   options.seed = static_cast<std::int64_t>(seed);
@@ -214,19 +214,22 @@ Rcpp::List cpp_values_to_try(int n, int p, int num_trees, bool is_a_regression) 
 
 // The combinations of these values, the default (one number for each setting) first if it is among them, and at most max_num. The numbers are as for cpp_tune().
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> usual, int max_num, double seed) {
+Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> redraw_constant, std::vector<int> usual, int max_num, double seed) {
   yarf::TuneValues values;
   values.mtrys = mtry;
   values.nodesizes = nodesize;
   values.sample_sizes = sample_size;
   values.max_leaves = max_leaves;
-  values.usual = {usual.at(0), usual.at(1), usual.at(2), usual.at(3)};
-  std::vector<int> mtrys, nodesizes, sample_sizes, all_max_leaves;
+  values.redraw_constant = redraw_constant;
+  values.usual = {usual.at(0), usual.at(1), usual.at(2), usual.at(3), usual.at(4)};
+  std::vector<int> mtrys, nodesizes, sample_sizes, all_max_leaves, redraws;
   for (const yarf::TuneSettings& settings : yarf::combinations_to_try(values, max_num, static_cast<std::int64_t>(seed))) {
     mtrys.push_back(settings.mtry);
     nodesizes.push_back(settings.nodesize);
     sample_sizes.push_back(settings.sample_size);
     all_max_leaves.push_back(settings.max_leaves);
+    redraws.push_back(settings.redraw_constant);
   }
-  return Rcpp::List::create(Rcpp::_["mtry"] = mtrys, Rcpp::_["nodesize"] = nodesizes, Rcpp::_["sample_size"] = sample_sizes, Rcpp::_["max_leaves"] = all_max_leaves);
+  return Rcpp::List::create(Rcpp::_["mtry"] = mtrys, Rcpp::_["nodesize"] = nodesizes, Rcpp::_["sample_size"] = sample_sizes, Rcpp::_["max_leaves"] = all_max_leaves,
+                            Rcpp::_["redraw_constant"] = redraws);
 }

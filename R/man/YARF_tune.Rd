@@ -27,7 +27,7 @@ YARF_tune(
 
 \item{Xy}{A data frame whose last column is the responses, instead of \code{X} and \code{y}}
 
-\item{tune}{What to tune: one or more of \code{"mtry"}, \code{"nodesize"}, \code{"num_trees"}, \code{"sample_fraction"} and \code{"max_leaves"}. The default is the first two.}
+\item{tune}{What to tune: one or more of \code{"mtry"}, \code{"nodesize"}, \code{"num_trees"}, \code{"sample_fraction"}, \code{"max_leaves"} and \code{"redraw_constant"}. The default is the first two.}
 
 \item{mtry}{If it is tuned, the values to try. The default, \code{NULL}, is for the usual one of \code{\link{YARF}}, the square root of p and 10\%, 20\%, 33\%, 50\%, 75\% and 100\%
 of p, the number of features, where a factor has one for each level. If it is not tuned, its value, as in \code{\link{YARF}}.}
@@ -58,8 +58,8 @@ and otherwise all.}
 A list of class \code{YARF_tune}:
   \itemize{
     \item \code{model}: the forest with the best values, a model as from \code{\link{YARF}}, for \code{predict()} etc.;
-    \item \code{best}: a list of its \code{mtry}, \code{nodesize} and \code{num_trees}, and if they were tuned, \code{sample_fraction} and \code{max_leaves}, where \code{NULL} is for no limit;
-    \item \code{results}: a data frame with a row for each combination, the best first: \code{mtry}, \code{nodesize} and, if they were tuned, \code{sample_fraction} and \code{max_leaves}, where \code{Inf} is for no limit;
+    \item \code{best}: a list of its \code{mtry}, \code{nodesize} and \code{num_trees}, and if they were tuned, \code{sample_fraction}, \code{redraw_constant} and \code{max_leaves}, where \code{NULL} is for no limit;
+    \item \code{results}: a data frame with a row for each combination, the best first: \code{mtry}, \code{nodesize} and, if they were tuned, \code{sample_fraction}, \code{redraw_constant} and \code{max_leaves}, where \code{Inf} is for no limit;
       \code{num_trees}, the number of trees with which it was compared last, \code{error}, its out-of-bag error then, and \code{first_error}, that in the first round, when all had 25 trees (or \code{num_trees}, if that is
       less). Errors of different numbers of trees are not comparable. If \code{sample_fraction} was tuned, there is also the \code{round} of the race in which it was compared last, and errors of the same round are
       comparable, although the numbers of trees differ. With only one combination, there is no race, and these are \code{NA};
@@ -102,6 +102,13 @@ All combinations of four settings would be about 1,000. With either of these two
 They are not tuned by default, as they rarely help. On 21 data sets, tuning \code{sample_fraction} besides \code{mtry}, \code{nodesize} and the number of trees lowered the RMSE of regressions by another 0.5\% on
 average (at most 2\%), and made no clear difference for classifications, in about twice the time. Tuning \code{max_leaves} made regressions worse by 0.3\%, probably because \code{nodesize} already limits the size of
 the trees, and one more setting to try leaves fewer combinations for those that matter. Tuning both was no better than tuning only the other three.
+}
+
+\section{Factors and 0/1 columns}{
+
+With \code{"redraw_constant"}, each combination is tried with \code{redraw_constant = FALSE} and \code{TRUE}: see \code{\link{YARF}}. This is of use if many features have few values, and together with
+\code{nodesize}, on which it depends which of them is better: drawing again makes larger trees, which need a larger \code{nodesize} if the response is noisy. It doubles the number of combinations. With
+continuous features only, both forests are the same.
 }
 
 \section{The corrected error}{

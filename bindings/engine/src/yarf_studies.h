@@ -142,11 +142,12 @@ struct TuneSettings {
   int mtry = 0, nodesize = 1;
   int sample_size = 0;  // > 0: of the bootstrap samples, which are drawn. 0: the samples of the model
   int max_leaves = -1;  // 0: no limit; -1: that of the model
+  int redraw_constant = -1;  // 0 or 1; -1: that of the model
 };
 
 // The values to try of each setting, and which of them is the default
 struct TuneValues {
-  std::vector<int> mtrys, nodesizes, sample_sizes = {0}, max_leaves = {-1};
+  std::vector<int> mtrys, nodesizes, sample_sizes = {0}, max_leaves = {-1}, redraw_constant = {-1};
   TuneSettings usual;
 };
 

@@ -64,7 +64,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_add_trees()` adds trees to a finished model, with the same result as if all had been built at once, and `YARF_merge()` joins models that were built apart on the same data.
 * `predict(type = "shap")` tells how much each column of the data has moved each prediction: exact SHAP values (Lundberg et al., 2020), in the engine. A factor is one column, and a classification has values for each class.
 * `predict(se = TRUE)` also gives standard errors, for regressions and for class probabilities: about how much the prediction would vary with other training data, computed from the one forest by the infinitesimal
-  jackknife (Wager et al., 2014). They are not for an interval that a new response falls into, and need about as many trees as there are observations, or more. `se_method = "jack"` is the jackknife after bootstrap, and
+  jackknife (Wager et al., 2014). They are not for an interval that a new response falls into, leave out the bias, and need at least as many trees as there are observations. They are best with `replace = FALSE`. `se_method = "jack"` is the jackknife after bootstrap, and
   `se_calibrate = TRUE` takes out the noise of too few trees, so that the standard error of a row depends on the others. These are the two methods of ranger: for the same trees and samples, both packages give the same numbers,
   except that YARF corrects the jackknife for the size of the samples too. See `?predict.YARF`.
 * `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
@@ -110,6 +110,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
 * `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.
+* `redraw_constant = TRUE`: if all features that were drawn in a node are constant in it, which is common for factors and 0/1 columns, others are drawn until one varies, as in scikit-learn. By default the node is a leaf, as before and as in
+  randomForest and ranger. Which is better depends on the noise and on `nodesize`, so `YARF_tune()` can try both: `tune = c("mtry", "nodesize", "redraw_constant")`.
 * `poisson_bootstrap = TRUE` draws how often each observation is in the sample of a tree as a Poisson random number, independent of the other observations, so the size of the samples is random.
 * Model files have these settings, so their format has a new version. Files of the version before can still be read.
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are

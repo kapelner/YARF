@@ -8,6 +8,7 @@
 #' @param feature_weights	A number for each column of \code{X}, or numbers with the names of some of them, as in \code{\link{YARF}}. As all features are tried at each split, only a weight of 0 has an effect: the column is
 #'   never tried. The default is \code{NULL} for none.
 #' @param always_try		Has no effect here, which a warning says, as all features are always tried
+#' @param redraw_constant	Has no effect here, as all features are always tried
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
 #' @inheritSection YARF Formulas
@@ -84,6 +85,7 @@ YARFBAG = function(
 		class_weights = NULL,
 		feature_weights = NULL,
 		always_try = NULL,
+		redraw_constant = FALSE,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,
@@ -151,6 +153,7 @@ YARFBAG = function(
 		class_weights = class_weights,
 		feature_weights = feature_weights,
 		always_try = always_try,
+		redraw_constant = redraw_constant,
 		prepare_tree_script = prepare_tree_script,
 		trees_per_round = trees_per_round,
 		convergence_script = convergence_script,

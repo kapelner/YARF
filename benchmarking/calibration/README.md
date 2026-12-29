@@ -1,6 +1,6 @@
 # Do the probabilities and the standard errors come true?
 
-Two studies, each with a workflow of its own:
+Two studies, each with a workflow of its own, and a third one without, [on the standard errors of predictions](#the-standard-errors-of-predictions):
 
 | study | question | workflow | pull requests | monthly and by hand |
 |---|---|---|---|---|
@@ -85,6 +85,45 @@ Rscript summarize_importance.R --out report-importance fits-importance.csv
 ```
 
 `--data "smooth;sonar"` chooses data sets or settings, and `--shard 1/4` a part of the repetitions; the summaries take the files of all parts.
+
+## The standard errors of predictions
+
+`predictions.R` asks whether the standard errors of `predict(fit, new, se = TRUE)` are as large as the predictions really vary. It draws training data again and again, with the features and the regression of Friedman,
+and predicts the same 100 new observations. `summarize_predictions.R` makes the table. There are no checks that can fail: `reference_packages.R` compares the numbers with those of ranger, and this tells how good the method is.
+
+```sh
+Rscript predictions.R --reps 100 --cores 8 --out fits
+Rscript summarize_predictions.R --out report-predictions fits-predictions.csv
+```
+
+100 repetitions on 2026-12-29, with 5 trees for each observation. *Ratio*: the mean standard error divided by the spread, the standard deviation of the prediction over the training sets, so 1 is right. *Typical error*: the
+root mean squared difference between the two, as a share of the spread. *Coverage*: how often the prediction plus or minus 1.96 standard errors has the mean prediction in it, which should be 95%, or the truth.
+
+| setting | kind | ratio | typical error | `NA` | coverage of the mean | coverage of the truth |
+|---|---|---|---|---|---|---|
+| regression, n = 200 | `"infjack"` | 0.79 | 38% | 13% | 82% | 37% |
+| | calibrated | 0.76 | 28% | | 86% | 35% |
+| | `"jack"` | 0.97 | 52% | | 81% | 44% |
+| regression, n = 1000 | `"infjack"` | 0.78 | 34% | 6% | 83% | 36% |
+| | calibrated | 0.79 | 26% | | 87% | 36% |
+| | `"jack"` | 1.01 | 40% | | 87% | 45% |
+| regression, n = 200, half without replacement | `"infjack"` | 1.05 | 35% | 4% | 92% | 42% |
+| | calibrated | 1.07 | 21% | | 96% | 43% |
+| | `"jack"` | 1.00 | 40% | | 88% | 40% |
+| regression, n = 1000, a tenth without replacement | `"infjack"` | 0.97 | 15% | 0% | 94% | 17% |
+| | calibrated | 0.98 | 11% | | 95% | 17% |
+| | `"jack"` | 0.97 | 15% | | 94% | 17% |
+| probabilities, n = 200 | `"infjack"` | 0.83 | 34% | 3% | 82% | 60% |
+| | calibrated | 0.85 | 30% | | 87% | 65% |
+| probabilities, n = 1000 | `"infjack"` | 0.81 | 33% | 3% | 83% | 64% |
+| | calibrated | 0.83 | 32% | | 87% | 68% |
+
+* **With bootstrap samples, the infinitesimal jackknife is about 20% too small.** This is the method and not the program, as ranger gives the same numbers for the same trees. The jackknife after bootstrap is right on average, but
+  it varies more. **With samples without replacement, all are about right**, and the smaller the samples, the less noise there is.
+* **They say nothing about the bias**, and forests have a large one here: with `mtry = 1`, the default for 5 features, and small samples even more. So the truth is in few of the intervals.
+* **One tree for each observation is not enough.** With bootstrap samples, 20 to 39% of the standard errors of the infinitesimal jackknife are then `NA`. For regressions, those that are left are 14 to 27% too large on
+  average, since the negative variances are missing. The typical error is 41 to 64%, and 89 to 105% for the jackknife. Those that are calibrated have no `NA` and a typical error of 33 to 47%, but are 11 to 32% too small.
+* **The calibration lowers the typical error in every setting**, the more so the fewer trees there are. It does not make the standard errors larger where the method makes them too small.
 
 ## The correction of `YARF_calibrate()`
 

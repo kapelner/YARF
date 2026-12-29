@@ -727,11 +727,12 @@ struct RowErrors {
 }  // namespace
 
 std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_num, std::int64_t seed) {
-  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves};
-  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves};
+  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves, &values.redraw_constant};
+  constexpr int NUM_SETTINGS = 5;
+  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves, values.usual.redraw_constant};
   std::int64_t num = 1;       // of all combinations; that with number k has the value k % length of mtry, and so on
   std::int64_t is_usual = 0;  // the number of the default; -1: it is not among them
-  for (int s = 0; s < 4; s++) {
+  for (int s = 0; s < NUM_SETTINGS; s++) {
     const std::vector<int>& those = *of_setting[s];
     if (those.empty()) {
       throw std::invalid_argument("combinations_to_try: there must be a value for each setting");
@@ -756,6 +757,9 @@ std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_
     while (static_cast<int>(some.size()) < std::max(1, max_num)) {
       std::int64_t k = 0, step = 1;
       for (const std::vector<int>* those : of_setting) {
+        if (those == &values.redraw_constant && those->size() == 1) {
+          continue;  // no random number, so that the combinations of the others are the same as before there was this setting
+        }
         k += step * rng.rand_int(static_cast<int>(those->size()));
         step *= static_cast<std::int64_t>(those->size());
       }
@@ -769,13 +773,13 @@ std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_
   }
   std::vector<TuneSettings> result;
   for (std::int64_t k : chosen) {
-    int value[4];
-    for (int s = 0; s < 4; s++) {
+    int value[NUM_SETTINGS];
+    for (int s = 0; s < NUM_SETTINGS; s++) {
       const std::int64_t size = static_cast<std::int64_t>(of_setting[s]->size());
       value[s] = (*of_setting[s])[static_cast<std::size_t>(k % size)];
       k /= size;
     }
-    result.push_back({value[0], value[1], value[2], value[3]});
+    result.push_back({value[0], value[1], value[2], value[3], value[4]});
   }
   return result;
 }
@@ -873,6 +877,7 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
       change.nodesize = options.grid[c].nodesize;
       change.sample_size = options.grid[c].sample_size;
       change.max_leaves = options.grid[c].max_leaves;
+      change.redraw_constant = options.grid[c].redraw_constant;
       forests[c] = model.prepare_refit(change);
       forests[c]->stop_at_convergence(false, options.tolerance);
     }

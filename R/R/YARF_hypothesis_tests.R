@@ -289,6 +289,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		class_weights = yarf_mod$class_weights,
 		feature_weights = yarf_mod$feature_weights,
 		always_try = yarf_mod$always_try,
+		redraw_constant = isTRUE(yarf_mod$redraw_constant),
 		leaf_predict_script = yarf_mod$leaf_predict_script,
 		output_names = yarf_mod$output_names,
 		split_direction_script = yarf_mod$split_direction_script,

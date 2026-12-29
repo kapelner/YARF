@@ -190,6 +190,8 @@ if (wanted("prediction_errors")){
 				result[[paste0(name, ".jack")]] = difference(jack$mine, jack$theirs)
 				result[[paste0(name, ".jack_with_e")]] = difference(sqrt(with_e)[jack$mine > 0], jack$theirs[jack$mine > 0])
 			}
+			#Not the same: each takes a random half of the trees, and YARF estimates their noise in another way. It also leaves out rows for which all trees agree, whose standard error is 0. ranger moves these up with the
+			#others, which makes a large difference for the probabilities with one feature, where they are many.
 			calibrated = list(mine = mine(se_calibrate = TRUE), theirs = theirs("infjack", TRUE))
 			result[[paste0(name, ".ratio")]] = mean(calibrated$mine) / mean(calibrated$theirs)
 			result[[paste0(name, ".correlation")]] = cor(calibrated$mine, calibrated$theirs)

@@ -189,3 +189,24 @@ test_that("a tuned forest can get more trees, be copied and be merged like any o
 	#one size for all combinations, as in YARF()
 	expect_identical(tune(X_reg, y_reg, mtry = 2, nodesize = 5, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$model$y_oob, fit(X_reg, y_reg, mtry = 2, nodesize = 5, sample_fraction = 0.4, max_leaves = 6, num_trees = 30)$y_oob)
 })
+
+test_that("redraw_constant is tuned", {
+	X = expand.grid(a = 0 : 1, b = 0 : 1, c = 0 : 1)[rep(1 : 8, 25), ]
+	y = 4 * X$a + 2 * X$b + X$c
+	tuned = quiet(YARF_tune(X, y, tune = c("nodesize", "redraw_constant"), mtry = 1, nodesize = c(5, 1), num_trees = 60, seed = 1, verbose = FALSE))
+	expect_equal(nrow(tuned$results), 4)
+	expect_type(tuned$results$redraw_constant, "logical")
+	expect_true(tuned$best$redraw_constant)
+	expect_true(tuned$model$redraw_constant)
+	expect_equal(tuned$error, 0)
+	again = fit(X, y, mtry = 1, nodesize = tuned$best$nodesize, redraw_constant = TRUE, num_trees = 60)
+	expect_identical(all_trees(tuned$model), all_trees(again))
+	expect_output(print(tuned), "redraw_constant = TRUE")
+	pdf(NULL); on.exit(dev.off())
+	expect_s3_class(plot(tuned), "ggplot")
+	#not tuned: the value that was given
+	expect_true(quiet(YARF_tune(X, y, tune = "nodesize", mtry = 1, nodesize = c(5, 1), num_trees = 30, seed = 1, redraw_constant = TRUE, verbose = FALSE))$model$redraw_constant)
+	expect_null(quiet(YARF_tune(X, y, tune = "nodesize", nodesize = c(5, 1), num_trees = 30, seed = 1, verbose = FALSE))$best$redraw_constant)
+	expect_error(YARF_tune(X, y, tune = "redraw_constant", redraw_constant = TRUE), "both")
+	expect_error(YARF_tune(X, y, tune = "redraw_constant", mtry_script = js("function tryVars(node) { return [0]; }")), "redraw_constant")
+})
