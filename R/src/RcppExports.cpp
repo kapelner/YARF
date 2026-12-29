@@ -183,6 +183,25 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_boundaries
+Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, int most_points, int num_cores);
+RcppExport SEXP _YARF_cpp_boundaries(SEXP forestSEXP, SEXP trainingSEXP, SEXP firstSEXP, SEXP secondSEXP, SEXP num_cellsSEXP, SEXP atSEXP, SEXP is_setSEXP, SEXP class_namesSEXP, SEXP most_pointsSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type training(trainingSEXP);
+    Rcpp::traits::input_parameter< int >::type first(firstSEXP);
+    Rcpp::traits::input_parameter< int >::type second(secondSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cells(num_cellsSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type at(atSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type is_set(is_setSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type class_names(class_namesSEXP);
+    Rcpp::traits::input_parameter< int >::type most_points(most_pointsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_boundaries(forest, training, first, second, num_cells, at, is_set, class_names, most_points, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_write_model
 Rcpp::RawVector cpp_write_model(Rcpp::List model);
 RcppExport SEXP _YARF_cpp_write_model(SEXP modelSEXP) {
@@ -1052,6 +1071,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_first_depths", (DL_FUNC) &_YARF_cpp_first_depths, 4},
     {"_YARF_cpp_oob_diagnostics", (DL_FUNC) &_YARF_cpp_oob_diagnostics, 4},
     {"_YARF_cpp_confusion_picture", (DL_FUNC) &_YARF_cpp_confusion_picture, 4},
+    {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 10},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},

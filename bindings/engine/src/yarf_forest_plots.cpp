@@ -401,4 +401,224 @@ ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::st
   return result;
 }
 
+namespace {
+
+// The cells along one axis: the levels, or equal parts of a range that is a little larger than that of the data
+struct GridAxis {
+  std::vector<double> centers, borders;  // one border more
+  std::vector<std::string> names;
+};
+
+GridAxis grid_axis(const DataColumn& column, int num_cells) {
+  GridAxis axis;
+  if (!column.levels.empty()) {
+    for (std::size_t k = 0; k < column.levels.size(); k++) {
+      axis.centers.push_back(static_cast<double>(k) + 1);
+      axis.borders.push_back(static_cast<double>(k) + 0.5);
+      axis.names.push_back(shortened(column.levels[k], LONGEST_LABEL));
+    }
+    axis.borders.push_back(static_cast<double>(column.levels.size()) + 0.5);
+    return axis;
+  }
+  Limits limits;
+  for (double value : column.values) {
+    limits.include(value);
+  }
+  if (is_missing(limits.low)) {
+    throw std::invalid_argument("the column \"" + column.name + "\" has no values");
+  }
+  const double space = limits.high > limits.low ? 0.05 * (limits.high - limits.low) : 0.5, low = limits.low - space, high = limits.high + space;
+  for (int k = 0; k <= num_cells; k++) {
+    axis.borders.push_back(k == num_cells ? high : low + (high - low) * k / num_cells);
+    if (k > 0) {
+      axis.centers.push_back((axis.borders[static_cast<std::size_t>(k) - 1] + axis.borders.back()) / 2);
+    }
+  }
+  return axis;
+}
+
+// the median, or the most frequent level, the first one of several
+double middle_of(const DataColumn& column, const std::vector<double>& weights) {
+  std::vector<double> known, their_weights;
+  for (std::size_t i = 0; i < column.values.size(); i++) {
+    if (!is_missing(column.values[i])) {
+      known.push_back(column.values[i]);
+      if (!weights.empty()) {
+        their_weights.push_back(weights[i]);
+      }
+    }
+  }
+  if (known.empty()) {
+    return MISSING;
+  }
+  if (!their_weights.empty() && !(sum_of(their_weights) > 0)) {
+    their_weights.clear();
+  }
+  if (!column.levels.empty()) {
+    return (their_weights.empty() ? modes_of(known) : weighted_modes_of(known, their_weights)).front();
+  }
+  return weighted_median(known, their_weights);
+}
+
+}  // namespace
+
+Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& training, const BoundaryOptions& options, int num_threads, const Poll& poll) {
+  const TrainingData& data = model.data();
+  const int num_columns = static_cast<int>(training.size());
+  for (int column : {options.first, options.second}) {
+    if (column < 0 || column >= num_columns) {
+      throw std::invalid_argument("there is no column " + std::to_string(column + 1));
+    }
+  }
+  if (options.first == options.second || options.num_cells < 1) {
+    throw std::invalid_argument("boundaries: two different columns and at least one cell are needed");
+  }
+  if (!options.at.empty() && (options.at.size() != training.size() || options.is_set.size() != training.size())) {
+    throw std::invalid_argument("boundaries: there must be a value for each column");
+  }
+  const std::size_t first = static_cast<std::size_t>(options.first), second = static_cast<std::size_t>(options.second);
+  const GridAxis along_x = grid_axis(training[first], options.num_cells), along_y = grid_axis(training[second], options.num_cells);
+  Boundaries result;
+  for (std::size_t a = 0; a < along_x.centers.size(); a++) {
+    for (std::size_t b = 0; b < along_y.centers.size(); b++) {
+      result.x.push_back(along_x.centers[a]);
+      result.left.push_back(along_x.borders[a]);
+      result.right.push_back(along_x.borders[a + 1]);
+      result.y.push_back(along_y.centers[b]);
+      result.bottom.push_back(along_y.borders[b]);
+      result.top.push_back(along_y.borders[b + 1]);
+    }
+  }
+
+  // the predictions of the centers
+  const int num = static_cast<int>(result.x.size());
+  std::vector<DataColumn> grid = training, no_values = training;
+  std::string fixed;
+  int num_fixed = 0;
+  for (std::size_t j = 0; j < training.size(); j++) {
+    no_values[j].values.clear();
+    if (j == first || j == second) {
+      grid[j].values = j == first ? result.x : result.y;
+      continue;
+    }
+    const double value = !options.at.empty() && options.is_set[j] != 0 ? options.at[j] : middle_of(training[j], data.weights);
+    grid[j].values.assign(static_cast<std::size_t>(num), value);
+    const int MOST_FIXED = 4;
+    if (++num_fixed <= MOST_FIXED) {
+      const std::string shown = is_missing(value) ? "missing" : training[j].levels.empty() ? short_number(value) : shortened(training[j].levels.at(static_cast<std::size_t>(value) - 1), 20);
+      fixed += (num_fixed > 1 ? num_fixed == 3 ? ",\n" : ", " : "") + shortened(training[j].name, 20) + " = " + shown;
+    }
+  }
+  if (num_fixed > 4) {
+    fixed += ", ... (" + std::to_string(num_fixed) + " columns)";
+  }
+  const std::vector<double> x = match_new_data(grid, num, no_values, model_matrix(no_values, 0).features).x;
+  int num_outputs = 1;
+  result.value = model.predict(x.data(), num, num_threads, poll, &num_outputs);
+  if (num_outputs > 1) {
+    throw std::invalid_argument("there is no plot of the boundaries, as each prediction has " + std::to_string(num_outputs) + " numbers");
+  }
+
+  // their colors
+  const int num_classes = static_cast<int>(options.class_names.size());
+  Limits limits;
+  if (data.is_a_regression) {
+    for (double value : result.value) {
+      limits.include(value);
+    }
+  }
+  const auto shade_of_number = [&](double value) {
+    return !std::isfinite(value) ? MISSING : limits.high > limits.low ? std::min(1.0, std::max(0.0, (value - limits.low) / (limits.high - limits.low))) : 0.5;
+  };
+  const auto class_of = [&](double value) { return !data.is_a_regression && value >= 1 && value <= num_classes && value == std::floor(value) ? static_cast<int>(value) : 0; };
+  std::vector<double> probabilities;
+  if (!data.is_a_regression) {
+    probabilities = model.class_probabilities(x.data(), num, num_classes, num_threads, poll);
+  }
+  for (std::size_t k = 0; k < result.value.size(); k++) {
+    const int predicted = class_of(result.value[k]);
+    result.color_class.push_back(predicted);
+    if (data.is_a_regression) {
+      result.shade.push_back(shade_of_number(result.value[k]));
+    } else if (predicted == 0) {
+      result.shade.push_back(MISSING);
+    } else {
+      const double p = probabilities[static_cast<std::size_t>(predicted - 1) * static_cast<std::size_t>(num) + k], equal = 1.0 / std::max(2, num_classes);
+      result.shade.push_back(is_missing(p) ? 0 : std::max(0.0, (p - equal) / (1 - equal)));
+    }
+  }
+
+  // the observations
+  Random rng(1);
+  std::vector<int> rows;
+  int num_missing = 0;
+  for (int i = 0; i < data.n; i++) {
+    const std::size_t row = static_cast<std::size_t>(i);
+    if (std::isfinite(training[first].values[row]) && std::isfinite(training[second].values[row])) {
+      rows.push_back(i);
+    } else {
+      num_missing++;
+    }
+  }
+  const std::size_t num_known = rows.size(), most = static_cast<std::size_t>(std::max(0, options.most_points));
+  if (num_known > most) {
+    rng.shuffle(rows);
+    rows.resize(most);
+    std::sort(rows.begin(), rows.end());
+  }
+  for (int i : rows) {
+    const std::size_t row = static_cast<std::size_t>(i);
+    const double spread_x = along_x.names.empty() ? 0 : 0.6 * (rng.rand() - 0.5), spread_y = along_y.names.empty() ? 0 : 0.6 * (rng.rand() - 0.5);
+    result.point_x.push_back(training[first].values[row] + spread_x);
+    result.point_y.push_back(training[second].values[row] + spread_y);
+    const double y = data.y[i];
+    result.point_class.push_back(class_of(y));
+    result.point_shade.push_back(data.is_a_regression ? shade_of_number(y) : 1);
+  }
+
+  if (data.is_a_regression) {
+    const int num_steps = limits.high > limits.low ? 5 : is_missing(limits.low) ? 0 : 1;
+    for (int step = 0; step < num_steps; step++) {
+      result.legend_shade.push_back(num_steps == 1 ? 0.5 : step / 4.0);
+      result.legend_class.push_back(0);
+      result.legend_label.push_back(short_number(step == 4 ? limits.high : limits.low + (limits.high - limits.low) * step / 4));
+    }
+  } else {
+    for (int k = 1; k <= num_classes; k++) {
+      result.legend_shade.push_back(1);
+      result.legend_class.push_back(k);
+      result.legend_label.push_back(shortened(options.class_names[static_cast<std::size_t>(k) - 1], 30));
+    }
+  }
+  if (!along_x.names.empty()) {
+    result.x_marks = along_x.centers;
+    result.x_names = along_x.names;
+    result.turn_names = are_too_long(along_x.names);
+  }
+  if (!along_y.names.empty()) {
+    result.y_marks = along_y.centers;
+    result.y_names = along_y.names;
+  }
+  for (double border : {along_x.borders.front(), along_x.borders.back()}) {
+    result.x_limits.include(border);
+  }
+  for (double border : {along_y.borders.front(), along_y.borders.back()}) {
+    result.y_limits.include(border);
+  }
+  result.labels.title = "What the forest predicts";
+  result.labels.subtitle = num_fixed == 0 ? "" : "Fixed: " + fixed;
+  if (!data.is_a_regression) {
+    append(result.labels.subtitle, "The paler, the less likely");
+  }
+  if (most > 0) {
+    append(result.labels.subtitle, "Points: " + (num_known > most ? std::to_string(most) + " of " : "") + number_of(static_cast<int>(num_known), "observation") + (data.is_a_regression ? ", with their responses" : ", with their classes"));
+    if (num_missing > 0) {
+      append(result.labels.subtitle, std::to_string(num_missing) + " with a missing value are left out");
+    }
+  }
+  result.labels.x = shortened(training[first].name, LONGEST_LABEL);
+  result.labels.y = shortened(training[second].name, 28);  // plots are lower than wide
+  return result;
+}
+
 }  // namespace yarf

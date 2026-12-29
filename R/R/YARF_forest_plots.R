@@ -115,3 +115,69 @@ plot.YARF = function(x, indices = NULL, ...){
 	print(picture)
 	invisible(picture)
 }
+
+#' Plot the predictions for two features
+#'
+#' The predictions of the forest over a grid of two features, with all others fixed, and the observations on top. For a classification, this shows the boundaries between the classes.
+#'
+#' For a regression, a cell is the darker the higher its prediction is, and an observation has the color of its response on the same scale. For a classification, each class has a color. The cells
+#' show the predictions of \code{predict()}, and are the paler the less likely the class is by \code{predict(type = "prob")}, which does not use custom functions for the predictions: they are
+#' white where the class is not more likely than others.
+#'
+#' All other features are at their median, or their most frequent level, with the weights of the observations if there are any. The observations on top are not at these values, so many
+#' of them can lie in cells of another color although the forest predicts them well. The picture is that of the forest only in this slice, and where there are few observations the forest guesses.
+#'
+#' @param yarf_mod			The YARF model
+#' @param covariates		The names or numbers of two columns of \code{X}: those along the x and the y axis. At a factor, observations are spread a little around their level.
+#' @param at				A data frame with one row, with the values of other columns if they should not be at their median or most frequent level. It may leave out columns, and \code{NA} is a
+#' 							missing value. The default, \code{NULL}, is for none.
+#' @param num_cells			The number of cells along an axis with numbers. The default is \code{100}.
+#' @param num_points		At most so many observations are drawn, at random but always the same ones. The default is \code{1000}, and \code{0} is for none.
+#' @return 					The plot, a ggplot object, invisibly
+#'
+#' @seealso \code{\link{predict.YARF}}
+#' @examples
+#' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, seed = 1, verbose = FALSE)
+#' plot_boundaries(fit, c("Petal.Length", "Petal.Width"), num_cells = 40)
+#' plot_boundaries(fit, c("Petal.Length", "Petal.Width"), at = data.frame(Sepal.Width = 2),
+#'   num_cells = 40, num_points = 0)
+#'
+#' @author Adam Kapelner
+#' @export
+plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num_points = 1000){
+	assertClass(yarf_mod, "YARF")
+	assertVector(covariates, strict = TRUE, any.missing = FALSE, len = 2, unique = TRUE)
+	assertDataFrame(at, nrows = 1, null.ok = TRUE)
+	assertInt(num_cells, lower = 2, upper = 2000)
+	assertCount(num_points)
+	columns = if (is.numeric(covariates)) covariates else match(covariates, names(yarf_mod$X))
+	if (anyNA(columns) || !all(columns %in% seq_along(yarf_mod$X))){
+		stop("'covariates' must be two of the columns of X.")
+	}
+	training = columns_with_values(yarf_mod, yarf_mod$X)
+	values = numeric()
+	is_set = integer()
+	if (!is.null(at)){
+		unknown = setdiff(names(at), names(yarf_mod$X)[-columns])
+		if (length(unknown) > 0){
+			stop("'at' can only have the other columns of X, not ", paste(unknown, collapse = ", "), ".")
+		}
+		is_set = as.integer(names(yarf_mod$X) %in% names(at))
+		values = rep(NA_real_, length(training))
+		for (j in which(is_set == 1)){
+			value = at[[names(yarf_mod$X)[j]]]
+			levels = training[[j]]$levels
+			values[j] = if (is.null(levels)) as.numeric(value) else match(enc2utf8(as.character(value)), levels, incomparables = NA)
+			if (is.na(values[j]) && !is.na(value)){
+				stop("'at' has a level of ", names(yarf_mod$X)[j], " that is not in the training data: ", value)
+			}
+			if (is.na(values[j]) && !yarf_mod$use_missing_data){
+				stop("'at' has a missing value, which this model cannot use: see 'use_missing_data' in ?YARF.")
+			}
+		}
+	}
+	picture = boundaries_picture(cpp_boundaries(forest_pointer(yarf_mod), training, columns[1], columns[2], as.integer(num_cells), values, is_set,
+		enc2utf8(as.character(yarf_mod$y_levels)), as.integer(num_points), as.integer(get("YARF_NUM_CORES", YARF_globals))))
+	print(picture)
+	invisible(picture)
+}

@@ -2,6 +2,7 @@
 #ifndef YARF_FOREST_PLOTS_H
 #define YARF_FOREST_PLOTS_H
 
+#include "yarf_data.h"
 #include "yarf_oob.h"
 #include "yarf_plots.h"
 
@@ -84,6 +85,38 @@ struct ConfusionPicture {
 };
 // as oob_diagnostics(), for a classification with these classes
 ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll);
+
+// --- What the forest predicts for two columns of the data, with all others fixed ---
+
+struct BoundaryOptions {
+  int first = 0, second = 1;  // the columns along x and y, from 0
+  int num_cells = 100;        // along the axis of a number. Those of a factor are its levels.
+  // For each column of the data a value, and whether it is given; empty: none is. Others are at their median, or most frequent level, by the weights of the observations.
+  std::vector<double> at;
+  std::vector<char> is_set;
+  std::vector<std::string> class_names;  // of a classification
+  int most_points = 1000;                // of the data on top; with more observations, a random part of them. 0: none
+};
+struct Boundaries {
+  // The cells, with their centers, borders, predictions and colors (as in TreePicture). The shade of a class is the larger, the more likely the class is: 0 if it is not more likely than others.
+  std::vector<double> x, y, left, right, bottom, top, value, shade;
+  std::vector<int> color_class;
+  // Observations with their response, in the same colors. Those with a missing value are left out. At the levels of a factor, they are spread at random.
+  std::vector<double> point_x, point_y, point_shade;
+  std::vector<int> point_class;
+  // for the axes, if they are those of factors: the places and names of the levels
+  std::vector<double> x_marks, y_marks;
+  std::vector<std::string> x_names, y_names;
+  bool turn_names = false;  // on the x axis
+  // the colors: of a regression from the lowest prediction to the highest one, otherwise of the classes
+  std::vector<double> legend_shade;
+  std::vector<int> legend_class;
+  std::vector<std::string> legend_label;
+  Limits x_limits, y_limits;
+  Labels labels;
+};
+// training: the columns that the matrix of the features was made from, with their values. Throws std::invalid_argument if a column does not exist or has no values, or if a prediction has several numbers
+Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& training, const BoundaryOptions& options, int num_threads, const Poll& poll);
 
 }  // namespace yarf
 

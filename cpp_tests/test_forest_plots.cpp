@@ -223,3 +223,65 @@ TEST_CASE("the picture of a confusion matrix has its counts and shares") {
   CHECK(std::all_of(m.text.begin(), m.text.end(), [](const std::string& text) { return text.empty(); }));
   CHECK(std::count(m.names.begin(), m.names.end(), "x") == 34);
 }
+
+TEST_CASE("the boundaries are the predictions on a grid of two features") {
+  std::vector<DataColumn> columns(4);
+  const int n = 200;
+  TrainingData data = example_data(n, 6, 3);
+  for (int j = 0; j < 4; j++) {
+    columns[static_cast<std::size_t>(j)].name = "c" + std::to_string(j);
+    for (int i = 0; i < n; i++) {
+      columns[static_cast<std::size_t>(j)].values.push_back(j < 2 ? data.X(i, j) : 1 + (i * (j + 1)) % 3);
+    }
+  }
+  columns[1].values[3] = MISSING;
+  columns[2].levels = {"u", "v", "w"};  // a factor
+  columns[2].is_factor = true;
+  columns[3].levels = {"low", "mid", "high"};  // an ordered one
+  const ModelMatrix matrix = model_matrix(columns, n);
+  data.p = static_cast<int>(matrix.features.size());
+  REQUIRE(data.p == 6);
+  std::copy(matrix.x.begin(), matrix.x.end(), data.X.data());
+  const auto model = example_forest(data, 20, 1);
+  BoundaryOptions options;
+  options.num_cells = 7;
+  options.class_names = {"a", "b", "c"};
+  for (const auto& pair : std::vector<std::pair<int, int>>{{0, 1}, {0, 2}, {3, 2}}) {
+    options.first = pair.first;
+    options.second = pair.second;
+    options.at = {MISSING, 0.25, 2, 1};
+    options.is_set = {0, 1, 1, 0};
+    options.is_set[static_cast<std::size_t>(pair.first)] = options.is_set[static_cast<std::size_t>(pair.second)] = 0;
+    const Boundaries b = boundaries(*model, columns, options, 1, no_poll);
+    const std::size_t num = (pair.first == 0 ? 7 : 3) * (pair.second == 1 ? 7 : 3);
+    REQUIRE(b.x.size() == num);
+    // a cell and the prediction in its center, all else as given or in the middle
+    std::vector<double> rows(num * 6);
+    std::vector<double> c0 = columns[0].values;
+    std::sort(c0.begin(), c0.end());
+    for (std::size_t k = 0; k < num; k++) {
+      const double values[] = {pair.first == 0 ? b.x[k] : (c0[99] + c0[100]) / 2, pair.second == 1 ? b.y[k] : 0.25, pair.second == 2 ? b.y[k] : 2, pair.first == 3 ? b.x[k] : 1};
+      const double features[] = {values[0], values[1], values[3], values[2] == 1.0 ? 1.0 : 0.0, values[2] == 2.0 ? 1.0 : 0.0, values[2] == 3.0 ? 1.0 : 0.0};
+      for (std::size_t j = 0; j < 6; j++) {
+        rows[j * num + k] = features[j];
+      }
+      CHECK((b.left[k] < b.x[k] && b.x[k] < b.right[k] && b.bottom[k] < b.y[k] && b.y[k] < b.top[k]));
+    }
+    const std::vector<double> y_hat = model->predict(rows.data(), static_cast<int>(num), 1, no_poll);
+    const std::vector<double> p = model->class_probabilities(rows.data(), static_cast<int>(num), 3, 1, no_poll);
+    for (std::size_t k = 0; k < num; k++) {
+      CHECK(b.value[k] == y_hat[k]);
+      CHECK(b.color_class[k] == static_cast<int>(y_hat[k]));
+      CHECK(b.shade[k] == Approx(std::max(0.0, (p[(static_cast<std::size_t>(y_hat[k]) - 1) * num + k] - 1 / 3.0) * 1.5)).margin(1e-12));
+    }
+    CHECK(b.point_x.size() == (pair.second == 1 ? n - 1 : n));
+  }
+  options.first = 1;
+  options.second = 1;
+  CHECK_THROWS_AS(boundaries(*model, columns, options, 1, no_poll), std::invalid_argument);
+  options.first = 0;
+  options.most_points = 50;
+  options.at.clear();
+  options.is_set.clear();
+  CHECK(boundaries(*model, columns, options, 1, no_poll).point_x.size() == 50);
+}

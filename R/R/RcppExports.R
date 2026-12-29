@@ -57,6 +57,10 @@ cpp_confusion_picture <- function(forest, classes, rows, num_cores) {
     .Call(`_YARF_cpp_confusion_picture`, forest, classes, rows, num_cores)
 }
 
+cpp_boundaries <- function(forest, training, first, second, num_cells, at, is_set, class_names, most_points, num_cores) {
+    .Call(`_YARF_cpp_boundaries`, forest, training, first, second, num_cells, at, is_set, class_names, most_points, num_cores)
+}
+
 cpp_write_model <- function(model) {
     .Call(`_YARF_cpp_write_model`, model)
 }

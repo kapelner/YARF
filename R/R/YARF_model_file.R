@@ -49,13 +49,8 @@ YARF_export = function(yarf_mod, file){
 	options[model_file_options] = yarf_mod[model_file_options]
 	options = Filter(Negate(is.null), c(options, formula_to_options(yarf_mod)))
 	
-	#the levels are those of the model: characters are not sorted again
-	X_columns = Map(function(x, column){
-		column$values = if (is.null(column$levels)) as.numeric(x) else as.numeric(match(enc2utf8(as.character(x)), column$levels, incomparables = NA))
-		column
-	}, unname(as.list(yarf_mod$X)), training_columns(yarf_mod))
 	bytes = cpp_write_model(list(
-		X = X_columns,
+		X = columns_with_values(yarf_mod, yarf_mod$X),
 		Xother = if (is.null(yarf_mod$Xother)) list() else data_columns(yarf_mod$Xother),
 		y = as.numeric(yarf_mod$y),
 		y_levels = if (yarf_mod$pred_type == "classification") enc2utf8(yarf_mod$y_levels) else character(),

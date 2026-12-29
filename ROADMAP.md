@@ -44,7 +44,6 @@ Small ones, which need only what a forest has already. Each gets a function in `
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Decision boundaries** | What the forest predicts over a grid of two features, with the others fixed, and the data on top | `predict()` on a grid, by hand | `plot_boundaries()`. Compare with scikit-learn's `DecisionBoundaryDisplay` | S |
 
 ### 2.2 Importance, explanation and regularization
 
@@ -277,6 +276,7 @@ has an example of each.
 | **How early a feature is used** | `plot_first_depths()` | How many trees split a feature first at each depth. Important features come early. As in randomForestExplainer, with a factor as one feature |
 | **Diagnostics** | `plot()` for a regression | The actual responses and the residuals against the predictions, out of bag, as squares if there are many observations |
 | **The confusion matrix as a picture** | `plot()` for a classification | Counts, and shares of the actual classes, out of bag |
+| **Decision boundaries** | `plot_boundaries()` | What the forest predicts over a grid of two features, numbers or factors, with the others fixed, and the data on top, as in scikit-learn |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

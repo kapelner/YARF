@@ -7,7 +7,8 @@ picture_of = function(table, tables){
 		limits = tables[[paste0(axis, "_limits")]]
 		if (!is.null(limits) && !anyNA(limits)){
 			picture = picture + (if (axis == "x") scale_x_continuous(limits = limits, breaks = if (is.null(tables$x_marks)) waiver() else tables$x_marks,
-				labels = if (is.null(tables$x_names)) waiver() else tables$x_names) else scale_y_continuous(limits = limits))
+				labels = if (is.null(tables$x_names)) waiver() else tables$x_names) else scale_y_continuous(limits = limits, breaks = if (is.null(tables$y_marks)) waiver() else tables$y_marks,
+				labels = if (is.null(tables$y_names)) waiver() else tables$y_names))
 		}
 	}
 	picture
@@ -156,4 +157,22 @@ confusion_matrix_picture = function(tables){
 		geom_tile(fill = colors_of(tables$cells$share), color = if (length(places) <= 25) "grey80") + geom_text(aes(label = .data[["text"]]), size = tables$text_points / .pt, lineheight = 0.9) +
 		scale_x_continuous(breaks = places, labels = labels, expand = c(0, 0)) + scale_y_reverse(breaks = places, labels = labels, expand = c(0, 0)) + coord_fixed() +
 		theme(plot.title.position = "plot", panel.grid = element_blank(), axis.text = element_text(size = tables$name_points)) + turned_names(tables$turn_names)
+}
+
+##private: the predictions as colored cells, with the observations on top. tables: of cpp_boundaries()
+boundaries_picture = function(tables){
+	num_classes = max(0, tables$legend$class)
+	cells = tables$cells
+	fill = colors_of(cells$shade, cells$class, num_classes)
+	cells$fill = ifelse(is.na(fill), "white", fill)
+	legend = colors_of(tables$legend$shade, tables$legend$class, num_classes)
+	picture = picture_of(cells, tables) + geom_rect(aes(xmin = .data[["left"]], xmax = .data[["right"]], ymin = .data[["bottom"]], ymax = .data[["top"]], fill = .data[["fill"]]), show.legend = TRUE)
+	points = tables$points
+	if (nrow(points) > 0){
+		fill = colors_of(points$shade, points$class, num_classes)
+		points$fill = ifelse(is.na(fill), "white", fill)
+		picture = picture + geom_point(data = points, aes(x = .data[["x"]], y = .data[["y"]], fill = .data[["fill"]]), shape = 21, color = "grey30", size = 1.8, stroke = 0.4, show.legend = FALSE)
+	}
+	picture + scale_fill_identity(name = NULL, guide = "legend", breaks = legend, labels = tables$legend$label) +
+		theme(plot.title.position = "plot", panel.grid = element_blank()) + turned_names(tables$turn_names)
 }

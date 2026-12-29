@@ -40,6 +40,14 @@ training_columns = function(yarf_mod){
 	if (is.null(yarf_mod$training_columns)) data_columns(yarf_mod$X, values = FALSE) else yarf_mod$training_columns
 }
 
+##private: the same columns with the values of data like X. The levels are those of the model: characters are not sorted again
+columns_with_values = function(yarf_mod, data){
+	Map(function(x, column){
+		column$values = if (is.null(column$levels)) as.numeric(x) else as.numeric(match(enc2utf8(as.character(x)), column$levels, incomparables = NA))
+		column
+	}, unname(as.list(data)), training_columns(yarf_mod))
+}
+
 ##private function that handles all pre-processing (dummification, missing data, etc.)
 pre_process_data = function(data, grouped = FALSE){
 	columns = data_columns(data, grouped = grouped)

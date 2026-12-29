@@ -72,3 +72,29 @@ Rcpp::List cpp_confusion_picture(SEXP forest, std::vector<std::string> classes, 
                             Rcpp::_["names"] = yarf_r::utf8(c.names), Rcpp::_["text_points"] = c.text_points, Rcpp::_["name_points"] = c.name_points, Rcpp::_["turn_names"] = c.turn_names,
                             Rcpp::_["labels"] = yarf_r::list_of(c.labels));
 }
+
+// training: the columns of the data with their values. first and second: from 1. at, is_set: for each column, or empty
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, int most_points,
+                          int num_cores) {
+  yarf::BoundaryOptions options;
+  options.first = first - 1;
+  options.second = second - 1;
+  options.num_cells = num_cells;
+  options.at = at;
+  options.is_set.assign(is_set.begin(), is_set.end());
+  options.class_names = class_names;
+  options.most_points = most_points;
+  const yarf::Boundaries b = yarf::boundaries(yarf_r::forest_of(forest), yarf_r::columns_from(training), options, num_cores, Rcpp::checkUserInterrupt);
+  const auto texts_or_null = [](const std::vector<std::string>& texts) { return texts.empty() ? Rcpp::RObject(R_NilValue) : Rcpp::RObject(yarf_r::utf8(texts)); };
+  const auto numbers_or_null = [](const std::vector<double>& numbers) { return numbers.empty() ? Rcpp::RObject(R_NilValue) : Rcpp::RObject(Rcpp::wrap(numbers)); };
+  return Rcpp::List::create(
+      Rcpp::_["cells"] = Rcpp::DataFrame::create(Rcpp::_["x"] = b.x, Rcpp::_["y"] = b.y, Rcpp::_["left"] = b.left, Rcpp::_["right"] = b.right, Rcpp::_["bottom"] = b.bottom, Rcpp::_["top"] = b.top,
+                                                 Rcpp::_["value"] = b.value, Rcpp::_["class"] = b.color_class, Rcpp::_["shade"] = b.shade),
+      Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["x"] = b.point_x, Rcpp::_["y"] = b.point_y, Rcpp::_["class"] = b.point_class, Rcpp::_["shade"] = b.point_shade),
+      Rcpp::_["legend"] = Rcpp::DataFrame::create(Rcpp::_["shade"] = b.legend_shade, Rcpp::_["class"] = b.legend_class, Rcpp::_["label"] = yarf_r::utf8(b.legend_label),
+                                                  Rcpp::_["stringsAsFactors"] = false),
+      Rcpp::_["x_marks"] = numbers_or_null(b.x_marks), Rcpp::_["x_names"] = texts_or_null(b.x_names), Rcpp::_["y_marks"] = numbers_or_null(b.y_marks),
+      Rcpp::_["y_names"] = texts_or_null(b.y_names), Rcpp::_["turn_names"] = b.turn_names, Rcpp::_["x_limits"] = yarf_r::range_of(b.x_limits), Rcpp::_["y_limits"] = yarf_r::range_of(b.y_limits),
+      Rcpp::_["labels"] = yarf_r::list_of(b.labels));
+}

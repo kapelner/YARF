@@ -187,3 +187,30 @@ test_that("the confusion matrix is plotted", {
 	expect_match(picture$labels$subtitle, sprintf("%.1f%% are right, by their weights", 100 * mod$classification_accuracy))
 	expect_equal(sum(as.numeric(sub("\n.*", "", ggplot2::layer_data(drawn_by(plot(mod, indices = 1 : 40)), 2)$label))), 40)
 })
+
+test_that("the boundaries are the predictions on a grid", {
+	X = data.frame(X_split, o = factor(c("low", "middle", "high"))[1 + X_reg$c %% 3])
+	X$o = factor(X$o, c("low", "middle", "high"), ordered = TRUE)
+	X$chr = as.character(X$f)
+	middle = function(x) if (is.numeric(x)) median(x, na.rm = TRUE) else names(which.max(table(x)))
+	for (y in list(y_reg, y_cls)) for (factors in c("dummies", "ordered")){
+		mod = fit(X, y, factors = factors)
+		for (pair in list(c("a", "b"), c("f", "o"), c("b", "chr"))){
+			picture = drawn_by(plot_boundaries(mod, pair, num_cells = 6, at = if (pair[2] == "b") data.frame(c = 4)))
+			cells = picture$data
+			new_data = X[rep(1, nrow(cells)), ]
+			for (name in setdiff(names(X), pair)) new_data[[name]][] = if (name == "c" && pair[2] == "b") 4 else middle(X[[name]])
+			as_value = function(name, x) if (is.numeric(X[[name]])) x else if (is.character(X[[name]])) sort(unique(X[[name]]))[x] else levels(X[[name]])[x]
+			new_data[[pair[1]]] = as_value(pair[1], cells$x)
+			new_data[[pair[2]]] = as_value(pair[2], cells$y)
+			for (name in c("f", "o")) new_data[[name]] = factor(as.character(new_data[[name]]), levels(X[[name]]), ordered = name == "o")
+			expect_equal(cells$value, as.numeric(predict(mod, new_data)))
+			expect_equal(nrow(ggplot2::layer_data(picture, 2)), sum(stats::complete.cases(X[pair])))
+		}
+	}
+	expect_length(drawn_by(plot_boundaries(mod, 1 : 2, num_cells = 3, num_points = 0))$layers, 1)
+	expect_error(plot_boundaries(mod, c("a", "z")), "covariates")
+	expect_error(plot_boundaries(mod, c("a", "b"), at = data.frame(a = 1)), "other columns")
+	expect_error(plot_boundaries(mod, c("a", "b"), at = data.frame(f = "new")), "not in the training data")
+	expect_error(plot_boundaries(fit(X_reg, y_reg, node_assign_script = js("function assignYhatToNode(node) { return [1, 2]; }")), 1 : 2), "2 numbers")
+})
