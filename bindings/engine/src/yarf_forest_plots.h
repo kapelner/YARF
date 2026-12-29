@@ -2,6 +2,7 @@
 #ifndef YARF_FOREST_PLOTS_H
 #define YARF_FOREST_PLOTS_H
 
+#include "yarf_oob.h"
 #include "yarf_plots.h"
 
 namespace yarf {
@@ -48,6 +49,41 @@ struct FirstDepths {
 };
 // Of all trees that there are. groups: of features from 0, one for each name. most: so many bars. Throws std::invalid_argument if a feature does not exist
 FirstDepths first_depths(ForestModel& model, const std::vector<std::vector<int>>& groups, const std::vector<std::string>& names, int most);
+
+// --- Out-of-bag predictions against the actual responses ---
+
+// Two panels with the prediction along x: the actual responses (0) and the residuals, actual - predicted (1)
+struct Diagnostics {
+  std::vector<std::string> panels;  // what is along y
+  // The observations with a prediction, one after the other in each panel
+  std::vector<int> panel;
+  std::vector<double> x, y;
+  std::vector<double> size;  // the weight of each, 1 for the largest one; empty: all count the same
+  // Or, if there are many, squares with their numbers. The more, the larger is the shade, up to 1, on a logarithmic scale. Empty squares are left out.
+  std::vector<int> bin_panel, count;
+  std::vector<double> left, right, bottom, top, shade;
+  // Where a prediction is right: a line in each panel
+  std::vector<double> from_x, from_y, to_x, to_y;
+  Limits x_limits;
+  std::vector<Limits> y_limits;  // of each panel. That of the first one is that of x.
+  Labels labels;
+};
+// rows: only these (from 0), or nullptr for all. most_points: with more observations there are squares. Throws std::invalid_argument for a classification or if the predictions have several numbers
+Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, int most_points, int num_threads, const Poll& poll);
+
+// The confusion matrix: a row of squares for each actual class
+struct ConfusionPicture {
+  std::vector<std::string> names;    // of the classes; "" where there is no space for all
+  std::vector<int> actual, predicted;  // of each cell, from 0
+  std::vector<int> count;
+  std::vector<double> share;          // of the observations of the actual class, which is also the shade of the cell. MISSING if there are none
+  std::vector<std::string> text;      // the count, and the share if there are few classes; "" if it does not fit
+  double text_points = 0, name_points = 0;  // the sizes of the fonts
+  bool turn_names = false;
+  Labels labels;
+};
+// as oob_diagnostics(), for a classification with these classes
+ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll);
 
 }  // namespace yarf
 

@@ -11,18 +11,6 @@ namespace yarf {
 
 namespace {
 
-// A number as text. format: for one double. The decimal mark is a point, whatever the locale of the process
-std::string number_text(const char* format, double value) {
-  if (is_missing(value) || std::isinf(value)) {
-    return is_missing(value) ? "unknown" : value > 0 ? "Inf" : "-Inf";
-  }
-  char text[400];  // enough for the largest double with two digits after the point
-  std::snprintf(text, sizeof(text), format, value);
-  std::string result = text;
-  std::replace(result.begin(), result.end(), ',', '.');
-  return result;
-}
-
 std::string two_digits(double value) { return is_missing(value) ? "" : number_text("%.2f", value); }
 
 // of UTF-8: all bytes but those that continue a character
@@ -70,6 +58,17 @@ double power_of_10_below(double x) {
 }
 
 }  // namespace
+
+std::string number_text(const char* format, double value) {
+  if (is_missing(value) || std::isinf(value)) {
+    return is_missing(value) ? "unknown" : value > 0 ? "Inf" : "-Inf";
+  }
+  char text[400];  // enough for the largest double with two digits after the point
+  std::snprintf(text, sizeof(text), format, value);
+  std::string result = text;
+  std::replace(result.begin(), result.end(), ',', '.');
+  return result;
+}
 
 std::string short_number(double value) {
   if (value == 0) {

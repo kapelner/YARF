@@ -35,7 +35,11 @@ void check_features(const ForestModel& model, const std::vector<int>& features) 
 // "1 split", "2 splits"
 std::string number_of(int num, const std::string& what) { return std::to_string(num) + " " + what + (num == 1 ? "" : "s"); }
 
-void append(std::string& text, const std::string& more) { text += (text.empty() ? "" : ". ") + more; }
+// a sentence more below a title, on a new line if there is no space for it
+void append(std::string& text, const std::string& more) {
+  const std::size_t MOST = 75, begin = text.rfind('\n') == std::string::npos ? 0 : text.rfind('\n') + 1;
+  text += (text.empty() ? "" : text.size() - begin + more.size() > MOST ? "\n" : ". ") + more;
+}
 
 // a picture of the usual size has space for about 70 characters along its x axis
 bool are_too_long(const std::vector<std::string>& names) {
@@ -235,6 +239,165 @@ FirstDepths first_depths(ForestModel& model, const std::vector<std::vector<int>>
     append(result.labels.subtitle, "The " + std::to_string(order.size()) + " earliest of " + std::to_string(num));
   }
   result.labels.x = "number of trees";
+  return result;
+}
+
+namespace {
+
+// how many squares there are along each axis if there are too many points
+constexpr int NUM_SQUARES = 40;
+
+// Counts the points of one panel in squares and adds those that are not empty
+void add_squares(Diagnostics& result, int panel, const std::vector<double>& x, const std::vector<double>& y, const Limits& x_limits, const Limits& y_limits) {
+  const auto place = [](double value, const Limits& limits) {
+    return limits.high > limits.low ? std::min(NUM_SQUARES - 1, static_cast<int>((value - limits.low) / (limits.high - limits.low) * NUM_SQUARES)) : 0;
+  };
+  const auto border = [](int k, const Limits& limits) { return limits.high > limits.low ? limits.low + (limits.high - limits.low) * k / NUM_SQUARES : limits.low + (k == 0 ? -0.5 : 0.5); };
+  std::vector<int> counts(NUM_SQUARES * NUM_SQUARES, 0);
+  for (std::size_t i = 0; i < x.size(); i++) {
+    counts[static_cast<std::size_t>(place(x[i], x_limits) * NUM_SQUARES + place(y[i], y_limits))]++;
+  }
+  const double most = log_of(1.0 + *std::max_element(counts.begin(), counts.end()));
+  for (int a = 0; a < NUM_SQUARES; a++) {
+    for (int b = 0; b < NUM_SQUARES; b++) {
+      const int count = counts[static_cast<std::size_t>(a * NUM_SQUARES + b)];
+      if (count > 0) {
+        result.bin_panel.push_back(panel);
+        result.count.push_back(count);
+        result.left.push_back(border(a, x_limits));
+        result.right.push_back(border(a + 1, x_limits));
+        result.bottom.push_back(border(b, y_limits));
+        result.top.push_back(border(b + 1, y_limits));
+        result.shade.push_back(0.1 + 0.9 * log_of(1.0 + count) / most);
+      }
+    }
+  }
+}
+
+}  // namespace
+
+Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, int most_points, int num_threads, const Poll& poll) {
+  const TrainingData& data = model.data();
+  if (!data.is_a_regression) {
+    throw std::invalid_argument("the residuals are those of a regression, and this is a classification");
+  }
+  const OobSummary oob = oob_summary(model, 0, rows, false, num_threads, poll);
+  if (oob.num_outputs > 1) {
+    throw std::invalid_argument("there is no plot of the predictions against the responses, as each prediction has " + std::to_string(oob.num_outputs) + " numbers");
+  }
+  std::vector<double> predicted, actual, residuals, weights;
+  for (std::size_t k = 0; k < oob.y_hat.size(); k++) {
+    const std::size_t row = rows == nullptr ? k : static_cast<std::size_t>((*rows)[k]);
+    const double y = data.y[static_cast<Eigen::Index>(row)];
+    if (std::isfinite(oob.y_hat[k]) && std::isfinite(y)) {
+      predicted.push_back(oob.y_hat[k]);
+      actual.push_back(y);
+      residuals.push_back(y - oob.y_hat[k]);
+      if (!data.weights.empty()) {
+        weights.push_back(data.weights[row]);
+      }
+    }
+  }
+  Diagnostics result;
+  result.panels = {"actual response", "residual (actual - predicted)"};
+  result.y_limits.resize(2);
+  for (std::size_t k = 0; k < predicted.size(); k++) {
+    result.x_limits.include(predicted[k]);
+    result.x_limits.include(actual[k]);
+    result.y_limits[1].include(residuals[k]);
+  }
+  result.y_limits[1].include(0);
+  result.y_limits[0] = result.x_limits;
+  const bool squares = static_cast<int>(predicted.size()) > most_points;
+  const double heaviest = weights.empty() ? 0 : *std::max_element(weights.begin(), weights.end());
+  for (int panel : {0, 1}) {
+    const std::vector<double>& y = panel == 0 ? actual : residuals;
+    if (squares) {
+      add_squares(result, panel, predicted, y, result.x_limits, result.y_limits[static_cast<std::size_t>(panel)]);
+    } else {
+      result.panel.insert(result.panel.end(), y.size(), panel);
+      result.x.insert(result.x.end(), predicted.begin(), predicted.end());
+      result.y.insert(result.y.end(), y.begin(), y.end());
+      for (double weight : weights) {
+        result.size.push_back(heaviest > 0 ? weight / heaviest : 1);
+      }
+    }
+    if (!predicted.empty()) {
+      result.from_x.push_back(result.x_limits.low);
+      result.to_x.push_back(result.x_limits.high);
+      result.from_y.push_back(panel == 0 ? result.x_limits.low : 0);
+      result.to_y.push_back(panel == 0 ? result.x_limits.high : 0);
+    }
+  }
+  result.labels.title = "Out-of-bag predictions of " + number_of(static_cast<int>(predicted.size()), "observation");
+  if (!is_missing(oob.rmse)) {
+    result.labels.subtitle = "R^2 " + number_text("%.3f", oob.pseudo_rsq) + ", RMSE " + short_number(oob.rmse) + ", MAE " + short_number(oob.mae);
+  }
+  if (oob.num_missing > 0) {
+    append(result.labels.subtitle, std::to_string(oob.num_missing) + " without a prediction");
+  }
+  if (squares) {
+    append(result.labels.subtitle, "The darker a square, the more observations (logarithmic)");
+  } else if (!weights.empty()) {
+    append(result.labels.subtitle, "The larger a point, the larger its weight");
+  }
+  result.labels.x = "out-of-bag prediction";
+  return result;
+}
+
+ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll) {
+  const int num = static_cast<int>(classes.size());
+  if (model.data().is_a_regression || num == 0) {
+    throw std::invalid_argument("a confusion matrix is that of a classification, and this is a regression");
+  }
+  const OobSummary oob = oob_summary(model, num, rows, false, num_threads, poll);
+  if (oob.num_outputs > 1) {
+    throw std::invalid_argument("there is no confusion matrix, as each prediction has " + std::to_string(oob.num_outputs) + " numbers");
+  }
+  ConfusionPicture result;
+  int in_matrix = 0;
+  for (int a = 0; a < num; a++) {
+    int total = 0;
+    for (int b = 0; b < num; b++) {
+      total += oob.confusion[static_cast<std::size_t>(b * num + a)];
+    }
+    in_matrix += total;
+    for (int b = 0; b < num; b++) {
+      const int count = oob.confusion[static_cast<std::size_t>(b * num + a)];
+      result.actual.push_back(a);
+      result.predicted.push_back(b);
+      result.count.push_back(count);
+      result.share.push_back(total > 0 ? static_cast<double>(count) / total : MISSING);
+      std::string text;
+      if (num <= 12) {
+        text = std::to_string(count) + (total > 0 ? "\n" + number_text("%.0f", 100.0 * count / total) + "%" : "");
+      } else if (num <= 25 && count > 0) {
+        text = std::to_string(count);
+      }
+      result.text.push_back(text);
+    }
+  }
+  const int step = (num + 39) / 40;  // no more than 40 names
+  for (int k = 0; k < num; k++) {
+    result.names.push_back(k % step == 0 ? shortened(classes[static_cast<std::size_t>(k)], 30) : "");
+  }
+  result.text_points = num <= 5 ? 11 : num <= 12 ? 8 : 6;
+  result.name_points = num <= 12 ? 9 : 6;
+  result.turn_names = are_too_long(result.names);
+  result.labels.title = "Out-of-bag predictions of " + number_of(static_cast<int>(oob.y_hat.size()) - oob.num_missing, "observation");
+  if (!is_missing(oob.misclassification)) {
+    result.labels.subtitle = number_text("%.1f", 100 * (1 - oob.misclassification)) + "% are right" + (model.data().weights.empty() ? "" : ", by their weights");
+  }
+  if (oob.num_missing > 0) {
+    append(result.labels.subtitle, std::to_string(oob.num_missing) + " without a prediction");
+  }
+  const int others = static_cast<int>(oob.y_hat.size()) - oob.num_missing - in_matrix;
+  if (others > 0) {
+    append(result.labels.subtitle, "Not shown: " + number_of(others, "prediction") + " that are no class");
+  }
+  append(result.labels.subtitle, "The darker, the larger the share of the actual class");
+  result.labels.x = "predicted class";
+  result.labels.y = "actual class";
   return result;
 }
 

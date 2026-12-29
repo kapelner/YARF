@@ -144,3 +144,82 @@ TEST_CASE("the first depths of features are those of the first split of each tre
   CHECK(f.depth_names.back() == "never");
   CHECK(first_depths(*model, groups, {"zero", "both", "three", "none"}, 2).names.size() == 2);
 }
+
+TEST_CASE("the diagnostics of a regression show the out-of-bag predictions and residuals") {
+  TrainingData data = example_data(300, 2);
+  for (int i = 0; i < data.n; i++) {
+    data.weights.push_back(i % 4);
+  }
+  const auto model = example_forest(data, 3, 1);  // some rows are in all three samples
+  const std::vector<double> y_hat = model->predict_out_of_bag(1, no_poll);
+  const Diagnostics d = oob_diagnostics(*model, nullptr, 5000, 1, no_poll);
+  REQUIRE(d.panel.size() == d.x.size());
+  std::size_t k = 0;
+  int num_missing = 0;
+  for (int panel : {0, 1}) {
+    for (int i = 0; i < data.n; i++) {
+      if (is_missing(y_hat[static_cast<std::size_t>(i)])) {
+        num_missing += panel;
+        continue;
+      }
+      REQUIRE(k < d.x.size());
+      CHECK(d.panel[k] == panel);
+      CHECK(d.x[k] == y_hat[static_cast<std::size_t>(i)]);
+      CHECK(d.y[k] == Approx(panel == 0 ? data.y[i] : data.y[i] - y_hat[static_cast<std::size_t>(i)]).margin(1e-12));
+      CHECK(d.size[k] == (i % 4) / 3.0);
+      k++;
+    }
+  }
+  CHECK(k == d.x.size());
+  CHECK(num_missing > 0);
+  CHECK(d.labels.subtitle.find(std::to_string(num_missing) + " without") != std::string::npos);
+  CHECK(d.left.empty());
+
+  // many points: squares with all of them
+  const Diagnostics many = oob_diagnostics(*model, nullptr, 50, 1, no_poll);
+  CHECK(many.x.empty());
+  for (int panel : {0, 1}) {
+    int sum = 0;
+    for (std::size_t b = 0; b < many.left.size(); b++) {
+      if (many.bin_panel[b] == panel) {
+        sum += many.count[b];
+        int count = 0;
+        for (std::size_t p = 0; p < d.x.size(); p++) {
+          count += d.panel[p] == panel && d.x[p] >= many.left[b] - 1e-12 && d.x[p] < many.right[b] - 1e-12 && d.y[p] >= many.bottom[b] - 1e-12 && d.y[p] < many.top[b] - 1e-12 ? 1 : 0;
+        }
+        CHECK(std::abs(count - many.count[b]) <= 1);  // the largest value is in the last square
+        CHECK(many.shade[b] > 0);
+        CHECK(many.shade[b] <= 1);
+      }
+    }
+    CHECK(sum == static_cast<int>(d.x.size() / 2));
+  }
+  const std::vector<int> rows = {5, 6, 7, 8, 9, 10, 11, 12};
+  CHECK(oob_diagnostics(*model, &rows, 50, 1, no_poll).x.size() <= 16);
+  CHECK_THROWS_AS(oob_diagnostics(*example_forest(example_data(50, 2, 3), 3, 1), nullptr, 50, 1, no_poll), std::invalid_argument);
+}
+
+TEST_CASE("the picture of a confusion matrix has its counts and shares") {
+  const auto model = example_forest(example_data(200, 2, 4), 20, 1);
+  const OobSummary oob = oob_summary(*model, 4, nullptr, false, 1, no_poll);
+  const ConfusionPicture c = confusion_picture(*model, {"a", "b", "c", "a class with a very long name that has to be cut somewhere"}, nullptr, 1, no_poll);
+  REQUIRE(c.count.size() == 16);
+  for (std::size_t cell = 0; cell < 16; cell++) {
+    const std::size_t actual = static_cast<std::size_t>(c.actual[cell]), predicted = static_cast<std::size_t>(c.predicted[cell]);
+    CHECK(c.count[cell] == oob.confusion[actual + 4 * predicted]);
+    int total = 0;
+    for (std::size_t k = 0; k < 4; k++) {
+      total += oob.confusion[actual + 4 * k];
+    }
+    CHECK(c.share[cell] == Approx(static_cast<double>(c.count[cell]) / total));
+    CHECK(c.text[cell].compare(0, std::to_string(c.count[cell]).size(), std::to_string(c.count[cell])) == 0);
+  }
+  CHECK(c.names[3].size() == 30);
+  // so many classes that no text fits
+  const auto many = example_forest(example_data(400, 2, 100), 5, 1);
+  std::vector<std::string> names(100, "x");
+  const ConfusionPicture m = confusion_picture(*many, names, nullptr, 1, no_poll);
+  CHECK(m.count.size() == 10000);
+  CHECK(std::all_of(m.text.begin(), m.text.end(), [](const std::string& text) { return text.empty(); }));
+  CHECK(std::count(m.names.begin(), m.names.end(), "x") == 34);
+}

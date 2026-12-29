@@ -23,6 +23,8 @@ struct Labels {
   std::string title, subtitle, x, y;  // "": none
 };
 
+// A number as text. format: for one double. The decimal mark is a point, whatever the locale of the process
+std::string number_text(const char* format, double value);
 // Five digits, and all of those before the point: 0.12346, 1998.5, 123457. Without a sign for 0
 std::string short_number(double value);
 // at most so many characters, of which the last three are points if some are left out. For UTF-8

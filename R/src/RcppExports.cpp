@@ -157,6 +157,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_oob_diagnostics
+Rcpp::List cpp_oob_diagnostics(SEXP forest, Rcpp::Nullable<Rcpp::IntegerVector> rows, int most_points, int num_cores);
+RcppExport SEXP _YARF_cpp_oob_diagnostics(SEXP forestSEXP, SEXP rowsSEXP, SEXP most_pointsSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::IntegerVector> >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< int >::type most_points(most_pointsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_oob_diagnostics(forest, rows, most_points, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_write_model
 Rcpp::RawVector cpp_write_model(Rcpp::List model);
 RcppExport SEXP _YARF_cpp_write_model(SEXP modelSEXP) {
@@ -1024,6 +1037,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
     {"_YARF_cpp_split_values", (DL_FUNC) &_YARF_cpp_split_values, 5},
     {"_YARF_cpp_first_depths", (DL_FUNC) &_YARF_cpp_first_depths, 4},
+    {"_YARF_cpp_oob_diagnostics", (DL_FUNC) &_YARF_cpp_oob_diagnostics, 4},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},

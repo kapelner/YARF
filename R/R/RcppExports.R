@@ -49,6 +49,10 @@ cpp_first_depths <- function(forest, groups, names, most) {
     .Call(`_YARF_cpp_first_depths`, forest, groups, names, most)
 }
 
+cpp_oob_diagnostics <- function(forest, rows, most_points, num_cores) {
+    .Call(`_YARF_cpp_oob_diagnostics`, forest, rows, most_points, num_cores)
+}
+
 cpp_write_model <- function(model) {
     .Call(`_YARF_cpp_write_model`, model)
 }

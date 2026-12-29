@@ -132,3 +132,18 @@ first_depths_picture = function(tables){
 		scale_y_discrete(limits = rev, labels = names_at_places(bars$name)) + scale_fill_manual(values = stats::setNames(fill, levels(parts$depth)), drop = FALSE) +
 		labs(y = NULL, fill = "depth") + theme(plot.title.position = "plot", panel.grid.major.y = element_blank())
 }
+
+##private: the actual responses and the residuals against the predictions, in two panels. tables: of cpp_oob_diagnostics()
+diagnostics_picture = function(tables){
+	picture = picture_of(tables$corners, list(labels = tables$labels)) + geom_blank(aes(x = .data[["x"]], y = .data[["y"]]))
+	if (nrow(tables$squares) > 0){
+		picture = picture + geom_rect(data = tables$squares, aes(xmin = .data[["left"]], xmax = .data[["right"]], ymin = .data[["bottom"]], ymax = .data[["top"]]), fill = colors_of(tables$squares$shade))
+	} else if (is.null(tables$points$size)){
+		picture = picture + geom_point(data = tables$points, aes(x = .data[["x"]], y = .data[["y"]]), color = "#257de0", alpha = 0.5, size = 1.2)
+	} else {
+		picture = picture + geom_point(data = tables$points, aes(x = .data[["x"]], y = .data[["y"]], size = .data[["size"]]), color = "#257de0", alpha = 0.5, show.legend = FALSE) + scale_size_area(max_size = 3)
+	}
+	picture + geom_segment(data = tables$lines, aes(x = .data[["from_x"]], y = .data[["from_y"]], xend = .data[["to_x"]], yend = .data[["to_y"]]), color = "grey30") +
+		facet_wrap(~ .data[["panel"]], scales = "free_y", strip.position = "left") + labs(y = NULL) +
+		theme(strip.placement = "outside", plot.title.position = "plot")
+}

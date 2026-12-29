@@ -73,3 +73,45 @@ plot_first_depths = function(yarf_mod, covariates = NULL, num_bars = 20){
 	print(picture)
 	invisible(picture)
 }
+
+#' Plot the out-of-bag predictions of a forest
+#'
+#' For a regression, the actual responses and the residuals (actual minus predicted), both against the out-of-bag predictions. The lines show where a prediction is exactly right. For a
+#' classification, the confusion matrix: for each actual class, how many of its observations are predicted to be in each class out of bag, and the share of them.
+#'
+#' The points should lie evenly around the lines. A residual that rises with the prediction is usual for forests: their predictions are averages, so they are too close to the middle
+#' at both ends. With weights of the observations, points are as large as their weights. More than 5,000 observations are drawn as squares, which are the darker the more
+#' observations they have. The confusion matrix counts observations, whatever their weights, while the share of right predictions above it is weighted, as in
+#' \code{\link{YARF_update_with_oob_results}}. Its text is left out if there are too many classes for it.
+#'
+#' The out-of-bag predictions are computed anew. With an \code{oob_cost_calculation_script}, the errors in the title are still the usual ones.
+#'
+#' @param x				The YARF model. Its predictions must be single numbers or classes.
+#' @param indices		The numbers of the observations to be plotted, such as those that were not set aside for a test. The default, \code{NULL}, is for all.
+#' @param ... 			Not used: other arguments are an error
+#' @return 				The plot, a ggplot object, invisibly
+#'
+#' @seealso \code{\link{YARF_update_with_oob_results}} for the same as numbers
+#' @examples
+#' plot(YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 100, seed = 1, verbose = FALSE))
+#' plot(YARF(iris[, 1:4], iris$Species, num_trees = 100, seed = 1, verbose = FALSE))
+#'
+#' @author Adam Kapelner
+#' @export
+plot.YARF = function(x, indices = NULL, ...){
+	if (...length() > 0){
+		stop("plot() of a YARF model has no other arguments than 'indices'.")
+	}
+	assertIntegerish(indices, lower = 1, upper = x$n, any.missing = FALSE, min.len = 1, null.ok = TRUE)
+	if (!is.null(indices)){
+		indices = as.integer(indices)
+	}
+	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
+	picture = if (x$pred_type == "regression"){
+		diagnostics_picture(cpp_oob_diagnostics(forest_pointer(x), indices, 5000L, num_cores))
+	} else {
+		stop("plot() is only for regressions so far.")
+	}
+	print(picture)
+	invisible(picture)
+}

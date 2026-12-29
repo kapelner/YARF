@@ -3,6 +3,7 @@
 S3method("$",YARF)
 S3method("$",YARFNode)
 S3method("[[",YARF)
+S3method(plot,YARF)
 S3method(plot,YARF_importance)
 S3method(plot,YARF_tune)
 S3method(predict,YARF)

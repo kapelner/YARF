@@ -155,3 +155,24 @@ test_that("the first depths are those of the trees", {
 	expect_error(plot_first_depths(mod, "z"), "not among")
 	expect_error(plot_first_depths(mod, num_bars = 0), "num_bars")
 })
+
+test_that("the out-of-bag predictions of a regression are plotted", {
+	weights = rep(c(0, 1, 3), 50)
+	for (mod in list(fit(X_miss, y_reg), fit(X_split, y_reg, weights = weights, factors = "ordered", split_rule = "absolute"), YARF_shrink(fit(X_reg, y_reg), 5))){
+		picture = drawn_by(plot(mod))
+		points = ggplot2::layer_data(picture, 2)
+		known = !is.na(mod$y_oob)
+		expect_equal(points$x, rep(mod$y_oob[known], 2))
+		expect_equal(points$y, c(y_reg[known], mod$residuals[known]))
+		expect_match(picture$labels$subtitle, paste0("R^2 ", sprintf("%.3f", mod$pseudo_rsq_oob)), fixed = TRUE)
+		lines = ggplot2::layer_data(picture, 3)
+		expect_equal(lines$y[2], 0)
+		expect_equal(lines$x[1], lines$y[1])
+	}
+	expect_equal(nrow(ggplot2::layer_data(drawn_by(plot(mod, indices = 11 : 30)), 2)), 40)
+	expect_error(plot(mod, indices = 0), "indices")
+	expect_error(plot(mod, main = "title"), "no other arguments")
+	expect_error(plot(fit(X_reg, y_reg, node_assign_script = js("function assignYhatToNode(node) { return [1, 2]; }"))), "2 numbers")
+	many = data.frame(a = rnorm(6000), b = runif(6000))
+	expect_equal(sum(YARF:::cpp_oob_diagnostics(YARF:::forest_pointer(fit(many, many$a, num_trees = 30)), NULL, 5000L, 2L)$squares$count), 12000)
+})

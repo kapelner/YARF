@@ -44,7 +44,6 @@ Small ones, which need only what a forest has already. Each gets a function in `
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Diagnostics** | Predicted against actual responses, and the residuals, out of bag | `y_oob` and `residuals`, by hand | `plot()` for a regression | S |
 | **The confusion matrix as a picture** | Counts, and shares of the actual classes, out of bag | `confusion_matrix`, as numbers | `plot()` for a classification | S |
 | **Decision boundaries** | What the forest predicts over a grid of two features, with the others fixed, and the data on top | `predict()` on a grid, by hand | `plot_boundaries()`. Compare with scikit-learn's `DecisionBoundaryDisplay` | S |
 
@@ -277,6 +276,7 @@ has an example of each.
 | **The path of one observation** | `observation = ` in `illustrate_trees()` | Its way through a tree, highlighted, with the rule and its own value at each split, as in dtreeviz |
 | **Where a feature is split** | `plot_split_values()` | A histogram of its cutoffs over the forest, as in LightGBM, or a bar for each level of a factor |
 | **How early a feature is used** | `plot_first_depths()` | How many trees split a feature first at each depth. Important features come early. As in randomForestExplainer, with a factor as one feature |
+| **Diagnostics** | `plot()` for a regression | The actual responses and the residuals against the predictions, out of bag, as squares if there are many observations |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.
