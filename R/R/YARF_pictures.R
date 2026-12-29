@@ -147,3 +147,13 @@ diagnostics_picture = function(tables){
 		facet_wrap(~ .data[["panel"]], scales = "free_y", strip.position = "left") + labs(y = NULL) +
 		theme(strip.placement = "outside", plot.title.position = "plot")
 }
+
+##private: the confusion matrix, whose first class is on top. tables: of cpp_confusion_picture()
+confusion_matrix_picture = function(tables){
+	places = seq_along(tables$names)
+	labels = tables$names
+	picture_of(tables$cells, list(labels = tables$labels)) + aes(x = .data[["predicted"]], y = .data[["actual"]]) +
+		geom_tile(fill = colors_of(tables$cells$share), color = if (length(places) <= 25) "grey80") + geom_text(aes(label = .data[["text"]]), size = tables$text_points / .pt, lineheight = 0.9) +
+		scale_x_continuous(breaks = places, labels = labels, expand = c(0, 0)) + scale_y_reverse(breaks = places, labels = labels, expand = c(0, 0)) + coord_fixed() +
+		theme(plot.title.position = "plot", panel.grid = element_blank(), axis.text = element_text(size = tables$name_points)) + turned_names(tables$turn_names)
+}

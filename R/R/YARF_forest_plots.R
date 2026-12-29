@@ -110,7 +110,7 @@ plot.YARF = function(x, indices = NULL, ...){
 	picture = if (x$pred_type == "regression"){
 		diagnostics_picture(cpp_oob_diagnostics(forest_pointer(x), indices, 5000L, num_cores))
 	} else {
-		stop("plot() is only for regressions so far.")
+		confusion_matrix_picture(cpp_confusion_picture(forest_pointer(x), enc2utf8(x$y_levels), indices, num_cores))
 	}
 	print(picture)
 	invisible(picture)

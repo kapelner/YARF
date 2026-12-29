@@ -53,6 +53,10 @@ cpp_oob_diagnostics <- function(forest, rows, most_points, num_cores) {
     .Call(`_YARF_cpp_oob_diagnostics`, forest, rows, most_points, num_cores)
 }
 
+cpp_confusion_picture <- function(forest, classes, rows, num_cores) {
+    .Call(`_YARF_cpp_confusion_picture`, forest, classes, rows, num_cores)
+}
+
 cpp_write_model <- function(model) {
     .Call(`_YARF_cpp_write_model`, model)
 }

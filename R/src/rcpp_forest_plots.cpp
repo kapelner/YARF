@@ -62,3 +62,13 @@ Rcpp::List cpp_oob_diagnostics(SEXP forest, Rcpp::Nullable<Rcpp::IntegerVector> 
                                                  Rcpp::_["to_x"] = d.to_x, Rcpp::_["to_y"] = d.to_y),
       Rcpp::_["corners"] = Rcpp::DataFrame::create(Rcpp::_["panel"] = yarf_r::factor_of(panel, d.panels), Rcpp::_["x"] = x, Rcpp::_["y"] = y), Rcpp::_["labels"] = yarf_r::list_of(d.labels));
 }
+
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_confusion_picture(SEXP forest, std::vector<std::string> classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores) {
+  const std::vector<int> some = rows.isNotNull() ? yarf_r::from_0(Rcpp::as<std::vector<int>>(rows)) : std::vector<int>();
+  const yarf::ConfusionPicture c = yarf::confusion_picture(yarf_r::forest_of(forest), classes, rows.isNotNull() ? &some : nullptr, num_cores, Rcpp::checkUserInterrupt);
+  return Rcpp::List::create(Rcpp::_["cells"] = Rcpp::DataFrame::create(Rcpp::_["actual"] = yarf_r::from_1(c.actual), Rcpp::_["predicted"] = yarf_r::from_1(c.predicted), Rcpp::_["count"] = c.count,
+                                                                       Rcpp::_["share"] = c.share, Rcpp::_["text"] = yarf_r::utf8(c.text), Rcpp::_["stringsAsFactors"] = false),
+                            Rcpp::_["names"] = yarf_r::utf8(c.names), Rcpp::_["text_points"] = c.text_points, Rcpp::_["name_points"] = c.name_points, Rcpp::_["turn_names"] = c.turn_names,
+                            Rcpp::_["labels"] = yarf_r::list_of(c.labels));
+}

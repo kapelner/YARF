@@ -176,3 +176,14 @@ test_that("the out-of-bag predictions of a regression are plotted", {
 	many = data.frame(a = rnorm(6000), b = runif(6000))
 	expect_equal(sum(YARF:::cpp_oob_diagnostics(YARF:::forest_pointer(fit(many, many$a, num_trees = 30)), NULL, 5000L, 2L)$squares$count), 12000)
 })
+
+test_that("the confusion matrix is plotted", {
+	mod = fit(X_split, y_cls, class_weights = "balanced", weights = rep(1 : 3, 50))
+	tables = YARF:::cpp_confusion_picture(YARF:::forest_pointer(mod), mod$y_levels, NULL, 1L)
+	expect_equal(matrix(tables$cells$count, 3, byrow = TRUE), unname(as.matrix(mod$confusion_matrix[1 : 3, 1 : 3])))
+	picture = drawn_by(plot(mod))
+	tiles = ggplot2::layer_data(picture, 1)
+	expect_equal(nrow(tiles), 9)
+	expect_match(picture$labels$subtitle, sprintf("%.1f%% are right, by their weights", 100 * mod$classification_accuracy))
+	expect_equal(sum(as.numeric(sub("\n.*", "", ggplot2::layer_data(drawn_by(plot(mod, indices = 1 : 40)), 2)$label))), 40)
+})

@@ -86,6 +86,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `plot_split_values()` draws a histogram of the cutoffs of a feature in all splits of the forest, or a bar for each level of a factor.
 * `plot_first_depths()` shows for each feature how many trees split it first at each depth. Important features come early.
 * `plot()` of a regression model draws the actual responses and the residuals against the out-of-bag predictions.
+* `plot()` of a classification model draws the out-of-bag confusion matrix, with the counts and the shares of the actual classes.
 * The engine computes what the plots show: points, lines, bins, places, labels and limits (`yarf_plots.h`). R only draws them, so the plots can show the same in every language. They look as before.
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
