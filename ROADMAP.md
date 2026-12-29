@@ -56,12 +56,10 @@ Small ones, which need only what a forest has already. Each gets a function in `
 
 #### Importance and explanation
 
-YARF counts splits (`query_variable_counts()`), tests covariates by refitting (`cov_importance_test()`) and has the permutation importance (`YARF_importance()`). It does not have the impurity importance, the other measure of
-Breiman's program. Both are known to be flawed, so they should come with their corrections. New types join `YARF_importance()`, whose result and plot are the same for all: see `yarf_importance.h`.
+YARF counts splits (`query_variable_counts()`), tests covariates by refitting (`cov_importance_test()`) and has the importance by permutation and by impurity (`YARF_importance()`). Both are known to be flawed, so they should come with their corrections. New types join `YARF_importance()`, whose result and plot are the same for all: see `yarf_importance.h`.
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **Impurity importance, corrected** [17, 18, 19, 20] | The decrease in impurity favors features with many values and deep trees. Measuring it out of bag, or subtracting that of permuted copies, corrects this | Walking the nodes | `YARF_importance(type = "impurity_oob")`; the raw one only for comparison | S |
 | **Importance under dependence** [24, 25, 26] | Permuting makes the forest extrapolate if features are correlated. Conditional permutation, and Sobol-MDA, which drops a feature by ignoring its splits, avoid that | – | `type = "sobol"` first, then `"conditional"`. Compare with the package sobolMDA | M |
 | **Fast p-values** [27, 28] | Tests without hundreds of refits: from the negative importances, or by exchanging trees between two forests | `cov_importance_test()` refits for each permutation | `method = ` in `cov_importance_test()` | M |
 | **Feature selection** [29, 30] | Boruta compares features with permuted copies; one of the best methods in a comparison on omics data | – | `YARF_select()` | M |
@@ -271,6 +269,7 @@ has an example of each.
 | **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |
 | **Class probabilities** [39] | `predict(type = "prob")`; `YARF_update_with_oob_results(probabilities = TRUE)` for log and Brier scores out of bag | The mean of the class frequencies in the leaves, weighted by the observations, not only the class with most votes. As good as those of ranger, see `benchmarking/reference_packages.R`. Trees should not be too deep for them |
 | **Permutation importance** [21, 22, 23] | `YARF_importance(type = "permutation")`, for variables and groups of them | How much the out-of-bag loss of the forest rises when a variable is permuted, for every cost and aggregation, with standard errors from subsampling. The same ranking as in ranger and randomForest, and for a regression the same size, see `benchmarking/reference_packages.R` |
+| **Impurity importance, corrected** [17, 18, 19, 20] | `YARF_importance(type = "impurity_oob")`; the raw one is `type = "impurity"` | The decrease in impurity favors features with many values and deep trees. Measured out of bag, as MDI-oob [19] but with the means of each node out of bag, that of noise is 0 on average, and about as fast as a prediction. The raw one is as in ranger and randomForest |
 | **Limits for depth and leaf size** | `max_depth`, `min_leaf_size` | Small trees and leaves that are not too small, however splits are searched. Compared with ranger |
 | **Feature weights** | `feature_weights`, `always_try` | Some features are tried more often than others, or at every split. Compared with ranger |
 | **Class weights** | `class_weights`, with `"balanced"` for the inverse of the class sizes | Errors in one class count more than in another, while the out-of-bag errors stay comparable. Compared with ranger |

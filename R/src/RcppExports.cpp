@@ -402,6 +402,16 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_importance_permutes
+bool cpp_importance_permutes(std::string type);
+RcppExport SEXP _YARF_cpp_importance_permutes(SEXP typeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_importance_permutes(type));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_importance
 Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores);
 RcppExport SEXP _YARF_cpp_importance(SEXP forestSEXP, SEXP typeSEXP, SEXP groupsSEXP, SEXP num_permutationsSEXP, SEXP num_subsamplesSEXP, SEXP subsample_sizeSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
@@ -1003,6 +1013,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_importance_types", (DL_FUNC) &_YARF_cpp_importance_types, 0},
+    {"_YARF_cpp_importance_permutes", (DL_FUNC) &_YARF_cpp_importance_permutes, 1},
     {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 8},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},

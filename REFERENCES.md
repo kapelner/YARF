@@ -72,6 +72,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. *Journal of Statistical Software* 70(4), 1-40.
   [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
   — `cov_importance_test()`, `model_fit_test()`, `first_order_interaction_investigator()`
+- Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32.
+  [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
+  — `YARF_importance(type = "impurity_oob")`
 - Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly drawn.
   *Statistical Applications in Genetics and Molecular Biology* 9(1), Article 39. [doi:10.2202/1544-6115.1585](https://doi.org/10.2202/1544-6115.1585)
   — the p-value of `cov_importance_test()`
@@ -80,7 +83,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — `compute_raw_proximity_info()`, `tree_average_proximity_info()`
 - Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution. *BMC Bioinformatics* 8, 25.
   [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25)
-  — the limits of `query_variable_counts()`
+  — the limits of `query_variable_counts()` and of `YARF_importance(type = "impurity")`
 
 ## Data in the package
 

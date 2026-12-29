@@ -12,15 +12,26 @@ enum class ImportanceType {
   // How much the out-of-bag loss of the forest rises when the features of a group are permuted (Breiman 2001, Random forests, https://doi.org/10.1023/A:1010933404324). Each
   // row gets the features of another one, the same in all trees, and is predicted by the trees for which it is out of bag. Then the forest aggregates, and its loss counts, not that
   // of single trees. So it is defined for every aggregation and cost.
-  PERMUTATION
+  PERMUTATION,
+  // The mean decrease in impurity, the "Gini importance" (Breiman, Friedman, Olshen and Stone 1984): how much the splits on the features of a group lower the squared error, or the Gini impurity of the
+  // classes, in the samples of the trees, per observation. Only for comparison: it favors features with many values and deep trees, as the splits were chosen to lower the impurity of just these
+  // observations (Strobl et al. 2007, Bias in random forest variable importance measures, https://doi.org/10.1186/1471-2105-8-25).
+  IMPURITY,
+  // The same decrease, measured out of bag: MDI-oob of Li, Wang, Basu, Kumbier and Yu (2019, A debiased MDI feature importance measure for random forests, https://arxiv.org/abs/1906.10845, equation 14).
+  // A split moves the prediction of an observation from the mean m of the node to that of its daughter, d. The decrease in impurity is the mean of (d - m) y over the sample of the tree. The same mean over
+  // the observations out of bag is about 0 for a feature that tells nothing, where m and d are still those of the sample. But the shares of the two daughters are not quite the same out of bag. So here y is taken
+  // less its mean out of bag in the node, a covariance: then the expected value for such a feature is exactly 0, and a constant that is added to the response changes nothing. (With 200 observations,
+  // the noise in test-importance.R had 3% of its decrease in the samples left with the formula of the paper, and none with this one.) For classes, y and the means have a number for each class, and the products are added up.
+  IMPURITY_OOB
 };
+bool permutes(ImportanceType type);  // does ImportanceOptions::num_permutations matter?
 const std::vector<std::string>& importance_types();                   // their names, in the order of the enum
 ImportanceType importance_type_called(const std::string& name);  // throws std::invalid_argument with the names that there are
 
 struct ImportanceOptions {
   ImportanceType type = ImportanceType::PERMUTATION;
   std::vector<std::vector<int>> groups;  // of features (from 0), which are permuted together and may overlap. Empty: the columns of the original data
-  int num_permutations = 5;              // the importance is the mean over so many
+  int num_permutations = 0;              // the importance is the mean over so many. 0: 5 if the type permutes. An error for the other types
   // For standard errors: so many forests like this one, each on another part of the observations, drawn without replacement. 0: no standard errors
   int num_subsamples = 0;
   int subsample_size = 0;  // 0: default_subsample_size()
@@ -29,6 +40,10 @@ struct ImportanceOptions {
 
 // The loss is the mean over the observations that some tree predicts out of bag: of the squared errors for a regression, of the errors for a classification, both with
 // the weights of the observations, or of the custom cost. If classes are tied for the most votes, the error is the probability that the draw between them is wrong.
+//
+// For the decrease in impurity, the loss is the squared error too, also if there is a custom cost, or that of the class probabilities, the Brier score: in a sample, that of the shares of the classes is their Gini
+// impurity. The split rule and custom costs of nodes play no role: this is what their splits do for the squared error. What the leaves predict plays none either, so shrinking changes nothing. The means have the
+// weights that the trees were grown with, so those of the classes too, and the responses that prepareTree() may have changed. The loss is MISSING if nothing is out of bag, or if the predictions have several numbers.
 struct Importance {
   struct Group {
     int number = 0;                   // in ImportanceOptions::groups, or of the column
@@ -37,7 +52,7 @@ struct Importance {
   };
   std::vector<Group> groups;  // from the highest to the lowest value; ties in the order of their numbers, unknown ones last
   double loss = MISSING;      // of the forest as it is
-  std::string unit;           // of the loss and the values: "mean squared error", "misclassification rate" or "average custom cost"
+  std::string unit;           // of the loss and the values: "mean squared error", "misclassification rate", "average custom cost" or "Brier score"
 };
 
 int default_subsample_size(int n);

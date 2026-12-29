@@ -85,3 +85,94 @@ test_that("custom costs, aggregations and several numbers", {
 	same = fit(X_imp, y_imp, oob_cost_calculation_script = "double oobCost(double y_hat, double y) { return std::abs(y_hat - y); }")
 	expect_identical(YARF_importance(same), result)
 })
+
+#For each tree and each split: how far the prediction moves from the node to its daughter, times how far the response is from its mean in the node. In the sample of the tree this is the decrease in impurity
+decrease_by_hand = function(mod, X, y, w = rep(1, length(y)), oob = TRUE, weights_of_classes = NULL){
+	codes = if (is.factor(y)) sapply(levels(y), function(level) as.numeric(y == level)) else cbind(y)
+	if (!is.null(weights_of_classes)) w = w * weights_of_classes[as.integer(y)]
+	of_trees = sapply(1 : mod$num_trees, function(t){
+		tab = tree_table(mod, t)
+		sample = mod$bootstrap_indices[[t]]
+		rows = if (oob) setdiff(seq_len(nrow(X)), sample) else sample
+		total = c(sapply(names(X), function(name) 0))
+		descend = function(id, inside, rows){
+			node = tab[tab$id == id, ]
+			if (node$is_leaf || length(rows) == 0) return()
+			columns = YARF:::pre_process_new_data(X, mod)
+			x = columns[, node$split_attribute]
+			right = ifelse(is.na(x), node$send_missing_data_right, if (node$split_on_missing) !node$send_missing_data_right else x > node$split_value)
+			mean_in = function(rows) colSums(codes[rows, , drop = FALSE] * w[rows]) / sum(w[rows])
+			for (side in c(FALSE, TRUE)){
+				own = rows[right[rows] == side]
+				if (length(own) > 0){
+					move = mean_in(inside[right[inside] == side]) - mean_in(inside)
+					gain = sum(w[own] * (sweep(codes[own, , drop = FALSE], 2, mean_in(rows)) %*% move))
+					name = names(X)[YARF:::cpp_feature_columns(YARF:::training_columns(mod))[node$split_attribute]]
+					total[name] <<- total[name] + gain
+				}
+				descend(if (side) node$right else node$left, inside[right[inside] == side], own)
+			}
+		}
+		descend(tab$id[1], sample, rows)
+		total / sum(w[rows])
+	})
+	rowMeans(of_trees)
+}
+values_of = function(result, names) result$table$importance[match(names, result$table$name)]
+
+test_that("the decrease in impurity, in and out of bag, is that of a direct calculation", {
+	w = rep(c(0.5, 2, 1), n / 3)
+	for (y in list(y_imp, y_cls)) for (weighted in c(FALSE, TRUE)){
+		mod = if (weighted) fit(X_imp, y, num_trees = 4, weights = w) else fit(X_imp, y, num_trees = 4)
+		weights = if (weighted) w else rep(1, n)
+		expect_equal(values_of(YARF_importance(mod, type = "impurity"), names(X_imp)), unname(decrease_by_hand(mod, X_imp, y, weights, oob = FALSE)))
+		result = YARF_importance(mod, type = "impurity_oob")
+		expect_equal(values_of(result, names(X_imp)), unname(decrease_by_hand(mod, X_imp, y, weights)))
+		expect_identical(result$type, "impurity_oob")
+		expect_identical(with_cores(3, YARF_importance(mod, type = "impurity_oob")), result)
+		expect_identical(result$unit, if (is.factor(y)) "Brier score" else "mean squared error")
+		full = quiet(YARF_update_with_oob_results(mod, probabilities = is.factor(y)))
+		if (is.factor(y)) expect_equal(result$loss, full$brier_score_oob) else expect_equal(result$loss, YARF_importance(mod)$loss)
+	}
+	balanced = fit(X_imp, y_cls, num_trees = 3, class_weights = c(high = 3))
+	expect_equal(values_of(YARF_importance(balanced, type = "impurity_oob"), names(X_imp)),
+		unname(decrease_by_hand(balanced, X_imp, y_cls, weights_of_classes = ifelse(levels(y_cls) == "high", 3, 1))))
+	#adding a constant to the response changes nothing
+	moved = YARF_importance(fit(X_imp, y_imp + 1000), type = "impurity_oob")
+	expect_equal(moved$table$importance, YARF_importance(fit(X_imp, y_imp), type = "impurity_oob")$table$importance, tolerance = 1e-6)
+})
+
+test_that("noise with many values has no decrease in impurity out of bag, but a large one in the samples", {
+	set.seed(5)
+	for (classes in c(FALSE, TRUE)){
+		values = sapply(1 : 25, function(r){
+			X = data.frame(signal = rbinom(200, 1, 0.5), many = rnorm(200), two = rbinom(200, 1, 0.5))
+			y = if (classes) factor(rbinom(200, 1, 0.4 + 0.2 * X$signal)) else 0.5 * X$signal + rnorm(200)
+			mod = fit(X, y, num_trees = 50, seed = r)
+			c(values_of(YARF_importance(mod, type = "impurity"), names(X)), values_of(YARF_importance(mod, type = "impurity_oob"), names(X)))
+		})
+		means = rowMeans(values)
+		expect_gt(means[2], means[1]) #wrong: the noise seems to matter more than the signal
+		expect_lt(abs(means[5]), 0.1 * means[2])
+		expect_lt(abs(means[6]), 0.1 * means[2])
+		expect_gt(means[4], 5 * means[5])
+	}
+})
+
+test_that("the decrease in impurity: groups, standard errors and what has no effect", {
+	mod = fit(X_imp, y_imp, num_trees = 30)
+	for (type in c("impurity", "impurity_oob")){
+		alone = YARF_importance(mod, type = type)
+		groups = YARF_importance(mod, type = type, covariates = list(both = c("a", "f"), other = "b"))
+		expect_equal(values_of(groups, "both"), sum(values_of(alone, c("a", "f")))) #each split counts once
+		expect_identical(values_of(groups, "other"), values_of(alone, "b"))
+		errors = YARF_importance(mod, type = type, num_subsamples = 10)$table
+		expect_true(all(errors$standard_error[1 : 3] > 0))
+		expect_error(YARF_importance(mod, type = type, num_permutations = 3), "num_permutations")
+		expect_error(YARF_importance(mod, type = type, seed = 3), "seed")
+	}
+	given = fit(X_imp, y_imp, bootstrap_indices = same_rows(20))
+	expect_error(YARF_importance(given, type = "impurity_oob"), "out of bag")
+	raw = YARF_importance(given, type = "impurity")
+	expect_true(is.na(raw$loss) && raw$table$importance[1] > 0)
+})

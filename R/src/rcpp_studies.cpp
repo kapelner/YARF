@@ -68,7 +68,10 @@ Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, do
 // [[Rcpp::export(rng = false)]]
 std::vector<std::string> cpp_importance_types() { return yarf::importance_types(); }
 
-// `groups`: for each the columns of the matrix (from 1). In the result, the most important one is first, and `group` is its number (from 1).
+// [[Rcpp::export(rng = false)]]
+bool cpp_importance_permutes(std::string type) { return yarf::permutes(yarf::importance_type_called(type)); }
+
+// `groups`: for each the columns of the matrix (from 1). num_permutations 0: as many as is usual for the type. In the result, the most important one is first, and `group` is its number (from 1).
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_importance(SEXP forest, std::string type, Rcpp::List groups, int num_permutations, int num_subsamples, int subsample_size, double seed, int num_cores) {
   yarf::ImportanceOptions options;

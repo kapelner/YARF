@@ -635,6 +635,19 @@ YARF_importance(fit, covariates = list(space = c("size", "rooms"), place = c("ar
 ```
 <!-- end only -->
 
+#### Other kinds of importance
+
+The *decrease in impurity*, or Gini importance, is what most packages show: how much the splits on a variable lower the squared error, or the Gini impurity of the classes. It comes for free with the trees, but it is measured on the homes that the splits were chosen for. So even a variable that tells nothing looks important, the more so the more values it has. The type `"impurity_oob"` measures the same on the homes that are out of bag (Li et al., 2019), where splits on noise are as often wrong as right.
+
+<!-- only r -->
+```{r importance-types}
+of_type = function(type) with(YARF_importance(fit, type = type)$table, setNames(importance, name)[names(fit$X)])
+signif(sapply(c("impurity", "impurity_oob", "permutation"), of_type), 2)
+```
+<!-- end only -->
+
+By the usual impurity, the number of photos is as important as other variables that tell something. Out of bag, it is not. All three are in the units of the squared error, but they answer different questions: the impurity tells how much of the variance the splits on a variable explain, and the permutation how much worse the forest gets without what the variable tells.
+
 ### What moved a prediction?
 
 SHAP values divide each prediction up among the features (Lundberg et al., 2020): how much more or less is this home worth than the average one, and why? The average, the baseline, and the values add up to the prediction.
@@ -1399,6 +1412,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
+- Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)

@@ -401,16 +401,19 @@ TEST_CASE("studies") {
   check("counts", Checksum().add(regression->attribute_counts(false)).add(regression->attribute_counts(true)).add(regression->interaction_counts()));
   ImportanceOptions of_importance;
   of_importance.num_subsamples = 4;
-  Checksum checksum;
-  for (int num_classes : {0, 3}) {
-    example.num_classes = num_classes;
-    const Importance result = importance(*build(example, 2), of_importance, 2, no_poll);
-    checksum.add(result.loss);
-    for (const Importance::Group& group : result.groups) {
-      checksum.add(static_cast<double>(group.number)).add(group.value).add(group.standard_error);
+  for (const std::string& type : importance_types()) {
+    of_importance.type = importance_type_called(type);
+    Checksum checksum;
+    for (int num_classes : {0, 3}) {
+      example.num_classes = num_classes;
+      const Importance result = importance(*build(example, 2), of_importance, 2, no_poll);
+      checksum.add(result.loss);
+      for (const Importance::Group& group : result.groups) {
+        checksum.add(static_cast<double>(group.number)).add(group.value).add(group.standard_error);
+      }
     }
+    check(type == "permutation" ? "permutation importance" : "importance " + type, checksum);
   }
-  check("permutation importance", checksum);
   example.num_classes = 2;
   RocOptions options;
   options.seed = 2026;

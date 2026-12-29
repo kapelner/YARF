@@ -3,6 +3,7 @@
 
 #include "yarf_importance.h"
 #include "yarf_math.h"
+#include "yarf_oob.h"
 #include "yarf_options.h"
 
 #include <numeric>
@@ -11,7 +12,7 @@
 namespace yarf {
 
 const std::vector<std::string>& importance_types() {
-  static const std::vector<std::string> names = {"permutation"};
+  static const std::vector<std::string> names = {"permutation", "impurity", "impurity_oob"};
   return names;
 }
 
@@ -27,6 +28,8 @@ ImportanceType importance_type_called(const std::string& name) {
   }
   return static_cast<ImportanceType>(found - names.begin());
 }
+
+bool permutes(ImportanceType type) { return type == ImportanceType::PERMUTATION; }
 
 // The loss of an observation of the training data for the predictions of these trees
 double ForestModel::loss_of(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& y_hat) {
@@ -86,7 +89,7 @@ std::uint32_t ForestModel::walk(int t, const double* x, const Hooks& hooks, Visi
 
 // The usual forests take a short cut: another value of a feature changes nothing in a tree that does not split on it on the way of the observation. So the time does not grow with the number
 // of features. Custom aggregations and predictions of leaves may look at all features.
-ForestModel::PermutedLosses ForestModel::permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations,
+ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations,
                                                          int num_threads, const Poll& poll) {
   std::vector<int> trees;  // fixed now: an asynchronous build may go on
   for (int t = 0; t < forest_.num_trees; t++) {
@@ -251,12 +254,177 @@ ForestModel::PermutedLosses ForestModel::permuted_losses(const std::vector<std::
   if (!(weight.value() > 0)) {
     throw std::invalid_argument("no observation with a response is out of bag, so there is no loss");
   }
-  PermutedLosses result;
+  ValuesOfGroups result;
   result.loss = loss.value() / weight.value();
   for (const Sum& increase : increases) {
-    result.increases.push_back(increase.value() / weight.value());
+    result.values.push_back(increase.value() / weight.value());
   }
   return result;
+}
+
+// The observations go down each tree together, those of its sample and those that are out of bag. One pass, so it takes about as long as predicting them.
+ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll) {
+  const Hooks hooks = this->hooks();
+  const std::size_t G = groups.size();
+  std::vector<std::vector<int>> groups_of(p());  // of each feature
+  for (std::size_t g = 0; g < G; g++) {
+    for (int j : groups[g]) {
+      groups_of[j].push_back(static_cast<int>(g));
+    }
+  }
+  std::vector<std::vector<double>> of_trees(forest_.num_trees);  // empty: the tree tells nothing
+  parallel_for(forest_.num_trees, num_threads, poll, [&](int t) {
+    if (!completed(t)) {
+      return;
+    }
+    const Tree& tree = *forest_.trees[t];
+    const double* y = tree.responses();
+    const std::vector<double>* weights = tree.row_weights();
+    // Classes have a number for each, 1 or 0, and other responses one: less their mean, so that a large one costs no digits
+    std::size_t K = 1;
+    for (int i = 0; !tree.is_a_regression && i < n(); i++) {
+      K = is_missing(y[i]) ? K : std::max(K, static_cast<std::size_t>(y[i]));
+    }
+    double center = 0;
+    const auto add = [&](int row, std::vector<Sum>& sums) {  // the sums of the K numbers and of the weights
+      const double weight = weights == nullptr ? 1 : (*weights)[row];
+      if (!is_missing(y[row]) && weight > 0) {
+        if (tree.is_a_regression) {
+          sums[0].add(weight * (y[row] - center));
+        } else {
+          sums[static_cast<std::size_t>(y[row]) - 1].add(weight);
+        }
+        sums[K].add(weight);
+      }
+    };
+    const auto sums_of = [&](const std::vector<int>& rows) {
+      std::vector<Sum> sums(K + 1);
+      for (int row : rows) {
+        add(row, sums);
+      }
+      std::vector<double> result;
+      for (const Sum& sum : sums) {
+        result.push_back(sum.value());
+      }
+      return result;
+    };
+    struct Step {
+      const Node* node;
+      std::vector<int> sample, judges;  // of the node
+      std::vector<double> sums, judged;  // of both. Without `out_of_bag`, the sample is the judge
+    };
+    Step start;
+    start.sample = tree.bootstrap_indices;
+    for (int i = 0; out_of_bag && i < n(); i++) {
+      if (tree.is_oob[i]) {
+        start.judges.push_back(i);
+      }
+    }
+    if (tree.is_a_regression) {
+      const std::vector<double> sums = sums_of(start.sample);
+      center = sums[1] > 0 ? sums[0] / sums[1] : 0;
+    }
+    start.sums = sums_of(start.sample);
+    start.judged = out_of_bag ? sums_of(start.judges) : start.sums;
+    const double total = start.judged[K];
+    if (!(total > 0)) {
+      return;
+    }
+    std::vector<Sum> values(G);
+    with_nodes(t, [&](Node& root) {
+      start.node = &root;
+      std::vector<Step> todo;
+      todo.push_back(std::move(start));
+      std::vector<double> x(static_cast<std::size_t>(p()));
+      const auto divide = [&](const Node& node, const std::vector<int>& rows, std::vector<int>& left, std::vector<int>& right) {
+        for (int row : rows) {
+          bool to_right;
+          if (node.custom_split) {
+            for (int j = 0; j < p(); j++) {
+              x[static_cast<std::size_t>(j)] = forest_.data.X(row, j);
+            }
+            to_right = next_node(node, x.data(), p(), hooks) == node.right;
+          } else {
+            to_right = goes_right(node, forest_.data.X(row, node.split_attribute));
+          }
+          (to_right ? right : left).push_back(row);
+        }
+      };
+      std::vector<int> of_split;
+      while (!todo.empty()) {
+        const Step step = std::move(todo.back());
+        todo.pop_back();
+        if (step.node->is_leaf || !(step.judged[K] > 0)) {
+          continue;
+        }
+        Step left, right;
+        left.node = step.node->left;
+        right.node = step.node->right;
+        divide(*step.node, step.sample, left.sample, right.sample);
+        divide(*step.node, step.judges, left.judges, right.judges);
+        Sum decrease;
+        for (Step* side : {&left, &right}) {
+          side->sums = sums_of(side->sample);
+          side->judged = out_of_bag ? sums_of(side->judges) : side->sums;
+          for (std::size_t k = 0; k < K && side->sums[K] > 0 && step.sums[K] > 0; k++) {  // otherwise there is no mean to move to
+            const double from = step.sums[k] / step.sums[K], to = side->sums[k] / side->sums[K];
+            decrease.add((to - from) * (side->judged[k] - side->judged[K] * (step.judged[k] / step.judged[K])));
+          }
+        }
+        of_split.clear();
+        for (int j : features_of(*step.node)) {
+          of_split.insert(of_split.end(), groups_of[j].begin(), groups_of[j].end());
+        }
+        std::sort(of_split.begin(), of_split.end());
+        of_split.erase(std::unique(of_split.begin(), of_split.end()), of_split.end());
+        for (int g : of_split) {
+          values[g].add(decrease.value());
+        }
+        todo.push_back(std::move(right));
+        todo.push_back(std::move(left));
+      }
+    });
+    for (const Sum& value : values) {
+      of_trees[t].push_back(value.value() / total);
+    }
+  });
+  ValuesOfGroups result;
+  for (std::size_t g = 0; g < G; g++) {
+    std::vector<double> values;
+    for (const std::vector<double>& of_tree : of_trees) {
+      if (!of_tree.empty()) {
+        values.push_back(of_tree[g]);
+      }
+    }
+    if (values.empty()) {
+      throw std::invalid_argument("no observation with a response is out of bag, so there is no decrease in impurity there");
+    }
+    result.values.push_back(mean_of(values));
+  }
+  return result;
+}
+
+// the squared error of the forest as it is, out of bag: of the numbers or of the class probabilities
+double ForestModel::squared_error_out_of_bag(int num_threads, const Poll& poll) {
+  const TrainingData& data = forest_.data;
+  if (!data.is_a_regression) {
+    int num_classes = 1;
+    for (int i = 0; i < n(); i++) {
+      num_classes = is_missing(data.y[i]) ? num_classes : std::max(num_classes, static_cast<int>(data.y[i]));
+    }
+    return oob_probabilities(*this, num_classes, nullptr, num_threads, poll).brier_score;
+  }
+  int num_outputs = 1;
+  const std::vector<double> y_hat = predict_out_of_bag(num_threads, poll, &num_outputs);
+  Sum errors, weights;
+  for (int i = 0; num_outputs == 1 && i < n(); i++) {
+    if (!is_missing(y_hat[i]) && !is_missing(data.y[i])) {
+      const double weight = data.weights.empty() ? 1 : data.weights[i];
+      errors.add(weight * (y_hat[i] - data.y[i]) * (y_hat[i] - data.y[i]));
+      weights.add(weight);
+    }
+  }
+  return weights.value() > 0 ? errors.value() / weights.value() : MISSING;
 }
 
 // The rows keep their order. The trees have samples of these rows, as large in proportion as before, also of each stratum.
@@ -356,20 +524,27 @@ std::vector<std::vector<int>> permutations_of(int n, int num, std::int64_t seed)
 // with n / 2 too, which takes longer (benchmarking/reference_packages.R standard_errors).
 int default_subsample_size(int n) { return std::max(1, n / 5); }
 
+ForestModel::ValuesOfGroups ForestModel::values_of_groups(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll) {
+  switch (options.type) {
+    case ImportanceType::PERMUTATION: return permuted_losses(options.groups, permutations_of(n(), options.num_permutations, seed), num_threads, poll);
+    case ImportanceType::IMPURITY: return impurity_decreases(options.groups, false, num_threads, poll);
+    case ImportanceType::IMPURITY_OOB: return impurity_decreases(options.groups, true, num_threads, poll);
+  }
+  throw std::logic_error("no such type of importance");
+}
+
 // The standard errors are from subsampling (Ishwaran and Lu 2019, Standard errors and confidence intervals for variable importance in random forest regression, classification,
 // and survival, https://doi.org/10.1002/sim.7803): if the variance of the importance falls as 1 / n, that among forests of b of the n observations, drawn without replacement, is
 // 1 / b - 1 / n times a constant, so b / (n - b) times it is the variance for n. A bootstrap would not do: observations that are drawn twice are in bag and out of bag at once.
-Importance ForestModel::permutation_importance(const ImportanceOptions& options, int num_threads, const Poll& poll) {
-  if (options.num_permutations < 1) {
-    throw std::invalid_argument("importance: there must be a permutation");
-  }
+Importance ForestModel::importance_of_groups(const ImportanceOptions& options, int num_threads, const Poll& poll) {
+  const bool of_impurity = options.type == ImportanceType::IMPURITY || options.type == ImportanceType::IMPURITY_OOB;
   const std::vector<std::vector<int>>& groups = options.groups;
-  const PermutedLosses all = permuted_losses(groups, permutations_of(n(), options.num_permutations, options.seed), num_threads, poll);
+  const ValuesOfGroups all = values_of_groups(options, options.seed, num_threads, poll);
   Importance result;
-  result.loss = all.loss;
-  result.unit = has_oob_cost() ? "average custom cost" : forest_.data.is_a_regression ? "mean squared error" : "misclassification rate";
+  result.loss = of_impurity ? squared_error_out_of_bag(num_threads, poll) : all.loss;
+  result.unit = has_oob_cost() && !of_impurity ? "average custom cost" : forest_.data.is_a_regression ? "mean squared error" : of_impurity ? "Brier score" : "misclassification rate";
   for (std::size_t g = 0; g < groups.size(); g++) {
-    result.groups.push_back(Importance::Group{static_cast<int>(g), all.increases[g], MISSING});
+    result.groups.push_back(Importance::Group{static_cast<int>(g), all.values[g], MISSING});
   }
   if (options.num_subsamples == 0) {
     return result;
@@ -420,7 +595,7 @@ Importance ForestModel::permutation_importance(const ImportanceOptions& options,
     const std::unique_ptr<ForestModel> model = on_rows(part, num_trees, seeds[s]);
     model->build(1);
     model->wait(nothing);
-    of_subsamples[s] = model->permuted_losses(groups, permutations_of(static_cast<int>(part.size()), options.num_permutations, seeds[s]), 1, nothing).increases;
+    of_subsamples[s] = model->values_of_groups(options, seeds[s], 1, nothing).values;
   });
   for (std::size_t g = 0; g < groups.size(); g++) {
     std::vector<double> values;
@@ -450,10 +625,13 @@ Importance importance(ForestModel& model, const ImportanceOptions& options, int 
       }
     }
   }
-  Importance result;
-  switch (options.type) {
-    case ImportanceType::PERMUTATION: result = model.permutation_importance(complete, num_threads, poll); break;
+  if (options.num_permutations < 0 || (options.num_permutations > 0 && !permutes(options.type))) {
+    throw std::invalid_argument("importance: this type has no permutations, so num_permutations has no effect");
   }
+  if (options.num_permutations == 0 && permutes(options.type)) {
+    complete.num_permutations = 5;
+  }
+  Importance result = model.importance_of_groups(complete, num_threads, poll);
   std::stable_sort(result.groups.begin(), result.groups.end(), [](const Importance::Group& a, const Importance::Group& b) {
     return a.value > b.value || (is_missing(b.value) && !is_missing(a.value));
   });

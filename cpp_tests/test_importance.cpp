@@ -124,6 +124,58 @@ TEST_CASE("the importance does not depend on the threads, nor on what else is as
   }
 }
 
+TEST_CASE("the other types depend neither on the threads nor on what else is asked for") {
+  for (const std::string& name : importance_types()) {
+    for (int num_classes : {0, 3}) {
+      const TrainingData data = with_weights_and_gaps(example_data(150, 4, num_classes), true);
+      ImportanceOptions options;
+      options.type = importance_type_called(name);
+      options.num_subsamples = 4;
+      const Importance one = importance(*forest_of(data, 20, 1), options, 1, no_poll), four = importance(*forest_of(data, 20, 4), options, 4, no_poll);
+      INFO(name);
+      CHECK(one.loss == four.loss);
+      CHECK(one.groups[0].number == 0);
+      for (int k = 0; k < 4; k++) {
+        CHECK(one.groups[k].number == four.groups[k].number);
+        CHECK(one.groups[k].value == four.groups[k].value);
+        CHECK(one.groups[k].standard_error == four.groups[k].standard_error);
+        CHECK(one.groups[k].standard_error >= 0);
+      }
+      options.num_subsamples = 0;
+      options.groups = {{3}, {}};
+      const Importance alone = importance(*forest_of(data, 20, 2), options, 2, no_poll);
+      CHECK(value_of(alone, 0) == value_of(one, 3));
+      CHECK(value_of(alone, 1) == 0);
+    }
+  }
+}
+
+// A tree with one split on x_0 at 1/2. Its sample has the means 1 and 3 on the sides, of 2 and 2 observations, and out of bag there are 0, 2 and 7
+TEST_CASE("the decrease in impurity of a single split, by hand") {
+  TrainingData data;
+  data.n = 7;
+  data.p = 1;
+  data.X.resize(7, 1);
+  data.X.col(0) << 0, 0, 1, 1, 0, 0, 1;
+  data.y.resize(7);
+  data.y << 1, 1, 3, 3, 0, 2, 7;
+  data.Xother.resize(7, 0);
+  data.feature_names = {"x"};
+  ForestModel model(data, Settings(), {{0, 1, 2, 3}}, {}, {1}, 1);
+  model.build(1);
+  model.wait(no_poll);
+  ImportanceOptions options;
+  options.type = ImportanceType::IMPURITY;
+  CHECK(importance(model, options, 1, no_poll).groups[0].value == Approx(1));  // the variance of 1, 1, 3, 3
+  options.type = ImportanceType::IMPURITY_OOB;
+  // the mean of (d - 2) (y - 3): (-1) (-3), (-1) (-1), 1 (4)
+  const Importance result = importance(model, options, 1, no_poll);
+  CHECK(result.groups[0].value == Approx(8.0 / 3));
+  CHECK(result.loss == Approx((1.0 + 1 + 16) / 3));
+  options.num_permutations = 2;
+  CHECK_THROWS_AS(importance(model, options, 1, no_poll), std::invalid_argument);
+}
+
 TEST_CASE("custom costs, predictions with several numbers and splits of another form") {
   const TrainingData data = example_data(150, 4);
   const std::pair<std::string, std::string> two = {"node_assign", "function assignYhatToNode(node) { return [node.y_mean(), 2 * node.y_mean()]; }"};

@@ -373,7 +373,7 @@ class ForestModel {
   // The weight of a row in this tree, without that of its class, which does not count in probabilities
   double observation_weight(const Tree& tree, int row) const;
   // for importance() in yarf_importance.h, which checks the options: call that. In the order of the groups
-  Importance permutation_importance(const ImportanceOptions& options, int num_threads, const Poll& poll);
+  Importance importance_of_groups(const ImportanceOptions& options, int num_threads, const Poll& poll);
   // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag
@@ -583,17 +583,20 @@ class ForestModel {
                                             const Passes* passes = nullptr);
   std::vector<double> predict_rows(const double* X, int num_rows, bool only_oob, int num_threads, const Poll& poll, int* num_outputs,
                                    const Passes* passes = nullptr);
-  // The next four are in yarf_importance.cpp
+  // From here to on_rows() all is in yarf_importance.cpp
   double loss_of(const TreesOfRow& of_row, int num_outputs, const double* x, int row, const Hooks& hooks, std::vector<double>& y_hat);
   template <class Visit>
   std::uint32_t walk(int t, const double* x, const Hooks& hooks, Visit visit) const;
-  // the mean out-of-bag loss, and by how much it rises on average over the permutations (of the rows) when the features of each group are permuted
-  struct PermutedLosses {
+  // the importance of each group, before anything is sorted, and the mean out-of-bag loss of the forest as it is, unless the type leaves it MISSING
+  struct ValuesOfGroups {
     double loss = MISSING;
-    std::vector<double> increases;
+    std::vector<double> values;
   };
-  PermutedLosses permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads,
-                                 const Poll& poll);
+  ValuesOfGroups values_of_groups(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll);  // of the type in the options
+  // by how much the loss rises on average over the permutations (of the rows) when the features of each group are permuted
+  ValuesOfGroups permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations, int num_threads, const Poll& poll);
+  ValuesOfGroups impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll);
+  double squared_error_out_of_bag(int num_threads, const Poll& poll);
   std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
                                                const Poll& poll, int* num_outputs, const Passes* passes);

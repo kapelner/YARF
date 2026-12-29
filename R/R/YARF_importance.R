@@ -2,12 +2,26 @@
 #'
 #' How much each variable, or group of variables, matters for the predictions of the forest.
 #'
-#' With \code{type = "permutation"}, the only type so far, the importance of a variable is how much the out-of-bag loss of the forest rises when the values of the variable are permuted among
-#' the observations (Breiman, 2001). Permuting takes away what the variable tells, and leaves all else as it is. The loss is the mean squared error for a regression, the misclassification rate for a classification, or
-#' the average cost of your \code{oob_cost_calculation_script}. If the model has \code{weights}, the errors are weighted. The trees are not built again, unless you ask for standard errors.
+#' @section Types:
+#' \describe{
+#'   \item{\code{"permutation"}}{How much the out-of-bag loss of the forest rises when the values of the variable are permuted among
+#'     the observations (Breiman, 2001). Permuting takes away what the variable tells, and leaves all else as it is. The loss is the mean squared error for a regression, the misclassification rate for a classification, or
+#'     the average cost of your \code{oob_cost_calculation_script}. If the model has \code{weights}, the errors are weighted.}
+#'   \item{\code{"impurity_oob"}}{How much the splits on the variable lower the squared error, or for a classification the Gini impurity, measured on the observations out of bag (Li et al., 2019). Much faster, as nothing is
+#'     permuted. Each split moves the prediction of an observation from the mean of its node, \eqn{m}, to that of a daughter, \eqn{d}. The mean of \eqn{(d - m)(y - o)} over the observations out of bag, where \eqn{y} is the response and \eqn{o} its mean over those in the node, says whether that was
+#'     in the right direction. In the samples, this would be the decrease in impurity. It is added up over the splits on the variable, and averaged over the trees.}
+#'   \item{\code{"impurity"}}{The same in the samples that the trees were grown from, which is the usual decrease in impurity, or Gini importance, of other packages. \strong{Only for comparison}: the splits were chosen to be good for just these observations. So variables
+#'     that tell nothing are important, and more so the more values they have and the deeper the trees are (Strobl et al., 2007).}
+#' }
 #'
-#' Around 0, the forest is as good without the variable. Values can be negative, by chance. A variable that no tree splits on has exactly 0. The size is that of the loss: for a squared error, the root of
-#' the importance is in units of the response.
+#' The trees are not built again, unless you ask for standard errors. Around 0, the forest is as good without the variable. Values can be negative, by chance, except for \code{"impurity"}. A variable that no tree splits on has exactly 0. The size is
+#' that of the loss: for a squared error, the root of the importance is in units of the response.
+#'
+#' @section Impurity:
+#' In simulations with 200 observations, a variable of pure noise with many values had twice the importance of a binary one with an effect by \code{"impurity"}, but about 0 by \code{"impurity_oob"} (-1\% of it). The impurity is always that of the squared error or of Gini, whatever
+#' the \code{split_rule} and custom costs are, so that forests which split in different ways can be compared: it is what their splits do for this loss. The means are weighted with \code{weights} and
+#' \code{class_weights}, as in the trees. What the leaves predict plays no role, so \code{\link{YARF_shrink}} changes nothing. For a classification, the values are in units of the Brier score of the class probabilities, which is the Gini impurity if
+#' the probabilities are the shares of the classes. ranger and randomForest give the sum over the observations of a sample, not the mean.
 #'
 #' @section Correlated variables:
 #' Permuting makes observations that cannot exist if variables are correlated, such as homes with 200 square meters and one room. The forest must \emph{extrapolate} there, where it has seen no data, and its errors at such places
@@ -27,13 +41,14 @@
 #' the interval of two standard errors around it is only a rough guide. Models with \code{bootstrap_indices} or \code{other_indices} of yours have none, as nobody knows how to draw these from a part of the observations.
 #'
 #' @param yarf_mod 			The YARF model object. If it is not completed, the trees that there are are used.
-#' @param type 				The type of importance. So far, there is only \code{"permutation"}.
+#' @param type 				The type of importance: \code{"permutation"}, \code{"impurity_oob"} or \code{"impurity"}. See below.
 #' @param covariates 		The names or numbers of the columns of \code{X} whose importance you want. A list has a group in each element, whose columns are permuted together, and the names of the list are those of the
 #'   groups. Groups may overlap. The default, \code{NULL}, is for all columns, each by itself. A factor is one variable.
-#' @param num_permutations 	The importance is the mean over so many permutations. More of them give less noise and take longer. The default is 5.
+#' @param num_permutations 	The importance is the mean over so many permutations. More of them give less noise and take longer. The default, \code{NULL}, is for 5. Only for types that permute.
 #' @param num_subsamples 	The number of subsamples for standard errors. The default, 0, is for none. 100 is a good number.
 #' @param subsample_size 	The number of observations in each subsample. The default, \code{NULL}, is for a fifth of them.
 #' @param seed 				A seed for other permutations and subsamples. The default, \code{NULL}, is for the seed of the model, so the same call gives the same result.
+#'   An error if nothing is random.
 #' @return 					A list of class \code{YARF_importance}, the same for all types, with
 #'   \itemize{
 #'     \item \code{table}: a data frame with a row for each variable or group, from the highest to the lowest importance; ties are in the order of the columns or groups. Its columns are \code{name}, \code{importance},
@@ -45,6 +60,12 @@
 #' @seealso \code{\link{plot.YARF_importance}}, \code{\link{cov_importance_test}} for tests, \code{\link{query_variable_counts}} for how often variables are used
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
 #'
+#'   Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution.
+#'   BMC Bioinformatics 8, 25, \doi{10.1186/1471-2105-8-25}.
+#'
+#'   Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. Advances in Neural Information
+#'   Processing Systems 32, \href{https://arxiv.org/abs/1906.10845}{arXiv:1906.10845}.
+#'
 #'   Hooker, G., Mentch, L. and Zhou, S. (2021). Unrestricted permutation forces extrapolation: variable importance requires at least one more model, or there is no
 #'   free variable importance. Statistics and Computing 31, 82, \doi{10.1007/s11222-021-10057-z}.
 #'
@@ -54,6 +75,7 @@
 #' @examples
 #' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 100, seed = 1, verbose = FALSE)
 #' YARF_importance(fit)
+#' YARF_importance(fit, type = "impurity_oob")
 #'
 #' # the petals as one group, with standard errors
 #' YARF_importance(fit, num_subsamples = 20,
@@ -61,13 +83,21 @@
 #'
 #' @author Adam Kapelner
 #' @export
-YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, num_permutations = 5, num_subsamples = 0, subsample_size = NULL, seed = NULL){
+YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, num_permutations = NULL, num_subsamples = 0, subsample_size = NULL, seed = NULL){
 	assertClass(yarf_mod, "YARF")
 	assertChoice(type, cpp_importance_types())
-	assertCount(num_permutations, positive = TRUE)
+	assertCount(num_permutations, positive = TRUE, null.ok = TRUE)
 	assertCount(num_subsamples)
 	assertCount(subsample_size, positive = TRUE, null.ok = TRUE)
 	assertNumber(seed, finite = TRUE, null.ok = TRUE)
+	if (!cpp_importance_permutes(type)){
+		if (!is.null(num_permutations)){
+			stop("'num_permutations' has no effect with type = \"", type, "\", which permutes nothing.")
+		}
+		if (num_subsamples == 0 && !is.null(seed)){
+			stop("'seed' has no effect with type = \"", type, "\" without 'num_subsamples', as nothing is random then.")
+		}
+	}
 	if (num_subsamples == 0 && !is.null(subsample_size)){
 		stop("'subsample_size' has no effect without 'num_subsamples'.")
 	}
@@ -95,7 +125,7 @@ YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, nu
 		name = ifelse(nzchar(names(groups)), names(groups), name)
 	}
 	
-	result = cpp_importance(forest_pointer(yarf_mod), type, lapply(features, as.integer), as.integer(num_permutations), as.integer(num_subsamples),
+	result = cpp_importance(forest_pointer(yarf_mod), type, lapply(features, as.integer), if (is.null(num_permutations)) 0L else as.integer(num_permutations), as.integer(num_subsamples),
 		if (is.null(subsample_size)) 0L else as.integer(subsample_size), if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed),
 		as.integer(get("YARF_NUM_CORES", YARF_globals)))
 	unknown_as_NA = function(x) replace(x, is.nan(x), NA)
