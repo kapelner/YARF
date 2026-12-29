@@ -543,6 +543,8 @@ class TreeBuilder {
   const bool by_scores_;  // the fast way for the usual splits
   const bool monotone_;    // are predictions monotone in some features?
   const bool grouped_features_ = !settings_.interaction_groups.empty();  // may only some features be split below one another?
+  // is there any of the constraints: monotone features, groups of features, penalties?
+  const bool constrained_ = !(settings_.monotone.empty() && settings_.interaction_groups.empty() && settings_.feature_penalties.empty());
   const bool penalized_;  // do splits of features that are not used yet count less?
   const bool leaves_out_;  // must some splits not be made, although they have observations on both sides, or do some count less?
   const bool uses_candidates_;
@@ -1030,10 +1032,9 @@ class TreeBuilder {
     if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
       return false;
     }
-    if (monotone_) {
-      prepare_monotone(node);
+    if (constrained_) {
+      prepare_constraints(node);
     }
-    cost_here_ = node.node_cost;
     if (uses_candidates()) {
       return find_candidate(node, features, first_direction, found);
     }
@@ -1193,6 +1194,25 @@ class TreeBuilder {
     node.size = static_cast<int>(node.own_indices.size());
     std::vector<int>().swap(node.own_indices);
     std::vector<int>().swap(node.own_other_indices);
+    if (constrained_) {
+      pass_constraints_down(node);
+    }
+    after_birth(*node.left);
+    after_birth(*node.right);
+  }
+
+  // --- Constraints ---
+
+  // for the node that is split now
+  YARF_COLD void prepare_constraints(const Node& node) {
+    cost_here_ = node.node_cost;
+    if (monotone_) {
+      prepare_monotone(node);
+    }
+  }
+
+  // from a node that was split to its daughters
+  YARF_COLD void pass_constraints_down(const Node& node) {
     if (monotone_) {
       pass_bounds_down(node);
     }
@@ -1204,8 +1224,6 @@ class TreeBuilder {
         use(j);
       }
     }
-    after_birth(*node.left);
-    after_birth(*node.right);
   }
 
   // --- Which features may be split below one another: see Settings::interaction_groups ---
@@ -1655,6 +1673,9 @@ class TreeBuilder {
     const int m = current_.size();
     const int num_missing = static_cast<int>(current_.missing.size());
     const std::vector<double> values = split_values(node, j);
+    if (monotone_) {
+      find_allowed(j);
+    }
     if (weights_ != nullptr) {
       count_weighted(node);
     }
@@ -2345,9 +2366,6 @@ class TreeBuilder {
     }
     current_.present.resize(num_present);
     sort_on_ranks(current_.present, sort_buffer_, ranks_.num_values(j));
-    if (monotone_) {
-      find_allowed(j);
-    }
   }
 
   YARF_COLD void sort_levels(const Node& node, int j, int order_class) {
@@ -2367,9 +2385,6 @@ class TreeBuilder {
       }
     }
     sort_on_ranks(current_.present, sort_buffer_, static_cast<int>(places.size()));
-    if (monotone_) {
-      find_allowed(j);
-    }
   }
 
   // what all features need of a node
@@ -2534,6 +2549,11 @@ class TreeBuilder {
                    : settings_.split_rule == SplitRule::ENTROPY ? score_entropy(direction, missing_right, m, num_missing, count)
                                : score_classification(direction, missing_right, m, num_missing, count);
       if (leaves_out_) {
+        if (direction == 0 && monotone_) {
+          current_.present.pop_back();
+          find_allowed(j);
+          current_.present.push_back(~std::uint64_t(0));
+        }
         low = leave_out(j, direction, count, m, missing_right);
       }
       lowest = std::min(lowest, low);
@@ -2559,10 +2579,11 @@ class TreeBuilder {
     contender.lowest = lowest;
     contender.candidates.clear();
     const double limit = lowest_ + 2 * tolerance_;
+    const bool keeps_squares = !regression_ && settings_.split_rule != SplitRule::ENTROPY;
     const auto add = [&](int direction, int i, int num_left, int at) {
       const bool missing_right = i < 0 || (direction == 0 ? first_direction : !first_direction);
       NearLowest c{scores_[direction][at], i, num_left, missing_right, 0, 0};
-      if (!regression_ && settings_.split_rule != SplitRule::ENTROPY) {
+      if (keeps_squares) {
         c.left_sq = left_sq_[direction][num_left - 1];
         c.right_sq = right_sq_[direction][num_left - 1];
       }
@@ -2765,6 +2786,9 @@ class TreeBuilder {
     const bool limited = leaves_out_ && count > 0;
     if (!limited && (count <= 0 || !(lowest - tolerance_ < to_beat_) || lowest > lowest_ + 2 * tolerance_)) {
       return;
+    }
+    if (monotone_) {
+      find_allowed(j);
     }
     const auto rank = [keys](int i) { return static_cast<std::uint32_t>(keys[i] >> 32); };
     const auto value_after = [&](int i) { return between(value_of(keys[i], j), value_of(keys[i + 1], j)); };
@@ -3060,6 +3084,7 @@ class TreeBuilder {
   const Contender* choose(const Node& node, Split& best) {
     const double n = static_cast<double>(node.own_indices.size());
     const double limit = lowest_ + 2 * tolerance_;
+    const bool regression = regression_, by_entropy = settings_.split_rule == SplitRule::ENTROPY, penalized = penalized_;  // not read again for each split
     const Contender* winner = nullptr;
     for (int k = 0; k < num_contenders_; k++) {
       const Contender& contender = contenders_[k];
@@ -3083,17 +3108,17 @@ class TreeBuilder {
         }
         const double n_left = c.num_left + (c.missing_right ? 0 : num_missing), n_right = n - n_left;
         double left_cost, right_cost;
-        if (regression_) {
+        if (regression) {
           exact_sses(c.num_left, sorted.size(), num_missing, c.missing_right, left_cost, right_cost);
-        } else if (settings_.split_rule == SplitRule::ENTROPY) {
+        } else if (by_entropy) {
           exact_entropies(sorted, c.num_left, c.missing_right, left_cost, right_cost);
         } else {
           left_cost = (n_left * n_left - c.left_sq) / (n_left * n_left);
           right_cost = (n_right * n_right - c.right_sq) / (n_right * n_right);
         }
         // the total over the observations for regression, the mean for classification
-        double cost = regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
-        cost = penalized_ ? judged(cost, contender.attribute, cost_here_) : cost;
+        double cost = regression ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / n;
+        cost = penalized ? judged(cost, contender.attribute, cost_here_) : cost;
         if (cost < best.cost) {
           best.cost = cost;
           best.attribute = contender.attribute;
@@ -3149,6 +3174,9 @@ class TreeBuilder {
 
     if (m == 0 && hooks_.split_vals == nullptr) {
       return;
+    }
+    if (monotone_) {
+      find_allowed(j);
     }
     for (double value : split_values(node, j)) {
       if (stop_) {
