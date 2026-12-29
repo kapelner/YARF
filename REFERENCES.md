@@ -80,6 +80,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. *Journal of Statistical Software* 70(4), 1-40.
   [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
   — `cov_importance_test()`, `model_fit_test()`, `first_order_interaction_investigator()`
+- Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13.
+  [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
+  — `YARF_select()`
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32.
   [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
   — `YARF_importance(type = "impurity_oob")`

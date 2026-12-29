@@ -608,6 +608,16 @@ The first $p$-value is the smallest that 100 permutations can give. It says that
 
 The last test needs two small forests instead of a hundred large ones, one with the real photos and one with shuffled ones. If the photos do not matter, their trees can be exchanged without making a difference (Coleman et al., 2019). With hundreds of variables, the method `"negative"` tests all of them at once.
 
+### Which variables matter at all?
+
+`YARF_select()` compares each variable with *shadows*, copies of all variables whose rows are shuffled (Boruta: Kursa and Rudnicki, 2010). It builds one forest after the other, each with new shadows. A variable that beats all shadows significantly more often than by chance is confirmed, and one that does so less often is rejected.
+
+```{r select}
+YARF_select(fit, type = "impurity_oob", max_rounds = 50)
+```
+
+It looks for *all* variables that are related to the price, so it also keeps those that only stand in for others. Do not judge a forest with the confirmed variables by its out-of-bag error: the same homes have chosen them.
+
 ### Is a simpler model enough?
 
 `model_fit_test()` builds a forest for the residuals of *your* model and tests whether anything is left that the covariates predict. If the $p$-value is small, your model misses something.
@@ -1958,6 +1968,7 @@ The help pages of each function have more examples and all details. If you write
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
+- Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13. [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)

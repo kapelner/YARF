@@ -483,6 +483,19 @@ cov_importance_test(fit, "photos", num_permutation_samples = 100, plot = FALSE)
 #> p_val =  0.75248
 cov_importance_test(fit, "photos", method = "exchange")
 #> p_val =  0.71429
+### Which variables matter at all?
+YARF_select(fit, type = "impurity_oob", max_rounds = 50)
+#> Selection after 50 rounds: 7 confirmed, 1 tentative, 1 rejected
+#>      name  decision importance hits rounds
+#>      area confirmed    10088.4   50     50
+#>      size confirmed     9573.0   50     50
+#>     rooms confirmed     3716.2   50     50
+#>    energy confirmed      159.7   50     50
+#>    garden confirmed       52.3   48     50
+#>  distance confirmed       46.8   48     50
+#>     built confirmed       35.9   45     50
+#>    staged tentative       15.7   23     50
+#>    photos  rejected      -10.5    0     10
 ### Is a simpler model enough?
 known = subset(X, select = -energy)               # a linear model cannot use missing values
 linear = lm(homes$price ~ ., known)

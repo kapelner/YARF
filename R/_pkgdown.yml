@@ -96,6 +96,8 @@ reference:
   - query_variable_proportions_across_trees
   - first_order_interaction_investigator
   - cov_importance_test
+  - YARF_select
+  - print.YARF_selection
   - model_fit_test
 
 - title: Utilities

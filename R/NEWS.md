@@ -86,6 +86,7 @@ constant nodes below. Only then were the random numbers and the regression split
   one, or Gini importance, in the samples of the trees, for comparison.
 * `cov_importance_test(method = "exchange")` tests covariates with two forests of small trees, which are exchanged at random (Coleman et al., 2019), and `method = "negative"` gives p-values for all covariates at once, from the importances that are
   negative by chance (Janitza et al., 2016). Neither builds a forest for each permutation.
+* `YARF_select()` finds the variables that matter: Boruta (Kursa and Rudnicki, 2010), which compares each with copies whose rows are permuted.
 * `plot()` draws the importance of the variables as bars, with their standard errors.
 * The engine computes what the plots show: points, lines, bins, places, labels and limits (`yarf_plots.h`). R only draws them, so the plots can show the same in every language. They look as before.
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.

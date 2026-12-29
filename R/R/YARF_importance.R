@@ -140,24 +140,11 @@ YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, nu
 		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw samples from a part of the observations: there are no standard errors.")
 	}
 	
-	if (is.null(covariates)){
-		covariates = names(yarf_mod$X)
-	}
-	groups = if (is.list(covariates)) covariates else as.list(covariates)
-	assertList(groups, min.len = 1)
-	features = lapply(groups, function(group){
-		assertVector(group, strict = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, .var.name = "covariates")
-		columns = feature_columns(yarf_mod, group)
-		attr(columns, "names_in_X") = if (is.numeric(group)) names(yarf_mod$X)[group] else as.character(group)
-		columns
-	})
-	names_in_X = lapply(features, attr, "names_in_X")
-	name = vapply(names_in_X, paste, character(1), collapse = ", ")
-	if (!is.null(names(groups))){
-		name = ifelse(nzchar(names(groups)), names(groups), name)
-	}
+	groups = importance_groups(yarf_mod, covariates)
+	name = groups$name
+	names_in_X = groups$names_in_X
 	
-	result = cpp_importance(forest_pointer(yarf_mod), type, lapply(features, as.integer), if (is.null(num_permutations)) 0L else as.integer(num_permutations), if (is.null(min_correlation)) NaN else min_correlation,
+	result = cpp_importance(forest_pointer(yarf_mod), type, groups$features, if (is.null(num_permutations)) 0L else as.integer(num_permutations), if (is.null(min_correlation)) NaN else min_correlation,
 		if (is.null(min_cell_size)) 0L else as.integer(min_cell_size), as.integer(num_subsamples),
 		if (is.null(subsample_size)) 0L else as.integer(subsample_size), if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed),
 		as.integer(get("YARF_NUM_CORES", YARF_globals)))
@@ -165,6 +152,25 @@ YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, nu
 	table = data.frame(name = unname(name[result$group]), importance = unknown_as_NA(result$value), standard_error = unknown_as_NA(result$standard_error), stringsAsFactors = FALSE)
 	table$features = unname(names_in_X[result$group])
 	structure(list(table = table, type = type, loss = unknown_as_NA(result$loss), unit = result$unit), class = "YARF_importance")
+}
+
+##private: for each of the groups in `covariates` (see YARF_importance) its name, its columns of the model matrix and the names of its columns of X
+importance_groups = function(yarf_mod, covariates){
+	if (is.null(covariates)){
+		covariates = names(yarf_mod$X)
+	}
+	groups = if (is.list(covariates)) covariates else as.list(covariates)
+	assertList(groups, min.len = 1)
+	features = lapply(groups, function(group){
+		assertVector(group, strict = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, .var.name = "covariates")
+		as.integer(feature_columns(yarf_mod, group))
+	})
+	names_in_X = lapply(groups, function(group) if (is.numeric(group)) names(yarf_mod$X)[group] else as.character(group))
+	name = vapply(names_in_X, paste, character(1), collapse = ", ")
+	if (!is.null(names(groups))){
+		name = ifelse(nzchar(names(groups)), names(groups), name)
+	}
+	list(name = unname(name), features = unname(features), names_in_X = unname(names_in_X))
 }
 
 #' Print the importance of the variables

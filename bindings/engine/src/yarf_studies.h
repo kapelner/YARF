@@ -3,6 +3,7 @@
 #define YARF_STUDIES_H
 
 #include "yarf_forest.h"
+#include "yarf_importance.h"
 
 // What needs more than one forest, or orders what is known about one
 namespace yarf {
@@ -47,6 +48,31 @@ struct NegativeImportances {
 };
 // groups: of features, as in ImportanceOptions; empty: the columns of the original data. Throws std::invalid_argument if no importance is negative, and as ForestModel::prepare_with_part().
 NegativeImportances negative_importances_test(ForestModel& model, const std::vector<std::vector<int>>& groups, std::int64_t seed, int num_threads, const Poll& poll);
+
+// Which features matter at all: Boruta (Kursa and Rudnicki 2010, Feature selection with the Boruta package, https://doi.org/10.18637/jss.v036.i11). Each round builds a forest with a shadow of each feature, a copy whose rows are permuted. A
+// feature has a hit if it is more important than all shadows. If it does not matter, it has a hit in at most half of the rounds. So a feature is confirmed once it has significantly more hits than that, and
+// rejected once it has significantly fewer, by binomial tests for which the p-values are multiplied by the number of features (Bonferroni). Rejected features leave the data, with their shadows. There are
+// at least 5 shadows. Undecided features are tentative when the rounds are over.
+struct SelectOptions {
+  std::vector<std::vector<int>> groups;  // of features, which stay together; each is in one at most. Those in none are always in the forest, without a shadow. Empty: the columns of the original data
+  ImportanceType type = ImportanceType::PERMUTATION;
+  double alpha = 0.01;  // the level of the tests
+  int max_rounds = 100;
+  int num_trees = 0;  // 0: those of the model
+  std::int64_t seed = 0;
+};
+struct Selection {
+  enum Decision { TENTATIVE = 0, CONFIRMED = 1, REJECTED = 2 };
+  std::vector<Decision> decisions;          // of each group
+  std::vector<int> hits, rounds;            // and in how many rounds it took part
+  std::vector<double> importance;           // the median over these
+  std::vector<double> highest_shadow;       // of each round
+};
+// on_round(round from 1, the numbers of confirmed, rejected and tentative groups) is called on this thread after each. Throws what ForestModel::prepare_with_features() and importance() do.
+Selection select_features(ForestModel& model, const SelectOptions& options, int num_threads, const std::function<void(int, int, int, int)>& on_round, const Poll& poll);
+// The probability of at least k successes in n fair trials, or of at most k
+double fair_trials_at_least(int k, int n);
+inline double fair_trials_at_most(int k, int n) { return fair_trials_at_least(n - k, n); }
 
 // Rates of a classification into 1, the positive class, and 2: true positives among the actual ones, false negatives, false
 // positives, true negatives; positive predictive value, false discovery rate, false omission rate, negative predictive value

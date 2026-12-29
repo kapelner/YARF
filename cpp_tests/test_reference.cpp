@@ -393,6 +393,10 @@ TEST_CASE("studies") {
   const PermutationTest exchange = tree_exchange_test(*regression, {0}, ExchangeOptions(), 2, no_poll);
   const NegativeImportances negative = negative_importances_test(*regression, {}, 2026, 2, no_poll);
   check("fast tests", Checksum().add(exchange.observed).add(exchange.permuted).add(exchange.p_value).add(negative.importance).add(negative.p_values));
+  SelectOptions of_selection;
+  of_selection.max_rounds = 12;
+  const Selection selection = select_features(*regression, of_selection, 2, [](int, int, int, int) {}, no_poll);
+  check("feature selection", Checksum().add(selection.decisions).add(selection.hits).add(selection.importance).add(selection.highest_shadow));
   const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
   const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
   Checksum of_plots;

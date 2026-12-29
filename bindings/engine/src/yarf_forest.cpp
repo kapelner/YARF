@@ -356,6 +356,102 @@ std::unique_ptr<ForestModel> ForestModel::prepare_with_part(const std::vector<in
   return with_samples(forest_.data, std::move(samples), std::vector<std::vector<int>>(num_trees, rows), part->tree_seeds_, seed);
 }
 
+std::unique_ptr<ForestModel> ForestModel::prepare_with_features(const std::vector<double>& X, const std::vector<int>& from, const std::vector<std::vector<int>>& groups, int num_trees, std::int64_t seed) const {
+  Hooks same;
+  same.oob_cost = hooks().oob_cost;
+  same.aggregation = hooks().aggregation;
+  Hooks others_of_this = hooks();
+  others_of_this.oob_cost = nullptr;
+  others_of_this.aggregation = nullptr;
+  if (pruned_by_hand_ || any_hook(others_of_this)) {
+    throw std::invalid_argument("the model has custom functions, which may ask for features by their numbers, or was pruned by one. So there can be no forest with other features");
+  }
+  const TrainingData& old = forest_.data;
+  const std::size_t width = from.size();
+  if (X.size() != width * static_cast<std::size_t>(old.n) || width == 0) {
+    throw std::invalid_argument("prepare_with_features: X has another size than there are features");
+  }
+  TrainingData data;
+  data.n = old.n;
+  data.p = static_cast<int>(width);
+  data.is_a_regression = old.is_a_regression;
+  data.X.resize(old.n, static_cast<Eigen::Index>(width));
+  std::copy(X.begin(), X.end(), data.X.data());
+  data.y = old.y;
+  data.Xother = old.Xother;
+  data.other_data_names = old.other_data_names;
+  data.weights = old.weights;
+  data.class_weights = old.class_weights;
+  Settings settings = settings_;
+  settings.feature_weights.clear();
+  settings.feature_penalties.clear();
+  settings.monotone.clear();
+  settings.always_try.clear();
+  settings.interaction_groups.assign(settings_.interaction_groups.size(), {});
+  for (std::size_t j = 0; j < width; j++) {
+    const int k = from[j];
+    data.feature_names.push_back(old.feature_names[k]);
+    if (!old.levels.empty()) {
+      data.levels.push_back(old.levels[k]);
+    }
+    if (!settings_.feature_weights.empty()) {
+      settings.feature_weights.push_back(settings_.feature_weights[k]);
+    }
+    if (!settings_.feature_penalties.empty()) {
+      settings.feature_penalties.push_back(settings_.feature_penalties[k]);
+    }
+    if (!settings_.monotone.empty()) {
+      settings.monotone.push_back(settings_.monotone[k]);
+    }
+    if (std::find(settings_.always_try.begin(), settings_.always_try.end(), k) != settings_.always_try.end()) {
+      settings.always_try.push_back(static_cast<int>(j));
+    }
+    for (std::size_t g = 0; g < settings_.interaction_groups.size(); g++) {
+      const std::vector<int>& group = settings_.interaction_groups[g];
+      if (std::find(group.begin(), group.end(), k) != group.end()) {
+        settings.interaction_groups[g].push_back(static_cast<int>(j));
+      }
+    }
+  }
+  settings.interaction_groups.erase(
+      std::remove_if(settings.interaction_groups.begin(), settings.interaction_groups.end(), [](const std::vector<int>& group) { return group.empty(); }), settings.interaction_groups.end());
+  if (settings.interaction_groups.empty() && !settings_.interaction_groups.empty()) {
+    settings.interaction_groups.push_back({0});  // none of the features is left that may interact
+  }
+  data.feature_groups = groups;
+  for (const std::vector<int>& group : groups) {
+    std::string name;
+    for (std::size_t g = 0; g < old.feature_groups.size(); g++) {
+      if (std::find(old.feature_groups[g].begin(), old.feature_groups[g].end(), from[group.at(0)]) != old.feature_groups[g].end() && g < old.feature_group_names.size()) {
+        name = old.feature_group_names[g];
+      }
+    }
+    data.feature_group_names.push_back(name);
+  }
+  settings.mtry = settings_.mtry == default_mtry(p(), old.is_a_regression)
+                      ? default_mtry(data.p, old.is_a_regression)
+                      : std::max(1, static_cast<int>(static_cast<double>(settings_.mtry) * data.p / p() + 0.5));
+  settings.mtry = std::min(settings.mtry, data.p);
+  if (!settings.feature_weights.empty()) {  // no more than can be drawn
+    settings.mtry = std::min(settings.mtry, std::max(1, static_cast<int>(std::count_if(settings.feature_weights.begin(), settings.feature_weights.end(), [](double w) { return w > 0; }))));
+  }
+  settings.stop_at_convergence = false;
+  settings.max_seconds = 0;
+  std::vector<std::vector<int>> samples, others;
+  if (settings.sample_size <= 0) {
+    num_trees = std::min(num_trees, forest_.num_trees);
+    for (int t = 0; t < num_trees; t++) {
+      samples.push_back(forest_.trees[t]->bootstrap_indices);
+      if (!forest_.trees[t]->other_indices.empty()) {
+        others.push_back(forest_.trees[t]->other_indices);
+      }
+    }
+  }
+  std::unique_ptr<ForestModel> model(new ForestModel(std::move(data), settings, std::move(samples), std::move(others), yarf::tree_seeds(seed, num_trees), seed));
+  model->set_hooks([&same](Hooks& own) { own = same; });
+  return model;
+}
+
 std::unique_ptr<ForestModel> ForestModel::prepare_with_small_samples(const std::vector<double>& X, const std::vector<double>& y, int sample_size, int num_trees, std::int64_t seed) const {
   check_drawn_and_unpruned();
   TrainingData data = forest_.data;

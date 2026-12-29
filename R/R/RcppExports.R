@@ -117,6 +117,10 @@ cpp_tree_exchange_test <- function(forest, features, num_exchanges, seed, num_co
     .Call(`_YARF_cpp_tree_exchange_test`, forest, features, num_exchanges, seed, num_cores)
 }
 
+cpp_select_features <- function(forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores) {
+    .Call(`_YARF_cpp_select_features`, forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores)
+}
+
 cpp_negative_importances_test <- function(forest, seed, num_cores) {
     .Call(`_YARF_cpp_negative_importances_test`, forest, seed, num_cores)
 }

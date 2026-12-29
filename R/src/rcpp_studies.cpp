@@ -60,6 +60,22 @@ Rcpp::List cpp_tree_exchange_test(SEXP forest, std::vector<int> features, int nu
   return Rcpp::List::create(Rcpp::_["observed"] = test.observed, Rcpp::_["permuted"] = test.permuted, Rcpp::_["p_value"] = test.p_value);
 }
 
+// groups: for each the columns of the matrix (from 1). on_round: an R function of the round and of how many are confirmed, rejected and tentative
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_select_features(SEXP forest, Rcpp::List groups, std::string type, double alpha, int max_rounds, int num_trees, double seed, Rcpp::Function on_round, int num_cores) {
+  yarf::SelectOptions options;
+  options.groups = yarf_r::rows_from(groups);
+  options.type = yarf::importance_type_called(type);
+  options.alpha = alpha;
+  options.max_rounds = max_rounds;
+  options.num_trees = num_trees;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::Selection result = yarf::select_features(forest_of(forest), options, num_cores,
+      [&](int round, int confirmed, int rejected, int tentative) { on_round(round, confirmed, rejected, tentative); }, [] { Rcpp::checkUserInterrupt(); });
+  return Rcpp::List::create(Rcpp::_["decision"] = std::vector<int>(result.decisions.begin(), result.decisions.end()), Rcpp::_["hits"] = result.hits, Rcpp::_["rounds"] = result.rounds,
+                            Rcpp::_["importance"] = result.importance, Rcpp::_["highest_shadow"] = result.highest_shadow);
+}
+
 // of all columns of the original data
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores) {

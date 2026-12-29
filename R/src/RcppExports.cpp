@@ -387,6 +387,24 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_select_features
+Rcpp::List cpp_select_features(SEXP forest, Rcpp::List groups, std::string type, double alpha, int max_rounds, int num_trees, double seed, Rcpp::Function on_round, int num_cores);
+RcppExport SEXP _YARF_cpp_select_features(SEXP forestSEXP, SEXP groupsSEXP, SEXP typeSEXP, SEXP alphaSEXP, SEXP max_roundsSEXP, SEXP num_treesSEXP, SEXP seedSEXP, SEXP on_roundSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type groups(groupsSEXP);
+    Rcpp::traits::input_parameter< std::string >::type type(typeSEXP);
+    Rcpp::traits::input_parameter< double >::type alpha(alphaSEXP);
+    Rcpp::traits::input_parameter< int >::type max_rounds(max_roundsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_trees(num_treesSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Function >::type on_round(on_roundSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_select_features(forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_negative_importances_test
 Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores);
 RcppExport SEXP _YARF_cpp_negative_importances_test(SEXP forestSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
@@ -1040,6 +1058,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_tree_exchange_test", (DL_FUNC) &_YARF_cpp_tree_exchange_test, 5},
+    {"_YARF_cpp_select_features", (DL_FUNC) &_YARF_cpp_select_features, 9},
     {"_YARF_cpp_negative_importances_test", (DL_FUNC) &_YARF_cpp_negative_importances_test, 3},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_importance_types", (DL_FUNC) &_YARF_cpp_importance_types, 0},

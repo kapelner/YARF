@@ -253,6 +253,137 @@ NegativeImportances negative_importances_test(ForestModel& model, const std::vec
   return result;
 }
 
+double fair_trials_at_least(int k, int n) {
+  if (k <= 0) {
+    return 1;
+  }
+  // from all successes on: 1, n, n (n - 1) / 2, ... times 2^-n, in steps, as 2^-n can be too small for a double
+  Sum sum;
+  double ways = 1;
+  int halvings = n;
+  for (int successes = n; successes >= k; successes--) {
+    while (ways > 1 && halvings > 0) {
+      ways /= 2;
+      halvings--;
+    }
+    sum.add(std::ldexp(ways, -halvings));
+    ways = ways * successes / (n - successes + 1);
+  }
+  return std::min(1.0, sum.value());
+}
+
+Selection select_features(ForestModel& model, const SelectOptions& options, int num_threads, const std::function<void(int, int, int, int)>& on_round, const Poll& poll) {
+  const TrainingData& data = model.data();
+  std::vector<std::vector<int>> groups = options.groups.empty() ? data.feature_groups : options.groups;
+  for (int j = 0; groups.empty() && j < data.p; j++) {
+    groups.push_back({j});
+  }
+  std::vector<char> in_group(data.p, 0);
+  for (const std::vector<int>& group : groups) {
+    for (int j : group) {
+      if (j < 0 || j >= data.p) {
+        throw std::out_of_range("select_features: there is no feature " + std::to_string(j + 1));
+      }
+      if (in_group[j]++ != 0) {
+        throw std::invalid_argument("select_features: a feature can be in one group only");
+      }
+    }
+    if (group.empty()) {
+      throw std::invalid_argument("select_features: a group is empty");
+    }
+  }
+  if (options.max_rounds < 1 || !(options.alpha > 0 && options.alpha < 1)) {
+    throw std::invalid_argument("select_features: there must be a round, and the level must be between 0 and 1");
+  }
+  std::vector<int> others;  // features in no group
+  for (int j = 0; j < data.p; j++) {
+    if (in_group[j] == 0) {
+      others.push_back(j);
+    }
+  }
+  const std::size_t G = groups.size(), n = static_cast<std::size_t>(data.n);
+  const int num_trees = options.num_trees > 0 ? options.num_trees : model.progress();
+  Selection result;
+  result.decisions.assign(G, Selection::TENTATIVE);
+  result.hits.assign(G, 0);
+  result.rounds.assign(G, 0);
+  std::vector<std::vector<double>> values(G);
+  const std::vector<std::int64_t> seeds = tree_seeds(options.seed ^ 0x53484144574F5753LL, 2 * options.max_rounds);  // a constant of its own
+  int num_tentative = static_cast<int>(G);
+  for (int round = 0; round < options.max_rounds && num_tentative > 0; round++) {
+    std::vector<int> taking_part;
+    for (std::size_t g = 0; g < G; g++) {
+      if (result.decisions[g] != Selection::REJECTED) {
+        taking_part.push_back(static_cast<int>(g));
+      }
+    }
+    std::vector<int> originals = taking_part;  // of the shadows
+    while (originals.size() < 5) {
+      originals.insert(originals.end(), taking_part.begin(), taking_part.end());
+    }
+    std::vector<double> X;
+    std::vector<int> from;
+    std::vector<std::vector<int>> columns;
+    const auto add = [&](const std::vector<int>& group, const std::vector<int>* permutation) {
+      columns.emplace_back();
+      for (int j : group) {
+        columns.back().push_back(static_cast<int>(from.size()));
+        from.push_back(j);
+        for (std::size_t i = 0; i < n; i++) {
+          X.push_back(data.X(permutation == nullptr ? static_cast<int>(i) : (*permutation)[i], j));
+        }
+      }
+    };
+    for (int g : taking_part) {
+      add(groups[g], nullptr);
+    }
+    Random rng = sampling_rng(seeds[2 * static_cast<std::size_t>(round)]);
+    std::vector<int> permutation(n);
+    for (int g : originals) {
+      std::iota(permutation.begin(), permutation.end(), 0);
+      rng.shuffle(permutation);
+      add(groups[g], &permutation);
+    }
+    ImportanceOptions of_importance;
+    of_importance.type = options.type;
+    of_importance.groups = columns;
+    of_importance.seed = seeds[2 * static_cast<std::size_t>(round) + 1];
+    for (int j : others) {
+      add({j}, nullptr);
+    }
+    const std::unique_ptr<ForestModel> forest = model.prepare_with_features(X, from, columns, num_trees, of_importance.seed);
+    forest->build(num_threads);
+    forest->wait(poll);
+    std::vector<double> of_round(of_importance.groups.size());
+    for (const Importance::Group& group : importance(*forest, of_importance, num_threads, poll).groups) {
+      of_round[group.number] = group.value;
+    }
+    const double highest = *std::max_element(of_round.begin() + static_cast<std::ptrdiff_t>(taking_part.size()), of_round.end());
+    result.highest_shadow.push_back(highest);
+    for (std::size_t k = 0; k < taking_part.size(); k++) {
+      const int g = taking_part[k];
+      values[g].push_back(of_round[k]);
+      result.rounds[g]++;
+      result.hits[g] += of_round[k] > highest ? 1 : 0;
+      if (result.decisions[g] == Selection::TENTATIVE) {
+        const double tests = static_cast<double>(G);
+        if (tests * fair_trials_at_least(result.hits[g], round + 1) < options.alpha) {
+          result.decisions[g] = Selection::CONFIRMED;
+        } else if (tests * fair_trials_at_most(result.hits[g], round + 1) < options.alpha) {
+          result.decisions[g] = Selection::REJECTED;
+        }
+      }
+    }
+    const auto count = [&](Selection::Decision decision) { return static_cast<int>(std::count(result.decisions.begin(), result.decisions.end(), decision)); };
+    num_tentative = count(Selection::TENTATIVE);
+    on_round(round + 1, count(Selection::CONFIRMED), count(Selection::REJECTED), num_tentative);
+  }
+  for (const std::vector<double>& of_group : values) {
+    result.importance.push_back(median_of(of_group));
+  }
+  return result;
+}
+
 std::size_t max_tuning_memory = std::size_t(1) << 30;
 
 namespace {

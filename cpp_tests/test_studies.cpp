@@ -651,3 +651,33 @@ TEST_CASE("the fast tests do not depend on the threads, and see what matters") {
   }
   CHECK_THROWS_AS(tree_exchange_test(*example_forest(example_data(50, 2), 5, 1), {0}, ExchangeOptions(), 1, no_poll), std::invalid_argument);  // the samples were given
 }
+
+TEST_CASE("the probabilities of fair trials are those of the binomial distribution") {
+  using namespace yarf;
+  CHECK(fair_trials_at_least(0, 7) == 1);
+  CHECK(fair_trials_at_least(7, 7) == 1.0 / 128);
+  CHECK(fair_trials_at_least(2, 3) == 0.5);
+  CHECK(fair_trials_at_least(8, 10) == Catch::Approx(56.0 / 1024));
+  CHECK(fair_trials_at_most(1, 5) == Catch::Approx(6.0 / 32));
+  CHECK(fair_trials_at_most(5, 5) == 1);
+  CHECK(fair_trials_at_least(1001, 2001) == Catch::Approx(0.5));
+  CHECK(fair_trials_at_least(1050, 2000) == Catch::Approx(0.01341207312014035));  // pbinom(1049, 2000, 0.5, lower.tail = FALSE) in R
+}
+
+TEST_CASE("features that matter are selected, with groups and without the threads playing a role") {
+  using namespace yarf;
+  const auto nothing = [](int, int, int, int) {};
+  const TrainingData data = example_data(150, 8);
+  const auto model = example_forest(data, 40, 2);
+  SelectOptions options;
+  options.max_rounds = 15;
+  const Selection one = select_features(*model, options, 1, nothing, no_poll), four = select_features(*model, options, 4, nothing, no_poll);
+  CHECK(one.importance == four.importance);
+  CHECK(one.highest_shadow == four.highest_shadow);
+  CHECK(one.decisions[0] == Selection::CONFIRMED);
+  CHECK(one.hits[0] == one.rounds[0]);
+  options.groups = {{0, 1}, {2}};
+  CHECK(select_features(*model, options, 2, nothing, no_poll).decisions[0] == Selection::CONFIRMED);
+  options.groups = {{0, 1}, {1}};
+  CHECK_THROWS_AS(select_features(*model, options, 2, nothing, no_poll), std::invalid_argument);
+}
