@@ -127,6 +127,18 @@ get_tree_num_nodes_leaves_max_depths(tree)
 #> 
 #> $max_depths
 #> [1] 17
+### Other ways to split
+prices_by = function(...) rmse(YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE, ...))
+c(usual = prices_by(), groups = prices_by(factors = "ordered"), random = prices_by(split_rule = "extratrees"),
+  best_of_5 = prices_by(split_rule = "extratrees", num_random_splits = 5))
+#>     usual    groups    random best_of_5 
+#>    43.637    45.923    45.531    42.493
+set.seed(2)
+typed = homes$price * ifelse(runif(1000) < 0.02, 10, 1)
+typed_by = function(...) rmse(YARF(X, typed, num_trees = 500, seed = 1, verbose = FALSE, ...))
+c(usual = typed_by(), usual_large_leaves = typed_by(min_leaf_size = 10), absolute = typed_by(split_rule = "absolute", min_leaf_size = 10))
+#>              usual usual_large_leaves           absolute 
+#>             164.52             106.93              52.01
 ### Validation and test
 candidate = YARF(X, homes$price, num_trees = 500, mtry = 6, seed = 1, verbose = FALSE)
 candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)

@@ -205,6 +205,35 @@ get_tree_num_nodes_leaves_max_depths(tree)
 
 Bagging is better here, as only a few of the features matter much: [Tuning the forest](#tuning-the-forest) comes back to this. To try the size and the area at every node, besides those that are drawn, does as well. The photos do not matter, but leaving them out does not help either: with 11 instead of 12 columns, the default tries 3 instead of 4 of them at each node. (The error of `new_ones_count_more` is weighted, so it cannot be compared with the others.)
 
+### Other ways to split
+
+By default, a node tries every value between two neighbors, for each feature that it draws, and makes the split with the lowest squared errors (or the lowest Gini impurity, for classes). Each level of a factor is a feature of its own, so one split can take only one level from the others. Three settings change this:
+
+- `factors = "ordered"` splits the levels of a factor into two groups. They are put in the order of their mean response, once for each tree and only with its own sample, and then split like numbers (Wright and König, 2019). This helps factors with many levels, and makes little difference for a few.
+- `split_rule = "extratrees"` tries only `num_random_splits` random values of each feature (Geurts et al., 2006). The trees are more different from each other, and nothing needs to be sorted.
+- `split_rule` can also be `"poisson"`, for counts, `"absolute"`, for absolute errors and leaves that predict medians, or `"rank"`, which looks only at the order of the responses in a node. These are for regressions.
+
+<!-- only r -->
+```{r other-splits}
+prices_by = function(...) rmse(YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE, ...))
+c(usual = prices_by(), groups = prices_by(factors = "ordered"), random = prices_by(split_rule = "extratrees"),
+  best_of_5 = prices_by(split_rule = "extratrees", num_random_splits = 5))
+```
+<!-- end only -->
+
+With four areas and many numbers, none of them matters much here. The costs matter when the responses are not well behaved. Suppose that somebody typed a zero too many in 2% of the prices:
+
+<!-- only r -->
+```{r typing-errors}
+set.seed(2)
+typed = homes$price * ifelse(runif(1000) < 0.02, 10, 1)
+typed_by = function(...) rmse(YARF(X, typed, num_trees = 500, seed = 1, verbose = FALSE, ...))
+c(usual = typed_by(), usual_large_leaves = typed_by(min_leaf_size = 10), absolute = typed_by(split_rule = "absolute", min_leaf_size = 10))
+```
+<!-- end only -->
+
+The medians hardly notice the wrong prices, as long as a leaf has enough right ones: this is why `min_leaf_size` is 10. Absolute errors take longer to compute than squared ones, many times as long for large data.
+
 ### Validation and test
 
 If you compare many models by their out-of-bag errors and keep the best one, its error looks better than it is. YARF can set aside observations for this: compare models on the validation part, and look at the test part once, for the model that you have chosen.
@@ -1338,6 +1367,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
+- Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
@@ -1352,4 +1382,5 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Surjanovic, N., Henrey, A. and Loughin, T. M. (2024). Alpha-trimming: locally adaptive tree pruning for random forests. Preprint. [arXiv:2408.07151](https://arxiv.org/abs/2408.07151)
 - Twala, B. E. T. H., Jones, M. C. and Hand, D. J. (2008). Good methods for coping with missing data in decision trees. *Pattern Recognition Letters* 29(7), 950-956. [doi:10.1016/j.patrec.2008.01.010](https://doi.org/10.1016/j.patrec.2008.01.010)
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242. [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
+- Wright, M. N. and König, I. R. (2019). Splitting on categorical predictors in random forests. *PeerJ* 7, e6339. [doi:10.7717/peerj.6339](https://doi.org/10.7717/peerj.6339)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
