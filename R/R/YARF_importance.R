@@ -17,7 +17,8 @@
 #'   \item{\code{"mdi_plus"}}{MDI+ (Agarwal et al., 2023). The decrease in impurity is what a linear regression on the splits of a tree explains with those of the variable. MDI+ takes a better regression: with a ridge penalty, with the variables themselves besides their
 #'     splits, and with predictions of each observation by the regression without it. It is good at ranking variables when there is much noise or effects are linear, and slow: see below.}
 #'   \item{\code{"impurity"}}{The same in the samples that the trees were grown from, which is the usual decrease in impurity, or Gini importance, of other packages. \strong{Only for comparison}: the splits were chosen to be good for just these observations. So variables
-#'     that tell nothing are important, and more so the more values they have and the deeper the trees are (Strobl et al., 2007).}
+#'     that tell nothing are important, and more so the more values they have and the deeper the trees are (Strobl et al., 2007), and correlated variables that matter can be below
+#'     noise: see below.}
 #' }
 #'
 #' The trees are not built again, unless you ask for standard errors. Around 0, the forest is as good without the variable. Values can be negative, by chance, except for \code{"impurity"}. A variable that no tree splits on has exactly 0. The size is
@@ -47,6 +48,15 @@
 #'
 #' The original Sobol-MDA is divided by the variance of the response. Here it is in units of the squared error, as all else. The forest must predict the mean of its trees, and the trees that of their leaves, so there is
 #' none with custom functions for the predictions of leaves or for the aggregation. The leaves have the means of their samples, with \code{split_rule = "absolute"} their medians, also if they were shrunk or are bounded by \code{monotone}. A custom out-of-bag cost plays no role.
+#'
+#' @section Correlated variables and weak signals:
+#' If the signal is weak, \strong{independent noise can look more important than correlated variables that matter} (Durst et al., 2026). At each split the best of many candidates wins, partly by chance. Correlated variables offer
+#' nearly the same split, so together they have about one chance, while each independent variable has its own. This affects types that judge the splits by the data that they were chosen for: \code{"impurity"} above all, \code{"mdi_plus"} less, and also the
+#' mean size of the SHAP values of \code{\link{predict.YARF}}. Take \code{"impurity_oob"} or \code{"permutation"} instead, which did not favor independent variables in our simulations, but correlated ones a little.
+#'
+#' These were regressions with 1,000 observations and 100 binary variables, half of them with correlations of 0.9. Five of each half had an effect, and the signal had a tenth of the variance of the noise. A
+#' correlated variable with an effect was above an independent one without in 1\% of the pairs by \code{"impurity"}, 59\% by \code{"permutation"} and 72\% by \code{"impurity_oob"}, where 50\% is chance. With small trees, which have at most 5 splits on the way to a leaf and try all variables, it was 18\%, 64\% and 69\%, and 66\% by
+#' \code{"mdi_plus"} and 36\% by the SHAP values. Without any signal, \code{"impurity"} had all independent variables above all correlated ones.
 #'
 #' @section Conditional permutation:
 #' With \code{type = "conditional"}, every tree makes a grid of its splits on the variables that go with the one that is permuted, and permutes only within the cells of this grid. So no home with 200 square meters gets one room, and what the correlated variables tell already
@@ -104,6 +114,8 @@
 #'
 #'   Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. Advances in Neural Information
 #'   Processing Systems 32, \href{https://arxiv.org/abs/1906.10845}{arXiv:1906.10845}.
+#'
+#'   Durst, A., Froehlich, B. and Behr, M. (2026). When independent noise outranks correlated signal: max-selection bias in random forests. Preprint, \href{https://arxiv.org/abs/2612.38959}{arXiv:2612.38959}.
 #'
 #'   Hooker, G., Mentch, L. and Zhou, S. (2021). Unrestricted permutation forces extrapolation: variable importance requires at least one more model, or there is no
 #'   free variable importance. Statistics and Computing 31, 82, \doi{10.1007/s11222-021-10057-z}.

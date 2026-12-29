@@ -30,6 +30,9 @@
 #'
 #' Models with several columns in a custom split, or a custom function for the aggregation, for predictions in a leaf, for several numbers or for the leaves of a classification have no SHAP values: this is an error.
 #'
+#' Be careful with their mean size as a measure of importance: if the signal is weak, independent noise can have larger SHAP values than correlated columns that matter, as they explain the trees and not the
+#' data. See the section on this in \code{\link{YARF_importance}}, whose types \code{"impurity_oob"} and \code{"permutation"} are better for that.
+#'
 #' @section Standard errors:
 #' With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
 #' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias, and that

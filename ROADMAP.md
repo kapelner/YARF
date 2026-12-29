@@ -45,14 +45,6 @@ YARF counts splits (`query_variable_counts()`), tests covariates by refitting or
 |---|---|---|---|---|
 | **Local MDI+** [33] | MDI+ for single observations: what each feature explains of one prediction | `YARF_importance(type = "mdi_plus")` for all together | A matrix as from `predict(type = "shap")` | M |
 
-Correlated features also take splits from each other, so that pure noise can rank above signal in impurity, permutation and SHAP importance alike [38]. This is from December 2026, and a correction should be tried before
-2.2 is final.
-
-#### Regularization, tuning and finished forests
-
-| Method | What it is | Today | What YARF would add | Size |
-|---|---|---|---|---|
-
 ### 2.3 Uncertainty and causal forests
 
 #### Uncertainty and probabilities
@@ -246,6 +238,7 @@ has an example of each.
 | **MDI+** [32] | `YARF_importance(type = "mdi_plus")` | The impurity importance as what a regression on the splits explains, and a better regression: ridge, with the features themselves, and without the observation that is predicted. Best at ranking features in noisy data, and slow for more than some thousand observations. A direct calculation gives the same. Classes have squared errors, not a logistic regression |
 | **Rules** [37] | `YARF_rules()` | SIRUS: the rules that are in most trees of a forest of small trees, which split only at quantiles. Their weights are from a ridge regression without negative coefficients, and how often a rule must be there is chosen by cross-validation. For regressions and two classes. The package sirus was not there to compare with; the weights are those of glmnet |
 | **Impurity importance, corrected** [17, 18, 19, 20] | `YARF_importance(type = "impurity_oob")`; the raw one is `type = "impurity"` | The decrease in impurity favors features with many values and deep trees. Measured out of bag, as MDI-oob [19] but with the means of each node out of bag, that of noise is 0 on average, and about as fast as a prediction. The raw one is as in ranger and randomForest |
+| **Correlated features and weak signals** [38] | The help of `YARF_importance()` and of `predict(type = "shap")` warns of it | Independent noise can rank above correlated signal. In a simulation like that of the paper, this held for the raw impurity, for the size of SHAP values and a little for MDI+, but not out of bag, for `"permutation"` and `"impurity_oob"`. Subtracting the importance in 20 forests for permuted responses corrected the raw impurity, but `"impurity_oob"` is nearly as good without them, so there is no such option. The method of the paper, weights in each node, was not tried |
 | **Limits for depth and leaf size** | `max_depth`, `min_leaf_size` | Small trees and leaves that are not too small, however splits are searched. Compared with ranger |
 | **Feature weights** | `feature_weights`, `always_try` | Some features are tried more often than others, or at every split. Compared with ranger |
 | **Class weights** | `class_weights`, with `"balanced"` for the inverse of the class sizes | Errors in one class count more than in another, while the out-of-bag errors stay comparable. Compared with ranger |

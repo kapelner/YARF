@@ -72,6 +72,9 @@ For a classification, they explain the probabilities of the classes, the average
 all classes add up to 0. A factor has one value, not one for each level. With \code{weights}, the shares are those of the weights.
 
 Models with several columns in a custom split, or a custom function for the aggregation, for predictions in a leaf, for several numbers or for the leaves of a classification have no SHAP values: this is an error.
+
+Be careful with their mean size as a measure of importance: if the signal is weak, independent noise can have larger SHAP values than correlated columns that matter, as they explain the trees and not the
+data. See the section on this in \code{\link{YARF_importance}}, whose types \code{"impurity_oob"} and \code{"permutation"} are better for that.
 }
 
 \section{Standard errors}{
