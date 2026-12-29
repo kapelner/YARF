@@ -45,7 +45,7 @@
 #' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 #' rules = YARF_rules(fit, num_trees = 300)
 #' rules
-#' predict(rules, iris[c(1, 60, 120), ])
+#' predict(rules, iris[c(1, 60, 120), 2:5])
 #'
 #' @author Adam Kapelner
 #' @export
