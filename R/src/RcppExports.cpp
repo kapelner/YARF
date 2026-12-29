@@ -750,8 +750,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_tune
-Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, std::vector<int> max_depths, std::vector<int> min_leaf_sizes, bool first_is_default, double tolerance, double seed, Rcpp::Function on_step, int num_cores);
-RcppExport SEXP _YARF_cpp_tune(SEXP forestSEXP, SEXP mtrysSEXP, SEXP nodesizesSEXP, SEXP sample_sizesSEXP, SEXP max_leavesSEXP, SEXP max_depthsSEXP, SEXP min_leaf_sizesSEXP, SEXP first_is_defaultSEXP, SEXP toleranceSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, std::vector<int> redraws, std::vector<int> max_depths, std::vector<int> min_leaf_sizes, bool first_is_default, double tolerance, double seed, Rcpp::Function on_step, int num_cores);
+RcppExport SEXP _YARF_cpp_tune(SEXP forestSEXP, SEXP mtrysSEXP, SEXP nodesizesSEXP, SEXP sample_sizesSEXP, SEXP max_leavesSEXP, SEXP redrawsSEXP, SEXP max_depthsSEXP, SEXP min_leaf_sizesSEXP, SEXP first_is_defaultSEXP, SEXP toleranceSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
@@ -759,6 +759,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<int> >::type nodesizes(nodesizesSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type sample_sizes(sample_sizesSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type max_leaves(max_leavesSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type redraws(redrawsSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type max_depths(max_depthsSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type min_leaf_sizes(min_leaf_sizesSEXP);
     Rcpp::traits::input_parameter< bool >::type first_is_default(first_is_defaultSEXP);
@@ -766,7 +767,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< Rcpp::Function >::type on_step(on_stepSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_tune(forest, mtrys, nodesizes, sample_sizes, max_leaves, max_depths, min_leaf_sizes, first_is_default, tolerance, seed, on_step, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_tune(forest, mtrys, nodesizes, sample_sizes, max_leaves, redraws, max_depths, min_leaf_sizes, first_is_default, tolerance, seed, on_step, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -784,20 +785,21 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_combinations_to_try
-Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> max_depth, std::vector<int> min_leaf_size, std::vector<int> usual, int max_num, double seed);
-RcppExport SEXP _YARF_cpp_combinations_to_try(SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP sample_sizeSEXP, SEXP max_leavesSEXP, SEXP max_depthSEXP, SEXP min_leaf_sizeSEXP, SEXP usualSEXP, SEXP max_numSEXP, SEXP seedSEXP) {
+Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> redraw_constant, std::vector<int> max_depth, std::vector<int> min_leaf_size, std::vector<int> usual, int max_num, double seed);
+RcppExport SEXP _YARF_cpp_combinations_to_try(SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP sample_sizeSEXP, SEXP max_leavesSEXP, SEXP redraw_constantSEXP, SEXP max_depthSEXP, SEXP min_leaf_sizeSEXP, SEXP usualSEXP, SEXP max_numSEXP, SEXP seedSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< std::vector<int> >::type mtry(mtrySEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type nodesize(nodesizeSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type sample_size(sample_sizeSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type max_leaves(max_leavesSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type redraw_constant(redraw_constantSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type max_depth(max_depthSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type min_leaf_size(min_leaf_sizeSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type usual(usualSEXP);
     Rcpp::traits::input_parameter< int >::type max_num(max_numSEXP);
     Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_combinations_to_try(mtry, nodesize, sample_size, max_leaves, max_depth, min_leaf_size, usual, max_num, seed));
+    rcpp_result_gen = Rcpp::wrap(cpp_combinations_to_try(mtry, nodesize, sample_size, max_leaves, redraw_constant, max_depth, min_leaf_size, usual, max_num, seed));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1340,9 +1342,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_importance", (DL_FUNC) &_YARF_cpp_importance, 10},
     {"_YARF_cpp_simpson_auc", (DL_FUNC) &_YARF_cpp_simpson_auc, 2},
     {"_YARF_cpp_rank_interactions", (DL_FUNC) &_YARF_cpp_rank_interactions, 3},
-    {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 12},
+    {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 13},
     {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 4},
-    {"_YARF_cpp_combinations_to_try", (DL_FUNC) &_YARF_cpp_combinations_to_try, 9},
+    {"_YARF_cpp_combinations_to_try", (DL_FUNC) &_YARF_cpp_combinations_to_try, 10},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 32},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 3},

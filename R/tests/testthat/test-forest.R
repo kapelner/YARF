@@ -526,3 +526,43 @@ test_that("a Poisson bootstrap with other arguments and functions", {
 	expect_error(YARF_merge(few, fit(X_reg, y_reg, seed = 2)), "samples")
 	expect_equal(quiet(YARF_merge(few, fit(X_reg, y_reg, seed = 2, poisson_bootstrap = TRUE)))$num_trees, 32)
 })
+
+test_that("redraw_constant: a node is no leaf only because the features that were drawn are constant in it", {
+	X = expand.grid(a = 0 : 1, b = 0 : 1, c = 0 : 1)[rep(1 : 8, 25), ]
+	y = 4 * X$a + 2 * X$b + X$c
+	leaves_of = function(...) get_tree_num_nodes_leaves_max_depths(fit(..., num_trees = 30, mtry = 1, nodesize = 1))$num_leaves
+	for (y in list(y, factor(y))){
+		expect_lt(mean(leaves_of(X, y)), 6)
+		for (args in list(list(), list(weights = rep(1 : 2, 100)), list(feature_weights = c(1, 2, 3)), list(max_leaves = 8), list(split_rule = "extratrees"), list(interaction_constraints = list(c("a", "b", "c"))))){
+			expect_true(all(do.call(leaves_of, c(list(X, y, redraw_constant = TRUE), args)) == 8))
+		}
+		#a feature with weight 0 is never tried
+		expect_true(all(leaves_of(X, y, feature_weights = c(1, 1, 0), redraw_constant = TRUE) == 4))
+	}
+	#whether a value is missing is a split too
+	some = data.frame(a = ifelse(X$a == 1, NA, 1), b = X$b)
+	expect_true(all(leaves_of(some, 2 * X$a + X$b, redraw_constant = TRUE) == 4))
+	#continuous features: no node is affected
+	expect_identical(all_trees(fit(X_reg[1 : 2], y_reg, redraw_constant = TRUE)), all_trees(fit(X_reg[1 : 2], y_reg)))
+	expect_error(fit(X, 1 : 200, redraw_constant = NA), "redraw_constant")
+	expect_error(fit(X, 1 : 200, redraw_constant = TRUE, mtry_script = js("function tryVars(node) { return [0]; }")), "redraw_constant")
+})
+
+test_that("a model keeps redraw_constant", {
+	X = data.frame(a = X_reg$c, b = rep(0 : 1, n / 2), c = factor(rep(1 : 3, n / 3)))
+	mod = fit(X, y_reg, mtry = 1, redraw_constant = TRUE)
+	expect_true(mod$redraw_constant)
+	expect_false(identical(all_trees(mod), all_trees(fit(X, y_reg, mtry = 1))))
+	expect_identical(all_trees(with_cores(4, fit(X, y_reg, mtry = 1, redraw_constant = TRUE))), all_trees(mod))
+	expect_identical(all_trees(quiet(yarf_duplicate(mod))), all_trees(mod))
+	back = round_trip(mod)
+	expect_true(back$redraw_constant)
+	expect_identical(all_trees(quiet(yarf_duplicate(back))), all_trees(mod))
+	few = fit(X, y_reg, mtry = 1, redraw_constant = TRUE, num_trees = 12)
+	more = quiet(YARF_add_trees(few, 8))
+	#the nodes of the first trees get other numbers, with and without redraw_constant
+	rules_of = function(mod) lapply(all_trees(mod), function(tree) tree[!(names(tree) %in% c("id", "parent", "left", "right"))])
+	expect_identical(rules_of(more), rules_of(mod))
+	expect_identical(YARF_predict_all_trees(more, X), YARF_predict_all_trees(mod, X))
+	expect_error(YARF_merge(mod, fit(X, y_reg, mtry = 1, seed = 2)), "redraw_constant")
+})

@@ -419,6 +419,44 @@ round(corrected$calibration$scores, 3)
 round(c(before = distance(small_leaves), after = distance(corrected)), 3)
 #> before  after 
 #>  0.095  0.098
+## How sure is a prediction?
+fit = YARF(X, homes$price, num_trees = 5000, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE)
+some = 1:300                             # of the homes of the next year
+sure = predict(fit, new[some, ], se = TRUE)
+cbind(new[1:4, c("size", "area")], price = round(sure$fit[1:4]), se = round(sure$se.fit[1:4], 1))
+#>   size   area price   se
+#> 1   98 suburb   263  5.8
+#> 2  107  hills   394  7.9
+#> 3  116 center   625 11.9
+#> 4   86  hills   356  8.2
+set.seed(2)
+others = replicate(30, {
+  h = make_homes(1000)
+  predict(YARF(h[, 1:9], h$price, num_trees = 500, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE), new[some, ])
+})
+spread = apply(others, 1, sd)
+quarter = cut(rank(sure$se.fit), 4, labels = c("most sure", "sure", "less sure", "least sure"))
+round(cbind(se = tapply(sure$se.fit, quarter, mean, na.rm = TRUE), spread = tapply(spread, quarter, mean)), 1)
+#>              se spread
+#> most sure   6.3    9.0
+#> sure        9.1    9.9
+#> less sure  11.9   10.9
+#> least sure 18.7   17.0
+inside = function(what) round(mean(abs(what - sure$fit) <= 2 * sure$se.fit, na.rm = TRUE), 2)
+damp = ifelse(is.na(new$energy), 0.69, 0.03)     # how likely a home is damp, with and without a certificate
+c(mean_prediction = inside(rowMeans(others)), true_mean = inside((value(new_homes) - 60 * damp)[some]), price = inside(new_homes$price[some]))
+#> mean_prediction       true_mean           price 
+#>            0.88            0.60            0.48
+few = YARF(X, homes$price, num_trees = 500, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE)
+noisy = predict(few, new[some, ], se = TRUE)$se.fit
+calibrated = predict(few, new[some, ], se = TRUE, se_calibrate = TRUE)$se.fit
+mean(is.na(noisy))
+#> [1] 0.34
+round(sapply(list(trees_5000 = sure$se.fit, trees_500 = noisy, calibrated = calibrated), quantile, c(0.1, 0.5, 0.9), na.rm = TRUE), 1)
+#>     trees_5000 trees_500 calibrated
+#> 10%        6.3       7.0       10.0
+#> 50%       10.4      15.3       10.5
+#> 90%       17.0      30.0       12.0
 ## Understanding a forest
 ### Which variables does it use?
 fit = YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE)

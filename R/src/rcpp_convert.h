@@ -98,6 +98,7 @@ inline void set_splitting(yarf::Settings& settings, const Rcpp::List& splitting)
   settings.num_random_splits = Rcpp::as<int>(splitting["num_random_splits"]);
   settings.monotone = Rcpp::as<std::vector<int>>(splitting["monotone"]);
   settings.feature_penalties = Rcpp::as<std::vector<double>>(splitting["feature_penalties"]);
+  settings.redraw_constant = Rcpp::as<bool>(splitting["redraw_constant"]);
   settings.interaction_groups.clear();
   const Rcpp::List groups = splitting["interaction_groups"];
   for (R_xlen_t g = 0; g < groups.size(); g++) {
@@ -108,7 +109,7 @@ inline void set_splitting(yarf::Settings& settings, const Rcpp::List& splitting)
 inline Rcpp::List splitting_of(const yarf::Settings& settings) {
   return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits, Rcpp::_["monotone"] = settings.monotone,
                             Rcpp::_["interaction_groups"] = Rcpp::wrap(settings.interaction_groups),
-                            Rcpp::_["feature_penalties"] = settings.feature_penalties);
+                            Rcpp::_["feature_penalties"] = settings.feature_penalties, Rcpp::_["redraw_constant"] = settings.redraw_constant);
 }
 
 // The correction of the probabilities: a list with the number of the `method` and the `curves`, or NULL for none

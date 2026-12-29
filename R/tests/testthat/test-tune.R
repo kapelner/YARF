@@ -221,3 +221,37 @@ test_that("the depth of the trees and the size of the leaves can be tuned", {
 	expect_error(tune(X_reg, y_reg, tune = "min_leaf_size", min_leaf_size = 0), "min_leaf_size")
 	expect_equal(eval(formals(YARF_tune)$tune), c("mtry", "nodesize"))
 })
+
+test_that("redraw_constant is tuned", {
+	X = expand.grid(a = 0 : 1, b = 0 : 1, c = 0 : 1)[rep(1 : 8, 25), ]
+	y = 4 * X$a + 2 * X$b + X$c
+	tuned = quiet(YARF_tune(X, y, tune = c("nodesize", "redraw_constant"), mtry = 1, nodesize = c(5, 1), num_trees = 60, seed = 1, verbose = FALSE))
+	expect_equal(nrow(tuned$results), 4)
+	expect_type(tuned$results$redraw_constant, "logical")
+	expect_true(tuned$best$redraw_constant)
+	expect_true(tuned$model$redraw_constant)
+	expect_equal(tuned$error, 0)
+	again = fit(X, y, mtry = 1, nodesize = tuned$best$nodesize, redraw_constant = TRUE, num_trees = 60)
+	expect_identical(all_trees(tuned$model), all_trees(again))
+	expect_output(print(tuned), "redraw_constant = TRUE")
+	pdf(NULL); on.exit(dev.off())
+	expect_s3_class(plot(tuned), "ggplot")
+	#not tuned: the value that was given
+	expect_true(quiet(YARF_tune(X, y, tune = "nodesize", mtry = 1, nodesize = c(5, 1), num_trees = 30, seed = 1, redraw_constant = TRUE, verbose = FALSE))$model$redraw_constant)
+	expect_null(quiet(YARF_tune(X, y, tune = "nodesize", nodesize = c(5, 1), num_trees = 30, seed = 1, verbose = FALSE))$best$redraw_constant)
+	expect_error(YARF_tune(X, y, tune = "redraw_constant", redraw_constant = TRUE), "both")
+	expect_error(YARF_tune(X, y, tune = "redraw_constant", mtry_script = js("function tryVars(node) { return [0]; }")), "redraw_constant")
+})
+
+test_that("redrawing and the limits of the trees are tuned together", {
+	X = data.frame(a = rep(0 : 1, 75), b = rep(0 : 2, 50), c = X_reg$a)
+	tuned = tune(X, y_reg, tune = c("max_depth", "min_leaf_size", "redraw_constant"), max_depth = c(3, Inf), min_leaf_size = c(1, 6))
+	expect_equal(nrow(unique(tuned$results[c("max_depth", "min_leaf_size", "redraw_constant")])), 8)
+	best = tuned$best
+	mod = fit(X, y_reg, max_depth = best$max_depth, min_leaf_size = best$min_leaf_size, redraw_constant = best$redraw_constant, num_trees = 40)
+	expect_identical(all_trees(tuned$model), all_trees(mod))
+	expect_output(print(tuned), "min_leaf_size = .*redraw_constant = ")
+	#each value is that of the right setting
+	one = tune(X, y_reg, tune = c("max_depth", "min_leaf_size"), max_depth = 3, min_leaf_size = 6, redraw_constant = TRUE)$model
+	expect_identical(all_trees(one), all_trees(fit(X, y_reg, max_depth = 3, min_leaf_size = 6, redraw_constant = TRUE, num_trees = 40)))
+})

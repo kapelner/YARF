@@ -50,6 +50,7 @@ YARF(
   class_weights = NULL,
   feature_weights = NULL,
   always_try = NULL,
+  redraw_constant = FALSE,
   prepare_tree_script = NULL,
   trees_per_round = NULL,
   convergence_script = NULL,
@@ -393,6 +394,12 @@ others have 1. The features are drawn one after the other, each with a probabili
 of its levels gets, since \code{mtry} counts them as features: so equal weights are the same as none. The default is \code{NULL} for equal weights.}
 
 \item{always_try}{The names or numbers of columns of \code{X} that are tried in every node, besides the \code{mtry} others that are drawn. Of a factor, all levels are tried. The default is \code{NULL} for none.}
+
+\item{redraw_constant}{Matters for factors, 0/1 columns and other features with few values. The \code{mtry} features that are drawn in a node may all be constant in it. By default (\code{FALSE}) the node
+is a leaf then, whatever its size and although other features could divide it, as in the packages randomForest and ranger. If \code{TRUE}, features are drawn until one varies, as in
+scikit-learn. This helps if \code{mtry} is small, as it is by default with few features, or if the response follows from the features with little noise. With noisy responses and a small
+\code{nodesize} it can do harm, as the trees become larger: give a larger \code{nodesize}, or let \code{\link{YARF_tune}} choose both. It has no effect if all features are tried, and forests
+on continuous features are the same. The default is \code{FALSE}.}
 
 \item{prepare_tree_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that is called for each tree before it is built and may set its responses (\code{tree.y}), weights 
                                             (\code{tree.weights}), observations (\code{tree.bootstrap_indices}) and other observations (\code{tree.other_indices}). It can use the trees of the rounds before,

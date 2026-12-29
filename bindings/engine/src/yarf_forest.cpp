@@ -270,6 +270,7 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
   settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
   settings.max_leaves = change.max_leaves >= 0 ? change.max_leaves : settings.max_leaves;
+  settings.redraw_constant = change.redraw_constant >= 0 ? change.redraw_constant > 0 : settings.redraw_constant;
   settings.max_depth = change.max_depth >= 0 ? change.max_depth : settings.max_depth;
   settings.min_leaf_size = change.min_leaf_size >= 0 ? change.min_leaf_size : settings.min_leaf_size;
   if (settings.max_seconds > 0) {  // the errors of forests can be compared only if they have equally many trees
@@ -553,6 +554,9 @@ void ForestModel::build(int num_threads, int num_trees) {
   }
   if (hooks_.mtry != nullptr && !(settings_.feature_weights.empty() && settings_.always_try.empty())) {
     throw std::invalid_argument("an mtry_script chooses all features that are tried, so feature weights and features that are always tried have no effect");
+  }
+  if (hooks_.mtry != nullptr && settings_.redraw_constant) {
+    throw std::invalid_argument("an mtry_script chooses all features that are tried, so no others are drawn if these are constant");
   }
   check_split_rule(hooks_);
   check_constraints(hooks_);

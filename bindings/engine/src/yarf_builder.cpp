@@ -1003,6 +1003,69 @@ class TreeBuilder {
     return features;
   }
 
+  // Has the feature one value in the node, or only missing ones? Observations without weight do not count.
+  bool is_constant(const Node& node, int j) const {
+    const double* column = data_.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data_.n);
+    bool any = false;
+    double first = 0;
+    for (int row : node.own_indices) {
+      const double x = column[row];
+      if (weights_ != nullptr && !((*weights_)[static_cast<std::size_t>(row)] > 0)) {
+        continue;
+      }
+      if (any && x != first && !(is_missing(x) && is_missing(first))) {
+        return false;
+      }
+      any = true;
+      first = x;
+    }
+    return true;
+  }
+
+  // For Settings::redraw_constant: if no feature that was drawn varies in the node, draws more, one by one in the same random order, until one does. This uses random numbers only in
+  // such nodes, so a forest without any is the same as without the setting.
+  void draw_until_one_varies(const Node& node, std::vector<int>& features) {
+    const auto constant = [&](int j) { return is_constant(node, j); };
+    if (settings_.mtry <= 0 || !std::all_of(features.begin(), features.end(), constant) || all_equal(node)) {
+      return;
+    }
+    if (grouped_features_ || choice_) {
+      const Choice& from = grouped_features_ ? allowed_in(node).choice : *choice_;
+      std::vector<double> weights = from.weights;
+      for (std::size_t k = 0; k < weights.size(); k++) {
+        if (std::find(features.begin(), features.end(), from.features[k]) != features.end()) {
+          weights[k] = 0;
+        }
+      }
+      while (std::any_of(weights.begin(), weights.end(), [](double weight) { return weight > 0; })) {
+        double at = tree_.rng.rand() * total_of(weights);
+        std::size_t chosen = 0;
+        for (std::size_t k = 0; k < weights.size(); k++) {
+          if (weights[k] > 0) {
+            chosen = k;  // the last one if rounding leads past it
+            at -= weights[k];
+            if (at < 0) {
+              break;
+            }
+          }
+        }
+        weights[chosen] = 0;
+        if (!constant(from.features[chosen])) {
+          features.push_back(from.features[chosen]);
+          return;
+        }
+      }
+      return;
+    }
+    for (int i = settings_.mtry; i < data_.p; i++) {
+      std::swap(all_features_[i], all_features_[i + tree_.rng.rand_int(data_.p - i)]);
+      if (!constant(all_features_[i])) {
+        features.push_back(all_features_[i]);
+        return;
+      }
+    }
+  }
+
   // Do so many observations on the left leave enough on both sides?
   bool large_enough(int num_left, int num) const { return num_left >= settings_.min_leaf_size && num - num_left >= settings_.min_leaf_size; }
 
@@ -1027,10 +1090,13 @@ class TreeBuilder {
       return false;
     }
     ordered_node_ = nullptr;
-    const std::vector<int> features = features_to_try(node);
+    std::vector<int> features = features_to_try(node);
     const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
     if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
       return false;
+    }
+    if (settings_.redraw_constant) {
+      draw_until_one_varies(node, features);
     }
     if (constrained_) {
       prepare_constraints(node);

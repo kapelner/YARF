@@ -319,6 +319,11 @@
 #' 											others have 1. The features are drawn one after the other, each with a probability proportional to its weight. One with weight 0 is never tried. A factor has one weight, which each
 #' 											of its levels gets, since \code{mtry} counts them as features: so equal weights are the same as none. The default is \code{NULL} for equal weights.
 #' @param always_try						The names or numbers of columns of \code{X} that are tried in every node, besides the \code{mtry} others that are drawn. Of a factor, all levels are tried. The default is \code{NULL} for none.
+#' @param redraw_constant					Matters for factors, 0/1 columns and other features with few values. The \code{mtry} features that are drawn in a node may all be constant in it. By default (\code{FALSE}) the node
+#' 											is a leaf then, whatever its size and although other features could divide it, as in the packages randomForest and ranger. If \code{TRUE}, features are drawn until one varies, as in
+#' 											scikit-learn. This helps if \code{mtry} is small, as it is by default with few features, or if the response follows from the features with little noise. With noisy responses and a small
+#' 											\code{nodesize} it can do harm, as the trees become larger: give a larger \code{nodesize}, or let \code{\link{YARF_tune}} choose both. It has no effect if all features are tried, and forests
+#' 											on continuous features are the same. The default is \code{FALSE}.
 #' 
 #' @param leaf_predict_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of an observation in its leaf, for example from a linear model that
 #' 											\code{node_assign_script} has fitted there and kept in \code{node.other_info}. The default is \code{NULL} for the prediction of the leaf, whatever \code{x}.
@@ -652,6 +657,7 @@ YARF = function(
 		class_weights = NULL,
 		feature_weights = NULL,
 		always_try = NULL,
+		redraw_constant = FALSE,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,
@@ -719,6 +725,7 @@ YARF = function(
 		class_weights = class_weights,
 		feature_weights = feature_weights,
 		always_try = always_try,
+		redraw_constant = redraw_constant,
 		prepare_tree_script = prepare_tree_script,
 		trees_per_round = trees_per_round,
 		convergence_script = convergence_script,
@@ -831,6 +838,7 @@ prepare_YARF = function(
 		class_weights = NULL,
 		feature_weights = NULL,
 		always_try = NULL,
+		redraw_constant = FALSE,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,
@@ -914,6 +922,10 @@ prepare_YARF = function(
 	assertCount(num_random_splits, positive = TRUE, null.ok = TRUE)
 	if (!is.null(mtry_script) && !(is.null(feature_weights) && is.null(always_try))){
 		stop("Your 'mtry_script' chooses all features that are tried, so 'feature_weights' and 'always_try' have no effect.")
+	}
+	assertFlag(redraw_constant)
+	if (!is.null(mtry_script) && redraw_constant){
+		stop("Your 'mtry_script' chooses all features that are tried, so 'redraw_constant' has no effect.")
 	}
 	assertCount(trees_per_round, positive = TRUE, null.ok = TRUE)
 	assertCharacter(output_names, any.missing = FALSE, unique = TRUE, min.len = 1, null.ok = TRUE)
@@ -1285,6 +1297,7 @@ prepare_YARF = function(
 		class_weights = class_weights,
 		feature_weights = feature_weights,
 		always_try = always_try,
+		redraw_constant = redraw_constant,
 		leaf_predict_script = custom_functions$leaf_predict,
 		output_names = output_names,
 		split_direction_script = custom_functions$split_direction,
@@ -1702,6 +1715,7 @@ splitting_of = function(yarf_mod){
 		num_random_splits = if (is.null(num_random_splits)) 1L else num_random_splits,
 		monotone = if (is.null(monotone)) integer() else ifelse(names_of_columns %in% names(monotone), monotone[names_of_columns], 0L)[of_column],
 		interaction_groups = lapply(groups, function(group) which(of_column %in% match(group, names_of_columns)) - 1L),
-		feature_penalties = if (is.null(penalties)) numeric() else rep_len(unname(penalties), length(columns))[of_column]
+		feature_penalties = if (is.null(penalties)) numeric() else rep_len(unname(penalties), length(columns))[of_column],
+		redraw_constant = isTRUE(.subset2(yarf_mod, "redraw_constant"))
 	)
 }

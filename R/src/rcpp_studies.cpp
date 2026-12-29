@@ -180,15 +180,15 @@ Rcpp::List cpp_rank_interactions(std::vector<int> counts, int p, bool without_se
   return Rcpp::List::create(Rcpp::_["first"] = first, Rcpp::_["second"] = second, Rcpp::_["count"] = count);
 }
 
-// The settings belong together: one of each for each candidate. sample_size 0, and -1 for the last three: as in the forest. tolerance: 0, or the best
+// The settings belong together: one of each for each candidate. sample_size 0, redraws 0 or 1, and -1 for the last four: as in the forest. tolerance: 0, or the best
 // forest stops at convergence. `on_step`: an R function of the number of trees and of forests. The forest in the result is a pointer as from cpp_forest_new().
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, std::vector<int> max_depths, std::vector<int> min_leaf_sizes, bool first_is_default, double tolerance,
+Rcpp::List cpp_tune(SEXP forest, std::vector<int> mtrys, std::vector<int> nodesizes, std::vector<int> sample_sizes, std::vector<int> max_leaves, std::vector<int> redraws, std::vector<int> max_depths, std::vector<int> min_leaf_sizes, bool first_is_default, double tolerance,
                     double seed, Rcpp::Function on_step, int num_cores) {
   yarf::TuneOptions options;
   options.first_is_default = first_is_default;
   for (std::size_t c = 0; c < mtrys.size(); c++) {
-    options.grid.push_back({mtrys[c], nodesizes.at(c), sample_sizes.at(c), max_leaves.at(c), max_depths.at(c), min_leaf_sizes.at(c)});
+    options.grid.push_back({mtrys[c], nodesizes.at(c), sample_sizes.at(c), max_leaves.at(c), redraws.at(c), max_depths.at(c), min_leaf_sizes.at(c)});
   }
   options.tolerance = tolerance;
   options.seed = static_cast<std::int64_t>(seed);
@@ -215,25 +215,27 @@ Rcpp::List cpp_values_to_try(int n, int p, int num_trees, bool is_a_regression) 
 
 // The combinations of these values, the default (one number for each setting) first if it is among them, and at most max_num. The numbers are as for cpp_tune().
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> max_depth, std::vector<int> min_leaf_size,
+Rcpp::List cpp_combinations_to_try(std::vector<int> mtry, std::vector<int> nodesize, std::vector<int> sample_size, std::vector<int> max_leaves, std::vector<int> redraw_constant, std::vector<int> max_depth, std::vector<int> min_leaf_size,
                                       std::vector<int> usual, int max_num, double seed) {
   yarf::TuneValues values;
   values.mtrys = mtry;
   values.nodesizes = nodesize;
   values.sample_sizes = sample_size;
   values.max_leaves = max_leaves;
+  values.redraw_constant = redraw_constant;
   values.max_depths = max_depth;
   values.min_leaf_sizes = min_leaf_size;
-  values.usual = {usual.at(0), usual.at(1), usual.at(2), usual.at(3), usual.at(4), usual.at(5)};
-  std::vector<int> mtrys, nodesizes, sample_sizes, all_max_leaves, max_depths, min_leaf_sizes;
+  values.usual = {usual.at(0), usual.at(1), usual.at(2), usual.at(3), usual.at(4), usual.at(5), usual.at(6)};
+  std::vector<int> mtrys, nodesizes, sample_sizes, all_max_leaves, redraws, max_depths, min_leaf_sizes;
   for (const yarf::TuneSettings& settings : yarf::combinations_to_try(values, max_num, static_cast<std::int64_t>(seed))) {
     mtrys.push_back(settings.mtry);
     nodesizes.push_back(settings.nodesize);
     sample_sizes.push_back(settings.sample_size);
     all_max_leaves.push_back(settings.max_leaves);
+    redraws.push_back(settings.redraw_constant);
     max_depths.push_back(settings.max_depth);
     min_leaf_sizes.push_back(settings.min_leaf_size);
   }
   return Rcpp::List::create(Rcpp::_["mtry"] = mtrys, Rcpp::_["nodesize"] = nodesizes, Rcpp::_["sample_size"] = sample_sizes, Rcpp::_["max_leaves"] = all_max_leaves,
-                            Rcpp::_["max_depth"] = max_depths, Rcpp::_["min_leaf_size"] = min_leaf_sizes);
+                            Rcpp::_["redraw_constant"] = redraws, Rcpp::_["max_depth"] = max_depths, Rcpp::_["min_leaf_size"] = min_leaf_sizes);
 }

@@ -90,7 +90,7 @@ test_that("the calibration gives a positive standard error to every row, always 
 	many = predict(fit(X_reg, y_reg, num_trees = 10000, seed = 2), new, se = TRUE)$se.fit
 	expect_lt(mean((calibrated - many)^2), mean((ifelse(is.na(plain), 0, plain) - many)^2))
 	#rows where all trees agree have no noise, so they stay 0 and do not change the others
-	mod = fit(X_reg, factor(X_reg$a > 0), num_trees = 100, nodesize = 10, mtry = 3)
+	mod = fit(X_reg, factor(X_reg$a + 0.3 * (X_reg$b - 0.5) > 0), num_trees = 100, nodesize = 10, mtry = 3)
 	agree = apply(predict(mod, new, type = "prob"), 1, max) == 1
 	expect_true(any(agree) && sum(!agree) > 20)
 	all_rows = suppressWarnings(predict(mod, new, type = "prob", se = TRUE, se_calibrate = TRUE)$se.fit)

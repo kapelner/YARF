@@ -75,6 +75,8 @@ struct Settings {
   // For each feature, how likely it is to be drawn as one of the mtry; not negative. Empty: all are equally likely. One with weight 0 is never drawn.
   std::vector<double> feature_weights;
   std::vector<int> always_try;  // features (from 0, ascending) that are tried in every node, besides mtry others
+  // A node whose drawn features are all constant in it is a leaf, as in ranger and randomForest, though others could divide it. true: features are drawn until one varies, as in scikit-learn
+  bool redraw_constant = false;
   // For each feature 1 if predictions may only rise in it, -1 if they may only fall, 0 if they may do both. Empty: no such constraint. For numbers, and for the probability of the second of two
   // classes. All trees are monotone, and so the forest is: see Bounds.
   std::vector<int> monotone;
@@ -258,7 +260,8 @@ struct Refit {
   std::vector<double> y;  // n
   std::vector<std::vector<int>> bootstrap_indices;  // for each tree
   std::vector<std::int64_t> tree_seeds;             // for each tree
-  int mtry = -1, nodesize = -1, max_leaves = -1, max_depth = -1, min_leaf_size = -1;    // -1: as it is
+  int mtry = -1, nodesize = -1, max_leaves = -1, max_depth = -1, min_leaf_size = -1;  // -1: as it is
+  int redraw_constant = -1;                         // 0 or 1; -1: as it is
   int sample_size = 0;                              // > 0: samples of this size, drawn from the seeds of the trees
   int num_trees = 0;                                // only the first ones; 0: all
 };

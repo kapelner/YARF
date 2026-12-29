@@ -49,6 +49,7 @@ YARFBAG(
   class_weights = NULL,
   feature_weights = NULL,
   always_try = NULL,
+  redraw_constant = FALSE,
   prepare_tree_script = NULL,
   trees_per_round = NULL,
   convergence_script = NULL,
@@ -385,6 +386,8 @@ default is \code{NULL} for equal weights.}
 never tried. The default is \code{NULL} for none.}
 
 \item{always_try}{Has no effect here, which a warning says, as all features are always tried}
+
+\item{redraw_constant}{Has no effect here, as all features are always tried}
 
 \item{prepare_tree_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that is called for each tree before it is built and may set its responses (\code{tree.y}), weights 
                                             (\code{tree.weights}), observations (\code{tree.bootstrap_indices}) and other observations (\code{tree.other_indices}). It can use the trees of the rounds before,

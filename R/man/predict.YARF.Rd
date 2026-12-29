@@ -77,17 +77,22 @@ Models with several columns in a custom split, or a custom function for the aggr
 \section{Standard errors}{
 
 With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
-They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias: where a forest is systematically
-too high or too low, as at the edges of the data, the prediction plus and minus two standard errors can miss the true mean more often than one would think.
+They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias, and that
+of a forest is often larger than its standard error, above all if many features have an effect and \code{mtry} is small. So \bold{the prediction plus and minus two standard errors is no 95\% confidence interval for the true mean}:
+in our simulations it had the mean prediction of such forests in it in 80 to 95\% of the cases, but the true mean in only 15 to 70\%.
 
 They come from the forest itself, from how the predictions of its trees vary with the observations in their samples, so nothing is fitted again:
 \itemize{
   \item \code{"infjack"}, the infinitesimal jackknife (Wager et al., 2014), with a correction for the finite number of trees and, for samples without replacement, one for their size;
   \item \code{"jack"}, the jackknife after bootstrap (Efron, 1992), from the trees for which an observation is out of bag. For regressions only.
 }
-On average, the first one tends to be too small and the second one too large. For samples without replacement they are nearly the same.
+The package ranger has both methods. For the same trees and samples, \code{"infjack"} without calibration gives the same numbers, and so does \code{"jack"} if the samples are drawn with replacement and have as many
+observations as the data. For all other samples \code{"jack"} differs on purpose: ranger always takes out the noise of the trees as for such full samples, and YARF as for the samples that there are.
 
-\bold{They need many more trees than predictions do}: about as many as there are observations, better several times as many. With fewer there is a warning, as most of what one sees is then the noise of the
+In our simulations with bootstrap samples and five trees for each observation, \code{"infjack"} was about 20\% too small and \code{"jack"} about right on average, but noisier. \bold{For samples without replacement}
+(\code{replace = FALSE}, say with \code{sample_fraction = 0.5}) \bold{both were about right}, and the theory is for these samples too (Wager and Athey, 2018). So take them if the standard errors matter.
+
+\bold{They need many more trees than predictions do}: at least about as many as there are observations, better five times as many. With fewer there is a warning, as most of what one sees is then the noise of the
 trees. The correction can even make a variance negative. Its standard error is \code{NA} for \code{"infjack"} and 0 for \code{"jack"}, with a warning in both cases. See \code{\link{YARF_add_trees}}.
 
 With \code{se_calibrate = TRUE}, this noise is estimated from a random half of the trees, and taken out of all variances together (empirical Bayes; Efron, 2016): each moves towards those that are common among the

@@ -727,9 +727,9 @@ struct RowErrors {
 }  // namespace
 
 std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_num, std::int64_t seed) {
-  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves, &values.max_depths, &values.min_leaf_sizes};
-  constexpr int NUM_SETTINGS = 6, FIRST_SETTINGS = 4;
-  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves, values.usual.max_depth, values.usual.min_leaf_size};
+  const std::vector<int>* const of_setting[] = {&values.mtrys, &values.nodesizes, &values.sample_sizes, &values.max_leaves, &values.redraw_constant, &values.max_depths, &values.min_leaf_sizes};
+  constexpr int NUM_SETTINGS = 7, FIRST_SETTINGS = 4;
+  const int usual[] = {values.usual.mtry, values.usual.nodesize, values.usual.sample_size, values.usual.max_leaves, values.usual.redraw_constant, values.usual.max_depth, values.usual.min_leaf_size};
   std::int64_t num = 1;       // of all combinations; that with number k has the value k % length of mtry, and so on
   std::int64_t is_usual = 0;  // the number of the default; -1: it is not among them
   for (int s = 0; s < NUM_SETTINGS; s++) {
@@ -779,7 +779,7 @@ std::vector<TuneSettings> combinations_to_try(const TuneValues& values, int max_
       value[s] = (*of_setting[s])[static_cast<std::size_t>(k % size)];
       k /= size;
     }
-    result.push_back({value[0], value[1], value[2], value[3], value[4], value[5]});
+    result.push_back({value[0], value[1], value[2], value[3], value[4], value[5], value[6]});
   }
   return result;
 }
@@ -877,6 +877,7 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
       change.nodesize = options.grid[c].nodesize;
       change.sample_size = options.grid[c].sample_size;
       change.max_leaves = options.grid[c].max_leaves;
+      change.redraw_constant = options.grid[c].redraw_constant;
       change.max_depth = options.grid[c].max_depth;
       change.min_leaf_size = options.grid[c].min_leaf_size;
       forests[c] = model.prepare_refit(change);

@@ -672,6 +672,13 @@ TEST_CASE("the combinations are all or a random part, and the default is the fir
   CHECK(some == text(yarf::combinations_to_try(values, 20, 1)));
   CHECK(some != text(yarf::combinations_to_try(values, 20, 2)));
   CHECK(yarf::combinations_to_try(values, 72, 1).size() == 72);
+  yarf::TuneValues both = values;  // redraw_constant is tried both ways
+  both.redraw_constant = {0, 1};
+  both.usual.redraw_constant = 0;
+  const auto twice = yarf::combinations_to_try(both, 200, 1);
+  CHECK(twice.size() == 144);
+  CHECK(twice[0].redraw_constant == 0);
+  CHECK(std::count_if(twice.begin(), twice.end(), [](const yarf::TuneSettings& s) { return s.redraw_constant == 1; }) == 72);
   values.usual.mtry = 4;  // not among them
   CHECK(yarf::combinations_to_try(values, 20, 1).size() == 20);
   values.mtrys.clear();
@@ -683,7 +690,7 @@ TEST_CASE("the combinations are all or a random part, and the default is the fir
   more.max_leaves = {-1};
   more.max_depths = {0, 3};
   more.min_leaf_sizes = {1, 5, 9};
-  more.usual = {1, 1, 0, -1, 0, 1};
+  more.usual = {1, 1, 0, -1, -1, 0, 1};
   const auto with_more = yarf::combinations_to_try(more, 1000, 1);
   CHECK(with_more.size() == 6 * more.mtrys.size());
   CHECK((with_more[0].mtry == 1 && with_more[0].max_depth == 0 && with_more[0].min_leaf_size == 1));
