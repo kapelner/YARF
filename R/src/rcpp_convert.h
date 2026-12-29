@@ -2,6 +2,7 @@
 #ifndef YARF_RCPP_CONVERT_H
 #define YARF_RCPP_CONVERT_H
 
+#include "yarf_calibration.h"
 #include "yarf_data.h"
 #include "yarf_forest.h"
 
@@ -108,6 +109,31 @@ inline Rcpp::List splitting_of(const yarf::Settings& settings) {
   return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits, Rcpp::_["monotone"] = settings.monotone,
                             Rcpp::_["interaction_groups"] = Rcpp::wrap(settings.interaction_groups),
                             Rcpp::_["feature_penalties"] = settings.feature_penalties);
+}
+
+// The correction of the probabilities: a list with the number of the `method` and the `curves`, or NULL for none
+inline yarf::Calibration calibration_from(const Rcpp::RObject& from) {
+  yarf::Calibration calibration;
+  if (!from.isNULL()) {
+    const Rcpp::List list(from);
+    calibration.method = static_cast<yarf::CalibrationMethod>(Rcpp::as<int>(list["method"]));
+    const Rcpp::List curves = list["curves"];
+    for (R_xlen_t k = 0; k < curves.size(); k++) {
+      calibration.curves.push_back(yarf::CalibrationCurve{Rcpp::as<std::vector<double>>(curves[k])});
+    }
+  }
+  return calibration;
+}
+
+inline Rcpp::RObject list_of(const yarf::Calibration& calibration) {
+  if (calibration.method == yarf::CalibrationMethod::NONE) {
+    return R_NilValue;
+  }
+  Rcpp::List curves(calibration.curves.size());
+  for (std::size_t k = 0; k < calibration.curves.size(); k++) {
+    curves[k] = calibration.curves[k].numbers;
+  }
+  return Rcpp::List::create(Rcpp::_["method"] = static_cast<int>(calibration.method), Rcpp::_["curves"] = curves);
 }
 
 }  // namespace yarf_r

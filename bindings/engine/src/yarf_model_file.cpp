@@ -125,6 +125,11 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   out.put_all(model.settings.monotone);
   put_indices(out, model.settings.interaction_groups);
   out.put_all(model.settings.feature_penalties);
+  out.put<std::int32_t>(static_cast<std::int32_t>(model.calibration.method));
+  out.put<std::uint32_t>(static_cast<std::uint32_t>(model.calibration.curves.size()));
+  for (const CalibrationCurve& curve : model.calibration.curves) {
+    out.put_all(curve.numbers);
+  }
   out.put_all(model.weights);
   out.put<std::int64_t>(model.seed);
   out.put_all(model.tree_seeds);
@@ -235,6 +240,19 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     }
     if (!model.class_weights.empty() && model.class_weights.size() != model.y_levels.size()) {
       in.damaged("there is not one weight for each class");
+    }
+    const std::int32_t method = in.get<std::int32_t>();
+    if (method < 0 || method > static_cast<std::int32_t>(CalibrationMethod::ISOTONIC)) {
+      in.damaged("there is no such correction of the probabilities");
+    }
+    model.calibration.method = static_cast<CalibrationMethod>(method);
+    for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
+      model.calibration.curves.push_back(CalibrationCurve{in.get_all<double>()});
+    }
+    try {
+      check_calibration(model.calibration, static_cast<int>(model.y_levels.size()));
+    } catch (const std::invalid_argument& e) {
+      in.damaged(e.what());
     }
     // the weights themselves are checked when the forest is made
   }

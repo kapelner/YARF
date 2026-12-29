@@ -168,9 +168,13 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
   return s;
 }
 
-ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const std::vector<int>* rows, int num_threads, const Poll& poll) {
+ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const std::vector<int>* rows, int num_threads, const Poll& poll, CalibrationMethod method,
+                                     std::int64_t seed) {
   const TrainingData& data = model.data();
-  const std::vector<double> all = model.class_probabilities_out_of_bag(num_classes, num_threads, poll);
+  std::vector<double> all = model.class_probabilities_out_of_bag(num_classes, num_threads, poll);
+  if (method != CalibrationMethod::NONE) {
+    all = cross_calibrated(method, all, num_classes, std::vector<double>(data.y.data(), data.y.data() + data.n), data.weights, model.settings().clusters, seed);
+  }
   std::vector<int> every;
   if (rows == nullptr) {
     for (int i = 0; i < data.n; i++) {

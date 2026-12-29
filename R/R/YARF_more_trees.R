@@ -128,7 +128,8 @@ YARF_merge = function(...){
 			"other_indices" = is.null(mod$other_indices), "custom functions" = scripts[order(names(scripts))], "shared_scripts" = mod$shared_scripts, "output_names" = mod$output_names,
 			"factors" = identical(mod$factors, "ordered"), "split_rule" = splitting_of(mod)$split_rule, "num_random_splits" = splitting_of(mod)$num_random_splits, "monotone" = splitting_of(mod)$monotone,
 			"interaction_constraints" = lapply(splitting_of(mod)$interaction_groups, as.integer), "feature_penalty" = splitting_of(mod)$feature_penalties,
-			"alpha of prune_YARF_model()" = or_zero(settings$trim_alpha), "lambda of YARF_shrink()" = or_zero(settings$shrink_lambda)
+			"alpha of prune_YARF_model()" = or_zero(settings$trim_alpha), "lambda of YARF_shrink()" = or_zero(settings$shrink_lambda),
+			"method of YARF_calibrate()" = mod$calibration$method
 		)
 	}
 	expected = parts(first)
@@ -193,5 +194,8 @@ assemble_model = function(yarf_mod, num_trees, settings, bootstrap_indices, othe
 	}
 	cpp_forest_build(forest$pointer, as.integer(get("YARF_NUM_CORES", YARF_globals)), TRUE)
 	check_output_names(yarf_mod)
+	if (!is.null(yarf_mod$calibration)){
+		yarf_mod = fit_calibration(yarf_mod)
+	}
 	YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script) #with serialize = TRUE, this saves the trees too
 }

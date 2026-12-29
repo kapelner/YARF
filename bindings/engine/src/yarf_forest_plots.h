@@ -95,6 +95,7 @@ struct BoundaryOptions {
   std::vector<double> at;
   std::vector<char> is_set;
   std::vector<std::string> class_names;  // of a classification
+  Calibration calibration;               // of its probabilities
   int most_points = 1000;                // of the data on top; with more observations, a random part of them. 0: none
 };
 struct Boundaries {

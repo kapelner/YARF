@@ -146,3 +146,12 @@ expect_works_together = function(y, arguments, shrinks = TRUE, trims = TRUE, X =
 	if (classes) expect_gt(mean(predict(listed, X) == predict(mod, X)), 0.8) else expect_gt(cor(predict(listed, X), predict(mod, X)), 0.97)
 	invisible(mod)
 }
+
+#---- for the plots ----
+
+drawn_by = function(expr){
+	grDevices::pdf(NULL)
+	on.exit(grDevices::dev.off())
+	quiet(expr)
+}
+layers_of = function(picture) ggplot2::ggplot_build(picture)$data

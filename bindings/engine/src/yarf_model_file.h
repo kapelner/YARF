@@ -2,6 +2,7 @@
 #ifndef YARF_MODEL_FILE_H
 #define YARF_MODEL_FILE_H
 
+#include "yarf_calibration.h"
 #include "yarf_custom_functions.h"
 #include "yarf_data.h"
 #include "yarf_forest.h"
@@ -20,6 +21,7 @@ struct ModelFile {
   std::vector<std::string> y_levels;  // the classes; empty: a regression
   Settings settings;                  // but strata and clusters are in the next two
   std::vector<DataColumn> strata, clusters;  // one factor each, or none
+  Calibration calibration;                   // of the probabilities of a classification
   std::int64_t seed = 0;
   std::vector<std::int64_t> tree_seeds;
   std::vector<std::vector<int>> bootstrap_indices, other_indices;  // for each tree; other_indices may be empty

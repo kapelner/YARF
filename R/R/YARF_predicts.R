@@ -10,6 +10,7 @@
 #' With \code{type = "prob"}, a classification gives the probability of each class: the share of the class among the training observations in the leaf of a new observation, averaged over
 #' the trees (Malley et al., 2012). If the model has \code{weights}, they count in these shares. The class with the highest probability is not always the prediction of \code{type = "response"}, for which each
 #' tree has one vote.
+#' After \code{\link{YARF_calibrate}}, these are the corrected probabilities.
 #'
 #' The probabilities are often better if the leaves are not too small: with \code{nodesize = 1}, the default for a classification, most leaves have one class only, and the probabilities are then little more
 #' than the shares of the votes. Try a \code{nodesize} of 10 or more, and compare the log scores or Brier scores of \code{\link{YARF_update_with_oob_results}} with \code{probabilities = TRUE}, which also gives the
@@ -87,10 +88,15 @@ predict.YARF = function(object, new_data, type = "response", ...){
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
 	if (type == "shap"){
+		if (!is.null(object$calibration)){
+			warning("The SHAP values explain the probabilities before their correction by YARF_calibrate().", call. = FALSE)
+		}
 		return(shap_values(object, new_data, num_cores))
 	}
 	if (type == "prob"){
-		return(name_classes(object, cpp_forest_probabilities(forest_pointer(object), new_data, object$num_y_levels, FALSE, num_cores)))
+		calibration = calibration_of(object)
+		probabilities = cpp_forest_probabilities(forest_pointer(object), new_data, object$num_y_levels, FALSE, num_cores)
+		return(name_classes(object, if (is.null(calibration)) probabilities else cpp_calibrate(probabilities, calibration)))
 	}
 	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
 	native_predictions(object, y_hats)
@@ -241,6 +247,9 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 	assertChoice(type, c("response", "prob"))
 	if (type == "prob"){
 		check_probabilities(yarf_mod)
+		if (!is.null(yarf_mod$calibration)){
+			warning("The probabilities are not corrected: the correction of YARF_calibrate() is for those of all trees together.", call. = FALSE)
+		}
 	}
 	
 	new_data = prepare_new_data(yarf_mod, new_data)

@@ -1,10 +1,3 @@
-drawn_by = function(expr){
-	grDevices::pdf(NULL)
-	on.exit(grDevices::dev.off())
-	quiet(expr)
-}
-layers_of = function(picture) ggplot2::ggplot_build(picture)$data
-
 test_that("the borders of bins are those of pretty()", {
 	set.seed(3)
 	for (i in 1 : 300){

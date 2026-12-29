@@ -300,14 +300,15 @@ Rcpp::NumericMatrix cpp_forest_probabilities(SEXP forest, Rcpp::NumericMatrix X,
 
 // Out of bag, with their scores: see yarf::ProbabilitySummary. `rows` (from 1): only these rows, or NULL
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores) {
+Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int calibration_method, double seed, int num_cores) {
   std::vector<int> from_0;
   if (rows.isNotNull()) {
     for (int row : Rcpp::IntegerVector(rows)) {
       from_0.push_back(row - 1);
     }
   }
-  const yarf::ProbabilitySummary s = yarf::oob_probabilities(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, num_cores, poll);
+  const yarf::ProbabilitySummary s = yarf::oob_probabilities(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, num_cores, poll,
+                                                                static_cast<yarf::CalibrationMethod>(calibration_method), static_cast<std::int64_t>(seed));
   return Rcpp::List::create(Rcpp::_["probabilities"] = Rcpp::NumericMatrix(static_cast<int>(s.probabilities.size()) / num_classes, num_classes, s.probabilities.begin()),
                             Rcpp::_["log_score"] = s.log_score, Rcpp::_["brier_score"] = s.brier_score, Rcpp::_["num_impossible"] = s.num_impossible);
 }

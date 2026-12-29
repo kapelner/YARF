@@ -2,6 +2,7 @@
 #ifndef YARF_OOB_H
 #define YARF_OOB_H
 
+#include "yarf_calibration.h"
 #include "yarf_forest.h"
 
 namespace yarf {
@@ -50,8 +51,9 @@ struct ProbabilitySummary {
 };
 constexpr double LOWEST_PROBABILITY = 0x1p-52;  // 2.2e-16, as in scikit-learn's log_loss(): it counts as 36.04
 
-// rows: as for oob_summary()
-ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const std::vector<int>* rows, int num_threads, const Poll& poll);
+// rows: as for oob_summary(). method: how the probabilities are corrected, if they are: with curves that were fitted without the row, by cross_calibrated() with this seed
+ProbabilitySummary oob_probabilities(ForestModel& model, int num_classes, const std::vector<int>* rows, int num_threads, const Poll& poll,
+                                     CalibrationMethod method = CalibrationMethod::NONE, std::int64_t seed = 0);
 
 // The number that stands for the whole summary: the average custom cost, the pseudo R^2 or the misclassification rate. Throws if the
 // predictions have several numbers.

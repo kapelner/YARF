@@ -75,8 +75,8 @@ Rcpp::List cpp_confusion_picture(SEXP forest, std::vector<std::string> classes, 
 
 // training: the columns of the data with their values. first and second: from 1. at, is_set: for each column, or empty
 // [[Rcpp::export(rng = false)]]
-Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, int most_points,
-                          int num_cores) {
+Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, Rcpp::RObject calibration,
+                          int most_points, int num_cores) {
   yarf::BoundaryOptions options;
   options.first = first - 1;
   options.second = second - 1;
@@ -84,6 +84,7 @@ Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int secon
   options.at = at;
   options.is_set.assign(is_set.begin(), is_set.end());
   options.class_names = class_names;
+  options.calibration = yarf_r::calibration_from(calibration);
   options.most_points = most_points;
   const yarf::Boundaries b = yarf::boundaries(yarf_r::forest_of(forest), yarf_r::columns_from(training), options, num_cores, Rcpp::checkUserInterrupt);
   const auto texts_or_null = [](const std::vector<std::string>& texts) { return texts.empty() ? Rcpp::RObject(R_NilValue) : Rcpp::RObject(yarf_r::utf8(texts)); };

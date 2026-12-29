@@ -54,6 +54,7 @@ The Brier score is between 0 and 2. For two classes, it is twice the mean square
 The log score is infinite as soon as one observation has a class whose probability is 0. That is common: no leaf in which the observation landed has its class. So
 probabilities below 2.2e-16 count as this number, as in the \code{log_loss()} of scikit-learn, and each such observation adds 36.04 divided by the number of observations to the score. \code{num_zero_prob_oob}
 tells how many there are. If there are any, the score says mostly that: compare Brier scores, or build the model with a larger \code{nodesize} or more trees.
+For a model of \code{\link{YARF_calibrate}}, the probabilities of each observation are corrected by curves that were fitted without it.
 }
 
 \examples{

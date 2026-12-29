@@ -148,7 +148,7 @@ TEST_CASE("a file of version 2, which had fewer settings, can still be read") {
   const std::vector<unsigned char> different = yarf::write_model(other);
   const auto at = std::mismatch(bytes.begin(), bytes.end(), different.begin()).first;
   std::vector<unsigned char> old(bytes.begin(), at);
-  old.insert(old.end(), at + (4 + 1 + 1 + 4 + 4 + 4 + 3 * 8) + (2 * 4 + 3 * 4) + 2 * 4 + 3 * 4, bytes.end());
+  old.insert(old.end(), at + (4 + 1 + 1 + 4 + 4 + 4 + 3 * 8) + (2 * 4 + 3 * 4) + 2 * 4 + 3 * 4 + 2 * 4, bytes.end());
   old[7] = '2';
   old = with_checksum(old);
   CHECK(yarf::write_model(yarf::read_model(old.data(), old.size())) == bytes);
@@ -161,6 +161,24 @@ TEST_CASE("a model file has the weights of the classes") {
   m.class_weights = {1, 2};
   const std::vector<unsigned char> weighted = yarf::write_model(m);
   CHECK(yarf::read_model(weighted.data(), weighted.size()).class_weights == m.class_weights);
+}
+
+TEST_CASE("a model file has the correction of the probabilities, if it makes sense") {
+  yarf::ModelFile m = example_file();
+  m.y_levels = {"a", "b"};
+  m.y.assign(m.y.size(), 1);
+  m.calibration.method = yarf::CalibrationMethod::ISOTONIC;
+  m.calibration.curves = {{{0.1, 0.4, 0.9, 0, 0.5, 1}}};
+  const std::vector<unsigned char> bytes = yarf::write_model(m);
+  const yarf::ModelFile back = yarf::read_model(bytes.data(), bytes.size());
+  CHECK(back.calibration.method == yarf::CalibrationMethod::ISOTONIC);
+  CHECK(back.calibration.curves.at(0).numbers == m.calibration.curves[0].numbers);
+  CHECK(yarf::write_model(back) == bytes);
+  for (const std::vector<double>& numbers : std::vector<std::vector<double>>{{}, {0.1}, {0.1, 0.4, 0.9, 0, 0.5}, {0.4, 0.1, 0, 1}, {0.1, 0.4, 1, 0}, {0.1, 1.5}, {0.1, NAN}}) {
+    m.calibration.curves = {{numbers}};
+    const std::vector<unsigned char> wrong = yarf::write_model(m);
+    CHECK_THROWS_WITH(yarf::read_model(wrong.data(), wrong.size()), ContainsSubstring("damaged"));
+  }
 }
 
 TEST_CASE("numbers are written with the lowest byte first") {
@@ -205,7 +223,8 @@ TEST_CASE("a file with a right checksum and wrong content does no harm") {
            +[](yarf::ModelFile& m) { m.strata.push_back(m.strata[0]); }, +[](yarf::ModelFile& m) { m.settings.sample_size = -1; }, +[](yarf::ModelFile& m) { m.settings.max_seconds = -1; },
            +[](yarf::ModelFile& m) { m.settings.max_depth = -1; }, +[](yarf::ModelFile& m) { m.settings.min_leaf_size = 0; }, +[](yarf::ModelFile& m) { m.settings.num_random_splits = 0; },
            +[](yarf::ModelFile& m) { m.settings.split_rule = static_cast<yarf::SplitRule>(99); },
-           +[](yarf::ModelFile& m) { m.class_weights = {1}; }}) {
+           +[](yarf::ModelFile& m) { m.class_weights = {1}; }, +[](yarf::ModelFile& m) { m.calibration.method = static_cast<yarf::CalibrationMethod>(3); },
+           +[](yarf::ModelFile& m) { m.calibration.method = yarf::CalibrationMethod::LOGISTIC; }, +[](yarf::ModelFile& m) { m.calibration.curves = {{{0, 1}}}; }}) {
     yarf::ModelFile m = example_file();
     damage(m);
     const std::vector<unsigned char> wrong = yarf::write_model(m);

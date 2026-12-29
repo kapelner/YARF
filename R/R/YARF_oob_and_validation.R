@@ -35,6 +35,7 @@
 #' The log score is infinite as soon as one observation has a class whose probability is 0. That is common: no leaf in which the observation landed has its class. So
 #' probabilities below 2.2e-16 count as this number, as in the \code{log_loss()} of scikit-learn, and each such observation adds 36.04 divided by the number of observations to the score. \code{num_zero_prob_oob}
 #' tells how many there are. If there are any, the score says mostly that: compare Brier scores, or build the model with a larger \code{nodesize} or more trees.
+#' For a model of \code{\link{YARF_calibrate}}, the probabilities of each observation are corrected by curves that were fitted without it.
 #'
 #' @seealso \code{\link{YARF_all_oob_results_matrix}}, \code{\link{YARF_update_with_oob_validation_results}}
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
@@ -134,7 +135,8 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 	#those from before may be of other observations
 	yarf_mod[c("prob_oob", "log_score_oob", "brier_score_oob", "num_zero_prob_oob")] = NULL
 	if (probabilities){
-		oob = cpp_forest_oob_probabilities(forest_pointer(yarf_mod), yarf_mod$num_y_levels, indices, num_cores)
+		calibration = calibration_of(yarf_mod)
+		oob = oob_probabilities(yarf_mod, indices, if (is.null(calibration)) 0L else calibration$method)
 		yarf_mod$prob_oob = name_classes(yarf_mod, oob$probabilities)
 		yarf_mod$log_score_oob = if (is.nan(oob$log_score)) NA_real_ else oob$log_score
 		yarf_mod$brier_score_oob = if (is.nan(oob$brier_score)) NA_real_ else oob$brier_score

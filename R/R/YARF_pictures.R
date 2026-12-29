@@ -176,3 +176,13 @@ boundaries_picture = function(tables){
 	picture + scale_fill_identity(name = NULL, guide = "legend", breaks = legend, labels = tables$legend$label) +
 		theme(plot.title.position = "plot", panel.grid = element_blank()) + turned_names(tables$turn_names)
 }
+
+##private: the shares of a class against its probabilities, before and after a correction. tables: of cpp_calibration_plot()
+calibration_picture = function(tables){
+	points = tables$points
+	corrected = any(points$when == "corrected")
+	picture = picture_of(points, tables) + aes(x = .data[["x"]], y = .data[["y"]], color = .data[["when"]], shape = .data[["when"]]) + geom_abline(slope = 1, intercept = 0, color = "grey60") +
+		geom_line(show.legend = corrected) + geom_point(size = 2, show.legend = corrected) + scale_color_manual(name = NULL, values = c(forest = "grey30", corrected = "#257de0")) +
+		scale_shape_manual(name = NULL, values = c(forest = 1, corrected = 16)) + theme(plot.title.position = "plot")
+	if (nlevels(points$panel) > 1) picture + facet_wrap(~ .data[["panel"]]) + theme(panel.spacing = unit(1, "lines")) else picture + coord_fixed()
+}

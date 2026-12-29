@@ -12,6 +12,45 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// cpp_fit_calibration
+Rcpp::RObject cpp_fit_calibration(int method, Rcpp::NumericMatrix probabilities, std::vector<double> y, std::vector<double> weights);
+RcppExport SEXP _YARF_cpp_fit_calibration(SEXP methodSEXP, SEXP probabilitiesSEXP, SEXP ySEXP, SEXP weightsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type method(methodSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type probabilities(probabilitiesSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type weights(weightsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_fit_calibration(method, probabilities, y, weights));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_calibrate
+Rcpp::NumericMatrix cpp_calibrate(Rcpp::NumericMatrix probabilities, Rcpp::RObject calibration);
+RcppExport SEXP _YARF_cpp_calibrate(SEXP probabilitiesSEXP, SEXP calibrationSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type probabilities(probabilitiesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type calibration(calibrationSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_calibrate(probabilities, calibration));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_calibration_plot
+Rcpp::List cpp_calibration_plot(Rcpp::NumericMatrix before, Rcpp::NumericMatrix after, std::vector<std::string> classes, std::vector<double> y, std::vector<double> weights, int num_points);
+RcppExport SEXP _YARF_cpp_calibration_plot(SEXP beforeSEXP, SEXP afterSEXP, SEXP classesSEXP, SEXP ySEXP, SEXP weightsSEXP, SEXP num_pointsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type before(beforeSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type after(afterSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type classes(classesSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type weights(weightsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_points(num_pointsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_calibration_plot(before, after, classes, y, weights, num_points));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_custom_function_specs
 Rcpp::List cpp_custom_function_specs();
 RcppExport SEXP _YARF_cpp_custom_function_specs() {
@@ -184,8 +223,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_boundaries
-Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, int most_points, int num_cores);
-RcppExport SEXP _YARF_cpp_boundaries(SEXP forestSEXP, SEXP trainingSEXP, SEXP firstSEXP, SEXP secondSEXP, SEXP num_cellsSEXP, SEXP atSEXP, SEXP is_setSEXP, SEXP class_namesSEXP, SEXP most_pointsSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, Rcpp::RObject calibration, int most_points, int num_cores);
+RcppExport SEXP _YARF_cpp_boundaries(SEXP forestSEXP, SEXP trainingSEXP, SEXP firstSEXP, SEXP secondSEXP, SEXP num_cellsSEXP, SEXP atSEXP, SEXP is_setSEXP, SEXP class_namesSEXP, SEXP calibrationSEXP, SEXP most_pointsSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
@@ -196,9 +235,10 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<double> >::type at(atSEXP);
     Rcpp::traits::input_parameter< std::vector<int> >::type is_set(is_setSEXP);
     Rcpp::traits::input_parameter< std::vector<std::string> >::type class_names(class_namesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type calibration(calibrationSEXP);
     Rcpp::traits::input_parameter< int >::type most_points(most_pointsSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_boundaries(forest, training, first, second, num_cells, at, is_set, class_names, most_points, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_boundaries(forest, training, first, second, num_cells, at, is_set, class_names, calibration, most_points, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -842,15 +882,17 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_oob_probabilities
-Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores);
-RcppExport SEXP _YARF_cpp_forest_oob_probabilities(SEXP forestSEXP, SEXP num_classesSEXP, SEXP rowsSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_forest_oob_probabilities(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int calibration_method, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_oob_probabilities(SEXP forestSEXP, SEXP num_classesSEXP, SEXP rowsSEXP, SEXP calibration_methodSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::IntegerVector> >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< int >::type calibration_method(calibration_methodSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_forest_oob_probabilities(forest, num_classes, rows, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_oob_probabilities(forest, num_classes, rows, calibration_method, seed, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1057,6 +1099,9 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_YARF_cpp_fit_calibration", (DL_FUNC) &_YARF_cpp_fit_calibration, 4},
+    {"_YARF_cpp_calibrate", (DL_FUNC) &_YARF_cpp_calibrate, 2},
+    {"_YARF_cpp_calibration_plot", (DL_FUNC) &_YARF_cpp_calibration_plot, 6},
     {"_YARF_cpp_custom_function_specs", (DL_FUNC) &_YARF_cpp_custom_function_specs, 0},
     {"_YARF_cpp_check_script", (DL_FUNC) &_YARF_cpp_check_script, 3},
     {"_YARF_cpp_custom_functions_source", (DL_FUNC) &_YARF_cpp_custom_functions_source, 4},
@@ -1071,7 +1116,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_first_depths", (DL_FUNC) &_YARF_cpp_first_depths, 4},
     {"_YARF_cpp_oob_diagnostics", (DL_FUNC) &_YARF_cpp_oob_diagnostics, 4},
     {"_YARF_cpp_confusion_picture", (DL_FUNC) &_YARF_cpp_confusion_picture, 4},
-    {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 10},
+    {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 11},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},
@@ -1120,7 +1165,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_predict_if", (DL_FUNC) &_YARF_cpp_forest_predict_if, 3},
     {"_YARF_cpp_forest_oob_summary", (DL_FUNC) &_YARF_cpp_forest_oob_summary, 5},
     {"_YARF_cpp_forest_probabilities", (DL_FUNC) &_YARF_cpp_forest_probabilities, 5},
-    {"_YARF_cpp_forest_oob_probabilities", (DL_FUNC) &_YARF_cpp_forest_oob_probabilities, 4},
+    {"_YARF_cpp_forest_oob_probabilities", (DL_FUNC) &_YARF_cpp_forest_oob_probabilities, 6},
     {"_YARF_cpp_forest_predict_all_trees", (DL_FUNC) &_YARF_cpp_forest_predict_all_trees, 4},
     {"_YARF_cpp_forest_node_ids", (DL_FUNC) &_YARF_cpp_forest_node_ids, 4},
     {"_YARF_cpp_tree_nodes", (DL_FUNC) &_YARF_cpp_tree_nodes, 2},

@@ -251,5 +251,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		copy["pruning"] = list(yarf_mod$pruning)
 		copy["shrinkage"] = list(yarf_mod$shrinkage)
 	}
+	if (!is.null(yarf_mod$calibration)){
+		copy = fit_calibration(copy, yarf_mod$calibration$method)
+	}
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }

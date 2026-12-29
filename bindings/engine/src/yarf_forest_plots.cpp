@@ -534,6 +534,7 @@ Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& trainin
   std::vector<double> probabilities;
   if (!data.is_a_regression) {
     probabilities = model.class_probabilities(x.data(), num, num_classes, num_threads, poll);
+    calibrate(options.calibration, probabilities, num_classes);
   }
   for (std::size_t k = 0; k < result.value.size(); k++) {
     const int predicted = class_of(result.value[k]);

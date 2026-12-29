@@ -94,5 +94,9 @@ prune_YARF_model = function(yarf_mod, prune_if_script = NULL, trees_to_prune = N
 	if (!is.null(yarf_mod$forest$bytes)){ #keep the saved form up to date
 		yarf_mod$forest$bytes = cpp_forest_serialize(forest_pointer(yarf_mod))
 	}
+	yarf_mod$forest$num_prunings = or_zero(yarf_mod$forest$num_prunings) + 1
+	if (!is.null(yarf_mod$calibration)){
+		yarf_mod = fit_calibration(yarf_mod)
+	}
 	invisible(yarf_mod)
 }

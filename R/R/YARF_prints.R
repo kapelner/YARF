@@ -74,7 +74,7 @@ summary.YARF = function(object, ...){
 				cat("    Accuracy: ", round(object$classification_accuracy * 100, 3), "%\n", sep = "")
 			}			
 			if (!is.null(object$prob_oob)){
-				cat("  class probabilities:\n")
+				cat("  class probabilities", if (!is.null(object$calibration)) paste0(", with a ", object$calibration$method, " correction that did not see the observation"), ":\n", sep = "")
 				cat("    log score:", round(object$log_score_oob, 5), if (object$num_zero_prob_oob > 0) paste0("(", object$num_zero_prob_oob, " with probability 0)"), "\n")
 				cat("    Brier score:", round(object$brier_score_oob, 5), "\n")
 			}

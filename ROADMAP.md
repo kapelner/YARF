@@ -33,17 +33,7 @@ Rules for all versions:
 
 ### 2.1 Sampling, splitting and what other packages have
 
-Small changes that other packages have and that later versions build on.
-
-| Method | What it is | Today | What YARF would add | Size |
-|---|---|---|---|---|
-
-#### Plots
-
-Small ones, which need only what a forest has already. Each gets a function in `yarf_plots.h` that returns its tables: see rule 5.
-
-| Method | What it is | Today | What YARF would add | Size |
-|---|---|---|---|---|
+All of it is [finished](#finished).
 
 ### 2.2 Importance, explanation and regularization
 
@@ -70,7 +60,6 @@ Correlated features also take splits from each other, so that pure noise can ran
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
 | **More settings to tune** [1, 13] | `YARF_tune()` has `mtry`, `nodesize`, `sample_fraction`, `max_leaves` and the number of trees | A loop of your own | `"max_depth"` and `"min_leaf_size"` in the `tune` of `YARF_tune()`, if `benchmarking/tuning` shows that they help: `max_leaves` did not | S |
-| **Calibrated probabilities** | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones | `predict(type = "prob")` without a correction | `YARF_calibrate()`. Compare with scikit-learn | S |
 
 #### Plots
 
@@ -277,6 +266,7 @@ has an example of each.
 | **Diagnostics** | `plot()` for a regression | The actual responses and the residuals against the predictions, out of bag, as squares if there are many observations |
 | **The confusion matrix as a picture** | `plot()` for a classification | Counts, and shares of the actual classes, out of bag |
 | **Decision boundaries** | `plot_boundaries()` | What the forest predicts over a grid of two features, numbers or factors, with the others fixed, and the data on top, as in scikit-learn |
+| **Calibrated probabilities** | `YARF_calibrate()`, `plot_calibration()` | Corrects probabilities that are too close to or too far from 0 and 1, by a logistic or a monotone regression on the out-of-bag ones, with the same curves as scikit-learn. The scores after it come from curves that did not see the observations. In simulations, the logistic one improves the log score in nearly all cases, and the monotone one often harms it: see `benchmarking/calibration` |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

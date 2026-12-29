@@ -177,7 +177,7 @@ plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num
 		}
 	}
 	picture = boundaries_picture(cpp_boundaries(forest_pointer(yarf_mod), training, columns[1], columns[2], as.integer(num_cells), values, is_set,
-		enc2utf8(as.character(yarf_mod$y_levels)), as.integer(num_points), as.integer(get("YARF_NUM_CORES", YARF_globals))))
+		enc2utf8(as.character(yarf_mod$y_levels)), calibration_of(yarf_mod), as.integer(num_points), as.integer(get("YARF_NUM_CORES", YARF_globals))))
 	print(picture)
 	invisible(picture)
 }

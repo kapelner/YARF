@@ -78,6 +78,8 @@ reference:
   - illustrate_trees
   - prune_YARF_model
   - YARF_shrink
+  - YARF_calibrate
+  - plot_calibration
   - prediction_nodes
   - compute_raw_proximity_info
   - tree_average_proximity_info
