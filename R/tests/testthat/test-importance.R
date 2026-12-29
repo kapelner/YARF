@@ -310,3 +310,17 @@ test_that("with many correlated features, the whole grid leaves nothing to permu
 	useless = YARF_importance(mod, type = "conditional")$table
 	expect_lt(max(useless$importance[-1]), 0.05 * useless$importance[1])
 })
+
+test_that("the forests for standard errors split factors in groups of levels too", {
+	#the effect of a level has nothing to do with its number, so the numbers of the levels must not matter
+	set.seed(1)
+	level = sample(20, 400, TRUE)
+	effect = sample(20)[level]
+	y = effect + rnorm(400)
+	error = function(order) YARF_importance(fit(data.frame(f = factor(level, levels = order), x = rnorm(400)), y, factors = "ordered", mtry = 2), covariates = "f", type = "impurity_oob", num_subsamples = 20)$table$standard_error
+	by_effect = order(tapply(effect, level, mean))
+	set.seed(2)
+	sorted = error(by_effect)
+	set.seed(2)
+	expect_equal(error(1 : 20), sorted, tolerance = 0.02)
+})

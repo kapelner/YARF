@@ -1030,6 +1030,7 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
   data.other_data_names = all.other_data_names;
   data.feature_groups = all.feature_groups;
   data.feature_group_names = all.feature_group_names;
+  data.levels = all.levels;
   Settings settings = settings_;
   settings.stop_at_convergence = false;
   settings.max_seconds = 0;  // as many trees as asked for
