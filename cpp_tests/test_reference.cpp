@@ -390,6 +390,9 @@ TEST_CASE("studies") {
   const auto regression = build(example, 2);
   const PermutationTest test = permutation_test(*regression, 0, false, {0}, 10, 2026, 2, [](int) {}, no_poll);
   check("a permutation test", Checksum().add(test.observed).add(test.permuted).add(test.p_value));
+  const PermutationTest exchange = tree_exchange_test(*regression, {0}, ExchangeOptions(), 2, no_poll);
+  const NegativeImportances negative = negative_importances_test(*regression, {}, 2026, 2, no_poll);
+  check("fast tests", Checksum().add(exchange.observed).add(exchange.permuted).add(exchange.p_value).add(negative.importance).add(negative.p_values));
   const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
   const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
   Checksum of_plots;

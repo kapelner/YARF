@@ -1,6 +1,7 @@
 // Permutation tests, ROC curves and interactions: see yarf_studies.h
 #include "yarf_forest.h"
 
+#include "yarf_importance.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
@@ -59,6 +60,195 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
   }
   if (!any_missing) {
     result.p_value = (1.0 + num_as_good) / (1.0 + num_permutations);
+  }
+  return result;
+}
+
+namespace {
+
+// the squared errors out of bag of forests that are put together from trees
+class OobOfTrees {
+ public:
+  explicit OobOfTrees(const TrainingData& data) : data_(data), K_(1) {
+    for (int i = 0; !data.is_a_regression && i < data.n; i++) {
+      K_ = is_missing(data.y[i]) ? K_ : std::max(K_, static_cast<int>(data.y[i]));
+    }
+  }
+  // The responses are those of this forest
+  void add(ForestModel& model, int num_threads, const Poll& poll) {
+    const std::size_t n = static_cast<std::size_t>(data_.n), first = trees_.size();
+    const int num_trees = model.num_trees();
+    std::vector<int> leaves(data_.is_a_regression ? 0 : n * num_trees);
+    std::vector<double> numbers(data_.is_a_regression ? n * num_trees : 0);
+    if (data_.is_a_regression) {
+      model.predict_all_trees(model.data().X.data(), data_.n, true, numbers.data(), num_threads, poll);
+    } else {
+      model.predict_node_ids(model.data().X.data(), data_.n, true, leaves.data(), num_threads, poll);
+    }
+    trees_.resize(first + num_trees);
+    ForestModel::parallel_for(num_trees, num_threads, poll, [&](int t) {
+      Predictions& tree = trees_[first + t];
+      const std::vector<double> shares = data_.is_a_regression ? std::vector<double>() : model.class_shares(t, K_);
+      for (int i = 0; i < data_.n; i++) {
+        const std::size_t at = n * t + i;
+        if (is_missing(model.data().y[i]) || (data_.is_a_regression ? is_missing(numbers[at]) : leaves[at] < 0)) {
+          continue;
+        }
+        tree.rows.push_back(i);
+        for (int k = 0; k < K_; k++) {  // errors, as y can be another one in the other forest
+          tree.errors.push_back(data_.is_a_regression ? numbers[at] - model.data().y[i] : shares[static_cast<std::size_t>(leaves[at]) * K_ + k] - (model.data().y[i] == k + 1 ? 1 : 0));
+        }
+      }
+    });
+  }
+  double error(const std::vector<int>& trees) const {
+    std::vector<double> sums(static_cast<std::size_t>(data_.n) * K_);
+    std::vector<int> counts(data_.n);
+    for (int t : trees) {
+      const Predictions& tree = trees_[t];
+      for (std::size_t i = 0; i < tree.rows.size(); i++) {
+        counts[tree.rows[i]]++;
+        for (int k = 0; k < K_; k++) {
+          sums[static_cast<std::size_t>(tree.rows[i]) * K_ + k] += tree.errors[i * K_ + k];
+        }
+      }
+    }
+    Sum result, weights;
+    for (int i = 0; i < data_.n; i++) {
+      const double weight = data_.weights.empty() ? 1 : data_.weights[i];
+      if (counts[i] > 0) {
+        weights.add(weight);
+        for (int k = 0; k < K_; k++) {
+          const double mean = sums[static_cast<std::size_t>(i) * K_ + k] / counts[i];
+          result.add(weight * mean * mean);
+        }
+      }
+    }
+    return weights.value() > 0 ? result.value() / weights.value() : MISSING;
+  }
+
+ private:
+  struct Predictions {
+    std::vector<int> rows;
+    std::vector<double> errors;  // K for each
+  };
+  const TrainingData& data_;
+  int K_;
+  std::vector<Predictions> trees_;
+};
+
+}  // namespace
+
+PermutationTest tree_exchange_test(ForestModel& model, const std::vector<int>& features, const ExchangeOptions& options, int num_threads, const Poll& poll) {
+  const TrainingData& data = model.data();
+  for (int j : features) {
+    if (j < 0 || j >= data.p) {
+      throw std::out_of_range("tree_exchange_test: there is no feature " + std::to_string(j + 1));
+    }
+  }
+  const Hooks hooks = model.current_hooks();
+  if (hooks.aggregation != nullptr || hooks.leaf_predict != nullptr || hooks.node_assign != nullptr) {
+    throw std::invalid_argument("exchanging trees is for forests that predict the mean of their trees, and trees the mean of a leaf. So it does not work with an aggregation_script, a leaf_predict_script or a node_assign_script.");
+  }
+  const int B = options.num_trees;
+  if (options.num_exchanges < 1 || B < 2) {
+    throw std::invalid_argument("tree_exchange_test: there must be an exchange, and at least two trees");
+  }
+  const int size = options.sample_size > 0 ? options.sample_size : std::max(1, static_cast<int>(exp_of(0.6 * log_of(static_cast<double>(data.n)))));
+  const std::vector<std::int64_t> seeds = tree_seeds(options.seed ^ 0x45584348414E4745LL, 4);  // "EXCHANGE"
+  std::vector<int> permutation(data.n);
+  std::iota(permutation.begin(), permutation.end(), 0);
+  sampling_rng(seeds[0]).shuffle(permutation);
+  std::vector<double> X, y;
+  if (features.empty()) {
+    for (int row : permutation) {
+      y.push_back(data.y[row]);
+    }
+  } else {
+    X.assign(data.X.data(), data.X.data() + data.X.size());
+    for (int j : features) {
+      for (int i = 0; i < data.n; i++) {
+        X[static_cast<std::size_t>(j) * data.n + i] = data.X(permutation[i], j);
+      }
+    }
+  }
+  OobOfTrees trees(data);
+  for (const bool permuted : {false, true}) {
+    const std::unique_ptr<ForestModel> forest =
+        model.prepare_with_small_samples(permuted ? X : std::vector<double>(), permuted ? y : std::vector<double>(), size, B, seeds[permuted ? 2 : 1]);
+    forest->build(num_threads);
+    forest->wait(poll);
+    trees.add(*forest, num_threads, poll);
+  }
+  const auto difference = [&](const std::vector<int>& order) {  // the first half is one forest
+    return trees.error(std::vector<int>(order.begin() + B, order.end())) - trees.error(std::vector<int>(order.begin(), order.begin() + B));
+  };
+  std::vector<int> as_built(2 * static_cast<std::size_t>(B));
+  std::iota(as_built.begin(), as_built.end(), 0);
+  PermutationTest result;
+  result.observed = difference(as_built);
+  result.permuted.resize(options.num_exchanges);
+  const std::vector<std::int64_t> of_exchanges = tree_seeds(seeds[3], options.num_exchanges);
+  ForestModel::parallel_for(options.num_exchanges, num_threads, poll, [&](int b) {
+    std::vector<int> order = as_built;
+    sampling_rng(of_exchanges[b]).shuffle(order);
+    std::sort(order.begin(), order.begin() + B);  // the same trees give the same sums
+    std::sort(order.begin() + B, order.end());
+    result.permuted[b] = difference(order);
+  });
+  int num_as_large = 0;
+  bool any_missing = is_missing(result.observed);
+  for (double other : result.permuted) {
+    num_as_large += other >= result.observed ? 1 : 0;
+    any_missing = any_missing || is_missing(other);
+  }
+  if (!any_missing) {
+    result.p_value = (1.0 + num_as_large) / (1.0 + options.num_exchanges);
+  }
+  return result;
+}
+
+NegativeImportances negative_importances_test(ForestModel& model, const std::vector<std::vector<int>>& groups, std::int64_t seed, int num_threads, const Poll& poll) {
+  const std::vector<int>& clusters = model.settings().clusters;
+  const std::vector<std::int64_t> seeds = tree_seeds(seed ^ 0x4E45474154495645LL, 3);  // "NEGATIVE"
+  const std::vector<int> order = validation_order(model.n(), seeds[0], clusters);
+  const int first = validation_size(order, clusters, model.n() / 2);
+  if (first < 2 || model.n() - first < 2) {
+    throw std::invalid_argument("negative_importances_test: there are too few observations, or clusters, for two halves");
+  }
+  std::vector<std::vector<int>> halves = {std::vector<int>(order.begin(), order.begin() + first), std::vector<int>(order.begin() + first, order.end())};
+  ImportanceOptions options;
+  options.type = ImportanceType::IMPURITY_OOB;
+  options.groups = groups;
+  NegativeImportances result;
+  for (std::size_t half = 0; half < 2; half++) {
+    std::sort(halves[half].begin(), halves[half].end());
+    const std::unique_ptr<ForestModel> forest = model.prepare_with_part(halves[half], model.progress(), seeds[1 + half]);
+    forest->build(num_threads);
+    forest->wait(poll);
+    const Importance of_half = importance(*forest, options, num_threads, poll);
+    result.importance.resize(of_half.groups.size(), 0);
+    for (const Importance::Group& group : of_half.groups) {
+      result.importance[group.number] += group.value / 2;
+    }
+  }
+  std::vector<double> chance;
+  for (double value : result.importance) {
+    if (value <= 0) {
+      chance.push_back(value);
+    }
+    if (value < 0) {
+      chance.push_back(-value);
+      result.num_negative++;
+    }
+  }
+  if (result.num_negative == 0) {
+    throw std::invalid_argument("no importance is negative, so nothing shows how the importance of a feature that tells nothing is distributed");
+  }
+  std::sort(chance.begin(), chance.end());
+  for (double value : result.importance) {
+    const auto as_large = chance.end() - std::lower_bound(chance.begin(), chance.end(), value);
+    result.p_values.push_back((1 + static_cast<double>(as_large)) / (1 + static_cast<double>(chance.size())));
   }
   return result;
 }

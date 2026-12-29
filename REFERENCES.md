@@ -69,9 +69,14 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900.
   [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
   — `YARF_importance(type = "sobol")`
+- Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
+  — `cov_importance_test(method = "exchange")`
 - Fawcett, T. (2006). An introduction to ROC analysis. *Pattern Recognition Letters* 27(8), 861-874.
   [doi:10.1016/j.patrec.2005.10.010](https://doi.org/10.1016/j.patrec.2005.10.010)
   — `YARFROC()`, `calcAUC()`
+- Janitza, S., Celik, E. and Boulesteix, A.-L. (2016). A computationally fast variable importance test for random forests for high-dimensional data. *Advances in Data Analysis and Classification* 12, 885-915.
+  [doi:10.1007/s11634-016-0276-4](https://doi.org/10.1007/s11634-016-0276-4)
+  — `cov_importance_test(method = "negative")`
 - Kapelner, A. and Bleich, J. (2016). bartMachine: Machine learning with Bayesian additive regression trees. *Journal of Statistical Software* 70(4), 1-40.
   [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04)
   — `cov_importance_test()`, `model_fit_test()`, `first_order_interaction_investigator()`

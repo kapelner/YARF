@@ -84,6 +84,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_importance(type = "conditional")` permutes a variable only among observations that are alike in the variables that are correlated with it (Strobl et al., 2008). `min_correlation` and `min_cell_size` tell which these are, and how much alike.
 * `YARF_importance(type = "impurity_oob")` is the decrease in impurity, measured out of bag (Li et al., 2019), so that noise with many values is not important. It takes about as long as a prediction. `type = "impurity"` is the usual
   one, or Gini importance, in the samples of the trees, for comparison.
+* `cov_importance_test(method = "exchange")` tests covariates with two forests of small trees, which are exchanged at random (Coleman et al., 2019), and `method = "negative"` gives p-values for all covariates at once, from the importances that are
+  negative by chance (Janitza et al., 2016). Neither builds a forest for each permutation.
 * `plot()` draws the importance of the variables as bars, with their standard errors.
 * The engine computes what the plots show: points, lines, bins, places, labels and limits (`yarf_plots.h`). R only draws them, so the plots can show the same in every language. They look as before.
 * `max_depth` and `min_leaf_size` limit the depth of the trees and the size of their leaves. `nodesize` only says which nodes are still split.

@@ -302,6 +302,13 @@ class ForestModel {
   // The same, but without trees
   std::unique_ptr<ForestModel> prepare_refit(const Refit& change) const;
 
+  // Forests with all other settings and custom functions of this one, for tests that need one or two more. Not built. Both throw std::invalid_argument if the samples of this one were given, or if a custom
+  // function prepares its trees or has pruned them.
+  // With all observations, but the trees have only seen these rows: their samples are as large a part of them as before, and all other rows are out of bag for all trees
+  std::unique_ptr<ForestModel> prepare_with_part(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
+  // With samples of about this size (the strata in proportion). X (column-major) and y: empty: those of this one
+  std::unique_ptr<ForestModel> prepare_with_small_samples(const std::vector<double>& X, const std::vector<double>& y, int sample_size, int num_trees, std::int64_t seed) const;
+
   // Copies a completed tree of another forest for the same data, with the same settings and custom functions, to the place `to`, where none is yet. Its seed there must be that
   // of the tree, and so must its sample if they are given. build() then builds only the trees that are missing, as if it had built all.
   void copy_tree(const ForestModel& from, int t, int to);
@@ -599,6 +606,8 @@ class ForestModel {
   ValuesOfGroups projected_losses(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
   ValuesOfGroups conditionally_permuted_losses(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll);
   double squared_error_out_of_bag(int num_threads, const Poll& poll);
+  void check_drawn_and_unpruned() const;
+  std::unique_ptr<ForestModel> with_samples(TrainingData data, std::vector<std::vector<int>> samples, std::vector<std::vector<int>> others, const std::vector<std::int64_t>& seeds, std::int64_t seed) const;
   std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
                                                const Poll& poll, int* num_outputs, const Passes* passes);

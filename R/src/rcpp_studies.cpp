@@ -47,6 +47,26 @@ Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, 
                             Rcpp::_["p_value"] = test.p_value);
 }
 
+// `features` (from 1): the columns of the matrix to permute; none: y
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_tree_exchange_test(SEXP forest, std::vector<int> features, int num_exchanges, double seed, int num_cores) {
+  for (int& j : features) {
+    j--;
+  }
+  yarf::ExchangeOptions options;
+  options.num_exchanges = num_exchanges;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::PermutationTest test = yarf::tree_exchange_test(forest_of(forest), features, options, num_cores, [] { Rcpp::checkUserInterrupt(); });
+  return Rcpp::List::create(Rcpp::_["observed"] = test.observed, Rcpp::_["permuted"] = test.permuted, Rcpp::_["p_value"] = test.p_value);
+}
+
+// of all columns of the original data
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores) {
+  const yarf::NegativeImportances test = yarf::negative_importances_test(forest_of(forest), {}, static_cast<std::int64_t>(seed), num_cores, [] { Rcpp::checkUserInterrupt(); });
+  return Rcpp::List::create(Rcpp::_["importance"] = test.importance, Rcpp::_["p_value"] = test.p_values, Rcpp::_["num_negative"] = test.num_negative);
+}
+
 // `forest` need not be built. `on_step`: an R function of the matrix of the points so far (x, y, p_pos)
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double use_proportion, double min_proportion,

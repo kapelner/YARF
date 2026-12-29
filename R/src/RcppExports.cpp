@@ -373,6 +373,32 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_tree_exchange_test
+Rcpp::List cpp_tree_exchange_test(SEXP forest, std::vector<int> features, int num_exchanges, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_tree_exchange_test(SEXP forestSEXP, SEXP featuresSEXP, SEXP num_exchangesSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type features(featuresSEXP);
+    Rcpp::traits::input_parameter< int >::type num_exchanges(num_exchangesSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_tree_exchange_test(forest, features, num_exchanges, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_negative_importances_test
+Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_negative_importances_test(SEXP forestSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_negative_importances_test(forest, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_roc_search
 Rcpp::NumericMatrix cpp_roc_search(SEXP forest, std::string x, std::string y, double use_proportion, double min_proportion, double desired_interval, double tolerance, bool fine_y, double seed, Rcpp::Function on_step, int num_cores);
 RcppExport SEXP _YARF_cpp_roc_search(SEXP forestSEXP, SEXP xSEXP, SEXP ySEXP, SEXP use_proportionSEXP, SEXP min_proportionSEXP, SEXP desired_intervalSEXP, SEXP toleranceSEXP, SEXP fine_ySEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
@@ -1013,6 +1039,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
+    {"_YARF_cpp_tree_exchange_test", (DL_FUNC) &_YARF_cpp_tree_exchange_test, 5},
+    {"_YARF_cpp_negative_importances_test", (DL_FUNC) &_YARF_cpp_negative_importances_test, 3},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_importance_types", (DL_FUNC) &_YARF_cpp_importance_types, 0},
     {"_YARF_cpp_importance_permutes", (DL_FUNC) &_YARF_cpp_importance_permutes, 1},

@@ -113,6 +113,14 @@ cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }
 
+cpp_tree_exchange_test <- function(forest, features, num_exchanges, seed, num_cores) {
+    .Call(`_YARF_cpp_tree_exchange_test`, forest, features, num_exchanges, seed, num_cores)
+}
+
+cpp_negative_importances_test <- function(forest, seed, num_cores) {
+    .Call(`_YARF_cpp_negative_importances_test`, forest, seed, num_cores)
+}
+
 cpp_roc_search <- function(forest, x, y, use_proportion, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores) {
     .Call(`_YARF_cpp_roc_search`, forest, x, y, use_proportion, min_proportion, desired_interval, tolerance, fine_y, seed, on_step, num_cores)
 }

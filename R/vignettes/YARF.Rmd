@@ -833,9 +833,13 @@ cov_importance_test(fit, "photos", num_permutation_samples = 100, plot = FALSE)
 #> ..................................................
 #> 
 #> p_val =  0.75248
+cov_importance_test(fit, "photos", method = "exchange")
+#> p_val =  0.71429
 ```
 
 The first $p$-value is the smallest that 100 permutations can give. It says that the distance and the garden help to predict, not by how much: how far the blue line is from most of the histogram shows that. The photos do not help, in spite of all their splits.
+
+The last test needs two small forests instead of a hundred large ones, one with the real photos and one with shuffled ones. If the photos do not matter, their trees can be exchanged without making a difference (Coleman et al., 2019). With hundreds of variables, the method `"negative"` tests all of them at once.
 
 ### Is a simpler model enough?
 
@@ -2300,6 +2304,7 @@ The help pages of each function have more examples and all details. If you write
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)
+- Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. Preprint. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)

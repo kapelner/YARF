@@ -322,6 +322,66 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   return model;
 }
 
+void ForestModel::check_drawn_and_unpruned() const {
+  if (settings_.sample_size <= 0 || hooks().prepare_tree != nullptr) {
+    throw std::invalid_argument("the samples of the trees were given, or a prepare_tree_script makes them, so YARF cannot draw others");
+  }
+  if (pruned_by_hand_) {
+    throw std::invalid_argument("the trees were pruned by a function of your own, which new trees would not be. So they cannot be compared");
+  }
+}
+
+std::unique_ptr<ForestModel> ForestModel::with_samples(TrainingData data, std::vector<std::vector<int>> samples, std::vector<std::vector<int>> others,
+                                                       const std::vector<std::int64_t>& seeds, std::int64_t seed) const {
+  Settings settings = settings_;
+  settings.sample_size = 0;  // they are given
+  settings.stop_at_convergence = false;
+  settings.max_seconds = 0;
+  std::unique_ptr<ForestModel> model(new ForestModel(std::move(data), settings, std::move(samples), std::move(others), seeds, seed));
+  const Hooks same = hooks();
+  model->set_hooks([&same](Hooks& own) { own = same; });
+  return model;
+}
+
+std::unique_ptr<ForestModel> ForestModel::prepare_with_part(const std::vector<int>& rows, int num_trees, std::int64_t seed) const {
+  check_drawn_and_unpruned();
+  const std::unique_ptr<ForestModel> part = on_rows(rows, num_trees, seed);  // only for its samples
+  std::vector<std::vector<int>> samples;
+  for (std::int64_t of_tree : part->tree_seeds_) {
+    samples.push_back(part->sampler_->draw(of_tree));
+    for (int& row : samples.back()) {
+      row = rows[row];
+    }
+  }
+  return with_samples(forest_.data, std::move(samples), std::vector<std::vector<int>>(num_trees, rows), part->tree_seeds_, seed);
+}
+
+std::unique_ptr<ForestModel> ForestModel::prepare_with_small_samples(const std::vector<double>& X, const std::vector<double>& y, int sample_size, int num_trees, std::int64_t seed) const {
+  check_drawn_and_unpruned();
+  TrainingData data = forest_.data;
+  if ((!X.empty() && X.size() != static_cast<std::size_t>(data.X.size())) || (!y.empty() && y.size() != static_cast<std::size_t>(data.y.size())) || sample_size < 1) {
+    throw std::invalid_argument("prepare_with_small_samples: the data have another size than the training data, or the samples have none");
+  }
+  std::copy(X.begin(), X.end(), data.X.data());
+  std::copy(y.begin(), y.end(), data.y.data());
+  Settings settings = settings_;
+  double all = 0;
+  for (int size : settings.stratum_sizes) {
+    all += size;
+  }
+  for (int& size : settings.stratum_sizes) {
+    size = size == 0 ? 0 : std::max(1, static_cast<int>(static_cast<double>(size) * sample_size / all + 0.5));
+  }
+  settings.sample_size = sample_size;
+  const Sampler sampler(data, settings);
+  const std::vector<std::int64_t> seeds = yarf::tree_seeds(seed, num_trees);
+  std::vector<std::vector<int>> samples;
+  for (std::int64_t of_tree : seeds) {
+    samples.push_back(sampler.draw(of_tree));
+  }
+  return with_samples(std::move(data), std::move(samples), {}, seeds, seed);
+}
+
 std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_threads, const Poll& poll) const {
   std::unique_ptr<ForestModel> model = prepare_refit(change);
   model->build(num_threads);

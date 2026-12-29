@@ -481,6 +481,8 @@ cov_importance_test(fit, "photos", num_permutation_samples = 100, plot = FALSE)
 #> ..................................................
 #> 
 #> p_val =  0.75248
+cov_importance_test(fit, "photos", method = "exchange")
+#> p_val =  0.71429
 ### Is a simpler model enough?
 known = subset(X, select = -energy)               # a linear model cannot use missing values
 linear = lm(homes$price ~ ., known)

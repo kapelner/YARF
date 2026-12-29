@@ -620,3 +620,34 @@ TEST_CASE("the medians of the errors for each value of a setting") {
   CHECK((medians[1].value == none && medians[1].median == 6));
   CHECK_THROWS(yarf::medians_by_value({1}, {}));
 }
+
+TEST_CASE("the fast tests do not depend on the threads, and see what matters") {
+  using namespace yarf;
+  for (int num_classes : {0, 3}) {
+    Settings settings;
+    settings.sample_size = 200;
+    settings.nodesize = 5;
+    TrainingData data = example_data(200, 30, num_classes);
+    data.weights.assign(200, 1);
+    data.weights[3] = 0;
+    for (int i = 0; i < 200; i++) {
+      settings.clusters.push_back(i / 2);
+    }
+    ForestModel model(data, settings, {}, {}, tree_seeds(3, 40), 3);
+    model.build(2);
+    model.wait(no_poll);
+    ExchangeOptions options;
+    options.num_exchanges = 99;
+    const PermutationTest one = tree_exchange_test(model, {0}, options, 1, no_poll), four = tree_exchange_test(model, {0}, options, 4, no_poll);
+    CHECK(one.permuted == four.permuted);
+    CHECK(one.observed == four.observed);
+    CHECK(one.p_value == 0.01);
+    CHECK(tree_exchange_test(model, {}, options, 2, no_poll).p_value <= 0.05);
+    CHECK_THROWS_AS(tree_exchange_test(model, {30}, options, 1, no_poll), std::out_of_range);
+    const NegativeImportances a = negative_importances_test(model, {}, 1, 1, no_poll), b = negative_importances_test(model, {}, 1, 4, no_poll);
+    CHECK(a.importance == b.importance);
+    CHECK(a.p_values == b.p_values);
+    CHECK(a.p_values[0] == Catch::Approx(1.0 / (1 + 2 * a.num_negative + std::count(a.importance.begin(), a.importance.end(), 0.0))));
+  }
+  CHECK_THROWS_AS(tree_exchange_test(*example_forest(example_data(50, 2), 5, 1), {0}, ExchangeOptions(), 1, no_poll), std::invalid_argument);  // the samples were given
+}

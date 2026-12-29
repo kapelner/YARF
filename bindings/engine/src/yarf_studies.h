@@ -23,6 +23,31 @@ PermutationTest permutation_test(ForestModel& model, int num_classes, bool custo
                                  int num_permutations, std::int64_t seed, int num_threads,
                                  const std::function<void(int)>& on_step, const Poll& poll);
 
+// Two forests of small trees: one for the data, and one for data in which the rows of these features (or y, if there are none) are permuted once. If the features do not matter, it makes no difference which of the two
+// a tree is from. So the difference of the out-of-bag errors of the two forests is compared with those after the trees were exchanged at random (Coleman, Peng and Mentch 2019, Scalable and efficient hypothesis testing with random
+// forests, https://arxiv.org/abs/1904.07830, algorithm 1). The errors are squared, or for a classification those of the class probabilities (the Brier score). observed: how much larger the error of the second forest is;
+// permuted: the same after each exchange. The trees of a forest share its data, so the test only holds for small samples and few trees. By default these are those of the paper: n^0.6 observations and 125 trees.
+struct ExchangeOptions {
+  int num_exchanges = 1000;
+  int num_trees = 125;  // of each forest
+  int sample_size = 0;  // 0: n^0.6
+  std::int64_t seed = 0;
+};
+// Throws std::invalid_argument for forests that are no mean of numbers in the leaves, and as ForestModel::prepare_with_small_samples()
+PermutationTest tree_exchange_test(ForestModel& model, const std::vector<int>& features, const ExchangeOptions& options, int num_threads, const Poll& poll);
+
+// p-values for all features at once (Janitza, Celik and Boulesteix 2016, A computationally fast variable importance test for random forests for high-dimensional data, https://doi.org/10.1007/s11634-016-0276-4). The importance of
+// a feature that tells nothing is as often below 0 as above, so those that are negative, the same with the other sign, and those that are 0 show how it is distributed. For this it must be measured on
+// observations that no tree has seen: out of bag is not enough, as a feature that is correlated with the response by chance is so in and out of bag. So, as there, the observations are divided into halves (of whole clusters), a forest is built on
+// each and judged on the other, and the mean is taken. Here the importance is ImportanceType::IMPURITY_OOB, there it is by permutation: in simulations, the p-values for noise were closer to uniform for classifications.
+struct NegativeImportances {
+  std::vector<double> importance;  // of each group
+  std::vector<double> p_values;    // (1 + the number of values of the null distribution that are at least as large) / (1 + their number)
+  int num_negative = 0;            // the fewer there are, the coarser the p-values
+};
+// groups: of features, as in ImportanceOptions; empty: the columns of the original data. Throws std::invalid_argument if no importance is negative, and as ForestModel::prepare_with_part().
+NegativeImportances negative_importances_test(ForestModel& model, const std::vector<std::vector<int>>& groups, std::int64_t seed, int num_threads, const Poll& poll);
+
 // Rates of a classification into 1, the positive class, and 2: true positives among the actual ones, false negatives, false
 // positives, true negatives; positive predictive value, false discovery rate, false omission rate, negative predictive value
 enum class Metric { TPR, FNR, FPR, TNR, PPV, FDR, FOMR, NPV };
