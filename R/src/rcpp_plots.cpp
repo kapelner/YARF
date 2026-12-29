@@ -64,17 +64,8 @@ Rcpp::List cpp_importance_bars(std::vector<std::string> names, std::vector<doubl
 
 namespace {
 
-// places from 0 as a factor
-Rcpp::IntegerVector factor_of(const std::vector<int>& places, const std::vector<std::string>& levels) {
-  Rcpp::IntegerVector codes(places.begin(), places.end());
-  codes = codes + 1;
-  codes.attr("levels") = yarf_r::utf8(levels);
-  codes.attr("class") = "factor";
-  return codes;
-}
-
 Rcpp::DataFrame table_of(const yarf::TuningPanels& panels, const yarf::TuningPanels::Points& points) {
-  return Rcpp::DataFrame::create(Rcpp::_["setting"] = factor_of(points.setting, panels.settings), Rcpp::_["x"] = factor_of(points.step, panels.steps),
+  return Rcpp::DataFrame::create(Rcpp::_["setting"] = yarf_r::factor_of(points.setting, panels.settings), Rcpp::_["x"] = yarf_r::factor_of(points.step, panels.steps),
                                  Rcpp::_["y"] = points.y);
 }
 
@@ -95,7 +86,7 @@ Rcpp::List cpp_tuning_plot(std::vector<std::string> names, Rcpp::List values, st
   const yarf::TuningCurves c = yarf::tuning_curves(settings, error, best - 1, error_name, num_trees);
   Rcpp::RObject lines = R_NilValue, x_names = R_NilValue;
   if (!c.line_names.empty()) {
-    lines = factor_of(c.line, c.line_names);
+    lines = yarf_r::factor_of(c.line, c.line_names);
   }
   if (!c.x_names.empty()) {
     x_names = yarf_r::utf8(c.x_names);

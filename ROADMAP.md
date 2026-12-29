@@ -44,7 +44,6 @@ Small ones, which need only what a forest has already. Each gets a function in `
 
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
-| **How early a feature is used** | The distribution over the trees of the depth where it is first split. Important features come early | Walking the nodes | `plot_first_depths()`. Compare with `plot_min_depth_distribution()` of randomForestExplainer | S |
 | **Diagnostics** | Predicted against actual responses, and the residuals, out of bag | `y_oob` and `residuals`, by hand | `plot()` for a regression | S |
 | **The confusion matrix as a picture** | Counts, and shares of the actual classes, out of bag | `confusion_matrix`, as numbers | `plot()` for a classification | S |
 | **Decision boundaries** | What the forest predicts over a grid of two features, with the others fixed, and the data on top | `predict()` on a grid, by hand | `plot_boundaries()`. Compare with scikit-learn's `DecisionBoundaryDisplay` | S |
@@ -277,6 +276,7 @@ has an example of each.
 | **Richer drawings of trees** | `color_by`, `branch_width` in `illustrate_trees()` | Nodes colored by their prediction, and branches as wide as their share of the observations, as in rpart.plot. The boxes never overlap |
 | **The path of one observation** | `observation = ` in `illustrate_trees()` | Its way through a tree, highlighted, with the rule and its own value at each split, as in dtreeviz |
 | **Where a feature is split** | `plot_split_values()` | A histogram of its cutoffs over the forest, as in LightGBM, or a bar for each level of a factor |
+| **How early a feature is used** | `plot_first_depths()` | How many trees split a feature first at each depth. Important features come early. As in randomForestExplainer, with a factor as one feature |
 
 What these do not do: custom functions cannot be written in R, `Xother` is not available for new observations, and there are no built-in versions of the methods
 in the last column. Those that are planned are under PLANNED VERSIONS.

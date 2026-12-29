@@ -117,3 +117,18 @@ split_values_picture = function(tables){
 	}
 	picture + geom_rect(aes(xmin = .data[["left"]], xmax = .data[["right"]], ymin = 0, ymax = .data[["count"]]), fill = "#257de0", color = "white")
 }
+
+##private: a bar for each feature, the first on top, with a part for each depth. The darker, the earlier; white: never. tables: of cpp_first_depths()
+first_depths_picture = function(tables){
+	bars = tables$bars
+	bars$place = places_of(bars$name)
+	parts = tables$parts
+	parts$place = bars$place[parts$row]
+	fill = colors_of(tables$shades)
+	fill[is.na(fill)] = "white"
+	picture_of(parts, tables) + aes(y = .data[["place"]]) +
+		geom_col(aes(x = .data[["count"]], fill = .data[["depth"]]), position = position_stack(reverse = TRUE), orientation = "y", width = 0.7, color = "grey60", linewidth = 0.2, show.legend = TRUE) +
+		geom_text(data = bars, aes(x = tables$text_x, label = .data[["text"]]), hjust = 0, size = 3) +
+		scale_y_discrete(limits = rev, labels = names_at_places(bars$name)) + scale_fill_manual(values = stats::setNames(fill, levels(parts$depth)), drop = FALSE) +
+		labs(y = NULL, fill = "depth") + theme(plot.title.position = "plot", panel.grid.major.y = element_blank())
+}

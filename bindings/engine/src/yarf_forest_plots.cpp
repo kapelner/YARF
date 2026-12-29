@@ -152,4 +152,90 @@ SplitValues split_values(ForestModel& model, const std::vector<int>& features, c
   return result;
 }
 
+FirstDepths first_depths(ForestModel& model, const std::vector<std::vector<int>>& groups, const std::vector<std::string>& names, int most) {
+  if (names.size() != groups.size()) {
+    throw std::invalid_argument("first_depths: there must be a name for each group of features");
+  }
+  const std::size_t num = groups.size();
+  std::vector<std::vector<std::size_t>> groups_of(static_cast<std::size_t>(model.p()));
+  for (std::size_t g = 0; g < num; g++) {
+    check_features(model, groups[g]);
+    for (int j : groups[g]) {
+      groups_of[static_cast<std::size_t>(j)].push_back(g);
+    }
+  }
+  std::vector<std::vector<int>> first(num);  // for each tree; 0: never
+  std::vector<double> sums(num, 0);
+  int num_trees = 0, deepest_first = 1;
+  for (int t = 0; t < model.num_trees(); t++) {
+    if (!model.completed(t)) {
+      continue;
+    }
+    num_trees++;
+    std::vector<int> of_tree(num, 0);
+    int deepest = 1;
+    model.with_nodes(t, [&](Node& root) {
+      for_each_node(root, [&](const Node& node) {
+        deepest = std::max(deepest, node.depth);
+        if (!node.is_leaf) {
+          for (int j : features_of(node)) {
+            for (std::size_t g : groups_of[static_cast<std::size_t>(j)]) {
+              of_tree[g] = of_tree[g] == 0 ? node.depth : std::min(of_tree[g], node.depth);
+            }
+          }
+        }
+      });
+    });
+    for (std::size_t g = 0; g < num; g++) {
+      first[g].push_back(of_tree[g]);
+      sums[g] += of_tree[g] == 0 ? deepest : of_tree[g];
+      deepest_first = std::max(deepest_first, of_tree[g]);
+    }
+  }
+  FirstDepths result;
+  const int MOST_DEPTHS = 8, num_depths = std::min(deepest_first, MOST_DEPTHS);
+  for (int d = 1; d <= num_depths; d++) {
+    result.depth_names.push_back(std::to_string(d) + (d == num_depths && deepest_first > MOST_DEPTHS ? " or deeper" : ""));
+    result.depth_shades.push_back(num_depths == 1 ? 1 : 1 - 0.9 * (d - 1) / (num_depths - 1));
+  }
+  result.depth_names.push_back("never");
+  result.depth_shades.push_back(MISSING);
+
+  std::vector<std::size_t> order(num);
+  std::iota(order.begin(), order.end(), std::size_t(0));
+  std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return sums[a] < sums[b]; });
+  order.resize(std::min(num, static_cast<std::size_t>(std::max(0, most))));
+  for (std::size_t row = 0; row < order.size(); row++) {
+    const std::size_t g = order[row];
+    result.names.push_back(shortened(names[g], LONGEST_LABEL));
+    result.mean.push_back(num_trees > 0 ? sums[g] / num_trees : MISSING);
+    result.mean_text.push_back(short_number(std::round(result.mean.back() * 100) / 100));
+    std::vector<int> counts(result.depth_names.size(), 0);
+    for (int depth : first[g]) {
+      counts[static_cast<std::size_t>(depth == 0 ? num_depths : std::min(depth, num_depths) - 1)]++;
+    }
+    int before = 0;
+    for (std::size_t d = 0; d < counts.size(); d++) {
+      if (counts[d] > 0) {
+        result.row.push_back(static_cast<int>(row));
+        result.depth.push_back(static_cast<int>(d));
+        result.count.push_back(counts[d]);
+        result.low.push_back(before);
+        before += counts[d];
+        result.high.push_back(before);
+      }
+    }
+  }
+  result.x_limits.include(0);
+  result.x_limits.include(1.1 * num_trees);  // with space for the means
+  result.text_x = 1.01 * num_trees;
+  result.labels.title = "How early features are split";
+  result.labels.subtitle = "Numbers: the mean depth of the first split in a tree, where the root has 1";
+  if (order.size() < num) {
+    append(result.labels.subtitle, "The " + std::to_string(order.size()) + " earliest of " + std::to_string(num));
+  }
+  result.labels.x = "number of trees";
+  return result;
+}
+
 }  // namespace yarf

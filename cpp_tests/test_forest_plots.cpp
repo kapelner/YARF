@@ -101,3 +101,46 @@ TEST_CASE("the splits of a factor are counted for its levels") {
   const std::vector<int> counts = dummies->attribute_counts(false);
   CHECK(split_values(*dummies, {1, 2}, {"a", "b"}, 0).count == std::vector<int>{counts[1], counts[2]});
 }
+
+TEST_CASE("the first depths of features are those of the first split of each tree") {
+  TrainingData data = example_data(300, 4);
+  const auto model = example_forest(data, 30, 2);
+  // the features 1 and 2 as one, as the levels of a factor are
+  const std::vector<std::vector<int>> groups = {{0}, {1, 2}, {3}, {}};
+  const FirstDepths f = first_depths(*model, groups, {"zero", "both", "three", "none"}, 10);
+  REQUIRE(f.names.size() == 4);
+  CHECK(f.names.back() == "none");
+  CHECK(std::is_sorted(f.mean.begin(), f.mean.end()));
+  for (std::size_t row = 0; row < 4; row++) {
+    const std::size_t g = f.names[row] == "zero" ? 0 : f.names[row] == "both" ? 1 : f.names[row] == "three" ? 2 : 3;
+    std::vector<int> counts(f.depth_names.size(), 0);
+    double sum = 0;
+    for (int t = 0; t < 30; t++) {
+      int first = 0, deepest = 0;
+      visit(*model->tree(t).root, [&](const Node& node) {
+        deepest = std::max(deepest, node.depth);
+        if (!node.is_leaf && std::count(groups[g].begin(), groups[g].end(), node.split_attribute) > 0 && (first == 0 || node.depth < first)) {
+          first = node.depth;
+        }
+      });
+      sum += first == 0 ? deepest : first;
+      const std::size_t last = counts.size() - 2;
+      counts[first == 0 ? last + 1 : std::min(static_cast<std::size_t>(first) - 1, last)]++;
+    }
+    CHECK(f.mean[row] == Approx(sum / 30));
+    double from = 0;
+    for (std::size_t k = 0; k < f.row.size(); k++) {
+      if (f.row[k] == static_cast<int>(row)) {
+        CHECK(f.low[k] == from);
+        CHECK(f.high[k] - f.low[k] == f.count[k]);
+        CHECK(f.count[k] == counts[static_cast<std::size_t>(f.depth[k])]);
+        from = f.high[k];
+        counts[static_cast<std::size_t>(f.depth[k])] = 0;
+      }
+    }
+    CHECK(from == 30);
+    CHECK(std::accumulate(counts.begin(), counts.end(), 0) == 0);
+  }
+  CHECK(f.depth_names.back() == "never");
+  CHECK(first_depths(*model, groups, {"zero", "both", "three", "none"}, 2).names.size() == 2);
+}

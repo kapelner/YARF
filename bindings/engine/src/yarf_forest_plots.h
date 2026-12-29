@@ -27,6 +27,28 @@ struct SplitValues {
 // splits. Throws std::invalid_argument if there is no such feature
 SplitValues split_values(ForestModel& model, const std::vector<int>& features, const std::vector<std::string>& levels, int num_bins, const std::string& name = "");
 
+// --- How early a feature is used ---
+
+// A horizontal bar for each group of features, the earliest first, made of parts: the number of trees whose first split of the group is at a depth, where the root has 1
+struct FirstDepths {
+  std::vector<std::string> names;
+  // The mean over the trees. In a tree that never splits the group it is the depth of the deepest leaf, one more than a split could have (Ishwaran, Kogalur, Gorodeski, Minn and Lauer 2010, High-dimensional variable
+  // selection for survival data, https://doi.org/10.1198/jasa.2009.tm08622)
+  std::vector<double> mean;
+  std::vector<std::string> mean_text;  // of the same, to be written at text_x
+  double text_x = 0;
+  // The parts, from left to right. depth: a place in depth_names, from 0
+  std::vector<int> row, depth;
+  std::vector<int> count;         // of trees
+  std::vector<double> low, high;  // where the part begins and ends
+  std::vector<std::string> depth_names;  // "1", "2", ..., the last ones together, and "never"
+  std::vector<double> depth_shades;      // of a color, from 1 for the root. MISSING: never
+  Limits x_limits;
+  Labels labels;
+};
+// Of all trees that there are. groups: of features from 0, one for each name. most: so many bars. Throws std::invalid_argument if a feature does not exist
+FirstDepths first_depths(ForestModel& model, const std::vector<std::vector<int>>& groups, const std::vector<std::string>& names, int most);
+
 }  // namespace yarf
 
 #endif

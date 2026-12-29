@@ -19,3 +19,14 @@ Rcpp::List cpp_split_values(SEXP forest, std::vector<int> features, std::vector<
                             Rcpp::_["x_marks"] = x_marks, Rcpp::_["x_names"] = x_names, Rcpp::_["turn_names"] = s.turn_names, Rcpp::_["x_limits"] = yarf_r::range_of(s.x_limits),
                             Rcpp::_["y_limits"] = yarf_r::range_of(s.y_limits), Rcpp::_["labels"] = yarf_r::list_of(s.labels));
 }
+
+// groups: lists of features from 1
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_first_depths(SEXP forest, Rcpp::List groups, std::vector<std::string> names, int most) {
+  const yarf::FirstDepths f = yarf::first_depths(yarf_r::forest_of(forest), yarf_r::rows_from(groups), names, most);
+  return Rcpp::List::create(
+      Rcpp::_["bars"] = Rcpp::DataFrame::create(Rcpp::_["name"] = yarf_r::utf8(f.names), Rcpp::_["mean"] = f.mean, Rcpp::_["text"] = yarf_r::utf8(f.mean_text), Rcpp::_["stringsAsFactors"] = false),
+      Rcpp::_["text_x"] = f.text_x,
+      Rcpp::_["parts"] = Rcpp::DataFrame::create(Rcpp::_["row"] = yarf_r::from_1(f.row), Rcpp::_["depth"] = yarf_r::factor_of(f.depth, f.depth_names), Rcpp::_["count"] = f.count, Rcpp::_["low"] = f.low, Rcpp::_["high"] = f.high),
+      Rcpp::_["shades"] = f.depth_shades, Rcpp::_["x_limits"] = yarf_r::range_of(f.x_limits), Rcpp::_["labels"] = yarf_r::list_of(f.labels));
+}

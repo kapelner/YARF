@@ -93,6 +93,7 @@ reference:
   - print.YARF_importance
   - plot.YARF_importance
   - plot_split_values
+  - plot_first_depths
   - query_variable_counts
   - query_variable_proportions_across_trees
   - first_order_interaction_investigator

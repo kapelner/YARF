@@ -23,6 +23,22 @@ inline std::vector<int> from_0(std::vector<int> numbers) {
   return numbers;
 }
 
+inline std::vector<int> from_1(std::vector<int> numbers) {
+  for (int& number : numbers) {
+    number++;
+  }
+  return numbers;
+}
+
+// places from 0 as a factor
+inline Rcpp::IntegerVector factor_of(const std::vector<int>& places, const std::vector<std::string>& levels) {
+  Rcpp::IntegerVector codes(places.begin(), places.end());
+  codes = codes + 1;
+  codes.attr("levels") = utf8(levels);
+  codes.attr("class") = "factor";
+  return codes;
+}
+
 }  // namespace yarf_r
 
 #endif

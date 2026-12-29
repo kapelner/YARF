@@ -144,6 +144,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_first_depths
+Rcpp::List cpp_first_depths(SEXP forest, Rcpp::List groups, std::vector<std::string> names, int most);
+RcppExport SEXP _YARF_cpp_first_depths(SEXP forestSEXP, SEXP groupsSEXP, SEXP namesSEXP, SEXP mostSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type groups(groupsSEXP);
+    Rcpp::traits::input_parameter< std::vector<std::string> >::type names(namesSEXP);
+    Rcpp::traits::input_parameter< int >::type most(mostSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_first_depths(forest, groups, names, most));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_write_model
 Rcpp::RawVector cpp_write_model(Rcpp::List model);
 RcppExport SEXP _YARF_cpp_write_model(SEXP modelSEXP) {
@@ -1010,6 +1023,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
     {"_YARF_cpp_split_values", (DL_FUNC) &_YARF_cpp_split_values, 5},
+    {"_YARF_cpp_first_depths", (DL_FUNC) &_YARF_cpp_first_depths, 4},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},

@@ -45,6 +45,10 @@ cpp_split_values <- function(forest, features, levels, num_bins, name) {
     .Call(`_YARF_cpp_split_values`, forest, features, levels, num_bins, name)
 }
 
+cpp_first_depths <- function(forest, groups, names, most) {
+    .Call(`_YARF_cpp_first_depths`, forest, groups, names, most)
+}
+
 cpp_write_model <- function(model) {
     .Call(`_YARF_cpp_write_model`, model)
 }

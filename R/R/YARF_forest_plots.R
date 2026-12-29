@@ -36,3 +36,40 @@ plot_split_values = function(yarf_mod, covariate, num_bins = NULL){
 	print(picture)
 	invisible(picture)
 }
+
+#' Plot how early features are split
+#'
+#' For each feature, a bar with the number of trees that split it first at each depth, where the root has depth 1. Important features are split early, as the first splits have the
+#' most observations and gain the most.
+#'
+#' The features are ordered by the mean depth of their first split, which is written beside the bar. In a tree that never splits a feature, it counts as the depth of the
+#' deepest leaf, one more than any split of the tree. So these means depend on how deep the trees are, and on \code{mtry}: with \code{mtry = 1}, all
+#' features come equally early. A factor is one feature, whose first split is that of any of its levels. All features of a custom split count.
+#'
+#' @param yarf_mod			The YARF model
+#' @param covariates		The names or numbers of columns of \code{X}. The default, \code{NULL}, is for all.
+#' @param num_bars			So many features are shown at most, the earliest ones. The default is \code{20}.
+#' @return 					The plot, a ggplot object, invisibly
+#'
+#' @seealso \code{\link{plot_split_values}} for where a feature is split, \code{\link{YARF_importance}} for how much the predictions need it
+#' @references Ishwaran, H., Kogalur, U. B., Gorodeski, E. Z., Minn, A. J. and Lauer, M. S. (2010). High-dimensional variable selection for survival data. Journal of the American
+#'   Statistical Association 105(489), 205-217, \doi{10.1198/jasa.2009.tm08622}.
+#' @examples
+#' fit = YARF(iris[, 1:4], iris$Species, num_trees = 50, mtry = 2, seed = 1, verbose = FALSE)
+#' plot_first_depths(fit)
+#'
+#' @author Adam Kapelner
+#' @export
+plot_first_depths = function(yarf_mod, covariates = NULL, num_bars = 20){
+	assertClass(yarf_mod, "YARF")
+	assertVector(covariates, strict = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, null.ok = TRUE)
+	assertCount(num_bars, positive = TRUE)
+	if (is.null(covariates)){
+		covariates = names(yarf_mod$X)
+	}
+	groups = lapply(covariates, function(covariate) feature_columns(yarf_mod, covariate))
+	names = if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else covariates
+	picture = first_depths_picture(cpp_first_depths(forest_pointer(yarf_mod), groups, enc2utf8(names), as.integer(num_bars)))
+	print(picture)
+	invisible(picture)
+}

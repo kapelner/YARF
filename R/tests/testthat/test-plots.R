@@ -132,3 +132,26 @@ test_that("the split values are those of the trees", {
 	#a feature without splits
 	expect_length(drawn_by(plot_split_values(fit(X_reg, y_reg, max_depth = 1), "a"))$layers, 0)
 })
+
+test_that("the first depths are those of the trees", {
+	for (factors in c("dummies", "ordered")){
+		mod = fit(X_split, y_cls, factors = factors, mtry = 2)
+		picture = drawn_by(plot_first_depths(mod))
+		parts = picture$data
+		column = sub("_.*", "", mod$training_data_features)
+		first = sapply(names(X_split), function(name) sapply(all_trees(mod), function(tab){
+			depths = tab$depth[column[tab$split_attribute] %in% name]
+			c(if (length(depths) > 0) min(depths) else max(tab$depth), length(depths) > 0)
+		}), simplify = "array")
+		bars = ggplot2::layer_data(picture, 2)
+		expect_equal(sort(ggplot2::layer_data(picture, 1)$xmax), sort(parts$high))
+		means = sort(colMeans(first[1, , ]))
+		expect_equal(as.numeric(bars$label[order(-bars$y)]), unname(round(means, 2)))
+		expect_equal(tapply(parts$high - parts$low, parts$row, sum), rep(20, 4), ignore_attr = TRUE)
+		top = names(means)[1]
+		expect_equal(sum((parts$high - parts$low)[parts$row == 1 & parts$depth == "1"]), sum(first[1, , top] == 1 & first[2, , top]))
+	}
+	expect_equal(nrow(ggplot2::layer_data(drawn_by(plot_first_depths(mod, c("c", "f"), num_bars = 1)), 2)), 1)
+	expect_error(plot_first_depths(mod, "z"), "not among")
+	expect_error(plot_first_depths(mod, num_bars = 0), "num_bars")
+})
