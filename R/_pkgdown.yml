@@ -95,6 +95,8 @@ reference:
   - query_variable_counts
   - query_variable_proportions_across_trees
   - first_order_interaction_investigator
+  - YARF_interactions
+  - print.YARF_interactions
   - cov_importance_test
   - YARF_select
   - print.YARF_selection

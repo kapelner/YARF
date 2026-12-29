@@ -554,6 +554,14 @@ pairs$sorted_counts
 
 This is right: a square meter costs more in the center than in the suburbs.
 
+`YARF_interactions()` looks for sets of any size that often share a path in the trees, and tells how *stable* each is: in what share of forests for other samples of the homes it is found (iterative random forests: Basu et al., 2018).
+
+```{r stable-interactions}
+print(YARF_interactions(shallow, seed = 1), num_rows = 4)
+```
+
+A stable set is a hint, not a proof. Variables whose effects only add up share paths too, if they matter much.
+
 ### How much does each variable matter?
 
 `YARF_importance()` permutes one variable after the other among the homes and tells how much the error of the forest rises. The error is out of bag, and the forest is not built again. The rise is in the units of the squared error, so its root is in thousand dollars.
@@ -1955,6 +1963,7 @@ The help pages of each function have more examples and all details. If you write
 # References
 
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+- Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
 - Bergstra, J. and Bengio, Y. (2012). Random search for hyper-parameter optimization. *Journal of Machine Learning Research* 13(10), 281-305. [jmlr.org](https://jmlr.org/papers/v13/bergstra12a.html)
 - Breiman, L. (2001). Random forests. *Machine Learning* 45(1), 5-32. [doi:10.1023/A:1010933404324](https://doi.org/10.1023/A:1010933404324)

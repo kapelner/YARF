@@ -1004,7 +1004,7 @@ double ForestModel::squared_error_out_of_bag(int num_threads, const Poll& poll) 
 }
 
 // The rows keep their order. The trees have samples of these rows, as large in proportion as before, also of each stratum.
-std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const {
+std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed, const std::vector<double>& feature_weights) const {
   const bool any_other = std::any_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return !tree->other_indices.empty(); });
   if (settings_.sample_size <= 0 || (any_other && hooks().prepare_tree == nullptr)) {
     throw std::invalid_argument("the samples or other indices of the trees were given, so no forest can be built on a part of the observations");
@@ -1034,6 +1034,11 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
   Settings settings = settings_;
   settings.stop_at_convergence = false;
   settings.max_seconds = 0;  // as many trees as asked for
+  if (!feature_weights.empty()) {
+    settings.feature_weights = feature_weights;
+    const int num_drawn = static_cast<int>(std::count_if(feature_weights.begin(), feature_weights.end(), [](double weight) { return weight > 0; }));
+    settings.mtry = std::min(settings.mtry, std::max(1, num_drawn));
+  }
   // The strata and clusters of these rows get new numbers without gaps, in the order of the old ones
   const auto renumber = [&](const std::vector<int>& groups) {
     std::vector<int> new_number(num_groups(groups), -1), old_number, of_rows;
@@ -1079,6 +1084,13 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
   const Hooks same = hooks();
   model->set_hooks([&same](Hooks& own) { own = same; });
   return model;
+}
+
+std::unique_ptr<ForestModel> ForestModel::prepare_on_rows(const std::vector<int>& rows, const std::vector<double>& feature_weights, int num_trees, std::int64_t seed) const {
+  if (pruned_by_hand_) {
+    throw std::invalid_argument("the trees were pruned by a function of your own, which new trees would not be. So they cannot be compared");
+  }
+  return on_rows(rows, num_trees, seed, feature_weights);
 }
 
 namespace {

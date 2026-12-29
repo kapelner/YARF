@@ -421,6 +421,10 @@ pairs$sorted_counts
 #>                      200                        9                        6 
 #> area_hills x area_suburb 
 #>                        6
+print(YARF_interactions(shallow, seed = 1), num_rows = 4)
+#> 1 set of variables that share paths
+#>         name stability prevalence by_chance
+#>  size x area         1          1         1
 ### How much does each variable matter?
 importance = YARF_importance(fit, num_subsamples = 50)
 print(importance, num_rows = 9)

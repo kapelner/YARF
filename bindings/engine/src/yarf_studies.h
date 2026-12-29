@@ -74,6 +74,39 @@ Selection select_features(ForestModel& model, const SelectOptions& options, int 
 double fair_trials_at_least(int k, int n);
 inline double fair_trials_at_most(int k, int n) { return fair_trials_at_least(n - k, n); }
 
+// Which features often share a path from the root to a leaf, whatever their number: iterative random forests (Basu, Kumbier, Brown and Yu 2018, Iterative random forests to discover predictive and stable high-order interactions,
+// https://doi.org/10.1073/pnas.1711236115).
+// 1. Forests are built one after the other, in each of which a feature is drawn with a probability in proportion to its decrease in impurity in the one before. The weights of the features in the model count too.
+// 2. With the last weights, a forest is built for each of several bootstrap samples of the observations (of whole clusters). In each, random intersection trees (Shah and Meinshausen 2014, Random intersection trees,
+//    https://jmlr.org/papers/v15/shah14a.html) find sets of features: those that are on all of `depth` + 1 paths, each that of a random observation in a random tree. Paths near the root of an intersection tree are shared by those below, so that
+//    this needs few of them.
+// 3. The stability of a set is the share of the bootstrap samples in which it was found.
+// Features are the columns of the original data here.
+struct InteractionOptions {
+  int num_iterations = 3;       // forests of step 1, at least 1. The first has the weights of the model
+  int num_bootstraps = 20;
+  int num_intersections = 500;  // intersection trees for each bootstrap sample
+  int depth = 5;                // of these
+  int num_children = 2;         // of each of their nodes
+  int of_class = 0;             // for a classification: the paths of the observations of this class, from 1. 0: all observations
+  int num_trees = 0;            // of each forest; 0: those of the model
+  std::int64_t seed = 0;
+};
+struct StableInteractions {
+  struct Set {
+    std::vector<int> features;  // ascending, at least two
+    double stability = 0;
+    double prevalence = 0;  // the share of the paths, of all these observations in all trees of the last forest of step 1, that have all of these features. With the weights of the observations
+    double by_chance = 0;   // the product of these shares for its single features: the prevalence if they were on paths independently
+  };
+  std::vector<Set> sets;                    // the most stable first, then those with the highest prevalence, then in the order of the features
+  std::vector<double> losses;               // of each forest of step 1, out of bag: its squared error, or the Brier score
+  std::vector<double> weights;              // of each feature in the last one, with the sum 1
+};
+// For each set of original columns (from 0), the share of the paths of all observations (of a class) in all trees that have all of them
+std::vector<double> prevalence_on_paths(ForestModel& model, const std::vector<std::vector<int>>& sets, int of_class, int num_threads, const Poll& poll);
+StableInteractions stable_interactions(ForestModel& model, const InteractionOptions& options, int num_threads, const Poll& poll);
+
 // Rates of a classification into 1, the positive class, and 2: true positives among the actual ones, false negatives, false
 // positives, true negatives; positive predictive value, false discovery rate, false omission rate, negative predictive value
 enum class Metric { TPR, FNR, FPR, TNR, PPV, FDR, FOMR, NPV };

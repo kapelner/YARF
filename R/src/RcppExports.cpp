@@ -405,6 +405,36 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_prevalence_on_paths
+std::vector<double> cpp_prevalence_on_paths(SEXP forest, Rcpp::List sets, int of_class, int num_cores);
+RcppExport SEXP _YARF_cpp_prevalence_on_paths(SEXP forestSEXP, SEXP setsSEXP, SEXP of_classSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type sets(setsSEXP);
+    Rcpp::traits::input_parameter< int >::type of_class(of_classSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_prevalence_on_paths(forest, sets, of_class, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_stable_interactions
+Rcpp::List cpp_stable_interactions(SEXP forest, int num_iterations, int num_bootstraps, int num_intersections, int depth, int of_class, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_stable_interactions(SEXP forestSEXP, SEXP num_iterationsSEXP, SEXP num_bootstrapsSEXP, SEXP num_intersectionsSEXP, SEXP depthSEXP, SEXP of_classSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_iterations(num_iterationsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_bootstraps(num_bootstrapsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_intersections(num_intersectionsSEXP);
+    Rcpp::traits::input_parameter< int >::type depth(depthSEXP);
+    Rcpp::traits::input_parameter< int >::type of_class(of_classSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_stable_interactions(forest, num_iterations, num_bootstraps, num_intersections, depth, of_class, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_negative_importances_test
 Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores);
 RcppExport SEXP _YARF_cpp_negative_importances_test(SEXP forestSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
@@ -1059,6 +1089,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_tree_exchange_test", (DL_FUNC) &_YARF_cpp_tree_exchange_test, 5},
     {"_YARF_cpp_select_features", (DL_FUNC) &_YARF_cpp_select_features, 9},
+    {"_YARF_cpp_prevalence_on_paths", (DL_FUNC) &_YARF_cpp_prevalence_on_paths, 4},
+    {"_YARF_cpp_stable_interactions", (DL_FUNC) &_YARF_cpp_stable_interactions, 8},
     {"_YARF_cpp_negative_importances_test", (DL_FUNC) &_YARF_cpp_negative_importances_test, 3},
     {"_YARF_cpp_roc_search", (DL_FUNC) &_YARF_cpp_roc_search, 11},
     {"_YARF_cpp_importance_types", (DL_FUNC) &_YARF_cpp_importance_types, 0},

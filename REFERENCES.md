@@ -66,6 +66,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Importance, tests, proximity and ROC curves
 
+- Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948.
+  [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
+  — `YARF_interactions()`
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900.
   [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
   — `YARF_importance(type = "sobol")`
@@ -89,6 +92,8 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly drawn.
   *Statistical Applications in Genetics and Molecular Biology* 9(1), Article 39. [doi:10.2202/1544-6115.1585](https://doi.org/10.2202/1544-6115.1585)
   — the p-value of `cov_importance_test()`
+- Shah, R. D. and Meinshausen, N. (2014). Random intersection trees. *Journal of Machine Learning Research* 15, 629-654. [jmlr.org](https://jmlr.org/papers/v15/shah14a.html)
+  — `YARF_interactions()`
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138.
   [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
   — `compute_raw_proximity_info()`, `tree_average_proximity_info()`

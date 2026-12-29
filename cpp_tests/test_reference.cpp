@@ -397,6 +397,20 @@ TEST_CASE("studies") {
   of_selection.max_rounds = 12;
   const Selection selection = select_features(*regression, of_selection, 2, [](int, int, int, int) {}, no_poll);
   check("feature selection", Checksum().add(selection.decisions).add(selection.hits).add(selection.importance).add(selection.highest_shadow));
+  InteractionOptions of_interactions;
+  of_interactions.num_bootstraps = 4;
+  Checksum of_sets;
+  for (int num_classes : {0, 3}) {
+    example.num_classes = num_classes;
+    of_interactions.of_class = num_classes == 0 ? 0 : 2;
+    const StableInteractions interactions = stable_interactions(*build(example, 2), of_interactions, 2, no_poll);
+    of_sets.add(interactions.losses).add(interactions.weights);
+    for (const StableInteractions::Set& set : interactions.sets) {
+      of_sets.add(set.features).add(set.stability).add(set.prevalence).add(set.by_chance);
+    }
+  }
+  example.num_classes = 0;
+  check("stable interactions", of_sets);
   const Histogram histogram = permutation_histogram(test.permuted, test.observed, test.p_value, {"a"}, ErrorKind::REGRESSION);
   const TreeDrawing drawing = tree_drawing(*regression, 0, TreeOptions());
   Checksum of_plots;

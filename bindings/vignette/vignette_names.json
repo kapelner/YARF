@@ -11,6 +11,7 @@
   "illustrate": "`illustrate_trees()`",
   "importance": "`YARF_importance()`",
   "importance_test": "`cov_importance_test()`",
+  "interactions": "`YARF_interactions()`",
   "select": "`YARF_select()`",
   "js_mark": "`js(...)`",
   "no_wait": "`wait = FALSE`",

@@ -121,6 +121,14 @@ cpp_select_features <- function(forest, groups, type, alpha, max_rounds, num_tre
     .Call(`_YARF_cpp_select_features`, forest, groups, type, alpha, max_rounds, num_trees, seed, on_round, num_cores)
 }
 
+cpp_prevalence_on_paths <- function(forest, sets, of_class, num_cores) {
+    .Call(`_YARF_cpp_prevalence_on_paths`, forest, sets, of_class, num_cores)
+}
+
+cpp_stable_interactions <- function(forest, num_iterations, num_bootstraps, num_intersections, depth, of_class, seed, num_cores) {
+    .Call(`_YARF_cpp_stable_interactions`, forest, num_iterations, num_bootstraps, num_intersections, depth, of_class, seed, num_cores)
+}
+
 cpp_negative_importances_test <- function(forest, seed, num_cores) {
     .Call(`_YARF_cpp_negative_importances_test`, forest, seed, num_cores)
 }

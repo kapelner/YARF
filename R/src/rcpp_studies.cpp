@@ -76,6 +76,39 @@ Rcpp::List cpp_select_features(SEXP forest, Rcpp::List groups, std::string type,
                             Rcpp::_["importance"] = result.importance, Rcpp::_["highest_shadow"] = result.highest_shadow);
 }
 
+// `sets`: of columns of the original data, from 1
+// [[Rcpp::export(rng = false)]]
+std::vector<double> cpp_prevalence_on_paths(SEXP forest, Rcpp::List sets, int of_class, int num_cores) {
+  return yarf::prevalence_on_paths(forest_of(forest), yarf_r::rows_from(sets), of_class, num_cores, [] { Rcpp::checkUserInterrupt(); });
+}
+
+// of_class: from 1; 0: all. The features of the sets are columns of the original data, from 1
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_stable_interactions(SEXP forest, int num_iterations, int num_bootstraps, int num_intersections, int depth, int of_class, double seed, int num_cores) {
+  yarf::InteractionOptions options;
+  options.num_iterations = num_iterations;
+  options.num_bootstraps = num_bootstraps;
+  options.num_intersections = num_intersections;
+  options.depth = depth;
+  options.of_class = of_class;
+  options.seed = static_cast<std::int64_t>(seed);
+  const yarf::StableInteractions result = yarf::stable_interactions(forest_of(forest), options, num_cores, [] { Rcpp::checkUserInterrupt(); });
+  Rcpp::List features(result.sets.size());
+  std::vector<double> stability, prevalence, by_chance;
+  for (std::size_t s = 0; s < result.sets.size(); s++) {
+    std::vector<int> numbers = result.sets[s].features;
+    for (int& g : numbers) {
+      g++;
+    }
+    features[s] = numbers;
+    stability.push_back(result.sets[s].stability);
+    prevalence.push_back(result.sets[s].prevalence);
+    by_chance.push_back(result.sets[s].by_chance);
+  }
+  return Rcpp::List::create(Rcpp::_["features"] = features, Rcpp::_["stability"] = stability, Rcpp::_["prevalence"] = prevalence, Rcpp::_["by_chance"] = by_chance,
+                            Rcpp::_["losses"] = result.losses, Rcpp::_["weights"] = result.weights);
+}
+
 // of all columns of the original data
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_negative_importances_test(SEXP forest, double seed, int num_cores) {

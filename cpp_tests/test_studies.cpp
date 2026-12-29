@@ -681,3 +681,33 @@ TEST_CASE("features that matter are selected, with groups and without the thread
   options.groups = {{0, 1}, {1}};
   CHECK_THROWS_AS(select_features(*model, options, 2, nothing, no_poll), std::invalid_argument);
 }
+
+TEST_CASE("sets that share paths do not depend on the threads") {
+  using namespace yarf;
+  TrainingData data = example_data(200, 6);
+  for (int i = 0; i < data.n; i++) {
+    data.y[i] = data.X(i, 0) > 0.4 && data.X(i, 1) > 0.4 ? 1 : 0;
+  }
+  Settings settings;
+  settings.sample_size = 200;
+  settings.max_leaves = 6;
+  settings.mtry = 2;
+  ForestModel model(data, settings, {}, {}, tree_seeds(3, 30), 3);
+  model.build(2);
+  model.wait(no_poll);
+  InteractionOptions options;
+  options.num_bootstraps = 6;
+  options.num_intersections = 50;
+  const StableInteractions one = stable_interactions(model, options, 1, no_poll), four = stable_interactions(model, options, 4, no_poll);
+  REQUIRE(one.sets.size() == four.sets.size());
+  CHECK(one.weights == four.weights);
+  CHECK(one.sets[0].features == std::vector<int>{0, 1});
+  CHECK(one.sets[0].stability == 1);
+  for (std::size_t s = 0; s < one.sets.size(); s++) {
+    CHECK(one.sets[s].features == four.sets[s].features);
+    CHECK(one.sets[s].prevalence == four.sets[s].prevalence);
+    CHECK(one.sets[s].by_chance > 0);
+  }
+  options.of_class = 1;
+  CHECK_THROWS_AS(stable_interactions(model, options, 1, no_poll), std::invalid_argument);
+}

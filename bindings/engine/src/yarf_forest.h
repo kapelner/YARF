@@ -310,6 +310,8 @@ class ForestModel {
   // TrainingData::feature_groups, each named after that of this forest which has its first feature. An mtry that was the default is that for the new number of features, and others are the same part of it. Given samples stay as they are.
   // Throws std::invalid_argument if there are custom functions, as these can ask for features by their numbers, except those for the out-of-bag cost and the aggregation.
   std::unique_ptr<ForestModel> prepare_with_features(const std::vector<double>& X, const std::vector<int>& from, const std::vector<std::vector<int>>& groups, int num_trees, std::int64_t seed) const;
+  // With these rows of this one, which may be there several times, and their strata and clusters. feature_weights: as in Settings; empty: those of this one. Custom functions are kept, also those that prepare trees
+  std::unique_ptr<ForestModel> prepare_on_rows(const std::vector<int>& rows, const std::vector<double>& feature_weights, int num_trees, std::int64_t seed) const;
   // With samples of about this size (the strata in proportion). X (column-major) and y: empty: those of this one
   std::unique_ptr<ForestModel> prepare_with_small_samples(const std::vector<double>& X, const std::vector<double>& y, int sample_size, int num_trees, std::int64_t seed) const;
 
@@ -612,7 +614,7 @@ class ForestModel {
   double squared_error_out_of_bag(int num_threads, const Poll& poll);
   void check_drawn_and_unpruned() const;
   std::unique_ptr<ForestModel> with_samples(TrainingData data, std::vector<std::vector<int>> samples, std::vector<std::vector<int>> others, const std::vector<std::int64_t>& seeds, std::int64_t seed) const;
-  std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed) const;
+  std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed, const std::vector<double>& feature_weights = {}) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,
                                                const Poll& poll, int* num_outputs, const Passes* passes);
 };
