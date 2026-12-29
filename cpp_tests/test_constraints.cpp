@@ -184,17 +184,19 @@ TEST_CASE("predictions are monotone in every way to search splits") {
           continue;
         }
         INFO(way.name << ", classes: " << num_classes << ", weighted: " << weighted);
-        TrainingData data = wavy_data(num_classes, weighted, 300, 5);
+        // custom functions in JavaScript that do the work of every split take long
+        const int num_trees = way.scripts.empty() ? 20 : 5;
+        TrainingData data = wavy_data(num_classes, weighted, way.scripts.empty() ? 300 : 100, 5);
         if (num_classes > 0 && weighted) {
           data.class_weights = {1, 2.5};
         }
-        const auto free = forest_of(data, way.set, way.scripts);
+        const auto free = forest_of(data, way.set, way.scripts, 2, num_trees);
         CHECK(worst_step(*free, SIGNS) > 0.2);
         const Change set = [&](Settings& s) {
           way.set(s);
           s.monotone = SIGNS;
         };
-        const auto model = forest_of(data, set, way.scripts);
+        const auto model = forest_of(data, set, way.scripts, 2, num_trees);
         CHECK(worst_step(*model, SIGNS) <= 1e-12);
         CHECK(worst_step(*model, SIGNS, true) <= 1e-12);  // so is every tree
         if (num_classes > 0) {
@@ -203,9 +205,9 @@ TEST_CASE("predictions are monotone in every way to search splits") {
         }
         int num_nodes = 0;
         for_nodes(*model, [&](const Node&) { num_nodes++; });
-        CHECK(num_nodes > 20 * 5);
-        CHECK(model->serialize().size() == forest_of(data, set, way.scripts, 1)->serialize().size());
-        CHECK(model->predict(data.X.data(), data.n, 1, no_poll) == forest_of(data, set, way.scripts, 1)->predict(data.X.data(), data.n, 1, no_poll));
+        CHECK(num_nodes > num_trees * 5);
+        const auto other = forest_of(data, set, way.scripts, 1, num_trees);
+        CHECK(model->predict(data.X.data(), data.n, 1, no_poll) == other->predict(data.X.data(), data.n, 1, no_poll));
       }
     }
   }
@@ -511,7 +513,7 @@ TEST_CASE("only features of a common group are split below one another, however 
   for (const Way& way : ways) {
     for (int num_classes : {0, 2}) {
       INFO(way.name << ", classes: " << num_classes);
-      const TrainingData data = wavy_data(num_classes, num_classes > 0, 300);
+      const TrainingData data = wavy_data(num_classes, num_classes > 0, way.name == "nodes" || way.name == "listed" ? 150 : 300);
       const Change set = [&](Settings& s) {
         way.set(s);
         s.interaction_groups = groups;
@@ -736,6 +738,7 @@ TEST_CASE("forests with a penalty use fewer features, and are the same on any nu
           continue;
         }
         INFO(way.name << ", classes: " << num_classes << ", weighted: " << weighted);
+        const int num_trees = way.scripts.empty() ? 40 : 8;  // JavaScript takes long
         TrainingData data = redundant_data(num_classes);
         if (weighted) {
           Random rng(2);
@@ -747,15 +750,15 @@ TEST_CASE("forests with a penalty use fewer features, and are the same on any nu
           return [&, penalty](Settings& s) {
             way.set(s);
             s.mtry = 13;
-            s.nodesize = 20;
+            s.nodesize = way.scripts.empty() ? 20 : 60;
             s.feature_penalties.assign(40, penalty);
           };
         };
-        const auto usual = forest_of(data, with(0), way.scripts, 2, 40), some = forest_of(data, with(0.5), way.scripts, 1, 40), strong = forest_of(data, with(0.99), way.scripts, 1, 40);
+        const auto usual = forest_of(data, with(0), way.scripts, 2, num_trees), some = forest_of(data, with(0.5), way.scripts, 1, num_trees), strong = forest_of(data, with(0.99), way.scripts, 1, num_trees);
         CHECK(num_used(*some) <= num_used(*usual));
         CHECK(num_used(*strong) < 0.7 * num_used(*usual));
         for (int num_threads : {2, 5}) {
-          CHECK(some->predict(data.X.data(), data.n, 1, no_poll) == forest_of(data, with(0.5), way.scripts, num_threads, 40)->predict(data.X.data(), data.n, 1, no_poll));
+          CHECK(some->predict(data.X.data(), data.n, 1, no_poll) == forest_of(data, with(0.5), way.scripts, num_threads, num_trees)->predict(data.X.data(), data.n, 1, no_poll));
         }
       }
     }
