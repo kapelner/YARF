@@ -139,6 +139,16 @@ typed_by = function(...) rmse(YARF(X, typed, num_trees = 500, seed = 1, verbose 
 c(usual = typed_by(), usual_large_leaves = typed_by(min_leaf_size = 10), absolute = typed_by(split_rule = "absolute", min_leaf_size = 10))
 #>              usual usual_large_leaves           absolute 
 #>             164.52             106.93              52.01
+### Rules that a forest must keep
+priced = function(...) YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE, ...)
+farther = transform(new, distance = distance + 1)
+judge = function(model) c(error = rmse(model), dearer_farther_away = mean(predict(model, farther) > predict(model, new)))
+rbind(usual = judge(priced()), monotone = judge(priced(monotone = c(garden = 1, distance = -1))),
+  size_too = judge(priced(monotone = c(garden = 1, distance = -1, size = 1))))
+#>           error dearer_farther_away
+#> usual    43.637              0.1825
+#> monotone 45.049              0.0000
+#> size_too 49.740              0.0000
 ### Validation and test
 candidate = YARF(X, homes$price, num_trees = 500, mtry = 6, seed = 1, verbose = FALSE)
 candidate = YARF_update_with_oob_validation_results(candidate, validation_proportion = 0.7)
