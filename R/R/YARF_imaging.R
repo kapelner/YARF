@@ -3,6 +3,10 @@
 #' Draws each tree to a file of its own. A split node shows its rule, where missing values go (\code{<-M} is left and \code{M->} right), the number of its
 #' observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
 #'
+#' With \code{color_by} or \code{branch_width}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
+#' \code{node_assign_script}. Leaves are as far apart as the texts need, but at least four times \code{length_in_px_per_half_split}, and long names are cut. The texts are expected to be as wide as
+#' in Arial, or in proportion to \code{character_width_in_px}: with a wider font such as DejaVu Sans, take about \code{4.8} instead of \code{4.2}.
+#'
 #' @param yarf_mod						The YARF model whose trees are to be illustrated
 #' @param trees 						A vector of the tree indices (a subset of 1...num_trees). The default, \code{NULL}, is for all trees.
 #' @param max_depth						Illustrate the tree only up to this depth. Default is \code{-1}
@@ -49,6 +53,11 @@
 #' 										working directory. Note that "_00t.png" will be added where "t"
 #' 										is the tree index and "00" is an appropriate number of leading zeroes.
 #' 										Default is "yarf_mod_tree".
+#' @param color_by						\code{"prediction"} fills each node with a color for its prediction. For a regression, it is the darker the higher the prediction is, from the lowest to the
+#' 										highest one of the tree. For a classification, each class has a color, which is the paler the smaller the share of the class in the node is. A legend is below
+#' 										the tree. The default, \code{NULL}, is for no colors.
+#' @param branch_width					The width in pixels of a branch that has all observations of the tree. All others are as wide as their share of the observations (not of their weights), but at least
+#' 										one pixel. The default, \code{NULL}, draws thin lines.
 #' @param open_file						Should the first file be opened by the operating system? Default is \code{FALSE}.
 #' @return 								\code{NULL}, invisibly. The function is called for the files that it writes.
 #'
@@ -84,9 +93,13 @@ illustrate_trees = function(yarf_mod,
 		file_format = "png",
 		use_real_names = TRUE,
 		title = "yarf_mod_tree",
-		open_file = FALSE
+		open_file = FALSE,
+		color_by = NULL,
+		branch_width = NULL
 	){
 	#assert TODO
+	assertChoice(color_by, "prediction", null.ok = TRUE)
+	assertNumber(branch_width, lower = 1, finite = TRUE, null.ok = TRUE)
 	if (is.null(trees)){
 		trees = 1 : yarf_mod$num_trees
 	}
@@ -95,10 +108,14 @@ illustrate_trees = function(yarf_mod,
 	assertChoice(file_format, c("png", "jpg", "jpeg"))
 	set_custom_functions(yarf_mod, list(print_at_split_node = print_at_split_node_script, print_at_leaf = print_at_leaf_script))
 	pointer = forest_pointer(yarf_mod)
+	boxes = !is.null(color_by) || !is.null(branch_width)
+	options = list(max_depth = as.integer(max_depth), real_names = use_real_names, margin = margin_in_px, leaf_distance = 4 * length_in_px_per_half_split,
+		depth_distance = depth_in_px_per_split, character_width = character_width_in_px, font_size = font_size, color = !is.null(color_by),
+		branch_width = if (is.null(branch_width)) 0 else branch_width, observation = numeric(), class_names = enc2utf8(as.character(yarf_mod$y_levels)))
 
 	for (t in trees){
 		filename = paste(title, "_", str_pad(t, num_tree_digits, pad = "0"), ".", file_format, sep = "")
-		drawing = cpp_tree_drawing(pointer, t - 1L, as.integer(max_depth), use_real_names, margin_in_px, 4 * length_in_px_per_half_split, depth_in_px_per_split, character_width_in_px, font_size)
+		drawing = if (boxes) cpp_tree_picture(pointer, t - 1L, options) else cpp_tree_drawing(pointer, t - 1L, as.integer(max_depth), use_real_names, margin_in_px, 4 * length_in_px_per_half_split, depth_in_px_per_split, character_width_in_px, font_size)
 		draw_tree(drawing, filename, file_format,
 			colors = lapply(list(background = background_rgb_color, line = line_rgb_color, text = text_rgb_color),
 				function(rgb_color) grDevices::rgb(rgb_color[1], rgb_color[2], rgb_color[3], maxColorValue = 255)),
@@ -122,6 +139,9 @@ draw_tree = function(drawing, filename, file_format, colors, font_family, font_s
 	par(mar = c(0, 0, 0, 0), xaxs = "i", yaxs = "i")
 	plot.new()
 	plot.window(c(0, drawing$width), c(drawing$height, 0))
+	if (!is.null(drawing$legend)){
+		return(draw_boxes(drawing, colors))
+	}
 	lines = drawing$lines
 	if (nrow(lines) > 0){
 		segments(lines$from_x, lines$from_y, lines$to_x, lines$to_y, col = colors$line)
@@ -131,5 +151,38 @@ draw_tree = function(drawing, filename, file_format, colors, font_family, font_s
 	with_text = nodes[nzchar(nodes$text), ]
 	if (nrow(with_text) > 0){
 		text(with_text$text_x, with_text$text_y, with_text$text, adj = c(0, 1), col = colors$text)
+	}
+}
+
+##private: draws what cpp_tree_picture() gives. A line of one pixel has the width 96 / 72 in a device with 72 pixels per inch.
+draw_boxes = function(drawing, colors){
+	nodes = drawing$nodes
+	lines = drawing$lines
+	pixels = 96 / 72
+	for (on_path in c(FALSE, TRUE)){ #the path is on top
+		some = lines[lines$on_path == on_path, ]
+		if (nrow(some) > 0){
+			segments(some$from_x, some$from_y, some$to_x, some$to_y, col = if (on_path) colors$text else colors$line, lwd = (if (on_path) pmax(some$width, 3) else some$width) * pixels, lend = "square")
+		}
+	}
+	num_classes = max(0, drawing$legend$items$class)
+	fill = colors_of(nodes$shade, nodes$class, num_classes)
+	rect(nodes$left, nodes$bottom, nodes$right, nodes$top, col = ifelse(is.na(fill), colors$background, fill), border = ifelse(nodes$on_path, colors$text, colors$line), lwd = ifelse(nodes$on_path, 3, 1) * pixels)
+	text(nodes$x, nodes$label_y, nodes$label, adj = c(0.5, 0.5), col = colors$text)
+	own = nodes[nzchar(nodes$own_value), ]
+	if (nrow(own) > 0){
+		text(own$x, own$own_value_y, own$own_value, adj = c(0.5, 0.5), col = colors$text, font = 2)
+	}
+	with_text = nodes[nzchar(nodes$text), ]
+	if (nrow(with_text) > 0){
+		text(with_text$text_x, with_text$text_y, with_text$text, adj = c(0, 1), col = colors$text)
+	}
+	legend = drawing$legend
+	if (!is.null(legend$title)){
+		text(legend$title_x, legend$title_y, legend$title, adj = c(0, 0.5), col = colors$text)
+		items = legend$items
+		half = legend$size / 2
+		rect(items$x - half, items$y + half, items$x + half, items$y - half, col = colors_of(items$shade, items$class, num_classes), border = colors$line)
+		text(items$label_x, items$y, items$label, adj = c(0, 0.5), col = colors$text)
 	}
 }

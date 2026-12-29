@@ -1,0 +1,55 @@
+// The drawing of a tree with more than its rules: nodes colored by their predictions, branches as wide as their share of the observations, and the path of an observation. Without any of these,
+// tree_drawing() of yarf_plots.h draws the tree. As there, a language only draws what the tables say.
+#ifndef YARF_TREE_PICTURE_H
+#define YARF_TREE_PICTURE_H
+
+#include "yarf_plots.h"
+
+namespace yarf {
+
+struct TreePictureOptions : TreeOptions {
+  bool color = false;               // by the prediction
+  double branch_width = 0;          // in pixels, of a branch with all observations of the tree; 0: all lines are thin
+  std::vector<double> observation;  // its p features, as the trees know them: its path is marked. Empty: none
+  std::vector<std::string> class_names;  // of a classification, for the predictions; empty: their numbers
+};
+
+// Pixels from the left and from the top. Leaves are at equal distances of at least TreeOptions::leaf_distance, so that no two boxes touch, and a split node is midway between its daughters. Each node is a box with its
+// center at x, y. The lines run between the centers, and the boxes are drawn on top of them.
+// A color is a class 1, 2, ... or 0 for numbers and unknown classes, and a shade: for numbers 0 for the lowest prediction of the tree and 1 for the highest one, for a class 1 if all observations are of it
+// and 0 if they are not more than their equal share. MISSING: no color.
+struct TreePicture {
+  double width = 0, height = 0;
+  std::vector<int> id;  // of the nodes, parents first and left before right
+  std::vector<double> x, y, left, right, top, bottom;
+  std::vector<int> color_class;
+  std::vector<double> shade;
+  std::vector<int> on_path;  // 1: the observation gets there
+  std::vector<std::string> label;  // the rule, the size and the prediction in lines, centered at x
+  std::vector<double> label_y;     // the middle of its lines
+  std::vector<std::string> own_value;  // of the observation, in the features of the rule; "": it is not there, or in a leaf
+  std::vector<double> own_value_y;     // the middle of its lines
+  std::vector<std::string> text;       // of the custom functions for printing; "" if there is none
+  std::vector<double> text_x, text_y;  // its upper left corner
+  // Two for each node but the root: from its parent to the side, and down
+  std::vector<int> line_to;  // the row of the node
+  std::vector<double> from_x, from_y, to_x, to_y, line_width;
+  std::vector<int> line_on_path;
+  // Below the tree, if it is colored: a square for each color, centered at x, y, with a label that begins at label_x
+  struct Legend {
+    std::string title;
+    double title_x = 0, title_y = 0, size = 0;  // size: of a square
+    std::vector<double> x, y, label_x, shade;
+    std::vector<int> color_class;
+    std::vector<std::string> label;
+  } legend;
+};
+// of tree t (from 0), which must be completed. Throws std::invalid_argument unless the observation has p features
+TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& options);
+
+// About how many pixels a line of text takes: with the widths of the characters of Arial, times character_width / 4.2 for other fonts
+double text_width(const std::string& text, const TreeOptions& options);
+
+}  // namespace yarf
+
+#endif

@@ -264,6 +264,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_tree_picture
+Rcpp::List cpp_tree_picture(SEXP forest, int t, Rcpp::List options);
+RcppExport SEXP _YARF_cpp_tree_picture(SEXP forestSEXP, SEXP tSEXP, SEXP optionsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type t(tSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type options(optionsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_tree_picture(forest, t, options));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_yarf_nodes
 Rcpp::List cpp_yarf_nodes(SEXP forest_pointer, SEXP forest, int t, Rcpp::IntegerVector ids);
 RcppExport SEXP _YARF_cpp_yarf_nodes(SEXP forest_pointerSEXP, SEXP forestSEXP, SEXP tSEXP, SEXP idsSEXP) {
@@ -993,6 +1005,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_importance_bars", (DL_FUNC) &_YARF_cpp_importance_bars, 6},
     {"_YARF_cpp_tuning_plot", (DL_FUNC) &_YARF_cpp_tuning_plot, 6},
     {"_YARF_cpp_tree_drawing", (DL_FUNC) &_YARF_cpp_tree_drawing, 9},
+    {"_YARF_cpp_tree_picture", (DL_FUNC) &_YARF_cpp_tree_picture, 3},
     {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},
     {"_YARF_cpp_average_pairs", (DL_FUNC) &_YARF_cpp_average_pairs, 2},

@@ -90,3 +90,18 @@ tuning_picture = function(tables){
 	}
 	picture + geom_point(data = tables$best, shape = 1, size = 5, stroke = 1)
 }
+
+##private: the colors of the engine: a shade between 0 and 1 of blue, or of the color of a class if there is one (0: none). NA for no shade. Black text can be read on all of them.
+colors_of = function(shade, class = 0, num_classes = max(class)){
+	full = c("#257de0", if (num_classes > 0) class_colors(num_classes))[rep_len(class, length(shade)) + 1]
+	strength = ifelse(rep_len(class, length(shade)) > 0, 0.1 + 0.6 * shade, 0.03 + 0.97 * shade)
+	known = !is.na(strength)
+	result = rep(NA_character_, length(shade))
+	if (any(known)){
+		mixed = 255 - (255 - grDevices::col2rgb(full[known])) * rep(strength[known], each = 3)
+		result[known] = grDevices::rgb(t(mixed), maxColorValue = 255)
+	}
+	result
+}
+##the first ones of viridis are too dark for text and for each other
+class_colors = function(num_classes) grDevices::hcl.colors(101, "viridis")[round(seq(26, 101, length.out = num_classes))]

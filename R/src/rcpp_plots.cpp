@@ -3,6 +3,7 @@
 
 #include "rcpp_convert.h"
 #include "yarf_plots.h"
+#include "yarf_tree_picture.h"
 
 namespace {
 
@@ -137,4 +138,48 @@ Rcpp::List cpp_tree_drawing(SEXP forest, int t, int max_depth, bool real_names, 
                                                  Rcpp::_["label_y"] = d.label_y, Rcpp::_["text"] = yarf_r::utf8(d.text), Rcpp::_["text_x"] = d.text_x, Rcpp::_["text_y"] = d.text_y,
                                                  Rcpp::_["stringsAsFactors"] = false),
       Rcpp::_["lines"] = Rcpp::DataFrame::create(Rcpp::_["from_x"] = d.from_x, Rcpp::_["from_y"] = d.from_y, Rcpp::_["to_x"] = d.to_x, Rcpp::_["to_y"] = d.to_y));
+}
+
+namespace {
+
+double number_in(const Rcpp::List& list, const char* name) { return Rcpp::as<double>(list[name]); }
+
+yarf::TreePictureOptions tree_picture_options(const Rcpp::List& list) {
+  yarf::TreePictureOptions options;
+  options.max_depth = Rcpp::as<int>(list["max_depth"]);
+  options.real_names = Rcpp::as<bool>(list["real_names"]);
+  options.margin = number_in(list, "margin");
+  options.leaf_distance = number_in(list, "leaf_distance");
+  options.depth_distance = number_in(list, "depth_distance");
+  options.character_width = number_in(list, "character_width");
+  options.font_size = number_in(list, "font_size");
+  options.color = Rcpp::as<bool>(list["color"]);
+  options.branch_width = number_in(list, "branch_width");
+  options.observation = Rcpp::as<std::vector<double>>(list["observation"]);
+  options.class_names = Rcpp::as<std::vector<std::string>>(list["class_names"]);
+  return options;
+}
+
+}  // namespace
+
+// The same with colors, widths and the path of an observation. options: those of TreePictureOptions, where nothing is an empty vector. `row` of the lines: of the node below, from 1
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_tree_picture(SEXP forest, int t, Rcpp::List options) {
+  const yarf::TreePicture p = yarf::tree_picture(yarf_r::forest_of(forest), t, tree_picture_options(options));
+  const Rcpp::DataFrame nodes = Rcpp::DataFrame::create(
+      Rcpp::_["id"] = p.id, Rcpp::_["x"] = p.x, Rcpp::_["y"] = p.y, Rcpp::_["left"] = p.left, Rcpp::_["right"] = p.right, Rcpp::_["top"] = p.top, Rcpp::_["bottom"] = p.bottom,
+      Rcpp::_["class"] = p.color_class, Rcpp::_["shade"] = p.shade, Rcpp::_["on_path"] = Rcpp::LogicalVector(p.on_path.begin(), p.on_path.end()), Rcpp::_["label"] = yarf_r::utf8(p.label),
+      Rcpp::_["label_y"] = p.label_y, Rcpp::_["own_value"] = yarf_r::utf8(p.own_value), Rcpp::_["own_value_y"] = p.own_value_y, Rcpp::_["text"] = yarf_r::utf8(p.text),
+      Rcpp::_["text_x"] = p.text_x, Rcpp::_["text_y"] = p.text_y, Rcpp::_["stringsAsFactors"] = false);
+  Rcpp::IntegerVector rows(p.line_to.begin(), p.line_to.end());
+  rows = rows + 1;
+  const Rcpp::DataFrame lines =
+      Rcpp::DataFrame::create(Rcpp::_["row"] = rows, Rcpp::_["from_x"] = p.from_x, Rcpp::_["from_y"] = p.from_y, Rcpp::_["to_x"] = p.to_x, Rcpp::_["to_y"] = p.to_y,
+                              Rcpp::_["width"] = p.line_width, Rcpp::_["on_path"] = Rcpp::LogicalVector(p.line_on_path.begin(), p.line_on_path.end()));
+  const yarf::TreePicture::Legend& l = p.legend;
+  return Rcpp::List::create(Rcpp::_["width"] = p.width, Rcpp::_["height"] = p.height, Rcpp::_["nodes"] = nodes, Rcpp::_["lines"] = lines,
+                            Rcpp::_["legend"] = Rcpp::List::create(Rcpp::_["title"] = text_or_null(l.title), Rcpp::_["title_x"] = l.title_x, Rcpp::_["title_y"] = l.title_y, Rcpp::_["size"] = l.size,
+                                                                   Rcpp::_["items"] = Rcpp::DataFrame::create(Rcpp::_["x"] = l.x, Rcpp::_["y"] = l.y, Rcpp::_["label_x"] = l.label_x,
+                                                                                                              Rcpp::_["class"] = l.color_class, Rcpp::_["shade"] = l.shade,
+                                                                                                              Rcpp::_["label"] = yarf_r::utf8(l.label), Rcpp::_["stringsAsFactors"] = false)));
 }

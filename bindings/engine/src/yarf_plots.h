@@ -23,6 +23,11 @@ struct Labels {
   std::string title, subtitle, x, y;  // "": none
 };
 
+// Five digits, and all of those before the point: 0.12346, 1998.5, 123457. Without a sign for 0
+std::string short_number(double value);
+// at most so many characters, of which the last three are points if some are left out. For UTF-8
+std::string shortened(const std::string& text, int most);
+
 // what an error is of
 enum class ErrorKind { REGRESSION, CLASSIFICATION, CUSTOM };
 

@@ -71,6 +71,29 @@ double power_of_10_below(double x) {
 
 }  // namespace
 
+std::string short_number(double value) {
+  if (value == 0) {
+    return "0";
+  }
+  return number_text(std::abs(value) >= 1e5 && std::abs(value) < 1e15 ? "%.0f" : "%.5g", value);
+}
+
+std::string shortened(const std::string& text, int most) {
+  if (num_characters(text) <= most) {
+    return text;
+  }
+  std::string result;
+  int num = 0;
+  for (char c : text) {
+    num += (static_cast<unsigned char>(c) & 0xC0) != 0x80 ? 1 : 0;
+    if (num > most - 3) {
+      break;
+    }
+    result += c;
+  }
+  return result + "...";
+}
+
 ErrorCurve error_curve(const std::vector<double>& costs, int num_trees_of_last, int num_recent, ErrorKind kind) {
   ErrorCurve result;
   std::vector<double> num_trees;

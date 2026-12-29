@@ -51,3 +51,30 @@ test_that("the error of a forest that is built is plotted", {
 	layers = layers_of(YARF:::error_picture(curve$recent))
 	expect_equal(layers[[1]]$x, tail(result$num_trees, 11))
 })
+
+test_that("trees are drawn with colors and widths", {
+	X = data.frame(X_miss, a_name_that_is_much_longer_than_what_fits = factor(c("a level with a long name", "v", "w"))[1 + X_reg$c %% 3])
+	draw = function(mod, ...){
+		title = tempfile("tree")
+		expect_null(illustrate_trees(mod, trees = 1, title = title, ...))
+		file = list.files(dirname(title), basename(title), full.names = TRUE)
+		size = file.size(file)
+		unlink(file)
+		expect_gt(size, 1000)
+	}
+	for (y in list(y_reg, y_cls)) for (factors in c("dummies", "ordered")){
+		mod = fit(X, y, factors = factors, weights = rep(1 : 3, 50))
+		draw(mod, max_depth = 4, color_by = "prediction")
+		draw(mod, branch_width = 10, use_real_names = FALSE)
+		p = YARF:::cpp_tree_picture(YARF:::forest_pointer(mod), 0L, list(max_depth = 0L, real_names = TRUE, margin = 70, leaf_distance = 80, depth_distance = 100, character_width = 4.2, font_size = 12,
+			color = TRUE, branch_width = 10, observation = numeric(), class_names = as.character(mod$y_levels)))
+		tab = tree_table(mod)
+		size = tab$size[match(p$nodes$id, tab$id)]
+		expect_equal(p$lines$width, pmax(1, 10 * size[p$lines$row] / n))
+		fill = YARF:::colors_of(p$nodes$shade, p$nodes$class, length(mod$y_levels))
+		expect_false(anyNA(fill))
+	}
+	draw(quiet(YARFCART(X, y_reg)), color_by = "prediction", branch_width = 10)
+	expect_error(illustrate_trees(mod, color_by = "size"), "color_by")
+	expect_error(illustrate_trees(mod, branch_width = 0), "branch_width")
+})

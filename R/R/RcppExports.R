@@ -81,6 +81,10 @@ cpp_tree_drawing <- function(forest, t, max_depth, real_names, margin, leaf_dist
     .Call(`_YARF_cpp_tree_drawing`, forest, t, max_depth, real_names, margin, leaf_distance, depth_distance, character_width, font_size)
 }
 
+cpp_tree_picture <- function(forest, t, options) {
+    .Call(`_YARF_cpp_tree_picture`, forest, t, options)
+}
+
 cpp_yarf_nodes <- function(forest_pointer, forest, t, ids) {
     .Call(`_YARF_cpp_yarf_nodes`, forest_pointer, forest, t, ids)
 }

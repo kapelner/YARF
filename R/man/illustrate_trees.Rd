@@ -22,7 +22,9 @@ illustrate_trees(
   file_format = "png",
   use_real_names = TRUE,
   title = "yarf_mod_tree",
-  open_file = FALSE
+  open_file = FALSE,
+  color_by = NULL,
+  branch_width = NULL
 )
 }
 \arguments{
@@ -88,6 +90,13 @@ is the tree index and "00" is an appropriate number of leading zeroes.
 Default is "yarf_mod_tree".}
 
 \item{open_file}{Should the first file be opened by the operating system? Default is \code{FALSE}.}
+
+\item{color_by}{\code{"prediction"} fills each node with a color for its prediction. For a regression, it is the darker the higher the prediction is, from the lowest to the
+highest one of the tree. For a classification, each class has a color, which is the paler the smaller the share of the class in the node is. A legend is below
+the tree. The default, \code{NULL}, is for no colors.}
+
+\item{branch_width}{The width in pixels of a branch that has all observations of the tree. All others are as wide as their share of the observations (not of their weights), but at least
+one pixel. The default, \code{NULL}, draws thin lines.}
 }
 \value{
 \code{NULL}, invisibly. The function is called for the files that it writes.
@@ -95,6 +104,11 @@ Default is "yarf_mod_tree".}
 \description{
 Draws each tree to a file of its own. A split node shows its rule, where missing values go (\code{<-M} is left and \code{M->} right), the number of its
 observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
+}
+\details{
+With \code{color_by} or \code{branch_width}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
+\code{node_assign_script}. Leaves are as far apart as the texts need, but at least four times \code{length_in_px_per_half_split}, and long names are cut. The texts are expected to be as wide as
+in Arial, or in proportion to \code{character_width_in_px}: with a wider font such as DejaVu Sans, take about \code{4.8} instead of \code{4.2}.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
