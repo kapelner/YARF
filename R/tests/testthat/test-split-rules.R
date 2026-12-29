@@ -180,3 +180,116 @@ test_that("the splits are the best by their definitions", {
 	prune_YARF_model(mod, js("function pruneIf(node) { return node.depth >= 3; }"))
 	for_nodes(mod, function(node, rows, t) expect_equal(node$y_pred, median(y_reg[rows])), leaves = TRUE)
 })
+
+test_that("only models that split in the same way are merged", {
+	X = X_levels
+	mod = fit(X, y_levels_reg, factors = "ordered", split_rule = "extratrees", num_random_splits = 2)
+	expect_error(YARF_merge(mod, fit(X, y_levels_reg, factors = "ordered", split_rule = "extratrees", seed = 2)), "value of: num_random_splits.", fixed = TRUE)
+	expect_error(YARF_merge(mod, fit(X, y_levels_reg, split_rule = "extratrees", num_random_splits = 2, seed = 2)), "factors")
+	expect_error(YARF_merge(fit(X, y_count, split_rule = "rank"), fit(X, y_count, split_rule = "poisson", seed = 2)), "value of: split_rule.", fixed = TRUE)
+	#the levels of a grouped factor are not in the names of the features, and neither are those of an ordered one
+	renamed = X
+	levels(renamed$area) = paste0("place", 1 : 12)
+	expect_error(YARF_merge(mod, fit(renamed, y_levels_reg, factors = "ordered", split_rule = "extratrees", num_random_splits = 2, seed = 2)), "levels of the factors")
+	in_order = function(X) transform(X, area = factor(area, ordered = TRUE))
+	expect_error(YARF_merge(fit(in_order(X), y_levels_reg), fit(in_order(renamed), y_levels_reg, seed = 2)), "levels of the factors")
+})
+
+#all ways to split a node that fit y; "absolute" is the only one whose forests do not average responses
+all_ways = function(y){
+	rules = if (is.factor(y)) list(NULL, "extratrees") else list(NULL, "extratrees", "poisson", "absolute", "rank")
+	ways = c(lapply(rules, function(rule) list(split_rule = rule, factors = "ordered")), lapply(rules[-1], function(rule) list(split_rule = rule)))
+	lapply(ways, function(way) Filter(Negate(is.null), way))
+}
+
+test_that("proximities, nodes and chosen trees agree with the predictions", {
+	for (y in list(y_count, y_cls)) for (way in all_ways(y)){
+		mod = do.call(fit, c(list(X_split, y, weights = rep(c(0, 1, 2), 50), num_trees = 40), way))
+		of_trees = YARF_predict_all_trees(mod, X_split)
+		expect_identical(predict_if(mod, X_split, js("function predictIf(leaf) { return true; }")), predict(mod, X_split))
+		leaves = prediction_nodes(mod, X_split[1 : 4, ])
+		for (i in 1 : 4) expect_equal(sapply(leaves[[i]], function(leaf) leaf$y_pred), unname(of_trees[i, ]), ignore_attr = TRUE)
+		if (!is.factor(y)){
+			large = sapply(1 : 40, function(t){
+				tab = tree_table(mod, t)
+				tab$size[match(YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[, t], tab$id)] >= 7
+			})
+			expect_equal(predict_if(mod, X_split[1 : 50, ], js("function predictIf(leaf) { return leaf.nodeSize() >= 7; }")), rowMeans(ifelse(large, of_trees, NA), na.rm = TRUE)[1 : 50])
+			if (!identical(way$split_rule, "absolute")) expect_equal(drop(YARF_proximity(mod, type = "gap") %*% y), mod$y_oob)
+		}
+	}
+})
+
+test_that("SHAP values are the Shapley values, over all sets of features", {
+	sets = as.matrix(expand.grid(rep(list(c(FALSE, TRUE)), 4)))
+	for (way in all_ways(y_count)){
+		if (is.null(way$factors)) next #there the levels of a factor are features of their own: see cpp_tests/test_shap.cpp
+		mod = do.call(fit, c(list(X_split, y_count, num_trees = 2, nodesize = 20), way))
+		by_hand = Reduce(`+`, lapply(all_trees(mod), function(tab){
+			value = function(x, known, r = 1){ #the features that are not known go both ways, by the shares of the observations
+				if (tab$is_leaf[r]) return(tab$y_pred[r])
+				at = match(c(tab$left[r], tab$right[r]), tab$id)
+				j = tab$split_attribute[r]
+				if (!known[j]) return(sum(tab$size[at] * c(value(x, known, at[1]), value(x, known, at[2]))) / tab$size[r])
+				left = if (is.na(x[[j]])) !tab$send_missing_data_right[r] else tab$split_on_missing[r] ||
+					(if (is.null(tab$left_levels[[r]])) x[[j]] <= tab$split_value[r] else as.character(x[[j]]) %in% tab$left_levels[[r]])
+				value(x, known, at[if (left) 1 else 2])
+			}
+			t(sapply(c(1, 25, 45, 100), function(i){
+				values = apply(sets, 1, function(known) value(X_split[i, ], known))
+				sapply(1 : 4, function(j){
+					without = which(!sets[, j])
+					with = without + 2^(j - 1)
+					sum((values[with] - values[without]) / choose(3, rowSums(sets[without, ])) / 4)
+				})
+			}))
+		})) / 2
+		expect_equal(unname(unclass(predict(mod, X_split[c(1, 25, 45, 100), ], type = "shap"))), by_hand, ignore_attr = TRUE)
+	}
+})
+
+test_that("custom functions for splits work with all ways to split, and none is ignored", {
+	hooks = list(
+		mtry_script = "function tryVars(node) { return [1]; }",
+		missing_direction_script = "function missingDirection(node, j, value) { return 1; }",
+		split_priority_script = "function splitPriority(node, split) { return split.feature == 1 ? 2 : 1; }",
+		split_candidates_script = "function trySplits(node) { return [{features: [0], values: [0.1234]}]; }",
+		make_node_to_leaf_script = "function makeNodeIntoLeaf(node) { return node.depth >= 2; }",
+		node_assign_script = "function assignYhatToNode(node) { return 7; }"
+	)
+	for (way in all_ways(y_count)){
+		tables = lapply(names(hooks), function(hook){
+			more = c(way, stats::setNames(list(js(hooks[[hook]])), hook), if (hook == "split_priority_script") list(max_leaves = 5), if (hook == "split_candidates_script") list(mtry = 0, split_direction_script = js("function goesRight(x, split) { return x[0] > split.values[0]; }")))
+			do.call(rbind, all_trees(do.call(fit, c(list(X_split, y_count, num_trees = 8), more))))
+		})
+		names(tables) = names(hooks)
+		expect_setequal(na.omit(tables$mtry_script$split_attribute), 2)
+		inner = tables$missing_direction_script[!tables$missing_direction_script$is_leaf & !tables$missing_direction_script$split_on_missing, ]
+		expect_true(all(inner$send_missing_data_right[inner$split_attribute == 1 & inner$depth == 1]))
+		expect_lte(max(table(cumsum(tables$split_priority_script$depth == 1), tables$split_priority_script$is_leaf)[, "TRUE"]), 5)
+		custom = tables$split_candidates_script
+		expect_true(all(unlist(custom$custom_values) == 0.1234) && any(!custom$is_leaf))
+		expect_lte(max(tables$make_node_to_leaf_script$depth), 2)
+		expect_setequal(tables$node_assign_script$y_pred[tables$node_assign_script$is_leaf], 7)
+	}
+	#the cost of both daughters is the custom one, of the splits that are tried
+	for (way in list(list(factors = "ordered"), list(factors = "ordered", split_rule = "extratrees"))){
+		count = do.call(fit, c(list(X_split, y_count, cost_both_children_calc_script = js("function totalChildrenCost(left, right) { return Math.abs(left.nodeSize() - right.nodeSize()) - 1000; }"), mtry = "all", max_depth = 2), way))
+		usual = do.call(fit, c(list(X_split, y_count, mtry = "all", max_depth = 2), way))
+		gap = function(mod) mean(sapply(all_trees(mod), function(tab) abs(diff(tab$size[2 : 3]))))
+		expect_lt(gap(count), gap(usual))
+	}
+})
+
+test_that("missing responses, if they are allowed, do not disturb the order of levels, and other costs refuse them", {
+	X = data.frame(X_reg, f = factor(seq_len(n) %% 40))
+	y = replace(y_count, seq(1, n, 3), NA)
+	stump = function(rows) tree_table(fit(X["f"], y, factors = "ordered", allow_missingness_in_y = TRUE, bootstrap_indices = list(rows), num_trees = 1, calculate_oob_error = FALSE,
+		cost_single_node_calc_script = js("function nodeCost(node) { const ys = node.node_ys().filter(y => !isNaN(y)); const m = ys.reduce((s, y) => s + y, 0) / ys.length; return ys.length ? ys.reduce((s, y) => s + (y - m) * (y - m), 0) : 0; }"),
+		node_assign_script = js("function assignYhatToNode(node) { return 1; }"), max_depth = 2))$left_levels[[1]]
+	level_means = tapply(y, X$f, mean, na.rm = TRUE)
+	left = names(level_means) %in% stump(1 : n)
+	expect_lte(max(level_means[left]), min(level_means[!left]))
+	expect_s3_class(fit(X, y, factors = "ordered", allow_missingness_in_y = TRUE, calculate_oob_error = FALSE), "YARF")
+	for (rule in c("poisson", "absolute", "rank")) expect_error(fit(X, y, split_rule = rule, allow_missingness_in_y = TRUE), "needs all responses")
+})

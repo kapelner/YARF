@@ -118,7 +118,8 @@ YARF_merge = function(...){
 		scripts$converged = NULL
 		sampling = sampling_of(mod)
 		list(
-			"features" = unname(mod$model_matrix_training_data), "names of the features" = mod$training_data_features, "responses" = as.numeric(mod$y),
+			"features" = unname(mod$model_matrix_training_data), "names of the features" = mod$training_data_features,
+			"levels of the factors" = lapply(training_columns(mod), `[[`, "levels"), "responses" = as.numeric(mod$y),
 			"classes" = mod$y_levels, "kind of model" = mod$pred_type, "weights" = as.numeric(mod$weights), "clusters" = sampling$clusters, "Xother" = mod$Xother,
 			"mtry" = settings$mtry, "nodesize" = settings$nodesize, "max_leaves" = or_zero(mod$max_leaves), "max_depth" = or_zero(mod$max_depth),
 			"min_leaf_size" = if (is.null(mod$min_leaf_size)) 1 else as.numeric(mod$min_leaf_size), "class_weights" = as.numeric(settings$class_weights),

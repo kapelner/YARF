@@ -252,7 +252,7 @@ factors are always numbers.}
                                             medians. The median of few observations is not robust, so give a \code{min_leaf_size} of 10 or so, or a larger \code{nodesize}. For 5,000 observations, this cost took 18 times as long as the usual one, and \code{"poisson"} 6 times. \code{"rank"}, the squared errors of the
                                             ranks of the responses in the node (Shi et al., 2026): the best split has the largest Wilcoxon rank sum statistic, and any increasing function of the responses gives the same splits.
                                             Leaves predict means. The costs of nodes, as \code{node.cost()} and \code{max_leaves} use them, are these too, but the out-of-bag errors are the usual ones, unless you give an
-                                            \code{oob_cost_calculation_script}. Weights count in all of them. They cannot be combined with custom costs. \code{\link{YARF_shrink}} works with \code{"poisson"} and \code{"rank"}, but not with medians, and
+                                            \code{oob_cost_calculation_script}. Weights count in all of them. They cannot be combined with custom costs or missing responses. \code{\link{YARF_shrink}} works with \code{"poisson"} and \code{"rank"}, but not with medians, and
                                             \code{prune = "alpha"}, which judges splits by squared errors, with none of them. With \code{"absolute"}, the average of the responses with the proximities of \code{type = "gap"} is not the prediction.}
 
 \item{num_random_splits}{Only for \code{split_rule = "extratrees"}: how many split values are drawn for each feature in each node. The default is \code{NULL} for 1.}

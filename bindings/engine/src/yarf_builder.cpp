@@ -614,6 +614,9 @@ class TreeBuilder {
 
   // for each row of the training data what the costs need
   void prepare_responses() {
+    if (std::any_of(tree_.bootstrap_indices.begin(), tree_.bootstrap_indices.end(), [this](int row) { return is_missing(y_[row]); })) {
+      throw std::runtime_error("this split rule needs all responses, and the sample of tree " + std::to_string(tree_.tree_num + 1) + " has a missing one");
+    }
     if (settings_.split_rule == SplitRule::POISSON) {
       y_log_y_.assign(static_cast<std::size_t>(data_.n), 0);
       for (int row : tree_.bootstrap_indices) {
@@ -1668,7 +1671,7 @@ class TreeBuilder {
                          }
                          const Entry e(node_centered_ys_[position], weight);
                          push(e, low_heap_.empty() || e.first <= low_heap_.front().first);
-                         while (low_weight < high_weight) {
+                         while (low_weight < high_weight && !high_heap_.empty()) {  // it can be empty and have a weight, by rounding
                            push(pop(false), true);
                          }
                          while (low_heap_.size() > 1 && low_weight - low_heap_.front().second >= high_weight + low_heap_.front().second) {
@@ -1858,12 +1861,15 @@ class TreeBuilder {
         known[l] = 1;
         levels.push_back(static_cast<int>(l));
       }
+      if (regression_ && is_missing(y_[row])) {
+        continue;  // says nothing about the order
+      }
       const double weight = weights_ == nullptr ? 1 : (*weights_)[row];
       sizes[l] += weight;
       sums[l] += weight * (regression_ ? ys[row] : class_of(row) == order_class ? 1 : 0);
     }
     for (std::size_t l = 0; l < num_levels; l++) {
-      sums[l] = sizes[l] > 0 ? sums[l] / sizes[l] : std::numeric_limits<double>::infinity();  // those whose observations all have the weight 0 come last
+      sums[l] = sizes[l] > 0 ? sums[l] / sizes[l] : std::numeric_limits<double>::infinity();  // those whose observations all have the weight 0, or no response, come last
     }
     if (settings_.split_rule == SplitRule::ABSOLUTE) {  // by the median
       std::vector<std::vector<double>> ys_of_level(num_levels), weights_of_level(num_levels);

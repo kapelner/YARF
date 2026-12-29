@@ -620,6 +620,11 @@ TEST_CASE("costs of a regression do not fit classes, negative counts and custom 
   TrainingData negative = data;
   negative.y[7] = -1;
   CHECK_THROWS_WITH(forest_of(negative, [](Settings& s) { s.split_rule = SplitRule::POISSON; }), ContainsSubstring("negative"));
+  TrainingData unknown = data;
+  std::fill(unknown.y.begin(), unknown.y.begin() + unknown.n / 2, yarf::MISSING);
+  for (SplitRule rule : {SplitRule::POISSON, SplitRule::ABSOLUTE, SplitRule::RANK}) {
+    CHECK_THROWS_WITH(forest_of(unknown, [rule](Settings& s) { s.split_rule = rule; }), ContainsSubstring("needs all responses"));
+  }
   const Scripts residuals = {{"prepare_tree", "function prepareTree(tree, yarf) { tree.y = Array.from(yarf.data.y, y => y - 3); }"}};
   CHECK_THROWS_WITH(forest_of(data, [](Settings& s) { s.split_rule = SplitRule::POISSON; }, residuals), ContainsSubstring("negative"));
 }
