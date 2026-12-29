@@ -36,7 +36,18 @@ enum class ImportanceType {
   // - The features that go with a group have a rank correlation of at least min_correlation with it, see there. The paper tests the association, so that more observations give more such features.
   // - No cell is divided if a part would have fewer than min_cell_size observations; the splits near the root come first. In a fully grown tree, the whole grid leaves nearly every observation alone in its cell. Then
   //   nothing could be permuted, and every feature would look useless. A size of 1 is the grid of the paper.
-  CONDITIONAL
+  CONDITIONAL,
+  // MDI+ of Agarwal, Kenney, Tan, Tang and Yu (2023, Integrating random forests and generalized linear models for improved accuracy and interpretability, https://arxiv.org/abs/2307.01932, section 4.1). A tree is a linear
+  // regression on its splits: a split of a node with the weights l and r on its sides has the column sqrt(r / l) on the left, -sqrt(l / r) on the right and 0 for observations outside of the node. The decrease in impurity of a
+  // feature is how much its columns explain in the sample. MDI+ improves this regression: it is a ridge regression on all observations; it also has the features themselves, so that a linear effect does
+  // not need many splits; and each observation is predicted without itself. The value is by how much the squared error is lower than that of the mean if only the columns of the group are used and all others have their means:
+  // R^2 times the variance of the response. The mean over the trees; 0 for a tree that does not split on the group (the paper has minus infinity if no tree does).
+  // - The penalty has the lowest error of these predictions, from 2^-6, 2^-4, ..., 2^20. It is in units of observations: the column of a split has the sum of squares l + r in the sample, and a feature is scaled to have the
+  //   sum of squares n. This scale is a choice of YARF. Factors split in groups of levels only have their splits.
+  // - Classes have a regression each, with one penalty, and their squared errors are added up. The paper has a logistic regression.
+  // - Of clusters, all observations are left out together.
+  // The time grows with the cube of the number of leaves, and the memory of a thread with the number of leaves times that of the observations.
+  MDI_PLUS
 };
 constexpr double DEFAULT_MIN_CORRELATION = 0.2;
 constexpr int DEFAULT_MIN_CELL_SIZE = 5;
@@ -63,7 +74,7 @@ struct ImportanceOptions {
 // The Sobol-MDA has the squared error of the forest whose leaves predict the mean of their sample (with the split rule ABSOLUTE the median), or the shares of the classes, with the weights of the trees. Shrinking and the
 // bounds of monotone features play no role, as the cells of projected trees have none. Custom costs do not either, and custom predictions and aggregations are errors.
 //
-// For the decrease in impurity, the loss is the squared error too, also if there is a custom cost, or that of the class probabilities, the Brier score: in a sample, that of the shares of the classes is their Gini
+// For the decrease in impurity and MDI+, the loss is the squared error too, also if there is a custom cost, or that of the class probabilities, the Brier score: in a sample, that of the shares of the classes is their Gini
 // impurity. The split rule and custom costs of nodes play no role: this is what their splits do for the squared error. What the leaves predict plays none either, so shrinking changes nothing. The means have the
 // weights that the trees were grown with, so those of the classes too, and the responses that prepareTree() may have changed. The loss is MISSING if nothing is out of bag, or if the predictions have several numbers.
 struct Importance {

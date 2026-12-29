@@ -66,6 +66,8 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Importance, tests, proximity and ROC curves
 
+- Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
+  — `YARF_importance(type = "mdi_plus")`
 - Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948.
   [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
   — `YARF_interactions()`
@@ -103,6 +105,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Strobl, C., Boulesteix, A.-L., Zeileis, A. and Hothorn, T. (2007). Bias in random forest variable importance measures: illustrations, sources and a solution. *BMC Bioinformatics* 8, 25.
   [doi:10.1186/1471-2105-8-25](https://doi.org/10.1186/1471-2105-8-25)
   — the limits of `query_variable_counts()` and of `YARF_importance(type = "impurity")`
+
+- Golub, G. H. and Van Loan, C. F. (2013). *Matrix computations*, 4th edition. Johns Hopkins University Press.
+  — the eigenvalues for `YARF_importance(type = "mdi_plus")`
 
 ## Data in the package
 

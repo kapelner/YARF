@@ -324,3 +324,75 @@ test_that("the forests for standard errors split factors in groups of levels too
 	set.seed(2)
 	expect_equal(error(1 : 20), sorted, tolerance = 0.02)
 })
+
+#MDI+ of Agarwal et al. (2023), with a regression for every observation, or cluster, that is left out
+mdi_plus_by_hand = function(mod, X, y, w, clusters = seq_along(y)){
+	M = YARF:::pre_process_new_data(X, mod)
+	feature = YARF:::cpp_feature_columns(YARF:::training_columns(mod))
+	used = w > 0
+	Y = (if (is.factor(y)) sapply(levels(y), function(level) as.numeric(y == level)) else cbind(y))[used, , drop = FALSE]
+	v = w[used] / mean(w[used])
+	clusters = clusters[used]
+	rowMeans(sapply(1 : mod$num_trees, function(t){
+		tab = tree_table(mod, t)
+		columns = list()
+		owner = c()
+		raw = c()
+		descend = function(id, sample, rows){
+			node = tab[match(id, tab$id), ]
+			if (node$is_leaf) return()
+			j = node$split_attribute
+			right = if (node$split_on_missing) is.na(M[, j]) == node$send_missing_data_right else ifelse(is.na(M[, j]), node$send_missing_data_right, M[, j] > node$split_value)
+			l = sum(w[sample[!right[sample]]])
+			r = sum(w[sample[right[sample]]])
+			columns[[length(columns) + 1]] <<- ifelse(seq_len(nrow(X)) %in% rows, ifelse(right, -sqrt(l / r), sqrt(r / l)), 0)[used]
+			owner <<- c(owner, feature[j])
+			raw <<- union(raw, j)
+			descend(node$left, sample[!right[sample]], rows[!right[rows]])
+			descend(node$right, sample[right[sample]], rows[right[rows]])
+		}
+		descend(tab$id[1], mod$bootstrap_indices[[t]], seq_len(nrow(X)))
+		if (length(columns) == 0) return(rep(0, ncol(X)))
+		for (j in sort(raw)){
+			x = M[used, j]
+			center = weighted.mean(x, v, na.rm = TRUE)
+			x[is.na(x)] = center
+			columns[[length(columns) + 1]] = (x - center) / sqrt(sum(v * (x - center)^2) / sum(v))
+			owner = c(owner, feature[j])
+		}
+		Z = do.call(cbind, columns)
+		center = colSums(v * Z) / sum(v)
+		Z = sweep(Z, 2, center)
+		without = function(penalty) lapply(unique(clusters), function(cluster){ #intercept and coefficients
+			keep = clusters != cluster
+			A = cbind(1, Z[keep, , drop = FALSE])
+			solve(crossprod(A, v[keep] * A) + diag(c(0, rep(penalty, ncol(Z)))), crossprod(A, v[keep] * Y[keep, , drop = FALSE]))
+		})
+		error = function(fits, own){
+			B = cbind(1, sweep(Z, 2, own, "*"))
+			sum(sapply(seq_along(fits), function(k){
+				i = clusters == unique(clusters)[k]
+				sum(v[i] * (Y[i, , drop = FALSE] - B[i, , drop = FALSE] %*% fits[[k]])^2)
+			}))
+		}
+		all_fits = lapply(4^(10 : -3), without)
+		errors = sapply(all_fits, error, own = rep(1, ncol(Z)))
+		fits = all_fits[[which.min(errors)]]
+		sapply(seq_along(X), function(g) if (g %in% owner) error(fits, rep(0, ncol(Z))) - error(fits, as.numeric(owner == g)) else 0) / sum(v)
+	}))
+}
+
+test_that("MDI+ is that of regressions without each observation", {
+	small = 1 : 60
+	X = data.frame(a = X_imp$a, b = X_imp$b, f = X_imp$f)[small, ]
+	w = rep(c(0.5, 2, 0), 20)
+	for (y in list(y_imp[small], y_cls[small])){
+		expect_equal(values_of(YARF_importance(fit(X, y, num_trees = 2), type = "mdi_plus"), names(X)), mdi_plus_by_hand(fit(X, y, num_trees = 2), X, y, rep(1, 60)))
+		mod = fit(X, y, num_trees = 2, weights = w)
+		result = YARF_importance(mod, type = "mdi_plus")
+		expect_equal(values_of(result, names(X)), mdi_plus_by_hand(mod, X, y, w))
+		expect_identical(result$loss, YARF_importance(mod, type = "impurity")$loss)
+	}
+	clustered = fit(X, y_imp[small], num_trees = 2, clusters = rep(1 : 20, 3))
+	expect_equal(values_of(YARF_importance(clustered, type = "mdi_plus"), names(X)), mdi_plus_by_hand(clustered, X, y_imp[small], rep(1, 60), rep(1 : 20, 3)))
+})

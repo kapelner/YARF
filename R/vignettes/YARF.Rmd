@@ -805,6 +805,8 @@ By the usual impurity, the number of photos is as important as other variables t
 
 The last two are for correlated variables. The type `"conditional"` permutes a variable only among homes that are alike in the variables that go with it, so that no large home gets one room (Strobl et al., 2008). The type `"sobol"` asks what the forest loses without the variable if it may use all others: its trees ignore the splits on it (Bénard et al., 2022). The rooms are the case for it. They look important to the first three, but they tell only what the size tells better, so without them the forest is as good. It is nearly what we would get by building the forest again without the variable.
 
+There is one more type, `"mdi_plus"`, for small and noisy data (Agarwal et al., 2023). It sees a tree as a regression on its splits, and measures what each variable explains in a better regression. It ranks useful variables above useless ones more reliably, but takes long for thousands of observations.
+
 ### What moved a prediction?
 
 SHAP values divide each prediction up among the features (Lundberg et al., 2020): how much more or less is this home worth than the average one, and why? The average, the baseline, and the values add up to the prediction.
@@ -2332,6 +2334,7 @@ The help pages of each function have more examples and all details. If you write
 
 # References
 
+- Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. Preprint. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
 - Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)

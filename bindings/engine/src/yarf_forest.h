@@ -611,6 +611,7 @@ class ForestModel {
   ValuesOfGroups impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll);
   ValuesOfGroups projected_losses(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
   ValuesOfGroups conditionally_permuted_losses(const ImportanceOptions& options, std::int64_t seed, int num_threads, const Poll& poll);
+  ValuesOfGroups regression_decreases(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
   double squared_error_out_of_bag(int num_threads, const Poll& poll);
   void check_drawn_and_unpruned() const;
   std::unique_ptr<ForestModel> with_samples(TrainingData data, std::vector<std::vector<int>> samples, std::vector<std::vector<int>> others, const std::vector<std::int64_t>& seeds, std::int64_t seed) const;

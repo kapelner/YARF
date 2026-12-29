@@ -19,7 +19,7 @@ YARF_importance(
 \arguments{
 \item{yarf_mod}{The YARF model object. If it is not completed, the trees that there are are used.}
 
-\item{type}{The type of importance: \code{"permutation"}, \code{"sobol"}, \code{"conditional"}, \code{"impurity_oob"} or \code{"impurity"}. See below.}
+\item{type}{The type of importance: \code{"permutation"}, \code{"sobol"}, \code{"conditional"}, \code{"impurity_oob"}, \code{"mdi_plus"} or \code{"impurity"}. See below.}
 
 \item{covariates}{The names or numbers of the columns of \code{X} whose importance you want. A list has a group in each element, whose columns are permuted together, and the names of the list are those of the
 groups. Groups may overlap. The default, \code{NULL}, is for all columns, each by itself. A factor is one variable.}
@@ -62,12 +62,24 @@ How much each variable, or group of variables, matters for the predictions of th
   \item{\code{"impurity_oob"}}{How much the splits on the variable lower the squared error, or for a classification the Gini impurity, measured on the observations out of bag (Li et al., 2019). Much faster, as nothing is
     permuted. Each split moves the prediction of an observation from the mean of its node, \eqn{m}, to that of a daughter, \eqn{d}. The mean of \eqn{(d - m)(y - o)} over the observations out of bag, where \eqn{y} is the response and \eqn{o} its mean over those in the node, says whether that was
     in the right direction. In the samples, this would be the decrease in impurity. It is added up over the splits on the variable, and averaged over the trees.}
+  \item{\code{"mdi_plus"}}{MDI+ (Agarwal et al., 2023). The decrease in impurity is what a linear regression on the splits of a tree explains with those of the variable. MDI+ takes a better regression: with a ridge penalty, with the variables themselves besides their
+    splits, and with predictions of each observation by the regression without it. It is good at ranking variables when there is much noise or effects are linear, and slow: see below.}
   \item{\code{"impurity"}}{The same in the samples that the trees were grown from, which is the usual decrease in impurity, or Gini importance, of other packages. \strong{Only for comparison}: the splits were chosen to be good for just these observations. So variables
     that tell nothing are important, and more so the more values they have and the deeper the trees are (Strobl et al., 2007).}
 }
 
 The trees are not built again, unless you ask for standard errors. Around 0, the forest is as good without the variable. Values can be negative, by chance, except for \code{"impurity"}. A variable that no tree splits on has exactly 0. The size is
 that of the loss: for a squared error, the root of the importance is in units of the response.
+}
+
+\section{MDI+}{
+
+For each tree, the value of a variable is by how much the squared error of the regression is lower than that of the mean, if only the columns of this variable are used; so it is an \eqn{R^2} times the variance of the response, averaged over the trees. The penalty is the one of 14 with the lowest error. Observations of a
+cluster are left out together. For a classification, there is a regression for the probability of each class, with squared errors, while the paper has a logistic one. The splits themselves were chosen with the responses that are predicted, so noise with many values is not quite at 0: it had 10\% of its raw decrease in
+impurity left in simulations with 200 observations, where \code{"impurity_oob"} left about 0. But MDI+ was best at ranking: with 5 useful variables among 30 in correlated groups and 200 observations, a useful one was above a useless one in 98\% of the pairs, against 95\% for
+\code{"impurity_oob"} and 94\% for \code{"impurity"} (regression; 98\%, 94\% and 95\% for a classification).
+
+The time grows with the third power of the number of leaves: with 100 trees and 4 cores, it was 0.5 seconds for 500 observations, 3 for 1,000 and 20 for 2,000. Trees with a larger \code{nodesize}, or with \code{max_leaves}, are much faster.
 }
 
 \section{Impurity}{
@@ -129,7 +141,9 @@ YARF_importance(fit, num_subsamples = 20,
 
 }
 \references{
-Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. \href{https://arxiv.org/abs/2307.01932}{arXiv:2307.01932}.
+
+  Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
 
   Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. Biometrika
   109(4), 881-900, \doi{10.1093/biomet/asac017}.
