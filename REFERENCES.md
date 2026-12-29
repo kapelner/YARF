@@ -62,7 +62,21 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — the example of quantiles with an `aggregation_script`
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242.
   [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
-  — honest trees, with `other_indices`
+  — honest trees, with `other_indices`, and standard errors for samples without replacement
+
+## Standard errors of predictions
+
+- Efron, B. (1992). Jackknife-after-bootstrap standard errors and influence functions. *Journal of the Royal Statistical Society: Series B* 54(1), 83-111.
+  [doi:10.1111/j.2517-6161.1992.tb01866.x](https://doi.org/10.1111/j.2517-6161.1992.tb01866.x)
+  — `predict(se = TRUE, se_method = "jack")`
+- Efron, B. (2014). Estimation and accuracy after model selection. *Journal of the American Statistical Association* 109(507), 991-1007.
+  [doi:10.1080/01621459.2013.823775](https://doi.org/10.1080/01621459.2013.823775)
+  — the infinitesimal jackknife for bagged predictions: `predict(se = TRUE)`
+- Efron, B. (2016). Empirical Bayes deconvolution estimates. *Biometrika* 103(1), 1-20. [doi:10.1093/biomet/asv068](https://doi.org/10.1093/biomet/asv068)
+  — `predict(se = TRUE, se_calibrate = TRUE)`
+- Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. *Journal of Machine Learning Research* 15, 1625-1651.
+  [arXiv:1311.4555](https://arxiv.org/abs/1311.4555)
+  — both methods, and their corrections for a finite number of trees
 
 ## Importance, tests, proximity and ROC curves
 

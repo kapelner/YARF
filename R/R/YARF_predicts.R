@@ -30,25 +30,66 @@
 #'
 #' Models with several columns in a custom split, or a custom function for the aggregation, for predictions in a leaf, for several numbers or for the leaves of a classification have no SHAP values: this is an error.
 #'
+#' @section Standard errors:
+#' With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
+#' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias: where a forest is systematically
+#' too high or too low, as at the edges of the data, the prediction plus and minus two standard errors can miss the true mean more often than one would think.
+#'
+#' They come from the forest itself, from how the predictions of its trees vary with the observations in their samples, so nothing is fitted again:
+#' \itemize{
+#'   \item \code{"infjack"}, the infinitesimal jackknife (Wager et al., 2014), with a correction for the finite number of trees and, for samples without replacement, one for their size;
+#'   \item \code{"jack"}, the jackknife after bootstrap (Efron, 1992), from the trees for which an observation is out of bag. For regressions only.
+#' }
+#' On average, the first one tends to be too small and the second one too large. For samples without replacement they are nearly the same.
+#'
+#' \bold{They need many more trees than predictions do}: about as many as there are observations, better several times as many. With fewer there is a warning, as most of what one sees is then the noise of the
+#' trees. The correction can even make a variance negative. Its standard error is \code{NA} for \code{"infjack"} and 0 for \code{"jack"}, with a warning in both cases. See \code{\link{YARF_add_trees}}.
+#'
+#' With \code{se_calibrate = TRUE}, this noise is estimated from a random half of the trees, and taken out of all variances together (empirical Bayes; Efron, 2016): each moves towards those that are common among the
+#' rows of \code{new_data}, and none is negative. Rows for which all trees predict the same are left out, as they have no noise: their standard error is 0. So \bold{the standard error of a row then depends on the other rows}, and with 20 rows or fewer there is no calibration, but a warning. The half is always the same for a
+#' model. This helps if there are few trees for the observations. It does not replace more trees, and with many of them it changes little.
+#'
+#' With \code{clusters}, whole clusters are what would be drawn again. Forests without a known formula are errors: those with an \code{aggregation_script} (for a regression), a \code{prepare_tree_script}, a \code{feature_penalty},
+#' \code{strata} or \code{sample_sizes}, trees pruned by a \code{prune_if_script}, several numbers for each observation, probabilities corrected by \code{\link{YARF_calibrate}}, one tree, and trees that all have the
+#' same observations, as from \code{\link{YARFCART}}. With \code{bootstrap_indices}, it is up to you that each sample was drawn at random and independently of the others, with the same probability for each observation. If none of
+#' the samples has an observation twice, they are taken to be drawn without replacement. With \code{other_indices} and a custom function, they and the sample of a tree must have nothing in common and nothing twice,
+#' as for honest trees (Wager and Athey, 2018).
+#'
 #' @param object 		The YARF model object
 #' @param new_data 	A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 #'   default; otherwise, rows with missing values are left out, with a message.
 #' @param type 		\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, or \code{"shap"} for how much each column has moved the predictions (see below)
+#' @param se 			If \code{TRUE}, standard errors too (see below): of the predictions of a regression, or of the probabilities of a classification with \code{type = "prob"}. The default is \code{FALSE}.
+#' @param se_method 	How they are computed: \code{"infjack"} (the default) or \code{"jack"}
+#' @param se_calibrate 	If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.
 #' @param ... 			Not used
 #' @method predict YARF
 #' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"}, for a regression a matrix with a row for each
 #'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
+#'   With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
+#'
 #' @seealso \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+#'
+#'   Efron, B. (1992). Jackknife-after-bootstrap standard errors and influence functions. Journal of the Royal Statistical Society: Series B 54(1), 83-111,
+#'   \doi{10.1111/j.2517-6161.1992.tb01866.x}.
+#'
+#'   Efron, B. (2016). Empirical Bayes deconvolution estimates. Biometrika 103(1), 1-20, \doi{10.1093/biomet/asv068}.
 #'
 #'   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
 #'   explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.
 #'
 #'   Malley, J. D., Kruppa, J., Dasgupta, A., Malley, K. G. and Ziegler, A. (2012). Probability machines: consistent probability estimation using
 #'   nonparametric learning machines. Methods of Information in Medicine 51(1), 74-81, \doi{10.3414/ME00-01-0052}.
+#'
+#'   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the American Statistical Association 113(523),
+#'   1228-1242, \doi{10.1080/01621459.2017.1319839}.
+#'
+#'   Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. Journal of Machine Learning Research 15,
+#'   1625-1651, \url{https://www.jmlr.org/papers/v15/wager14a.html}.
 #'
 #' @examples
 #' train = c(1:40, 51:90, 101:140)
@@ -73,12 +114,22 @@
 #' attr(shap, "baseline") + rowSums(shap)
 #' predict(fit, iris[c(1, 51), 2:5])
 #'
+#' # standard errors, which need more trees
+#' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 1000, seed = 1, verbose = FALSE)
+#' predict(fit, iris[c(1, 51, 101), 2:5], se = TRUE)
+#'
 #' @author Adam Kapelner
 #' @export
-predict.YARF = function(object, new_data, type = "response", ...){
+predict.YARF = function(object, new_data, type = "response", se = FALSE, se_method = "infjack", se_calibrate = FALSE, ...){
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
 	assertChoice(type, c("response", "prob", "shap"))
+	assertFlag(se)
+	if (se){
+		check_standard_errors(object, type, se_method, se_calibrate)
+	} else if (!missing(se_method) || !missing(se_calibrate)){
+		stop("'se_method' and 'se_calibrate' have no effect without 'se = TRUE'.")
+	}
 	if (type == "prob"){
 		check_probabilities(object)
 	}
@@ -96,12 +147,66 @@ predict.YARF = function(object, new_data, type = "response", ...){
 	if (type == "prob"){
 		calibration = calibration_of(object)
 		probabilities = cpp_forest_probabilities(forest_pointer(object), new_data, object$num_y_levels, FALSE, num_cores)
-		return(name_classes(object, if (is.null(calibration)) probabilities else cpp_calibrate(probabilities, calibration)))
+		probabilities = name_classes(object, if (is.null(calibration)) probabilities else cpp_calibrate(probabilities, calibration))
+		if (!se){
+			return(probabilities)
+		}
+		return(list(fit = probabilities, se.fit = name_classes(object, standard_errors(object, new_data, object$num_y_levels, se_method, se_calibrate, num_cores))))
 	}
-	y_hats = cpp_forest_predict(forest_pointer(object), new_data, num_cores)
-	native_predictions(object, y_hats)
+	y_hats = native_predictions(object, cpp_forest_predict(forest_pointer(object), new_data, num_cores))
+	if (se){
+		return(list(fit = y_hats, se.fit = as.vector(standard_errors(object, new_data, 0L, se_method, se_calibrate, num_cores))))
+	}
+	y_hats
 	
 	###needs impurity measures of var importance
+}
+
+##private: the arguments for standard errors. The engine knows which forests have none
+check_standard_errors = function(yarf_mod, type, se_method, se_calibrate){
+	assertChoice(se_method, c("infjack", "jack"))
+	assertFlag(se_calibrate)
+	if (type == "shap"){
+		stop("SHAP values have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
+	}
+	if (yarf_mod$pred_type == "classification"){
+		if (type == "response"){
+			stop("A predicted class has no standard error. Take those of the probabilities, with type = \"prob\".", call. = FALSE)
+		}
+		if (se_method == "jack"){
+			stop("se_method = \"jack\" is for regressions. Take \"infjack\" for probabilities.", call. = FALSE)
+		}
+		if (!is.null(yarf_mod$calibration)){
+			stop("The probabilities were corrected by YARF_calibrate(), and nothing is known about their standard errors. Those before the correction have some: remove it with YARF_calibrate(model, method = \"none\").", call. = FALSE)
+		}
+	}
+	if (se_method == "jack" && se_calibrate){
+		stop("'se_calibrate' is only for se_method = \"infjack\".", call. = FALSE)
+	}
+}
+
+##private: a matrix with a column for each class (num_classes = 0: one for a regression). new_data: the matrix of the features. At most one warning about the number of trees
+standard_errors = function(yarf_mod, new_data, num_classes, se_method, se_calibrate, num_cores){
+	storage.mode(new_data) = "double"
+	errors = cpp_standard_errors(forest_pointer(yarf_mod), new_data, num_classes, c(infjack = 0L, jack = 1L)[[se_method]], se_calibrate, num_cores)
+	num_rows = nrow(errors$values)
+	units = if (is.null(yarf_mod$clusters)) "observations" else "clusters"
+	if (errors$num_negative > 0){
+		warning("The variances of ", errors$num_negative, " of ", num_rows, " rows are estimated to be negative, so their standard errors are ", if (se_method == "jack") "0" else "NA", ". There is too much noise with ", errors$num_trees, 
+			" trees for ", errors$num_units, " ", units, ": more trees are needed, see YARF_add_trees().", call. = FALSE)
+	} else if (errors$num_trees < errors$num_units){
+		warning("There are ", errors$num_trees, " trees for ", errors$num_units, " ", units, ". The standard errors need at least about as many trees as ", units, ", or they are mostly noise: see YARF_add_trees().", call. = FALSE)
+	}
+	if (errors$num_incomplete > 0){
+		warning("There are no standard errors for ", errors$num_incomplete, " of ", num_rows, " rows, as not all trees predict them: some have no known response in the leaf.", call. = FALSE)
+	}
+	if (errors$calibration == 2){
+		warning("The standard errors are not calibrated, as that needs more than 20 rows for which the trees do not all predict the same.", call. = FALSE)
+	} else if (errors$calibration == 3){
+		warning("The standard errors are not calibrated, as the distribution of the variances could not be estimated.", call. = FALSE)
+	}
+	errors$values[is.nan(errors$values)] = NA
+	errors$values
 }
 
 ##private: new_data: the matrix of the features

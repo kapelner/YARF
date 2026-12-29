@@ -15,6 +15,7 @@
 #include "yarf_forest_plots.h"
 #include "yarf_plots.h"
 #include "yarf_rules.h"
+#include "yarf_standard_errors.h"
 #include "yarf_tree_html.h"
 #include "yarf_studies.h"
 
@@ -497,4 +498,27 @@ TEST_CASE("the tables of plots and the correction of probabilities") {
     }
   }
   check("corrected probabilities", corrected);
+}
+
+TEST_CASE("standard errors of predictions") {
+  Checksum checksum;
+  for (int num_classes : {0, 3}) {
+    for (int num_trees : {40, 200}) {  // fewer trees than rows are computed in another way than more
+      Example example;
+      example.num_classes = num_classes;
+      example.num_trees = num_trees;
+      const auto model = build(example, 3);
+      for (StandardErrorMethod method : {StandardErrorMethod::INFINITESIMAL_JACKKNIFE, StandardErrorMethod::JACKKNIFE_AFTER_BOOTSTRAP}) {
+        for (bool calibrate : {false, true}) {
+          if (method == StandardErrorMethod::INFINITESIMAL_JACKKNIFE || (num_classes == 0 && !calibrate)) {
+            StandardErrorOptions options;
+            options.method = method;
+            options.calibrate = calibrate;
+            checksum.add(standard_errors(*model, model->data().X.data(), model->n(), num_classes, options, 3, no_poll).values);
+          }
+        }
+      }
+    }
+  }
+  check("standard errors", checksum);
 }

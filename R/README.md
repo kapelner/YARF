@@ -16,6 +16,7 @@ splitting and aggregation behavior and missingness incorporated in attributes.
 - A fast C++ engine: no Java needed
 - Missingness incorporated in attributes (MIA)
 - Asynchronous and parallel tree construction
+- Standard errors of predictions, from the same forest
 - Variable-importance, interaction, proximity, and tree-inspection tools
 
 ## Installation

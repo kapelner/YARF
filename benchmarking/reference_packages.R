@@ -132,3 +132,86 @@ if (wanted("settings")){
 	compare("Share of the rare class that is missed, when it weighs 10 times as much and leaves are not small: class_weights, class.weights", rare,
 		list(class_weights = c(rare = 10), min_leaf_size = 10), list(class.weights = c(10, 1), min.bucket = 10), missed, 1, share = 0.25)
 }
+
+if (wanted("prediction_errors")){
+	cat("\nStandard errors of predictions, compared with ranger for the same samples and the same trees\n")
+	#ranger never calibrates 20 rows or fewer, and tells so in a warning
+	se_of_ranger = function(rf, X, method, calibrate){
+		parts = split(seq_len(nrow(X)), if (calibrate) rep(1, nrow(X)) else (seq_len(nrow(X)) - 1) %/% 20)
+		do.call(rbind, suppressWarnings(lapply(parts, function(rows) as.matrix(predict(rf, X[rows, , drop = FALSE], type = "se", se.method = method, num.threads = 4)$se))))
+	}
+	difference = function(a, b) if (all(is.na(a) & is.na(b))) 0 else max(abs(a^2 - b^2), na.rm = TRUE) #of the variances, as the root makes large ones of the rounding errors near 0
+	compare_errors = function(r, n, num_trees, classification = FALSE, ...){
+		result = list()
+		for (num_features in c(1, 8)){
+			set.seed(r)
+			X = as.data.frame(matrix(runif((n + 200) * num_features), n + 200))
+			mean_of = if (num_features == 1) function(X) 14 + 8 * sin(6 * X[, 1]) else friedman
+			y = if (classification) factor(ifelse(runif(n + 200) < plogis((mean_of(X) - 14) / 1.5), "a", "b")) else mean_of(X) + rnorm(n + 200)
+			train = seq_len(n)
+			new = X[-train, , drop = FALSE]
+			rf = ranger::ranger(y = y[train], x = X[train, , drop = FALSE], num.trees = num_trees, mtry = num_features, min.node.size = 20, probability = classification, keep.inbag = TRUE, seed = r, num.threads = 4, ...)
+			N = do.call(cbind, rf$inbag.counts)
+			samples = lapply(rf$inbag.counts, function(times) rep(train, times))
+			trees = predict(rf, new, predict.all = TRUE)$predictions
+			if (classification) trees = trees[, match("a", colnames(predict(rf, new)$predictions)), ]
+			theirs = function(method, calibrate){
+				se = se_of_ranger(rf, new, method, calibrate)
+				if (classification) se[, "a"] else se[, 1]
+			}
+			if (num_features == 1){
+				#The trees of YARF, which are the same: nothing is random in them, and with one feature no two splits are equally good, but for a few of a classification. A node of ranger is split if it has more than
+				#min.node.size observations, and one of YARF if it has at least nodesize.
+				mod = yarf(X[train, , drop = FALSE], y[train], num_trees = num_trees, mtry = "all", nodesize = 21, bootstrap_indices = samples, seed = r, calculate_oob_error = FALSE)
+				mine = function(...){
+					se = suppressWarnings(predict(mod, new, type = if (classification) "prob" else "response", se = TRUE, ...))$se.fit
+					if (classification) se[, "a"] else se
+				}
+				result$trees = if (classification) max(abs(predict(mod, new, type = "prob")[, "a"] - rowMeans(trees))) else max(abs(YARF_predict_all_trees(mod, new) - trees))
+				name = "predict"
+			} else {
+				#any trees: the engine gets the predictions and samples of ranger
+				mine = function(se_method = "infjack", se_calibrate = FALSE){
+					se = as.vector(YARF:::cpp_standard_errors_of_predictions(trees, samples, n, any(N > 1), if (se_method == "jack") 1L else 0L, se_calibrate, r, 4L)$values)
+					replace(se, is.nan(se), NA)
+				}
+				name = "engine"
+			}
+			plain = list(mine = mine(), theirs = theirs("infjack", FALSE))
+			result[[paste0(name, ".infjack")]] = difference(plain$mine, plain$theirs)
+			result[[paste0(name, ".NA")]] = mean(is.na(plain$mine))
+			result[[paste0(name, ".NA_differ")]] = sum(is.na(plain$mine) != is.na(plain$theirs))
+			if (!classification){
+				jack = list(mine = mine(se_method = "jack"), theirs = theirs("jack", FALSE))
+				#ranger always takes the constant e - 1, which is that of samples of n observations with replacement. YARF has one for each size
+				size = colSums(N)[1] / n
+				constant = if (any(N > 1)) exp(size) - 1 else size / (1 - size)
+				with_e = pmax(0, jack$mine^2 + (constant - (exp(1) - 1)) * sum(rowSums(N == 0) > 0) * rowSums((trees - rowMeans(trees))^2) / num_trees^2)
+				result[[paste0(name, ".jack")]] = difference(jack$mine, jack$theirs)
+				result[[paste0(name, ".jack_with_e")]] = difference(sqrt(with_e)[jack$mine > 0], jack$theirs[jack$mine > 0])
+			}
+			calibrated = list(mine = mine(se_calibrate = TRUE), theirs = theirs("infjack", TRUE))
+			result[[paste0(name, ".ratio")]] = mean(calibrated$mine) / mean(calibrated$theirs)
+			result[[paste0(name, ".correlation")]] = cor(calibrated$mine, calibrated$theirs)
+			result[[paste0(name, ".rmsd")]] = sqrt(mean((calibrated$mine - calibrated$theirs)^2)) / mean(calibrated$theirs)
+		}
+		unlist(result)
+	}
+	for (classification in c(FALSE, TRUE)){
+		of_settings = lapply(list(
+			"bootstrap, 1000 trees" = list(num_trees = 1000), "bootstrap, 100 trees" = list(num_trees = 100),
+			"half with replacement" = list(num_trees = 1000, sample.fraction = 0.5), "half without replacement" = list(num_trees = 1000, replace = FALSE, sample.fraction = 0.5)
+		), function(setting) t(sapply(seq_len(reps), function(r) do.call(compare_errors, c(list(r = r, n = 200, classification = classification), setting)))))
+		columns = colnames(of_settings[[1]])
+		is_mean = grepl("ratio|correlation|rmsd|NA$", columns)
+		cat("\n", if (classification) "probabilities" else "regression", ", not calibrated: the largest difference of the variances, over ", reps, " repetitions\n", sep = "")
+		print(signif(t(sapply(of_settings, function(m) apply(m[, !is_mean, drop = FALSE], 2, max))), 2))
+		cat("\nthe share of NA, and calibrated ones: ratio of the means, correlation, and root mean squared difference as a share of the mean\n")
+		print(round(t(sapply(of_settings, function(m) colMeans(m[, is_mean, drop = FALSE]))), 3))
+		for (m in of_settings){
+			exact = grep(if (classification) "engine.infjack" else "trees|infjack|jack_with_e", columns, value = TRUE)
+			stopifnot(m[, exact] < 1e-9, m[, "engine.NA_differ"] == 0)
+		}
+		if (!classification) stopifnot(of_settings[[1]][, c("predict.jack", "engine.jack")] < 1e-9)
+	}
+}

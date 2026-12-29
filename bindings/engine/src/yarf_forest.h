@@ -349,6 +349,10 @@ class ForestModel {
   int sample_size() const { return settings_.sample_size; }  // of each tree; 0: they were given
   bool poisson_bootstrap() const { return settings_.poisson_bootstrap; }
   bool samples_were_changed() const;                          // by the hook prepare_tree, of any completed tree
+  // of a completed tree, without making its nodes again, as tree() does
+  const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }
+  const std::vector<int>& other_indices_of(int t) const { return forest_.trees[t]->other_indices; }
+  std::int64_t seed() const { return seed_; }  // that of the model, not of a tree
   Hooks current_hooks() const { return hooks(); }  // a copy
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
   int n() const { return forest_.data.n; }

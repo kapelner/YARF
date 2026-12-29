@@ -161,6 +161,14 @@ cpp_shap_values <- function(forest, X, num_classes, num_cores) {
     .Call(`_YARF_cpp_shap_values`, forest, X, num_classes, num_cores)
 }
 
+cpp_standard_errors <- function(forest, X, num_classes, method, calibrate, num_cores) {
+    .Call(`_YARF_cpp_standard_errors`, forest, X, num_classes, method, calibrate, num_cores)
+}
+
+cpp_standard_errors_of_predictions <- function(predictions, samples, n, replace, method, calibrate, seed, num_cores) {
+    .Call(`_YARF_cpp_standard_errors_of_predictions`, predictions, samples, n, replace, method, calibrate, seed, num_cores)
+}
+
 cpp_permutation_test <- function(forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores) {
     .Call(`_YARF_cpp_permutation_test`, forest, num_classes, custom_cost, features, num_permutations, seed, on_step, num_cores)
 }

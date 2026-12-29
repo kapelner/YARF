@@ -545,6 +545,38 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_standard_errors
+Rcpp::List cpp_standard_errors(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int method, bool calibrate, int num_cores);
+RcppExport SEXP _YARF_cpp_standard_errors(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP methodSEXP, SEXP calibrateSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< int >::type method(methodSEXP);
+    Rcpp::traits::input_parameter< bool >::type calibrate(calibrateSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_standard_errors(forest, X, num_classes, method, calibrate, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_standard_errors_of_predictions
+Rcpp::List cpp_standard_errors_of_predictions(Rcpp::NumericMatrix predictions, Rcpp::List samples, int n, bool replace, int method, bool calibrate, double seed, int num_cores);
+RcppExport SEXP _YARF_cpp_standard_errors_of_predictions(SEXP predictionsSEXP, SEXP samplesSEXP, SEXP nSEXP, SEXP replaceSEXP, SEXP methodSEXP, SEXP calibrateSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type predictions(predictionsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type samples(samplesSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< bool >::type replace(replaceSEXP);
+    Rcpp::traits::input_parameter< int >::type method(methodSEXP);
+    Rcpp::traits::input_parameter< bool >::type calibrate(calibrateSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_standard_errors_of_predictions(predictions, samples, n, replace, method, calibrate, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_permutation_test
 Rcpp::List cpp_permutation_test(SEXP forest, int num_classes, bool custom_cost, std::vector<int> features, int num_permutations, double seed, Rcpp::Function on_step, int num_cores);
 RcppExport SEXP _YARF_cpp_permutation_test(SEXP forestSEXP, SEXP num_classesSEXP, SEXP custom_costSEXP, SEXP featuresSEXP, SEXP num_permutationsSEXP, SEXP seedSEXP, SEXP on_stepSEXP, SEXP num_coresSEXP) {
@@ -1290,6 +1322,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_extract_rules", (DL_FUNC) &_YARF_cpp_extract_rules, 10},
     {"_YARF_cpp_predict_rules", (DL_FUNC) &_YARF_cpp_predict_rules, 4},
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
+    {"_YARF_cpp_standard_errors", (DL_FUNC) &_YARF_cpp_standard_errors, 6},
+    {"_YARF_cpp_standard_errors_of_predictions", (DL_FUNC) &_YARF_cpp_standard_errors_of_predictions, 8},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},
     {"_YARF_cpp_tree_exchange_test", (DL_FUNC) &_YARF_cpp_tree_exchange_test, 5},
     {"_YARF_cpp_select_features", (DL_FUNC) &_YARF_cpp_select_features, 9},
