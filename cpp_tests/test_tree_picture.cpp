@@ -256,3 +256,79 @@ TEST_CASE("numbers and names are short") {
   CHECK(shortened("gr\xc3\xb6\xc3\x9f" "enwahn", 7) == "gr\xc3\xb6\xc3\x9f...");
   CHECK(shortened("short", 7) == "short");
 }
+
+TEST_CASE("the small plots have the observations of each side on its side of the cutoff") {
+  for (int num_classes : {0, 3}) {
+    for (bool weighted : {false, true}) {
+      TrainingData data = mixed_data(300, num_classes);
+      for (int i = 0; weighted && i < data.n; i++) {
+        data.weights.push_back(i % 3);
+      }
+      const auto model = example_forest(data, 2, 1);
+      TreePictureOptions options;
+      options.show_data = true;
+      options.max_depth = 5;
+      const TreePicture p = tree_picture(*model, 1, options);
+      check_boxes(p, options);
+      CHECK(!p.note.empty());
+      CHECK(p.legend.label.empty() == (num_classes == 0));
+      const Tree& tree = model->tree(1);
+      const auto unique_rows = [](const Node& node) {
+        std::vector<int> rows = node.indices();
+        std::sort(rows.begin(), rows.end());
+        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+        return rows;
+      };
+      for (std::size_t k = 0; k < p.id.size(); k++) {
+        const Node& node = *tree.nodes[static_cast<std::size_t>(p.id[k])];
+        CHECK((p.panel_left[k] >= p.left[k] && p.panel_right[k] <= p.right[k] && p.panel_top[k] >= p.top[k] && p.panel_bottom[k] <= p.bottom[k]));
+        double cutoff = MISSING;
+        int num_marks = 0;
+        for (std::size_t m = 0; m < p.mark_node.size(); m++) {
+          if (p.mark_node[m] == static_cast<int>(k)) {
+            num_marks++;
+            cutoff = p.mark_kind[m] == 1 ? p.mark_from_x[m] : cutoff;
+            CHECK(p.mark_from_x[m] >= p.left[k]);
+            CHECK(p.mark_to_y[m] <= p.bottom[k]);
+          }
+        }
+        if (num_classes == 0) {
+          CHECK(num_marks == (node.is_leaf ? 1 : 4));
+          int num_points = 0, num_left = 0;
+          for (std::size_t i = 0; i < p.point_x.size(); i++) {
+            if (p.point_node[i] == static_cast<int>(k)) {
+              num_points++;
+              num_left += p.point_x[i] <= cutoff + 1e-9 ? 1 : 0;
+              CHECK((p.point_x[i] >= p.left[k] && p.point_x[i] <= p.right[k] && p.point_y[i] >= p.top[k] && p.point_y[i] <= p.bottom[k]));
+            }
+          }
+          CHECK(num_points == std::min<int>(200, static_cast<int>(unique_rows(node).size())));
+          CHECK((node.is_leaf || num_left == static_cast<int>(unique_rows(*node.left).size())));
+          continue;
+        }
+        // the areas of the bars on each side, or in a leaf their widths, are the weights of the classes
+        std::map<std::pair<int, bool>, double> sizes, expected;
+        double all = 0, all_expected = 0;
+        for (std::size_t b = 0; b < p.bar_node.size(); b++) {
+          if (p.bar_node[b] == static_cast<int>(k)) {
+            const double size = node.is_leaf ? p.bar_right[b] - p.bar_left[b] : p.bar_bottom[b] - p.bar_top[b];
+            sizes[{p.bar_class[b], !node.is_leaf && p.bar_left[b] >= cutoff - 1e-9}] += size;
+            all += size;
+            CHECK((node.is_leaf || (p.bar_right[b] <= cutoff + 1e-9) != (p.bar_left[b] >= cutoff - 1e-9)));
+            CHECK(p.bar_top[b] > p.top[k]);
+          }
+        }
+        for (const Node* side : node.is_leaf ? std::vector<const Node*>{&node} : std::vector<const Node*>{node.left, node.right}) {
+          const VectorXd ys = side->node_ys(), weights = side->weights();
+          for (int i = 0; i < ys.size(); i++) {
+            expected[{static_cast<int>(ys[i]), side == node.right}] += weights[i];
+            all_expected += weights[i];
+          }
+        }
+        for (const auto& one : expected) {
+          CHECK(sizes[one.first] / all == Approx(one.second / all_expected).margin(1e-9));
+        }
+      }
+    }
+  }
+}

@@ -90,4 +90,4 @@ Rscript summarize_importance.R --out report-importance fits-importance.csv
 
 `correction.R` compares the class probabilities before and after `YARF_calibrate()` on new observations, in five simulations with 300 and 2,000 observations. Its results are at its end.
 The logistic curve improves the log score in 9 of 10 cases, by up to 28%, and the Brier score in 8 of 10. The monotone curve makes the log score worse in 9 of 10 cases, as it gives probabilities of 0. The scores
-that the models tell out of bag, from curves that did not see the observations, agree with those on new observations about which one is better.
+that the models tell out of bag, from curves that did not see the observations, are close to those on new observations, and disagree about which one is better only where both are nearly the same.

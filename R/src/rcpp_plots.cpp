@@ -130,6 +130,7 @@ yarf::TreePictureOptions tree_picture_options(const Rcpp::List& list) {
   options.character_width = number_in(list, "character_width");
   options.font_size = number_in(list, "font_size");
   options.color = Rcpp::as<bool>(list["color"]);
+  options.show_data = Rcpp::as<bool>(list["show_data"]);
   options.branch_width = number_in(list, "branch_width");
   options.observation = Rcpp::as<std::vector<double>>(list["observation"]);
   options.class_names = Rcpp::as<std::vector<std::string>>(list["class_names"]);
@@ -138,7 +139,7 @@ yarf::TreePictureOptions tree_picture_options(const Rcpp::List& list) {
 
 }  // namespace
 
-// The same with colors, widths and the path of an observation. options: those of TreePictureOptions, where nothing is an empty vector. `row` of the lines: of the node below, from 1
+// The same with colors, widths, small plots of the `data` and the path of an observation. options: those of TreePictureOptions, where nothing is an empty vector. `row` of the lines: of the node below, from 1
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_tree_picture(SEXP forest, int t, Rcpp::List options) {
   const yarf::TreePicture p = yarf::tree_picture(yarf_r::forest_of(forest), t, tree_picture_options(options));
@@ -153,7 +154,15 @@ Rcpp::List cpp_tree_picture(SEXP forest, int t, Rcpp::List options) {
       Rcpp::DataFrame::create(Rcpp::_["row"] = rows, Rcpp::_["from_x"] = p.from_x, Rcpp::_["from_y"] = p.from_y, Rcpp::_["to_x"] = p.to_x, Rcpp::_["to_y"] = p.to_y,
                               Rcpp::_["width"] = p.line_width, Rcpp::_["on_path"] = Rcpp::LogicalVector(p.line_on_path.begin(), p.line_on_path.end()));
   const yarf::TreePicture::Legend& l = p.legend;
-  return Rcpp::List::create(Rcpp::_["width"] = p.width, Rcpp::_["height"] = p.height, Rcpp::_["nodes"] = nodes, Rcpp::_["lines"] = lines,
+  const Rcpp::List data = Rcpp::List::create(
+      Rcpp::_["panels"] = Rcpp::DataFrame::create(Rcpp::_["left"] = p.panel_left, Rcpp::_["right"] = p.panel_right, Rcpp::_["top"] = p.panel_top, Rcpp::_["bottom"] = p.panel_bottom),
+      Rcpp::_["points"] = Rcpp::DataFrame::create(Rcpp::_["row"] = yarf_r::from_1(p.point_node), Rcpp::_["x"] = p.point_x, Rcpp::_["y"] = p.point_y),
+      Rcpp::_["bars"] = Rcpp::DataFrame::create(Rcpp::_["row"] = yarf_r::from_1(p.bar_node), Rcpp::_["class"] = p.bar_class, Rcpp::_["left"] = p.bar_left, Rcpp::_["right"] = p.bar_right,
+                                                Rcpp::_["top"] = p.bar_top, Rcpp::_["bottom"] = p.bar_bottom),
+      Rcpp::_["marks"] = Rcpp::DataFrame::create(Rcpp::_["row"] = yarf_r::from_1(p.mark_node), Rcpp::_["kind"] = p.mark_kind, Rcpp::_["from_x"] = p.mark_from_x, Rcpp::_["from_y"] = p.mark_from_y,
+                                                 Rcpp::_["to_x"] = p.mark_to_x, Rcpp::_["to_y"] = p.mark_to_y),
+      Rcpp::_["note"] = yarf_r::text_or_null(p.note), Rcpp::_["note_x"] = p.note_x, Rcpp::_["note_y"] = p.note_y);
+  return Rcpp::List::create(Rcpp::_["width"] = p.width, Rcpp::_["height"] = p.height, Rcpp::_["nodes"] = nodes, Rcpp::_["lines"] = lines, Rcpp::_["data"] = data,
                             Rcpp::_["legend"] = Rcpp::List::create(Rcpp::_["title"] = yarf_r::text_or_null(l.title), Rcpp::_["title_x"] = l.title_x, Rcpp::_["title_y"] = l.title_y, Rcpp::_["size"] = l.size,
                                                                    Rcpp::_["items"] = Rcpp::DataFrame::create(Rcpp::_["x"] = l.x, Rcpp::_["y"] = l.y, Rcpp::_["label_x"] = l.label_x,
                                                                                                               Rcpp::_["class"] = l.color_class, Rcpp::_["shade"] = l.shade,

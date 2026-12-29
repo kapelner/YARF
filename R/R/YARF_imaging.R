@@ -3,9 +3,14 @@
 #' Draws each tree to a file of its own. A split node shows its rule, where missing values go (\code{<-M} is left and \code{M->} right), the number of its
 #' observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
 #'
-#' With \code{color_by}, \code{branch_width} or \code{observation}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
+#' With \code{color_by}, \code{branch_width}, \code{observation} or \code{show_data}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
 #' \code{node_assign_script}. Leaves are as far apart as the texts need, but at least four times \code{length_in_px_per_half_split}, and long names are cut. The texts are expected to be as wide as
 #' in Arial, or in proportion to \code{character_width_in_px}: with a wider font such as DejaVu Sans, take about \code{4.8} instead of \code{4.2}.
+#'
+#' In the plots of \code{show_data}, the feature goes from its lowest to its highest value in the node, and the responses of a regression from the lowest to the highest one of the tree. An
+#' observation that is several times in the sample is one point, but counts as often in the histogram of a classification, where the weights of observations and classes count too. Of more than 200
+#' observations of a regression, 200 are drawn at random. Missing values are in a strip at the side where they go, and spread at random. If the levels of a factor are split into groups, each has a
+#' column, and a custom split has one for each side.
 #'
 #' @param yarf_mod						The YARF model whose trees are to be illustrated
 #' @param trees 						A vector of the tree indices (a subset of 1...num_trees). The default, \code{NULL}, is for all trees.
@@ -60,6 +65,8 @@
 #' 										one pixel. The default, \code{NULL}, draws thin lines.
 #' @param observation					The path of this observation is drawn with thick lines, and each split on it also has its own value: the number of a row of the training data, or a data
 #' 										frame with one row of new data. The default, \code{NULL}, is for no path.
+#' @param show_data						Should each node have a small plot of the observations that the tree was built from? For a regression, their responses against the feature of the split, with the cutoff and what
+#' 										both sides predict; for a classification, a histogram of the feature with the classes in colors, or their shares in a leaf. Default is \code{FALSE}. See below.
 #' @param open_file						Should the first file be opened by the operating system? Default is \code{FALSE}.
 #' @return 								\code{NULL}, invisibly. The function is called for the files that it writes.
 #'
@@ -98,10 +105,12 @@ illustrate_trees = function(yarf_mod,
 		open_file = FALSE,
 		color_by = NULL,
 		branch_width = NULL,
-		observation = NULL
+		observation = NULL,
+		show_data = FALSE
 	){
 	#assert TODO
 	assertChoice(color_by, "prediction", null.ok = TRUE)
+	assertFlag(show_data)
 	assertNumber(branch_width, lower = 1, finite = TRUE, null.ok = TRUE)
 	if (is.null(trees)){
 		trees = 1 : yarf_mod$num_trees
@@ -111,9 +120,9 @@ illustrate_trees = function(yarf_mod,
 	assertChoice(file_format, c("png", "jpg", "jpeg"))
 	set_custom_functions(yarf_mod, list(print_at_split_node = print_at_split_node_script, print_at_leaf = print_at_leaf_script))
 	pointer = forest_pointer(yarf_mod)
-	boxes = !is.null(color_by) || !is.null(branch_width) || !is.null(observation)
+	boxes = !is.null(color_by) || !is.null(branch_width) || !is.null(observation) || show_data
 	options = list(max_depth = as.integer(max_depth), real_names = use_real_names, margin = margin_in_px, leaf_distance = 4 * length_in_px_per_half_split,
-		depth_distance = depth_in_px_per_split, character_width = character_width_in_px, font_size = font_size, color = !is.null(color_by),
+		depth_distance = depth_in_px_per_split, character_width = character_width_in_px, font_size = font_size, color = !is.null(color_by), show_data = show_data,
 		branch_width = if (is.null(branch_width)) 0 else branch_width, observation = features_of_observation(yarf_mod, observation), class_names = enc2utf8(as.character(yarf_mod$y_levels)))
 
 	for (t in trees){
@@ -194,6 +203,19 @@ draw_boxes = function(drawing, colors){
 	with_text = nodes[nzchar(nodes$text), ]
 	if (nrow(with_text) > 0){
 		text(with_text$text_x, with_text$text_y, with_text$text, adj = c(0, 1), col = colors$text)
+	}
+	data = drawing$data
+	if (!is.null(data$note)){
+		rect(data$panels$left, data$panels$bottom, data$panels$right, data$panels$top, col = colors$background, border = NA)
+		bars = data$bars
+		if (nrow(bars) > 0){
+			rect(bars$left, bars$bottom, bars$right, bars$top, col = colors_of(rep(1, nrow(bars)), bars$class, num_classes), border = colors$line, lwd = 0.5 * pixels)
+		}
+		points(data$points$x, data$points$y, pch = 16, cex = 0.5, col = grDevices::adjustcolor(colors$text, 0.45))
+		marks = data$marks
+		segments(marks$from_x, marks$from_y, marks$to_x, marks$to_y, col = ifelse(marks$kind == 0, colors$line, colors$text), lwd = c(1, 1.5, 2)[marks$kind + 1] * pixels, lty = c("solid", "22", "solid")[marks$kind + 1],
+			lend = "butt")
+		text(data$note_x, data$note_y, data$note, adj = c(0, 0.5), col = colors$text)
 	}
 	legend = drawing$legend
 	if (!is.null(legend$title)){

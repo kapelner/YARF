@@ -60,7 +60,7 @@ test_that("trees are drawn with colors and widths", {
 		draw(mod, max_depth = 4, color_by = "prediction")
 		draw(mod, branch_width = 10, use_real_names = FALSE)
 		p = YARF:::cpp_tree_picture(YARF:::forest_pointer(mod), 0L, list(max_depth = 0L, real_names = TRUE, margin = 70, leaf_distance = 80, depth_distance = 100, character_width = 4.2, font_size = 12,
-			color = TRUE, branch_width = 10, observation = numeric(), class_names = as.character(mod$y_levels)))
+			color = TRUE, branch_width = 10, show_data = FALSE, observation = numeric(), class_names = as.character(mod$y_levels)))
 		tab = tree_table(mod)
 		size = tab$size[match(p$nodes$id, tab$id)]
 		expect_equal(p$lines$width, pmax(1, 10 * size[p$lines$row] / n))
@@ -75,7 +75,7 @@ test_that("trees are drawn with colors and widths", {
 test_that("the path of an observation is drawn, for rows of the training data and new ones", {
 	path_of = function(mod, observation){
 		p = YARF:::cpp_tree_picture(YARF:::forest_pointer(mod), 1L, list(max_depth = 0L, real_names = TRUE, margin = 70, leaf_distance = 80, depth_distance = 100, character_width = 4.2, font_size = 12,
-			color = FALSE, branch_width = 0, observation = YARF:::features_of_observation(mod, observation), class_names = as.character(mod$y_levels)))
+			color = FALSE, branch_width = 0, show_data = FALSE, observation = YARF:::features_of_observation(mod, observation), class_names = as.character(mod$y_levels)))
 		p$nodes[p$nodes$on_path, ]
 	}
 	for (y in list(y_reg, y_cls)) for (factors in c("dummies", "ordered")){
@@ -206,4 +206,24 @@ test_that("the boundaries are the predictions on a grid", {
 	expect_error(plot_boundaries(mod, c("a", "b"), at = data.frame(a = 1)), "other columns")
 	expect_error(plot_boundaries(mod, c("a", "b"), at = data.frame(f = "new")), "not in the training data")
 	expect_error(plot_boundaries(fit(X_reg, y_reg, node_assign_script = js("function assignYhatToNode(node) { return [1, 2]; }")), 1 : 2), "2 numbers")
+})
+
+test_that("trees are drawn with the data inside", {
+	file = function(title) list.files(dirname(title), basename(title), full.names = TRUE)
+	for (y in list(y_reg, y_cls)) for (factors in c("dummies", "ordered")){
+		mod = fit(X_split, y, factors = factors, weights = rep(1 : 3, 50))
+		title = tempfile("data")
+		illustrate_trees(mod, trees = 1, max_depth = 3, show_data = TRUE, title = title)
+		expect_gt(file.size(file(title)), 5000)
+	}
+	#custom splits on two features, several outputs, medians and shrunk leaves
+	custom = fit(X_reg, y_reg, num_trees = 1, split_candidates_script = js("function trySplits(node) { return [{features: [0, 1], values: [node.tree.rng.rand()]}]; }"),
+		split_direction_script = js("function goesRight(x, split) { return x[0] + x[1] > split.values[0]; }"))
+	outputs = fit(X_reg, y_reg, num_trees = 1, node_assign_script = js("function assignYhatToNode(node) { return [1, 2]; }"))
+	for (mod in list(custom, outputs, fit(X_miss, y_reg, split_rule = "absolute"), YARF_shrink(fit(X_reg, y_reg), 5), fit(X_miss, y_reg, split_rule = "extratrees"))){
+		title = tempfile("data")
+		illustrate_trees(mod, trees = 1, max_depth = 3, show_data = TRUE, color_by = "prediction", branch_width = 5, observation = 2, title = title)
+		expect_gt(file.size(file(title)), 5000)
+	}
+	expect_error(illustrate_trees(mod, show_data = 1), "show_data")
 })

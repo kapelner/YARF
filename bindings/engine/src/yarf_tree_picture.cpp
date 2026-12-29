@@ -4,6 +4,7 @@
 #include "yarf_math.h"
 #include "yarf_tree_picture.h"
 
+#include <map>
 #include <numeric>
 
 namespace yarf {
@@ -205,6 +206,274 @@ std::vector<Box> boxes_of(const Node* root, int max_depth) {
   return boxes;
 }
 
+// The small plot of a node, in pixels from its upper left corner
+struct Inset {
+  double width = 0, height = 0;
+  std::vector<double> x, y;                             // points
+  std::vector<double> left, right, top, bottom;         // bars
+  std::vector<int> bar_class;
+  std::vector<double> from_x, from_y, to_x, to_y;       // lines
+  std::vector<int> kind;
+  void add_mark(int which, double x0, double y0, double x1, double y1) {
+    kind.push_back(which);
+    from_x.push_back(x0);
+    from_y.push_back(y0);
+    to_x.push_back(x1);
+    to_y.push_back(y1);
+  }
+};
+
+class Insets {
+ public:
+  // responses: the lowest and the highest one of the tree
+  Insets(const TrainingData& data, const std::vector<double>& predictions, const Limits& responses, double font_size) : data_(data), predictions_(predictions), responses_(responses), font_size_(font_size) {}
+
+  Inset of(const Node& node) const { return node.is_leaf ? of_leaf(node) : of_split(node); }
+
+ private:
+  const TrainingData& data_;
+  const std::vector<double>& predictions_;
+  const Limits responses_;
+  const double font_size_;
+
+  // an observation: where it is along x, from 0 to 1, or the number of its column
+  struct Place {
+    int row;
+    double x;
+    int bin;
+  };
+
+  double height_of_response(double y, double height) const {
+    return responses_.high > responses_.low ? height * (1 - (std::min(responses_.high, std::max(responses_.low, y)) - responses_.low) / (responses_.high - responses_.low)) : height / 2;
+  }
+
+  double weight_of(const Node& node, int row) const {
+    const std::vector<double>* weights = node.tree->row_weights();
+    return weights == nullptr ? 1 : (*weights)[static_cast<std::size_t>(row)];
+  }
+
+  // Each row once, in a random but fixed order, and at most so many
+  std::vector<Place> some_of(std::vector<Place> places, int seed) const {
+    std::stable_sort(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.row < b.row; });
+    places.erase(std::unique(places.begin(), places.end(), [](const Place& a, const Place& b) { return a.row == b.row; }), places.end());
+    Random rng(seed);
+    rng.shuffle(places);
+    if (places.size() > static_cast<std::size_t>(TreePicture::MOST_POINTS)) {
+      places.resize(static_cast<std::size_t>(TreePicture::MOST_POINTS));
+    }
+    return places;
+  }
+
+  Inset of_leaf(const Node& node) const {
+    Inset inset;
+    inset.width = 6 * font_size_;
+    const std::vector<int> rows = node.indices();
+    const double* y = node.tree->responses();
+    if (data_.is_a_regression) {
+      inset.height = 5 * font_size_;
+      std::vector<Place> places;
+      for (int row : rows) {
+        places.push_back(Place{row, 0, 0});
+      }
+      Random rng(node.id);
+      for (const Place& place : some_of(places, node.id)) {
+        if (std::isfinite(y[place.row])) {
+          inset.x.push_back(inset.width * (0.1 + 0.8 * rng.rand()));
+          inset.y.push_back(height_of_response(y[place.row], inset.height));
+        }
+      }
+      add_prediction(inset, node, 0, inset.width);
+      return inset;
+    }
+    inset.height = font_size_;
+    std::map<int, Sum> of_class;
+    Sum total;
+    for (int row : rows) {
+      of_class[static_cast<int>(y[row])].add(weight_of(node, row));
+      total.add(weight_of(node, row));
+    }
+    double at = 0;
+    for (const auto& one : of_class) {
+      if (total.value() > 0 && one.second.value() > 0) {
+        const double end = at + inset.width * one.second.value() / total.value();
+        add_bar(inset, one.first, at, end, 0, inset.height);
+        at = end;
+      }
+    }
+    return inset;
+  }
+
+  static void add_bar(Inset& inset, int k, double left, double right, double top, double bottom) {
+    inset.bar_class.push_back(k);
+    inset.left.push_back(left);
+    inset.right.push_back(right);
+    inset.top.push_back(top);
+    inset.bottom.push_back(bottom);
+  }
+
+  void add_prediction(Inset& inset, const Node& node, double from, double to) const {
+    const double predicted = predictions_[static_cast<std::size_t>(node.id)];
+    if (std::isfinite(predicted)) {
+      const double y = height_of_response(predicted, inset.height);
+      inset.add_mark(2, from, y, to, y);
+    }
+  }
+
+  Inset of_split(const Node& node) const {
+    Inset inset;
+    inset.width = 11 * font_size_;
+    inset.height = 5 * font_size_;
+    const std::vector<int> left = node.left->indices(), right = node.right->indices();
+    const int j = node.custom_split != nullptr ? -1 : node.split_attribute;
+    const double* values = j < 0 ? nullptr : data_.X.col(j).data();
+    const bool by_level = j >= 0 && !node.split_on_missing && !node.left_levels.empty();
+    const bool by_value = j >= 0 && !node.split_on_missing && !by_level && std::isfinite(node.split_value);
+
+    // the bins, from left to right, with their borders between 0 and 1
+    std::vector<double> borders(1, 0);
+    std::vector<Place> places;
+    double cutoff = 0.5;
+    int num_missing = 0;
+    for (const std::vector<int>* side : {&left, &right}) {
+      for (int row : *side) {
+        num_missing += (by_level || by_value) && is_missing(values[row]) ? 1 : 0;
+      }
+    }
+    const double STRIP = 0.1;
+    const bool missing_right = node.send_missing_data_right;
+    const double begin = num_missing > 0 && !missing_right ? STRIP : 0, end = num_missing > 0 && missing_right ? 1 - STRIP : 1;
+    if (begin > 0) {
+      borders.push_back(begin);
+    }
+    const int first_bin = begin > 0 ? 1 : 0;
+    if (by_level) {
+      std::map<int, int> column_of;  // the levels in the node, those that go left first
+      std::vector<int> levels;
+      int num_left = 0;
+      for (const std::vector<int>* side : {&left, &right}) {
+        std::map<int, bool> there;
+        for (int row : *side) {
+          if (!is_missing(values[row])) {
+            there[static_cast<int>(values[row])] = true;
+          }
+        }
+        for (const auto& level : there) {
+          if (column_of.emplace(level.first, static_cast<int>(column_of.size())).second) {
+            num_left += side == &left ? 1 : 0;
+          }
+        }
+      }
+      const int num_columns = std::max(1, static_cast<int>(column_of.size()));
+      for (int k = 1; k <= num_columns; k++) {
+        borders.push_back(begin + (end - begin) * k / num_columns);
+      }
+      cutoff = begin + (end - begin) * num_left / num_columns;
+      add_places(places, left, right, [&](int row) { return is_missing(values[row]) ? -1 : first_bin + column_of[static_cast<int>(values[row])]; });
+    } else if (by_value) {
+      Limits limits;
+      limits.include(node.split_value);
+      for (const std::vector<int>* side : {&left, &right}) {
+        for (int row : *side) {
+          limits.include(values[row]);
+        }
+      }
+      const double range = limits.high > limits.low ? limits.high - limits.low : 1;
+      const int NUM_BINS = 12, num_left = std::min(NUM_BINS - 1, std::max(1, static_cast<int>(std::floor(NUM_BINS * (node.split_value - limits.low) / range + 0.5))));
+      const double share = std::min(0.98, std::max(0.02, (node.split_value - limits.low) / range));  // so that a line at the border can be seen
+      cutoff = begin + (end - begin) * share;
+      for (int k = 1; k <= NUM_BINS; k++) {
+        borders.push_back(k <= num_left ? begin + (cutoff - begin) * k / num_left : cutoff + (end - cutoff) * (k - num_left) / (NUM_BINS - num_left));
+      }
+      add_places(places, left, right, [&](int row) {
+        const double x = values[row];
+        if (is_missing(x)) {
+          return -1;
+        }
+        if (x <= node.split_value) {
+          const double part = node.split_value > limits.low ? (std::max(x, limits.low) - limits.low) / (node.split_value - limits.low) : 1;
+          return first_bin + std::min(num_left - 1, static_cast<int>(part * num_left));
+        }
+        const double part = (std::min(x, limits.high) - node.split_value) / (limits.high - node.split_value);
+        return first_bin + num_left + std::min(NUM_BINS - num_left - 1, static_cast<int>(part * (NUM_BINS - num_left)));
+      });
+      for (Place& place : places) {
+        const double x = values[place.row];
+        if (!is_missing(x)) {
+          place.x = x <= node.split_value ? begin + (cutoff - begin) * (node.split_value > limits.low ? (std::max(x, limits.low) - limits.low) / (node.split_value - limits.low) : 1)
+                                          : cutoff + (end - cutoff) * (std::min(x, limits.high) - node.split_value) / (limits.high - node.split_value);
+        }
+      }
+    } else {
+      borders = {0, 0.5, 1};
+      for (int row : left) {
+        places.push_back(Place{row, -1, 0});
+      }
+      for (int row : right) {
+        places.push_back(Place{row, -1, 1});
+      }
+    }
+    if (end < 1) {
+      borders.push_back(1);
+    }
+    const int num_bins = static_cast<int>(borders.size()) - 1;
+    for (Place& place : places) {
+      place.bin = place.bin >= 0 ? place.bin : missing_right ? num_bins - 1 : 0;
+    }
+
+    inset.add_mark(0, 0, inset.height, inset.width, inset.height);
+    const double* y = node.tree->responses();
+    if (data_.is_a_regression) {
+      Random rng(node.id);
+      for (const Place& place : some_of(places, node.id)) {
+        if (std::isfinite(y[place.row])) {
+          const double low = borders[static_cast<std::size_t>(place.bin)], high = borders[static_cast<std::size_t>(place.bin) + 1], at = place.x >= 0 ? place.x : low + (high - low) * (0.15 + 0.7 * rng.rand());
+          inset.x.push_back(inset.width * at);
+          inset.y.push_back(height_of_response(y[place.row], inset.height));
+        }
+      }
+      add_prediction(inset, *node.left, 0, inset.width * cutoff);
+      add_prediction(inset, *node.right, inset.width * cutoff, inset.width);
+    } else {
+      std::vector<std::map<int, Sum>> of_bin(static_cast<std::size_t>(num_bins));
+      std::vector<double> totals(static_cast<std::size_t>(num_bins), 0);
+      for (const Place& place : places) {
+        of_bin[static_cast<std::size_t>(place.bin)][static_cast<int>(y[place.row])].add(weight_of(node, place.row));
+      }
+      double highest = 0;
+      for (std::size_t bin = 0; bin < of_bin.size(); bin++) {
+        Sum total;
+        for (const auto& one : of_bin[bin]) {
+          total.add(one.second.value());
+        }
+        totals[bin] = total.value();
+        highest = std::max(highest, totals[bin]);
+      }
+      for (std::size_t bin = 0; bin < of_bin.size() && highest > 0; bin++) {
+        double at = inset.height;
+        for (const auto& one : of_bin[bin]) {
+          const double top = at - inset.height * one.second.value() / highest;
+          if (top < at) {
+            add_bar(inset, one.first, inset.width * borders[bin], inset.width * borders[bin + 1], top, at);
+          }
+          at = top;
+        }
+      }
+    }
+    inset.add_mark(1, inset.width * cutoff, 0, inset.width * cutoff, inset.height);
+    return inset;
+  }
+
+  // bin_of(row): -1 if the value is missing
+  template <class BinOf>
+  static void add_places(std::vector<Place>& places, const std::vector<int>& left, const std::vector<int>& right, BinOf bin_of) {
+    for (const std::vector<int>* side : {&left, &right}) {
+      for (int row : *side) {
+        places.push_back(Place{row, -1, bin_of(row)});
+      }
+    }
+  }
+};
+
 // how much more than its equal share the class has in the node, from 0 to 1, with the weights that decide what the node predicts
 double shade_of_class(const Node& node, int predicted, int num_classes) {
   const VectorXd ys = node.node_ys(), weights = node.weights();
@@ -307,6 +576,17 @@ TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& op
   }
 
   // what is in the boxes, and how large they are
+  std::vector<Inset> insets(num);
+  Limits responses;
+  if (options.show_data) {
+    for (int row : root->indices()) {
+      responses.include(tree.responses()[row]);
+    }
+    const Insets all(data, predictions, responses, options.font_size);
+    for (std::size_t k = 0; k < num; k++) {
+      insets[k] = all.of(*boxes[k].node);
+    }
+  }
   for (std::size_t k = 0; k < num; k++) {
     const Node& node = *boxes[k].node;
     result.id.push_back(node.id);
@@ -318,8 +598,8 @@ TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& op
       widest = std::max(widest, widest_line(*text, options));
       height += height_of(*text, options);
     }
-    boxes[k].width = widest + 2 * PADDING;
-    boxes[k].height = height + 2 * PADDING;
+    boxes[k].width = std::max(widest, insets[k].width) + 2 * PADDING;
+    boxes[k].height = height + 2 * PADDING + (options.show_data ? insets[k].height + PADDING : 0);
   }
 
   // The distances: at least so that the boxes of a depth do not touch. The boxes come from left to right in each depth.
@@ -371,6 +651,36 @@ TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& op
     at += height_of(result.own_value[k], options);
     result.text_x.push_back(x - box.width / 2 + PADDING);
     result.text_y.push_back(at);
+
+    const Inset& inset = insets[k];
+    const double to_right = x - inset.width / 2, down = y + box.height / 2 - PADDING - inset.height;
+    const auto add = [](std::vector<double>& to, const std::vector<double>& from, double shift) {
+      for (double value : from) {
+        to.push_back(value + shift);
+      }
+    };
+    const int row = static_cast<int>(k);
+    if (options.show_data) {
+      result.panel_left.push_back(to_right);
+      result.panel_right.push_back(to_right + inset.width);
+      result.panel_top.push_back(down);
+      result.panel_bottom.push_back(down + inset.height);
+    }
+    result.point_node.insert(result.point_node.end(), inset.x.size(), row);
+    add(result.point_x, inset.x, to_right);
+    add(result.point_y, inset.y, down);
+    result.bar_node.insert(result.bar_node.end(), inset.left.size(), row);
+    result.bar_class.insert(result.bar_class.end(), inset.bar_class.begin(), inset.bar_class.end());
+    add(result.bar_left, inset.left, to_right);
+    add(result.bar_right, inset.right, to_right);
+    add(result.bar_top, inset.top, down);
+    add(result.bar_bottom, inset.bottom, down);
+    result.mark_node.insert(result.mark_node.end(), inset.kind.size(), row);
+    result.mark_kind.insert(result.mark_kind.end(), inset.kind.begin(), inset.kind.end());
+    add(result.mark_from_x, inset.from_x, to_right);
+    add(result.mark_from_y, inset.from_y, down);
+    add(result.mark_to_x, inset.to_x, to_right);
+    add(result.mark_to_y, inset.to_y, down);
   }
 
   for (std::size_t k = 1; k < num; k++) {
@@ -402,7 +712,15 @@ TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& op
       result.shade.push_back(limits.high > limits.low ? (value - limits.low) / (limits.high - limits.low) : 0.5);
     }
   }
-  if (options.color && (num_classes > 0 || !is_missing(limits.low))) {
+  if (options.show_data) {
+    result.note = data.is_a_regression ? "Points: the responses, from " + short_number(responses.low) + " (bottom) to " + short_number(responses.high) + " (top), against the feature. Lines: the cutoff and the predictions"
+                                       : "Bars: the classes along the feature, with their weights if there are any. Line: the cutoff. In a leaf: the shares of the classes";
+    result.note_x = 2 * GAP;
+    result.note_y = result.height + 0.8 * options.font_size;
+    result.height += 2 * options.font_size;
+    result.width = std::max(result.width, 4 * GAP + text_width(result.note, options));
+  }
+  if ((options.color || (options.show_data && !data.is_a_regression)) && (num_classes > 0 || !is_missing(limits.low))) {
     TreePicture::Legend& legend = result.legend;
     if (data.is_a_regression) {
       legend.title = "Prediction";
@@ -413,7 +731,7 @@ TreePicture tree_picture(ForestModel& model, int t, const TreePictureOptions& op
         legend.label.push_back(short_number(step == 4 ? limits.high : limits.low + (limits.high - limits.low) * step / 4));
       }
     } else {
-      legend.title = "Prediction (the paler, the smaller its share)";
+      legend.title = options.color ? "Prediction (the paler, the smaller its share)" : "Class";
       for (int k = 1; k <= std::min(num_classes, MOST_CLASSES_IN_LEGEND); k++) {
         legend.shade.push_back(1);
         legend.color_class.push_back(k);

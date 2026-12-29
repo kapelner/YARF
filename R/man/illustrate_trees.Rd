@@ -25,7 +25,8 @@ illustrate_trees(
   open_file = FALSE,
   color_by = NULL,
   branch_width = NULL,
-  observation = NULL
+  observation = NULL,
+  show_data = FALSE
 )
 }
 \arguments{
@@ -101,6 +102,9 @@ one pixel. The default, \code{NULL}, draws thin lines.}
 
 \item{observation}{The path of this observation is drawn with thick lines, and each split on it also has its own value: the number of a row of the training data, or a data
 frame with one row of new data. The default, \code{NULL}, is for no path.}
+
+\item{show_data}{Should each node have a small plot of the observations that the tree was built from? For a regression, their responses against the feature of the split, with the cutoff and what
+both sides predict; for a classification, a histogram of the feature with the classes in colors, or their shares in a leaf. Default is \code{FALSE}. See below.}
 }
 \value{
 \code{NULL}, invisibly. The function is called for the files that it writes.
@@ -110,9 +114,14 @@ Draws each tree to a file of its own. A split node shows its rule, where missing
 observations and its prediction; a leaf shows its prediction and size. Observations that meet the rule go left.
 }
 \details{
-With \code{color_by}, \code{branch_width} or \code{observation}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
+With \code{color_by}, \code{branch_width}, \code{observation} or \code{show_data}, the nodes are boxes. The prediction of a split node is then what it would predict if it were a leaf: that is not known if there is a
 \code{node_assign_script}. Leaves are as far apart as the texts need, but at least four times \code{length_in_px_per_half_split}, and long names are cut. The texts are expected to be as wide as
 in Arial, or in proportion to \code{character_width_in_px}: with a wider font such as DejaVu Sans, take about \code{4.8} instead of \code{4.2}.
+
+In the plots of \code{show_data}, the feature goes from its lowest to its highest value in the node, and the responses of a regression from the lowest to the highest one of the tree. An
+observation that is several times in the sample is one point, but counts as often in the histogram of a classification, where the weights of observations and classes count too. Of more than 200
+observations of a regression, 200 are drawn at random. Missing values are in a strip at the side where they go, and spread at random. If the levels of a factor are split into groups, each has a
+column, and a custom split has one for each side.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
