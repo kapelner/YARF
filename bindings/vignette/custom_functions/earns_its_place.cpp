@@ -1,6 +1,17 @@
-// undo a split if it explains less than noise would: a gain in the log-likelihood below a penalty, as in the BIC
+#include <map>
+
+// the log-likelihood of the classes of a node
+double log_likelihood(Node& node) {
+  std::map<double, int> count;
+  for (double y : node.node_ys()) count[y]++;
+  double sum = 0;
+  for (const auto& [y, n] : count) sum += n * std::log(static_cast<double>(n) / node.nodeSize());
+  return sum;
+}
+
+// undo a split that explains no more than noise would: its gain in the log-likelihood is below a penalty, as in the BIC
 bool pruneIf(Node& node) {
   if (node.is_leaf) return false;
-  const double n = node.nodeSize(), after = node.left->cost() + node.right->cost();
-  return n * std::log(node.cost() / std::max(after, 1e-9)) < 4 * std::log(n);
+  const double gain = log_likelihood(*node.left) + log_likelihood(*node.right) - log_likelihood(node);
+  return 2 * gain < 3 * std::log(node.nodeSize());
 }

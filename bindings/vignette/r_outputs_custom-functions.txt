@@ -299,33 +299,37 @@ compare("splitPriority", "RMSE for the elderly", function(seed) {
 })
 #>  default custom   change custom_better
 #>      3.3   2.04 -38% ± 2      20 of 20
-## `nodeAfterNodeBirth`: a small study borrows strength
-borrowed = r"(
-// a node moves away from its parent's value by what its own mean says, but less so if the parent was small already
+## `nodeAfterNodeBirth`: a small study with wild readings
+kept_median = r"(
+// a node keeps the median of its parent and moves away from it by what its own median says, but less so if the parent was small
 void nodeAfterNodeBirth(Node& node) {
-  double value = node.y_mean();
+  const double middle = median(node.node_ys());
+  double value = middle;
   if (node.parent != nullptr) {
-    const double step = node.y_mean() - node.parent->y_mean();
+    const double step = middle - node.parent->other_info["median"][0];
     value = node.parent->other_info["value"][0] + step / (1 + 50.0 / node.parent->nodeSize());
   }
+  node.other_info["median"] = {middle};
   node.other_info["value"] = {value};
 }
 
 double assignYhatToNode(Node& node) { return node.other_info["value"][0]; }
 )"
-sign_names = paste0("x", 1:6)
+signs = paste0("x", 1:6)
 outcome = function(p) 3 * (p$x1 + p$x2 + p$x3 + p$x4)
 
 compare("nodeAfterNodeBirth", "RMSE of one tree", function(seed) {
-  X = features(150, sign_names)
-  y = outcome(X) + rnorm(150, sd = 2.5)
-  new = features(1000, sign_names)
-  default = tree(X, y, seed, nodesize = 80)
-  custom = tree(X, y, seed, nodesize = 5, after_node_birth_function_script = borrowed, node_assign_script = borrowed)
-  c(default = rmse(predict(default, new), outcome(new)), custom = rmse(predict(custom, new), outcome(new)))
+  X = features(150, signs)
+  y = outcome(X) + 1.5 * rt(150, df = 2)
+  new = features(1000, signs)
+  grow = function(...) tree(X, y, seed, min_leaf_size = 5, ...)
+  shrunk = function(lambda) rmse(predict(YARF_shrink(grow(), lambda = lambda), new), outcome(new))
+  custom = grow(after_node_birth_function_script = kept_median, node_assign_script = kept_median)
+  c(default = shrunk(50), custom = rmse(predict(custom, new), outcome(new)),
+    not_shrunk = shrunk(0), best_lambda = min(sapply(c(0, 10, 50, 100, 200, 500), shrunk)))
 })
-#>  default custom   change custom_better
-#>     1.63   1.43 -12% ± 4      18 of 20
+#>  default custom not_shrunk best_lambda   change custom_better
+#>     1.78   1.42       2.86        1.51 -17% ± 6      20 of 20
 # What is predicted
 ## `assignYhatToNode`: triage in three colors
 cheapest_answer = r"(
@@ -507,29 +511,46 @@ compare("predictIf", "RMSE of the price", function(seed) {
 #>     13.2   1.24                 1.16 -90% ± 1      20 of 20
 ## `pruneIf`: one tree on paper
 earns_its_place = r"(
-// undo a split if it explains less than noise would: a gain in the log-likelihood below a penalty, as in the BIC
+#include <map>
+
+// the log-likelihood of the classes of a node
+double log_likelihood(Node& node) {
+  std::map<double, int> count;
+  for (double y : node.node_ys()) count[y]++;
+  double sum = 0;
+  for (const auto& [y, n] : count) sum += n * std::log(static_cast<double>(n) / node.nodeSize());
+  return sum;
+}
+
+// undo a split that explains no more than noise would: its gain in the log-likelihood is below a penalty, as in the BIC
 bool pruneIf(Node& node) {
   if (node.is_leaf) return false;
-  const double n = node.nodeSize(), after = node.left->cost() + node.right->cost();
-  return n * std::log(node.cost() / std::max(after, 1e-9)) < 4 * std::log(n);
+  const double gain = log_likelihood(*node.left) + log_likelihood(*node.right) - log_likelihood(node);
+  return 2 * gain < 3 * std::log(node.nodeSize());
 }
 )"
-customer = c("income", "age", "x3", "x4", "x5")
-limit = function(p) 20 + 5 * (p$income > 0.5) + 5 * (p$age > 0.5)
+customer = c("income", "debt", "age", "x4", "x5")
+chance = function(p) ifelse(p$income > 0.5 & p$debt < 0.6, 0.85, 0.15)
+decide = function(p) factor(ifelse(runif(nrow(p)) < chance(p), "yes", "no"))
 
-compare("pruneIf", "RMSE of one tree", function(seed) {
-  X = features(300, customer)
-  y = limit(X) + rnorm(300, sd = 2)
-  new = features(1000, customer)
+compare("pruneIf", "errors of one tree", function(seed) {
+  X = features(400, customer)
+  y = decide(X)
+  new = features(4000, customer)
+  truth = decide(new)
+  wrong = function(model) mean(predict(model, new) != truth)
   leaves = function(model) get_tree_num_nodes_leaves_max_depths(model)$num_leaves
-  full = tree(X, y, seed)
+  sizes = lapply(c(1, 5, 10, 20, 40, 80), function(size) tree(X, y, seed, min_leaf_size = size))
+  best = sizes[[which.min(sapply(sizes, wrong))]]
   pruned = tree(X, y, seed)
   prune_YARF_model(pruned, earns_its_place)       # changes the model itself
-  c(default = rmse(predict(full, new), limit(new)), custom = rmse(predict(pruned, new), limit(new)),
-    leaves_default = leaves(full), leaves_custom = leaves(pruned))
+  c(default = wrong(sizes[[1]]), custom = wrong(pruned), best_leaf_size = wrong(best),
+    leaves_default = leaves(sizes[[1]]), leaves_custom = leaves(pruned), leaves_best = leaves(best))
 })
-#>  default custom leaves_default leaves_custom   change custom_better
-#>     1.98  0.504            124          4.05 -75% ± 5      20 of 20
+#>  default custom best_leaf_size leaves_default leaves_custom leaves_best   change
+#>    0.274  0.157          0.157           70.1             3        14.2 -42% ± 2
+#>  custom_better
+#>       20 of 20
 ## `proxNodeCost`: which deliveries are hard to predict?
 spread = r"(
 // the standard deviation of the node, not the sum of squares, which grows with the number of deliveries
@@ -588,13 +609,13 @@ knitr::kable(scoreboard, row.names = FALSE, align = "llrrrr", col.names = c("Fun
 |chooseSplit               |RMSE of the score                   |   0.8740|   0.759|  -13% ± 3|      20 of 20|
 |makeNodeIntoLeaf          |RMSE of the pollution               |   1.5100|   1.180|  -24% ± 6|      20 of 20|
 |splitPriority             |RMSE for the elderly                |   3.3000|   2.040|  -38% ± 2|      20 of 20|
-|nodeAfterNodeBirth        |RMSE of one tree                    |   1.6300|   1.430|  -12% ± 4|      18 of 20|
+|nodeAfterNodeBirth        |RMSE of one tree                    |   1.7800|   1.420|  -17% ± 6|      20 of 20|
 |assignYhatToNode          |cost per patient                    |   0.9550|   0.875|   -8% ± 2|      20 of 20|
 |predictAtLeaf             |RMSE for next year                  |  15.3000|   4.740|  -69% ± 7|      20 of 20|
 |aggregateYhatsIntoOneYhat |cost per day                        |  31.7000|  22.900|  -28% ± 1|      20 of 20|
 |oobCost                   |cost per day of the chosen          |  31.8000|  23.200|  -27% ± 1|      20 of 20|
 |hasConverged              |trees that are built                | 466.0000| 171.000|  -63% ± 4|      20 of 20|
 |predictIf                 |RMSE of the price                   |  13.2000|   1.240|  -90% ± 1|      20 of 20|
-|pruneIf                   |RMSE of one tree                    |   1.9800|   0.504|  -75% ± 5|      20 of 20|
+|pruneIf                   |errors of one tree                  |   0.2740|   0.157|  -42% ± 2|      20 of 20|
 |proxNodeCost              |rank correlation (higher is better) |   0.6550|   0.685|   +5% ± 1|      19 of 20|
 # References

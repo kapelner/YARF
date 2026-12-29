@@ -375,34 +375,38 @@ compare("splitPriority", "RMSE for the elderly", function(seed) {
 
 **The custom function wins, because the budget is spent where the rules are used.** For the young it is of course worse, which nobody on this ward will notice. Without a limit on the leaves, every useful split is made sooner or later, and the order does not matter.
 
-<!-- part borrowed -->
-## `nodeAfterNodeBirth`: a small study borrows strength
+<!-- part kept_median -->
+## `nodeAfterNodeBirth`: a small study with wild readings
 
 *`after_node_birth_function_script`, together with `node_assign_script`*
 
-**The situation.** A study of 150 patients has to be published as *one* tree that doctors can follow by hand, so there is no forest to average the noise away. Large leaves mix patients who differ. Small leaves have means of a handful of patients, which are mostly luck.
+**The situation.** A study of 150 patients has to be published as *one* tree that doctors can follow by hand, so there is no forest to average the noise away. Small leaves have means of a handful of patients, which are mostly luck. A small group can borrow from the larger one that it came from: `YARF_shrink()` starts from the mean of all and moves towards the mean of the leaf step by step, by less where the groups are small (Agarwal et al., 2022). But here, the device sometimes gives a wild reading, far too high or too low. One of them pulls the mean of a group far away, and shrinking a bad number does not make it a good one.
 
-**The function.** A small group can borrow from the larger one that it came from. `nodeAfterNodeBirth` is called for each new node, parents before their daughters, and can keep numbers with it. Here each node keeps a value that starts from the value of its parent and moves only part of the way to its own mean, the smaller the parent, the less. This is hierarchical shrinkage (Agarwal et al., 2022). The leaf then predicts this value. The usual tree gets `nodesize = 80`, which was the best for it of 5, 10, 20, 40 and 80 on these data; the other has 5.
+**The function.** Do the same with medians, which hardly notice a wild reading. `nodeAfterNodeBirth` is called for each new node, parents before their daughters, and can keep numbers with it. Here each node keeps its median and a value, which starts from the value of its parent and moves only part of the way. The leaf then predicts this value. So a daughter can build on what was found out about its parent, without going up the whole tree again.
 
-<!-- script borrowed -->
+<!-- script kept_median -->
+
+Both trees have the same splits and the same pull towards the parent, 50. `best_lambda` is the default with the best of six pulls, chosen after the fact by the true error.
 
 <!-- only r -->
-```{r borrowed-run}
-sign_names = paste0("x", 1:6)
+```{r kept_median-run}
+signs = paste0("x", 1:6)
 outcome = function(p) 3 * (p$x1 + p$x2 + p$x3 + p$x4)
 
 compare("nodeAfterNodeBirth", "RMSE of one tree", function(seed) {
-  X = features(150, sign_names)
-  y = outcome(X) + rnorm(150, sd = 2.5)
-  new = features(1000, sign_names)
-  default = tree(X, y, seed, nodesize = 80)
-  custom = tree(X, y, seed, nodesize = 5, after_node_birth_function_script = borrowed, node_assign_script = borrowed)
-  c(default = rmse(predict(default, new), outcome(new)), custom = rmse(predict(custom, new), outcome(new)))
+  X = features(150, signs)
+  y = outcome(X) + 1.5 * rt(150, df = 2)
+  new = features(1000, signs)
+  grow = function(...) tree(X, y, seed, min_leaf_size = 5, ...)
+  shrunk = function(lambda) rmse(predict(YARF_shrink(grow(), lambda = lambda), new), outcome(new))
+  custom = grow(after_node_birth_function_script = kept_median, node_assign_script = kept_median)
+  c(default = shrunk(50), custom = rmse(predict(custom, new), outcome(new)),
+    not_shrunk = shrunk(0), best_lambda = min(sapply(c(0, 10, 50, 100, 200, 500), shrunk)))
 })
 ```
 <!-- end only -->
 
-**The custom function wins, because it need not choose between detail and stability.** Splits near the root, with many patients behind them, count almost fully, and those far down only a little. In a forest there is less to gain: averaging already does this work, and when we tried it there, a forest with well chosen settings was better.
+**The custom function wins, because it borrows from numbers that can be trusted.** `YARF_shrink()` already repairs much of the damage (compare `not_shrunk`), and with a stronger pull it comes close to the custom tree, but only somebody who knows the truth can choose that pull. Without wild readings, means are more precise than medians, and `YARF_shrink()` is the better choice and needs no code. In a forest there is less to gain from either, as averaging already does this work.
 
 # What is predicted
 
@@ -556,7 +560,7 @@ compare("oobCost", "cost per day of the chosen", function(seed) {
 
 *`convergence_script`, with `fit_until_convergence = TRUE`*
 
-**The situation.** A web shop fits thousands of forests every night, one for each product, and each has to be ready by morning. By default, YARF builds trees until the forest is estimated to be within 0.001 (in $R^2$) of one with infinitely many. That is a strict standard. The shop would give up a little accuracy for time.
+**The situation.** A web shop fits thousands of forests every night, one for each product, and each has to be ready by morning. By default, YARF builds trees until the forest is estimated to be within 0.001 (in $R^2$) of one with infinitely many. That is a strict standard. The shop would give up a little accuracy for time. (If there is a fixed time for each model, `max_seconds` is enough. But some products need more trees than others.)
 
 **The function.** `hasConverged` is asked after each tree and gets the out-of-bag costs so far. This one stops when the last 50 trees have lowered the cost by less than 1% of itself. The data are the function of Friedman (1991).
 
@@ -620,32 +624,38 @@ compare("predictIf", "RMSE of the price", function(seed) {
 
 *`prune_if_script`*
 
-**The situation.** A bank must print the rule by which it sets a credit limit, so it needs a single tree. Only the income and the age matter, each with one step. A tree that is grown to the end has more than a hundred leaves, nearly all of them about noise, and no customer could read it.
+**The situation.** A bank must print the rule by which it grants a loan, so it needs a single tree. Those with a high income and not too much debt mostly get one, and the others mostly do not; the other three features do not matter. A tree that is grown to the end has about 70 leaves, nearly all of them about chance decisions of the past, and no customer could read it.
 
-**The function.** `prune_YARF_model()` turns every split node for which `pruneIf` says so into a leaf. This one asks whether the split explains more than a penalty for its complexity, in the spirit of the BIC. By default, nothing is pruned.
+**The function.** `prune_YARF_model()` turns every split node for which `pruneIf` says so into a leaf. This one asks whether the split explains more about the *classes* than a penalty for its complexity, in the spirit of the BIC. For a regression no function is needed, as `prune = "alpha"` does this with squared errors. For a classification there is no such argument.
 
 <!-- script earns_its_place -->
 
+`best_leaf_size` is the default with the best of six values of `min_leaf_size`, chosen after the fact by the error for the new customers.
+
 <!-- only r -->
 ```{r earns_its_place-run}
-customer = c("income", "age", "x3", "x4", "x5")
-limit = function(p) 20 + 5 * (p$income > 0.5) + 5 * (p$age > 0.5)
+customer = c("income", "debt", "age", "x4", "x5")
+chance = function(p) ifelse(p$income > 0.5 & p$debt < 0.6, 0.85, 0.15)
+decide = function(p) factor(ifelse(runif(nrow(p)) < chance(p), "yes", "no"))
 
-compare("pruneIf", "RMSE of one tree", function(seed) {
-  X = features(300, customer)
-  y = limit(X) + rnorm(300, sd = 2)
-  new = features(1000, customer)
+compare("pruneIf", "errors of one tree", function(seed) {
+  X = features(400, customer)
+  y = decide(X)
+  new = features(4000, customer)
+  truth = decide(new)
+  wrong = function(model) mean(predict(model, new) != truth)
   leaves = function(model) get_tree_num_nodes_leaves_max_depths(model)$num_leaves
-  full = tree(X, y, seed)
+  sizes = lapply(c(1, 5, 10, 20, 40, 80), function(size) tree(X, y, seed, min_leaf_size = size))
+  best = sizes[[which.min(sapply(sizes, wrong))]]
   pruned = tree(X, y, seed)
   prune_YARF_model(pruned, earns_its_place)       # changes the model itself
-  c(default = rmse(predict(full, new), limit(new)), custom = rmse(predict(pruned, new), limit(new)),
-    leaves_default = leaves(full), leaves_custom = leaves(pruned))
+  c(default = wrong(sizes[[1]]), custom = wrong(pruned), best_leaf_size = wrong(best),
+    leaves_default = leaves(sizes[[1]]), leaves_custom = leaves(pruned), leaves_best = leaves(best))
 })
 ```
 <!-- end only -->
 
-**The custom function wins twice: the tree is better and it can be read.** A single tree that is grown to the end repeats the noise of its few customers per leaf. In a forest this is different. There the noise is averaged away and the detail is useful, so pruning usually harms it, as in [the main vignette](YARF.html#after-the-fit).
+**The custom function wins twice: the tree is better and it can be read.** A tree that is grown to the end repeats the noise of its few customers per leaf. A good `min_leaf_size` mends the errors just as well, if somebody knows it, but not the length: it divides large groups for no reason, only because it may, while the pruned tree stops where there is nothing more to say. In a forest this is different. There the noise is averaged away and detail is useful, so pruning by hand often harms it, as in [the main vignette](YARF.html#after-the-fit).
 
 <!-- part spread -->
 ## `proxNodeCost`: which deliveries are hard to predict?
