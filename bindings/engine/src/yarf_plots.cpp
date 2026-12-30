@@ -40,7 +40,6 @@ std::string joined(const std::vector<std::string>& texts) {
   return all;
 }
 
-// the largest power of 10 that is at most x > 0. No logarithm, whose last digit depends on the system
 // 10^k. Powers up to 10^22 are exact, and so 1 / 10^k is rounded only once
 double power_of_10(int k) {
   double result = 1;
@@ -62,6 +61,7 @@ int magnitude_of(double x) {
   return k;
 }
 
+// the largest power of 10 that is at most x > 0. No logarithm, whose last digit depends on the system
 double power_of_10_below(double x) { return power_of_10(magnitude_of(x)); }
 
 }  // namespace
@@ -94,7 +94,9 @@ double off_the_half(const char* format, double value) {
     }
     multiple /= 5;
   }
-  return std::nextafter(value, m % 4 == 1 ? 0 : (value > 0 ? HUGE_VAL : -HUGE_VAL));
+  const double moved = std::nextafter(value, m % 4 == 1 ? 0 : (value > 0 ? HUGE_VAL : -HUGE_VAL));
+  // Among huge numbers, above 1e13 with a digit after the point, the next one can be so far away that yet another digit is printed. These are left to the C library
+  return std::abs(moved - value) * power_of_10(places) < 1 ? moved : value;
 }
 
 std::string number_text(const char* format, double value) {

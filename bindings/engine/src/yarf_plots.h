@@ -26,7 +26,7 @@ struct Labels {
 // A number as text. format: for one double. The decimal mark is a point, whatever the locale of the process
 std::string number_text(const char* format, double value);
 // The next number to `value` if it is exactly in the middle of two that the format ("%.2f", "%.5g") can print, so that all systems print the same one: that with an even last digit, as most
-// do. Windows on ARM rounds such halves away from 0.
+// do. Windows on ARM rounds such halves away from 0. The value itself, if the next one is too far away, as it can be above 1e13.
 double off_the_half(const char* format, double value);
 // Five digits, and all of those before the point: 0.12346, 1998.5, 123457. Without a sign for 0
 std::string short_number(double value);

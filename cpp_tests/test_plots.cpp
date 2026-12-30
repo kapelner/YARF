@@ -73,6 +73,19 @@ TEST_CASE("halves are printed with an even last digit on every system") {
     }
   }
   CHECK(num_halves > 1000);
+  // the next number is further away than the last digit
+  CHECK(off_the_half("%.1f", 660798895029563.75) == 660798895029563.75);
+#if defined(__GLIBC__)
+  Random rng(3);
+  for (int i = 0; i < 200000; i++) {
+    const double value = std::floor(std::ldexp(rng.rand(), 30 + i % 24)) / 8;
+    for (const char* format : {"%.0f", "%.1f", "%.2f"}) {
+      char exact[100];
+      std::snprintf(exact, sizeof(exact), format, value);
+      REQUIRE(number_text(format, value) == exact);
+    }
+  }
+#endif
 }
 
 TEST_CASE("the borders of bins are round, as those of pretty() in R") {
