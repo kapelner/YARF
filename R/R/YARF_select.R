@@ -59,6 +59,9 @@ YARF_select = function(yarf_mod, covariates = NULL, type = "permutation", alpha 
 	assertCount(max_rounds, positive = TRUE)
 	assertNumber(seed, finite = TRUE, null.ok = TRUE)
 	assertFlag(verbose)
+	if (cpp_importance_permutes(type)){
+		warn_of_votes(yarf_mod, "The error that rises is")
+	}
 	groups = importance_groups(yarf_mod, covariates)
 	used = unlist(groups$names_in_X)
 	if (anyDuplicated(used)){

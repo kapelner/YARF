@@ -13,6 +13,15 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
   — the split criteria, `YARFCART()`, `prune_YARF_model()`
 
+## Rare classes
+
+- Menon, A. K., Jayasumana, S., Rawat, A. S., Jain, H., Veit, A. and Kumar, S. (2021). Long-tail learning via logit adjustment. *ICLR*.
+  [arXiv:2007.07314](https://arxiv.org/abs/2007.07314)
+  — `YARF_threshold()` for more than two classes
+- O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249.
+  [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
+  — `YARF_threshold()`
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.

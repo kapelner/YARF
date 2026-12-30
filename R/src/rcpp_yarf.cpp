@@ -272,10 +272,10 @@ Rcpp::NumericMatrix cpp_forest_predict_if(SEXP forest, Rcpp::NumericMatrix X, in
   return Rcpp::NumericMatrix(X.nrow(), num_outputs, y_hats.begin());
 }
 
-// `rows` (from 1): only these rows, or NULL. `custom_cost`: summarize the custom out-of-bag cost.
+// `rows` (from 1): only these rows, or NULL. `custom_cost`: summarize the custom out-of-bag cost. shares and calibration_method: see yarf::ClassThreshold
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, bool custom_cost,
-                                  int num_cores) {
+                                  std::vector<double> shares, int calibration_method, int num_cores) {
   std::vector<int> from_0;
   if (rows.isNotNull()) {
     for (int row : Rcpp::IntegerVector(rows)) {
@@ -283,7 +283,8 @@ Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<R
     }
   }
   const yarf::OobSummary s =
-      yarf::oob_summary(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, custom_cost, num_cores, poll);
+      yarf::oob_summary(get(forest), num_classes, rows.isNotNull() ? &from_0 : nullptr, custom_cost, num_cores, poll,
+                        yarf::ClassThreshold{shares, static_cast<yarf::CalibrationMethod>(calibration_method)});
   return Rcpp::List::create(
       Rcpp::_["num_missing"] = s.num_missing, Rcpp::_["num_outputs"] = s.num_outputs, Rcpp::_["y_hat"] = s.y_hat, Rcpp::_["residuals"] = s.residuals, Rcpp::_["l1"] = s.l1,
       Rcpp::_["l2"] = s.l2, Rcpp::_["pseudo_rsq"] = s.pseudo_rsq, Rcpp::_["rmse"] = s.rmse, Rcpp::_["mae"] = s.mae,

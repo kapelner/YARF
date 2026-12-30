@@ -129,7 +129,7 @@ YARF_merge = function(...){
 			"factors" = identical(mod$factors, "ordered"), "split_rule" = splitting_of(mod)$split_rule, "num_random_splits" = splitting_of(mod)$num_random_splits, "monotone" = splitting_of(mod)$monotone,
 			"interaction_constraints" = lapply(splitting_of(mod)$interaction_groups, as.integer), "feature_penalty" = splitting_of(mod)$feature_penalties, "redraw_constant" = splitting_of(mod)$redraw_constant,
 			"alpha of prune_YARF_model()" = or_zero(settings$trim_alpha), "lambda of YARF_shrink()" = or_zero(settings$shrink_lambda),
-			"method of YARF_calibrate()" = mod$calibration$method
+			"method of YARF_calibrate()" = mod$calibration$method, "threshold of YARF_threshold()" = mod$threshold
 		)
 	}
 	expected = parts(first)

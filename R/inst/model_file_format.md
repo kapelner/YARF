@@ -55,6 +55,7 @@ The format `YARFMOD2` of YARF 2.0 is the same without the six rows from "observa
 
 The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors and the numbers of the levels of those that are split in groups, then for each other factor a dummy for each level.
 
-The values of the options are a type of R, a colon and values with commas, such as `integer:3,1,2`. Other languages may write none and ignore them.
+The values of the options are a type of R, a colon and values with commas, such as `integer:3,1,2`. Other languages may write none and ignore them. One of them says how the classes are predicted: `threshold` is
+`character:prevalence` or a share for each class, as in `double:0.8,0.2`, for a model of `YARF_threshold()`. Without it, the trees vote.
 
 **Custom functions are code.** A reader must not compile them unless the user says that the file can be trusted. The checksum finds damage, not changes made on purpose.

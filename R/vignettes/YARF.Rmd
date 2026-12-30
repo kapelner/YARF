@@ -730,6 +730,23 @@ The log score is much better, as no home is called impossible any more. But the 
 
 `plot_calibration(corrected)` draws how often homes go above against how likely the forest says it is.
 
+Such probabilities can also decide which class is predicted. `YARF_threshold()` changes a finished model, so that it predicts the class that is the likeliest compared with its share of the data (O'Brien and Ishwaran, 2019). It calls a home above as soon as that is more likely than for homes in general, not only if it is more likely than staying below:
+
+```r
+YARF_update_with_oob_results(corrected)$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         169.000           56.00        0.249
+#> actual below          27.000          748.00        0.035
+#> use errors             0.138            0.07        0.083
+YARF_threshold(corrected)$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         177.000          48.000        0.213
+#> actual below          57.000         718.000        0.074
+#> use errors             0.244           0.063        0.105
+```
+
+More of the homes that go above are found, for more false hopes, and no tree was built again.
+
 ## How sure is a prediction?
 
 The agency sees one year of sales. With the homes of another year, the forest would be another one, and so would its predictions. How much would they differ? `predict()` with `se = TRUE` estimates this from the one forest that there is, as a standard error for each prediction.
@@ -2481,6 +2498,7 @@ The help pages of each function have more examples and all details. If you write
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
+- O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
 - Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)

@@ -419,6 +419,16 @@ round(corrected$calibration$scores, 3)
 round(c(before = distance(small_leaves), after = distance(corrected)), 3)
 #> before  after 
 #>  0.095  0.098
+YARF_update_with_oob_results(corrected)$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         169.000           56.00        0.249
+#> actual below          27.000          748.00        0.035
+#> use errors             0.138            0.07        0.083
+YARF_threshold(corrected)$confusion_matrix
+#>              predicted above predicted below model errors
+#> actual above         177.000          48.000        0.213
+#> actual below          57.000         718.000        0.074
+#> use errors             0.244           0.063        0.105
 ## How sure is a prediction?
 fit = YARF(X, homes$price, num_trees = 5000, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE)
 some = 1:300                             # of the homes of the next year

@@ -1,6 +1,7 @@
 #' Predict new observations
 #'
 #' The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+#' If classes are rare, \code{\link{YARF_threshold}} makes a model predict them more often.
 #' An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
 #'
 #' For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
@@ -176,10 +177,17 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 		}
 		return(contributions(object, new_data, if (type == "shap") cpp_shap_values else cpp_local_mdi_plus, num_cores))
 	}
-	if (type == "prob"){
+	shares = threshold_shares(object)
+	if (type == "prob" || length(shares) > 0){
 		calibration = calibration_of(object)
 		probabilities = cpp_forest_probabilities(forest_pointer(object), new_data, object$num_y_levels, FALSE, num_cores)
-		probabilities = name_classes(object, if (is.null(calibration)) probabilities else cpp_calibrate(probabilities, calibration))
+		if (!is.null(calibration)){
+			probabilities = cpp_calibrate(probabilities, calibration)
+		}
+		if (type == "response"){
+			return(native_predictions(object, cpp_classes_above_shares(probabilities, shares)))
+		}
+		probabilities = name_classes(object, probabilities)
 		if (!se){
 			return(probabilities)
 		}
@@ -392,6 +400,11 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 		}
 	}
 	
+	shares = if (type == "response") threshold_shares(yarf_mod, corrected = FALSE)
+	if (length(shares) > 0 && !is.null(yarf_mod$calibration)){
+		warning("The classes come from probabilities that are not corrected: the correction of YARF_calibrate() is for those of all trees together.", call. = FALSE)
+	}
+	
 	new_data = prepare_new_data(yarf_mod, new_data)
 	
 	set_custom_functions(yarf_mod, list(predict_if = predict_if_script))
@@ -399,7 +412,7 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	#a matrix
-	y_hats = if (type == "prob"){
+	y_hats = if (type == "prob" || length(shares) > 0){
 		cpp_forest_probabilities(forest_pointer(yarf_mod), new_data, yarf_mod$num_y_levels, TRUE, num_cores)
 	} else {
 		cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores)
@@ -408,6 +421,9 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 	none = rowSums(is.na(y_hats)) == ncol(y_hats)
 	if (any(none)){
 		warning("No tree passed the test for ", sum(none), " of ", length(none), " rows: their predictions are NA.", call. = FALSE)
+	}
+	if (length(shares) > 0){
+		y_hats = cpp_classes_above_shares(y_hats, shares)
 	}
 	if (type == "prob") name_classes(yarf_mod, y_hats) else native_predictions(yarf_mod, y_hats)
 }
@@ -548,6 +564,9 @@ check_output_names = function(yarf_mod){
 YARF_set_aggregation_method = function(yarf_mod, aggregation_script){
 	assertClass(yarf_mod, "YARF")
 	assertCharacter(aggregation_script, null.ok = TRUE)
+	if (!is.null(aggregation_script) && !is.null(yarf_mod$threshold)){
+		stop("This model predicts its classes by a threshold: remove it first, with YARF_threshold(model, \"none\").")
+	}
 	
 	set_custom_functions(yarf_mod, list(aggregation = aggregation_script))
 	

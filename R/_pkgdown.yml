@@ -79,6 +79,7 @@ reference:
   - prune_YARF_model
   - YARF_shrink
   - YARF_calibrate
+  - YARF_threshold
   - plot_calibration
   - prediction_nodes
   - compute_raw_proximity_info

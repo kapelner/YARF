@@ -47,6 +47,7 @@ YARF_export = function(yarf_mod, file){
 		t0 = as.numeric(yarf_mod$t0), has_oob_results = !is.null(yarf_mod$y_oob), has_oob_probabilities = !is.null(yarf_mod$prob_oob),
 		balanced_classes = identical(yarf_mod$class_weights, "balanced"))
 	options$calibration_scores = if (!is.null(yarf_mod$calibration)) unlist(yarf_mod$calibration$scores, use.names = FALSE)
+	options$threshold = yarf_mod$threshold
 	options[model_file_options] = yarf_mod[model_file_options]
 	options = Filter(Negate(is.null), c(options, formula_to_options(yarf_mod)))
 	
@@ -195,6 +196,7 @@ YARF_import = function(file, custom_functions = FALSE){
 		scores = matrix(options$calibration_scores, 2, dimnames = list(c("before", "after"), c("log_score", "brier_score")))
 		yarf_mod$calibration = list(method = names(calibration_methods)[match(model$calibration$method, calibration_methods)], curves = model$calibration$curves, scores = as.data.frame(scores), num_prunings = 0)
 	}
+	yarf_mod["threshold"] = list(if (is.numeric(options$threshold)) stats::setNames(options$threshold, model$y_levels) else options$threshold)
 	if (isTRUE(options$has_oob_results)){
 		serialize = yarf_mod$serialize
 		yarf_mod$serialize = FALSE #its bytes are there already
