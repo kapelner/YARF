@@ -59,7 +59,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — the example of boosting with `prepare_tree_script`
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999.
   [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
-  — the example of quantiles with an `aggregation_script`
+  — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242.
   [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
   — honest trees, with `other_indices`, and standard errors for samples without replacement

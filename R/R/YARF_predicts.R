@@ -51,6 +51,36 @@
 #'
 #' Models with several columns in a custom split have no Local MDI+: this is an error, and so are infinite values in a column that a tree splits on.
 #'
+#' @section Quantiles:
+#' With \code{type = "quantiles"}, a regression gives quantiles of the response for each row, by quantile regression forests (Meinshausen, 2006). The forest is the usual one: its prediction is an average of the
+#' training responses, in which those that share many leaves with the row have a large weight. The same weights give a whole distribution of the response, not only its average. The quantile for 0.9 is the smallest
+#' training response for which it and all smaller ones have at least 0.9 of the weight. So quantiles are always responses of the training data, never lie beyond them, and never cross.
+#'
+#' \bold{Two quantiles make a prediction interval}: \code{quantiles = c(0.05, 0.95)} is meant to hold 90\% of new responses, which the standard errors below are not for. It is wide where the responses vary much, and
+#' narrower where they do not. \bold{There is no guarantee for its coverage.} On nine data sets (\code{benchmarking/quantile_forests} in the repository) such intervals held 92\% of new responses on average, between 82 and 98\%. Most were too wide,
+#' as the leaves also have observations with another mean than the row.
+#'
+#' When to use them: if the spread or the shape of the distribution differs between observations. Where the noise depended on a feature, these intervals held 88 and 91\% of the responses in the noisiest third, and
+#' the prediction plus the quantiles of the out-of-bag errors \code{y - y_oob}, which have the same width everywhere, only 78 and 80\%. But \bold{if the noise is the same everywhere, the out-of-bag errors are better}: their
+#' intervals were 9 to 35\% narrower, and held 90\%.
+#'
+#' Between a \code{nodesize} of 1, the default 5 and 10, no difference was seen, and larger ones were worse. With fewer than 200 observations, 10 or 20 came closer to 90\%, as the forest then has few responses for a row.
+#' Extreme quantiles need much data for the same reason:
+#' those for 0.01 and 0.99 are often little more than the smallest and largest response near the row.
+#' \code{mtry} matters more if there are few features: with five of them, 2 instead of the default 1 lowered the pinball loss by 5 to 10\%.
+#'
+#' \emph{The weights.} They are those that make the prediction of the forest, as in the paper: the average over the trees of the shares of the observations in the leaf. In the paper the leaf is written
+#' as one of all training observations, though its trees, too, are grown from bootstrap samples, and an average of all of them would not be the prediction. YARF takes the sample of the tree, where an
+#' observation that was drawn twice counts twice. So the average of the distribution is the prediction, and the weights are \code{query.weights()} of \code{\link{YARF_custom_functions}}. The packages quantregForest and ranger instead keep
+#' one observation of each leaf, drawn at random, and interpolate between those of the trees. With \code{weights}, the shares are those of the weights, as in the predictions.
+#'
+#' \emph{Rows of the training data} are in the leaves of the trees that have seen them, so \bold{their quantiles include their own response}, and intervals for them hold it too often. Judge them with new data. This also holds
+#' with \code{clusters}, for new rows of a cluster that is in the training data.
+#'
+#' They depend on the trees, their observations and the responses only. So a \code{node_assign_script}, a \code{leaf_predict_script}, a custom aggregation, \code{\link{YARF_shrink}} and the bounds of \code{monotone}, which change the predictions of
+#' the leaves or of the forest, play no role, and there is a warning if the model has one. The average of the distribution is then not the prediction. Neither is it with \code{split_rule = "absolute"}, whose leaves predict medians. Quantiles are of the
+#' responses \code{y}, also if a \code{prepare_tree_script} gives the trees others. Observations in \code{other_indices} do not count. Missing responses do not count either, and a leaf without a known one is left out: \code{NA} if all are.
+#'
 #' @section Standard errors:
 #' With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
 #' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias, and that
@@ -86,14 +116,16 @@
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 #'   default; otherwise, rows with missing values are left out, with a message.
 #' @param type 		\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, \code{"shap"} for how much each column has moved the predictions,
-#'   or \code{"mdi_plus"} for what each column adds by the regressions of Local MDI+ (see below)
+#'   \code{"mdi_plus"} for what each column adds by the regressions of Local MDI+, or \code{"quantiles"} for quantiles of the response of a regression (see below)
 #' @param se 			If \code{TRUE}, standard errors too (see below): of the predictions of a regression, or of the probabilities of a classification with \code{type = "prob"}. The default is \code{FALSE}.
 #' @param se_method 	How they are computed: \code{"infjack"} (the default) or \code{"jack"}
 #' @param se_calibrate 	If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.
+#' @param quantiles 	Which quantiles, for \code{type = "quantiles"} only: numbers between 0 and 1, in any order. The default is \code{c(0.1, 0.5, 0.9)}.
 #' @param ... 			Not used
 #' @method predict YARF
 #' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"} or \code{"mdi_plus"}, for a regression a matrix with a row for each
-#'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+#'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. With \code{type = "quantiles"}, a matrix with a row for each
+#'   observation and a column for each of the \code{quantiles}, named as by \code{\link[stats]{quantile}}: \code{"10\%"}. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
 #'   With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
@@ -113,6 +145,9 @@
 #'
 #'   Malley, J. D., Kruppa, J., Dasgupta, A., Malley, K. G. and Ziegler, A. (2012). Probability machines: consistent probability estimation using
 #'   nonparametric learning machines. Methods of Information in Medicine 51(1), 74-81, \doi{10.3414/ME00-01-0052}.
+#'
+#'   Meinshausen, N. (2006). Quantile regression forests. Journal of Machine Learning Research 7(35), 983-999,
+#'   \url{https://www.jmlr.org/papers/v7/meinshausen06a.html}.
 #'
 #'   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the American Statistical Association 113(523),
 #'   1228-1242, \doi{10.1080/01621459.2017.1319839}.
@@ -146,16 +181,21 @@
 #' # what each column adds by the regressions of Local MDI+
 #' predict(fit, iris[c(1, 51), 2:5], type = "mdi_plus")
 #'
+#' # quantiles of the response: the median, and an interval that is meant to hold 80\% of new ones
+#' fit = YARF(iris[train, 2:5], iris$Sepal.Length[train], num_trees = 200, nodesize = 10, seed = 1,
+#'   verbose = FALSE)
+#' predict(fit, iris[c(41, 91, 141), 2:5], type = "quantiles", quantiles = c(0.1, 0.5, 0.9))
+#'
 #' # standard errors, which need more trees
 #' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 1000, seed = 1, verbose = FALSE)
 #' predict(fit, iris[c(1, 51, 101), 2:5], se = TRUE)
 #'
 #' @author Adam Kapelner
 #' @export
-predict.YARF = function(object, new_data, type = "response", se = FALSE, se_method = "infjack", se_calibrate = FALSE, ...){
+predict.YARF = function(object, new_data, type = "response", se = FALSE, se_method = "infjack", se_calibrate = FALSE, quantiles = c(0.1, 0.5, 0.9), ...){
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
-	assertChoice(type, c("response", "prob", "shap", "mdi_plus"))
+	assertChoice(type, c("response", "prob", "shap", "mdi_plus", "quantiles"))
 	assertFlag(se)
 	if (se){
 		check_standard_errors(object, type, se_method, se_calibrate)
@@ -165,11 +205,19 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 	if (type == "prob"){
 		check_probabilities(object)
 	}
+	if (type == "quantiles"){
+		check_quantiles(object, quantiles)
+	} else if (!missing(quantiles)){
+		stop("'quantiles' has no effect without type = \"quantiles\".", call. = FALSE)
+	}
 	
 	new_data = prepare_new_data(object, new_data)
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
+	if (type == "quantiles"){
+		return(response_quantiles(object, new_data, quantiles, num_cores))
+	}
 	if (type %in% c("shap", "mdi_plus")){
 		if (!is.null(object$calibration)){
 			warning(if (type == "shap") "The SHAP values explain" else "Local MDI+ explains", " the probabilities before their correction by YARF_calibrate().", call. = FALSE)
@@ -203,6 +251,9 @@ check_standard_errors = function(yarf_mod, type, se_method, se_calibrate){
 	}
 	if (type == "mdi_plus"){
 		stop("Local MDI+ has no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
+	}
+	if (type == "quantiles"){
+		stop("Quantiles have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
 	}
 	if (yarf_mod$pred_type == "classification"){
 		if (type == "response"){
@@ -265,6 +316,30 @@ check_probabilities = function(yarf_mod){
 	if (length(unused) > 0){
 		warning("The probabilities are the shares of the classes in the leaves. They do not use your ", paste(vapply(unused, `[[`, character(1), "arg"), collapse = " and "), ".", call. = FALSE)
 	}
+}
+
+##private: can the model give quantiles? A warning if predictions depend on something that plays no role for them
+check_quantiles = function(yarf_mod, quantiles){
+	assertNumeric(quantiles, lower = 0, upper = 1, any.missing = FALSE, min.len = 1)
+	if (yarf_mod$pred_type != "regression"){
+		stop("Only a regression has quantiles, and this model is a classification. See type = \"prob\" for the probabilities of its classes.", call. = FALSE)
+	}
+	scripts = yarf_mod$forest$scripts
+	unused = custom_function_specs()[intersect(c("node_assign", "leaf_predict", "aggregation"), names(Filter(Negate(is.null), scripts)))]
+	unused = c(vapply(unused, function(spec) paste("your", spec$arg), character(1)), 
+		if (or_zero(yarf_mod$forest$settings$shrink_lambda) > 0) "the shrinkage of YARF_shrink()", if (length(yarf_mod$monotone) > 0) "the bounds of 'monotone' on the predictions")
+	if (length(unused) > 0){
+		warning("The quantiles are those of the training responses in the leaves. They do not use ", paste(unused, collapse = " and "), ".", call. = FALSE)
+	}
+}
+
+##private: a matrix with a column for each quantile, named as by stats::quantile(). new_data: the matrix of the features
+response_quantiles = function(yarf_mod, new_data, quantiles, num_cores){
+	storage.mode(new_data) = "double"
+	values = cpp_forest_quantiles(forest_pointer(yarf_mod), new_data, quantiles, num_cores)
+	values[is.nan(values)] = NA
+	dimnames(values) = list(NULL, names(stats::quantile(0, quantiles)))
+	values
 }
 
 ##private: probabilities with the names of the classes
