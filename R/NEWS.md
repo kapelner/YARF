@@ -112,7 +112,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `class_weights`, also `"balanced"`, make some classes of a classification count more than others when the trees are grown. The out-of-bag errors and the class probabilities do not have them.
 * `feature_weights` say how likely each column is to be tried at a split, and `always_try` names columns that are always tried.
 * `redraw_constant = TRUE`: if all features that were drawn in a node are constant in it, which is common for factors and 0/1 columns, others are drawn until one varies, as in scikit-learn. By default the node is a leaf, as before and as in
-  randomForest and ranger. Which is better depends on the noise and on `nodesize`, so `YARF_tune()` can try both: `tune = c("mtry", "nodesize", "redraw_constant")`.
+  randomForest and ranger. On 9 data sets with many factors (`benchmarking/factors`) it was better without much noise and worse with it, and made no clear difference once `mtry` and `nodesize` were tuned. `YARF_tune()` can try both.
 * `poisson_bootstrap = TRUE` draws how often each observation is in the sample of a tree as a Poisson random number, independent of the other observations, so the size of the samples is random.
 * Model files have these settings, so their format has a new version. Files of the version before can still be read.
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are

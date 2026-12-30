@@ -16,7 +16,38 @@ Each repetition draws other training rows, 2,000 and, where there are enough, 8,
 
 ## What came out
 
-The results are on the summary page of each run of [factors-benchmark](https://github.com/kapelner/YARF/actions/workflows/factors-benchmark.yaml), and with the plot and all fits in its artifact `factors-benchmark-report`.
+20 repetitions with 2,000 rows and 5 with 8,000 on 2026-12-29, YARF 2.0.0 (commit `6c0a664`, [run 52600077242](https://github.com/kapelner/YARF/actions/runs/52600077242)). Change of the error in %, the first two columns against the default forest.
+Below 0 is better. **Bold**: better, *italic*: worse, by the 95% interval; else no clear difference.
+
+| data | training rows | `redraw_constant = TRUE` | `mtry` and `nodesize` tuned | `redraw_constant` tuned too, against only these two |
+|---|---|---|---|---|
+| avocado prices | 2,000 | +0.0 | **-0.3** | -0.1 |
+| avocado prices | 8,000 | **-0.4** | **-0.9** | -0.2 |
+| bike sharing | 2,000 | -0.2 | **-5.2** | +0.0 |
+| bike sharing | 8,000 | -0.4 | **-3.8** | -0.2 |
+| black friday | 2,000 | *+0.3* | **-4.6** | +0.0 |
+| black friday | 8,000 | *+1.0* | **-3.5** | +0.0 |
+| student performance | 486 | +0.0 | +0.1 | +0.0 |
+| adult | 2,000 | *+3.7* | **-0.2** | +0.0 |
+| adult | 8,000 | *+5.4* | -0.1 | -0.1 |
+| bank marketing | 2,000 | *+0.2* | +0.1 | +0.0 |
+| bank marketing | 8,000 | -0.1 | -0.3 | +0.1 |
+| connect-4 | 2,000 | **-0.2** | **-0.8** | +0.0 |
+| connect-4 | 8,000 | **-0.7** | **-2.4** | +0.1 |
+| nursery | 2,000 | **-3.0** | **-22.0** | +0.3 |
+| nursery | 8,000 | **-12.0** | **-55.1** | +2.1 |
+| phishing websites | 2,000 | -0.2 | *+0.9* | +0.3 |
+| phishing websites | 8,000 | **-4.5** | **-3.1** | -0.6 |
+
+* **Tune `mtry` and `nodesize`, and leave `redraw_constant` out.** With both tuned, it made no clear difference in any of the 17 cases and doubled the time. A larger `mtry` makes nodes without a feature that varies rare, and tuning finds it: for nursery with 2,000
+  rows, 23 or 24 of 27 instead of 5.
+* **Without tuning it depends on the noise.** It was better in 6 cases and worse in 5, and the effect grows with the number of rows: better where the response nearly follows from the features (nursery, phishing websites, connect-4), worse for noisy responses (adult,
+  black friday), whose trees become too large for the small default `nodesize`. So it stays off by default.
+* Tuning gains more than this setting, but not everywhere, and takes 13 to 75 times as long as one forest. The errors fell by 6% on average against 0.7%. Much of both comes from nursery; the median is 0.9% against 0.2%.
+
+The repetitions use other rows of the same data, so the intervals are too narrow for new data of the same kind. With 5 repetitions they are wide.
+
+The results of all runs are on the summary page of each run of [factors-benchmark](https://github.com/kapelner/YARF/actions/workflows/factors-benchmark.yaml), and with the plot and all fits in its artifact `factors-benchmark-report`.
 
 Seven of these data sets were also used while the setting was written, with other rows and 100 trees: nursery, phishing websites and connect-4 were better with `redraw_constant = TRUE`, adult and black friday worse, and bank marketing and
 avocado prices nearly the same. Bike sharing and student performance were not looked at before. Data without any effect are kept, so that the choice of data does not favor the setting.

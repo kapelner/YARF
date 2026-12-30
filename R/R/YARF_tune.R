@@ -40,9 +40,9 @@
 #' better on any data set, and both took longer. Your data may differ: compare the errors on test data that the tuning has not seen.
 #'
 #' @section Factors and 0/1 columns:
-#' With \code{"redraw_constant"}, each combination is tried with \code{redraw_constant = FALSE} and \code{TRUE}: see \code{\link{YARF}}. This is of use if many features have few values, and together with
-#' \code{nodesize}, on which it depends which of them is better: drawing again makes larger trees, which need a larger \code{nodesize} if the response is noisy. It doubles the number of combinations. With
-#' continuous features only, both forests are the same.
+#' With \code{"redraw_constant"}, each combination is tried with \code{redraw_constant = FALSE} and \code{TRUE}: see \code{\link{YARF}}. It is not tuned by default, as it
+#' rarely helps: on 9 data sets with many factors, it made no clear difference once \code{mtry} and \code{nodesize} were tuned, in twice the time. With a larger \code{mtry}, nodes whose drawn features are all
+#' constant are rare. With continuous features only, both forests are the same.
 #'
 #' @section The corrected error:
 #' The best of many combinations is also a lucky one: its out-of-bag error is a little too low, because the same observations chose it and judge it. For the corrected error, one random
