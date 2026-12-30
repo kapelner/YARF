@@ -94,6 +94,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_select()` finds the variables that matter: Boruta (Kursa and Rudnicki, 2010), which compares each with copies whose rows are permuted.
 * `YARF_interactions()` finds sets of two or more variables that often share a path in the trees, and how stable they are over bootstrap samples: iterative random forests (Basu et al., 2018).
 * `YARF_importance(type = "mdi_plus")` is MDI+ (Agarwal et al., 2023): the decrease in impurity as what a ridge regression on the splits and the variables explains, with each observation left out. Good at ranking variables if there is much noise.
+* `predict(type = "mdi_plus")` is Local MDI+ (Liang et al., 2026): what each column adds to single observations by the regressions of MDI+, for training data and new data, in the form of `predict(type = "shap")`. The values add up to what these regressions predict, not to the prediction of the forest.
 * `YARF_rules()` replaces a forest by a short list of rules that is nearly the same for other samples of the data: SIRUS (Bénard et al., 2021). `predict()` predicts with them.
 * `plot()` draws the importance of the variables as bars, with their standard errors.
 * `illustrate_trees(color_by = "prediction")` colors the nodes, and `branch_width` makes branches as wide as their share of the observations. The nodes are then boxes that do not overlap, with the names of the classes.

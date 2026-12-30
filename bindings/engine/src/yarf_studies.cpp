@@ -386,15 +386,6 @@ Selection select_features(ForestModel& model, const SelectOptions& options, int 
 
 namespace {
 
-// the features of each column of the original data
-std::vector<std::vector<int>> original_columns(const TrainingData& data) {
-  std::vector<std::vector<int>> result = data.feature_groups;
-  for (int j = 0; data.feature_groups.empty() && j < data.p; j++) {
-    result.push_back({j});
-  }
-  return result;
-}
-
 // the original column of each feature
 std::vector<int> columns_of_features(const TrainingData& data) {
   const std::vector<std::vector<int>> columns = original_columns(data);

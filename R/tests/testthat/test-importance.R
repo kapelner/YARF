@@ -325,61 +325,82 @@ test_that("the forests for standard errors split factors in groups of levels too
 	expect_equal(error(1 : 20), sorted, tolerance = 0.02)
 })
 
-#MDI+ of Agarwal et al. (2023), with a regression for every observation, or cluster, that is left out
-mdi_plus_by_hand = function(mod, X, y, w, clusters = seq_along(y)){
-	M = YARF:::pre_process_new_data(X, mod)
+#the regressions of MDI+ (Agarwal et al., 2023) for tree t, with one for every observation, or cluster, that is left out. For new data also their columns there
+mdi_regression_by_hand = function(mod, t, X, y, w, clusters = seq_along(y), new = X){
+	matrix_of = function(X) YARF:::pre_process_new_data(X, mod)
+	M = matrix_of(X)
+	M_new = matrix_of(new)
 	feature = YARF:::cpp_feature_columns(YARF:::training_columns(mod))
 	used = w > 0
 	Y = (if (is.factor(y)) sapply(levels(y), function(level) as.numeric(y == level)) else cbind(y))[used, , drop = FALSE]
 	v = w[used] / mean(w[used])
 	clusters = clusters[used]
+	tab = tree_table(mod, t)
+	columns = columns_new = list()
+	owner = c()
+	raw = c()
+	descend = function(id, sample, rows, rows_new){
+		node = tab[match(id, tab$id), ]
+		if (node$is_leaf) return()
+		j = node$split_attribute
+		goes_right = function(M) if (node$split_on_missing) is.na(M[, j]) == node$send_missing_data_right else ifelse(is.na(M[, j]), node$send_missing_data_right, M[, j] > node$split_value)
+		right = goes_right(M)
+		right_new = goes_right(M_new)
+		l = sum(w[sample[!right[sample]]])
+		r = sum(w[sample[right[sample]]])
+		column = function(rows, right) ifelse(seq_along(right) %in% rows, ifelse(right, -sqrt(l / r), sqrt(r / l)), 0)
+		columns[[length(columns) + 1]] <<- column(rows, right)[used]
+		columns_new[[length(columns_new) + 1]] <<- column(rows_new, right_new)
+		owner <<- c(owner, feature[j])
+		raw <<- union(raw, j)
+		descend(node$left, sample[!right[sample]], rows[!right[rows]], rows_new[!right_new[rows_new]])
+		descend(node$right, sample[right[sample]], rows[right[rows]], rows_new[right_new[rows_new]])
+	}
+	descend(tab$id[1], mod$bootstrap_indices[[t]], seq_len(nrow(X)), seq_len(nrow(new)))
+	if (length(columns) == 0) return(list(Y = Y, v = v))
+	for (j in sort(raw)){
+		center = weighted.mean(M[used, j], v, na.rm = TRUE)
+		x = ifelse(is.na(M[used, j]), center, M[used, j])
+		scale = sqrt(sum(v * (x - center)^2) / sum(v))
+		columns[[length(columns) + 1]] = (x - center) / scale
+		columns_new[[length(columns_new) + 1]] = ifelse(is.na(M_new[, j]), 0, (M_new[, j] - center) / scale)
+		owner = c(owner, feature[j])
+	}
+	Z = do.call(cbind, columns)
+	center = colSums(v * Z) / sum(v)
+	Z = sweep(Z, 2, center)
+	regression = function(keep, penalty){ #intercept and coefficients
+		A = cbind(1, Z[keep, , drop = FALSE])
+		solve(crossprod(A, v[keep] * A) + diag(c(0, rep(penalty, ncol(Z)))), crossprod(A, v[keep] * Y[keep, , drop = FALSE]))
+	}
+	error = function(fits, own){
+		B = cbind(1, sweep(Z, 2, own, "*"))
+		sum(sapply(seq_along(fits), function(k){
+			i = clusters == unique(clusters)[k]
+			sum(v[i] * (Y[i, , drop = FALSE] - B[i, , drop = FALSE] %*% fits[[k]])^2)
+		}))
+	}
+	penalties = 4^(10 : -3)
+	all_fits = lapply(penalties, function(penalty) lapply(unique(clusters), function(cluster) regression(clusters != cluster, penalty)))
+	best = which.min(sapply(all_fits, error, own = rep(1, ncol(Z))))
+	list(Y = Y, v = v, owner = owner, error = error, fits = all_fits[[best]], on_all = regression(rep(TRUE, nrow(Z)), penalties[best]), new = sweep(do.call(cbind, columns_new), 2, center))
+}
+mdi_plus_by_hand = function(mod, X, y, w, clusters = seq_along(y)){
 	rowMeans(sapply(1 : mod$num_trees, function(t){
-		tab = tree_table(mod, t)
-		columns = list()
-		owner = c()
-		raw = c()
-		descend = function(id, sample, rows){
-			node = tab[match(id, tab$id), ]
-			if (node$is_leaf) return()
-			j = node$split_attribute
-			right = if (node$split_on_missing) is.na(M[, j]) == node$send_missing_data_right else ifelse(is.na(M[, j]), node$send_missing_data_right, M[, j] > node$split_value)
-			l = sum(w[sample[!right[sample]]])
-			r = sum(w[sample[right[sample]]])
-			columns[[length(columns) + 1]] <<- ifelse(seq_len(nrow(X)) %in% rows, ifelse(right, -sqrt(l / r), sqrt(r / l)), 0)[used]
-			owner <<- c(owner, feature[j])
-			raw <<- union(raw, j)
-			descend(node$left, sample[!right[sample]], rows[!right[rows]])
-			descend(node$right, sample[right[sample]], rows[right[rows]])
-		}
-		descend(tab$id[1], mod$bootstrap_indices[[t]], seq_len(nrow(X)))
-		if (length(columns) == 0) return(rep(0, ncol(X)))
-		for (j in sort(raw)){
-			x = M[used, j]
-			center = weighted.mean(x, v, na.rm = TRUE)
-			x[is.na(x)] = center
-			columns[[length(columns) + 1]] = (x - center) / sqrt(sum(v * (x - center)^2) / sum(v))
-			owner = c(owner, feature[j])
-		}
-		Z = do.call(cbind, columns)
-		center = colSums(v * Z) / sum(v)
-		Z = sweep(Z, 2, center)
-		without = function(penalty) lapply(unique(clusters), function(cluster){ #intercept and coefficients
-			keep = clusters != cluster
-			A = cbind(1, Z[keep, , drop = FALSE])
-			solve(crossprod(A, v[keep] * A) + diag(c(0, rep(penalty, ncol(Z)))), crossprod(A, v[keep] * Y[keep, , drop = FALSE]))
-		})
-		error = function(fits, own){
-			B = cbind(1, sweep(Z, 2, own, "*"))
-			sum(sapply(seq_along(fits), function(k){
-				i = clusters == unique(clusters)[k]
-				sum(v[i] * (Y[i, , drop = FALSE] - B[i, , drop = FALSE] %*% fits[[k]])^2)
-			}))
-		}
-		all_fits = lapply(4^(10 : -3), without)
-		errors = sapply(all_fits, error, own = rep(1, ncol(Z)))
-		fits = all_fits[[which.min(errors)]]
-		sapply(seq_along(X), function(g) if (g %in% owner) error(fits, rep(0, ncol(Z))) - error(fits, as.numeric(owner == g)) else 0) / sum(v)
+		r = mdi_regression_by_hand(mod, t, X, y, w, clusters)
+		sapply(seq_along(X), function(g) if (g %in% r$owner) r$error(r$fits, 0 * r$owner) - r$error(r$fits, as.numeric(r$owner == g)) else 0) / sum(r$v)
 	}))
+}
+#Local MDI+ of Liang et al. (2026): observations x columns of the data x numbers of the response
+local_mdi_plus_by_hand = function(mod, X, y, w, new, clusters = seq_along(y)){
+	of_trees = lapply(1 : mod$num_trees, function(t){
+		r = mdi_regression_by_hand(mod, t, X, y, w, clusters, new)
+		list(baseline = colSums(r$v * r$Y) / sum(r$v), values = sapply(1 : ncol(r$Y), function(k) sapply(seq_along(X), function(g){
+			own = which(r$owner == g)
+			if (length(own) == 0) rep(0, nrow(new)) else r$new[, own, drop = FALSE] %*% r$on_all[1 + own, k]
+		}), simplify = "array"))
+	})
+	lapply(c(baseline = "baseline", values = "values"), function(part) unname(Reduce(`+`, lapply(of_trees, `[[`, part)) / mod$num_trees))
 }
 
 test_that("MDI+ is that of regressions without each observation", {
@@ -395,4 +416,73 @@ test_that("MDI+ is that of regressions without each observation", {
 	}
 	clustered = fit(X, y_imp[small], num_trees = 2, clusters = rep(1 : 20, 3))
 	expect_equal(values_of(YARF_importance(clustered, type = "mdi_plus"), names(X)), mdi_plus_by_hand(clustered, X, y_imp[small], rep(1, 60), rep(1 : 20, 3)))
+})
+
+test_that("Local MDI+ is what each column adds to these regressions, for training data and new data", {
+	small = 1 : 60
+	X = data.frame(a = X_imp$a, b = X_imp$b, f = X_imp$f)[small, ]
+	X$a[c(3, 17, 30)] = NA
+	new = data.frame(a = X_imp$a, b = X_imp$b, f = X_imp$f)[61 : 80, ]
+	new$b[1 : 4] = NA
+	new$a[2] = 1000 #far outside of the training data
+	expect_by_hand = function(mod, y, w, clusters = seq_along(y)){
+		data = rbind(X, new)
+		found = predict(mod, data, type = "mdi_plus")
+		by_hand = local_mdi_plus_by_hand(mod, X, y, w, data, clusters)
+		expect_equal(as.vector(found), as.vector(by_hand$values), tolerance = 1e-7)
+		expect_equal(unname(attr(found, "baseline")), by_hand$baseline)
+		expect_identical(with_cores(3, predict(mod, data, type = "mdi_plus")), found)
+		found
+	}
+	for (y in list(y_imp[small], y_cls[small])) for (w in list(rep(1, 60), rep(c(0.5, 2, 0), 20))){
+		found = expect_by_hand(fit(X, y, num_trees = 2, weights = if (all(w == 1)) NULL else w), y, w)
+		expect_identical(dimnames(found), if (is.factor(y)) list(NULL, names(X), levels(y)) else list(NULL, names(X)))
+	}
+	clusters = rep(1 : 20, 3)
+	expect_by_hand(fit(X, y_imp[small], num_trees = 2, clusters = clusters), y_imp[small], rep(1, 60), clusters)
+})
+
+test_that("what Local MDI+ adds up to", {
+	X = X_imp
+	mod = fit(X, y_imp, num_trees = 20, nodesize = 10)
+	values = predict(mod, X, type = "mdi_plus")
+	expect_equal(unname(colMeans(values)), rep(0, ncol(X))) #the columns of the regressions are centered
+	expect_equal(attr(values, "baseline"), mean(y_imp))
+	expect_true(all(values[, "const"] == 0))
+	expect_gt(cor(attr(values, "baseline") + rowSums(values), y_imp), 0.9)
+	#one row, whatever else is in the data, and no effect of what the leaves predict
+	expect_equal(as.vector(predict(mod, X[7, ], type = "mdi_plus")), unname(values[7, ]))
+	expect_identical(predict(YARF_shrink(mod, 10), X, type = "mdi_plus"), values)
+	#the probabilities of the classes add up to 1
+	values = predict(fit(X_imp, y_cls, num_trees = 5), X_imp, type = "mdi_plus")
+	expect_equal(sum(attr(values, "baseline")), 1)
+	expect_equal(apply(values, 1 : 2, sum), matrix(0, n, ncol(X_imp), dimnames = list(NULL, names(X_imp))))
+	#factors split in groups of levels only have their splits
+	mod = fit(X_imp, y_imp, num_trees = 5, factors = "ordered")
+	values = predict(mod, X_imp, type = "mdi_plus")
+	expect_equal(unname(colMeans(values)), rep(0, ncol(X_imp)))
+	#a forest that cannot split
+	constant = predict(fit(X_reg, rep(2, n), num_trees = 3), X_reg[1 : 2, ], type = "mdi_plus")
+	expect_true(all(constant == 0))
+	expect_equal(attr(constant, "baseline"), 2)
+})
+
+test_that("what Local MDI+ cannot explain is an error", {
+	mod = fit(X_reg, y_reg, num_trees = 5)
+	expect_error(predict(mod, X_reg, type = "mdi_plus", se = TRUE), "no standard errors")
+	expect_error(predict(mod, X_reg, type = "mdi_plus", se_method = "jack"), "se = TRUE")
+	infinite = X_reg[1 : 3, ]
+	infinite$a[2] = Inf
+	expect_error(predict(mod, infinite, type = "mdi_plus"), "infinite")
+	split = function(features) fit(X_reg, y_reg, mtry = 0, num_trees = 3, split_candidates_script = js(paste0("function trySplits(node) { return [{features: [", features, "], values: [2 * node.tree.rng.rand() - 1]}]; }")),
+		split_direction_script = js("function goesRight(x, split) { return x[0] > split.values[0]; }"))
+	expect_error(predict(split("0, 1"), X_reg, type = "mdi_plus"), "several columns")
+	values = predict(split("0"), X_reg, type = "mdi_plus")
+	expect_true(all(values[, c("b", "c")] == 0))
+	expect_gt(max(abs(values[, "a"])), 0)
+	#custom functions for the leaves and the aggregation play no role, as for YARF_importance(type = "mdi_plus")
+	median_of_trees = fit(X_reg, y_reg, num_trees = 5, aggregation_script = js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return median(y_hats); }"))
+	expect_identical(predict(median_of_trees, X_reg, type = "mdi_plus"), predict(mod, X_reg, type = "mdi_plus"))
+	corrected = suppressWarnings(YARF_calibrate(fit(X_reg, factor(y_reg > 1.5), num_trees = 100)))
+	expect_warning(predict(corrected, X_reg[1 : 3, ], type = "mdi_plus"), "before their correction")
 })

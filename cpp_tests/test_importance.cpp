@@ -214,3 +214,50 @@ TEST_CASE("what has no importance is an error") {
   options.subsample_size = 100;
   CHECK_THROWS_AS(importance(*drawn, options, 1, no_poll), std::invalid_argument);
 }
+
+// The regressions themselves are checked in test-importance.R
+TEST_CASE("Local MDI+ has one value for each column of the data, depends neither on the threads nor on the other rows, and is 0 on average") {
+  for (int num_classes : {0, 3}) {
+    TrainingData data = with_weights_and_gaps(example_data(150, 4, num_classes), false);
+    data.feature_groups = {{0}, {1, 3}, {2}};
+    const auto model = forest_of(data, 20, 2);
+    const int n = data.n, players = 3, outputs = std::max(1, num_classes);
+    const LocalImportance one = local_mdi_plus(*model, data.X.data(), n, num_classes, 1, no_poll);
+    REQUIRE(one.num_players == players);
+    REQUIRE(one.num_outputs == outputs);
+    REQUIRE(one.values.size() == static_cast<std::size_t>(n * players * outputs));
+    const LocalImportance four = local_mdi_plus(*model, data.X.data(), n, num_classes, 4, no_poll);
+    CHECK(one.values == four.values);
+    CHECK(one.baseline == four.baseline);
+    const std::vector<double> x = {data.X(70, 0), data.X(70, 1), data.X(70, 2), data.X(70, 3)};
+    const LocalImportance alone = local_mdi_plus(*model, x.data(), 1, num_classes, 1, no_poll);
+    for (int k = 0; k < outputs; k++) {
+      CHECK(one.baseline[k] == Approx(num_classes == 0 ? data.y.mean() : (data.y.array() == k + 1).cast<double>().mean()));
+      for (int j = 0; j < players; j++) {
+        const std::size_t begin = static_cast<std::size_t>((k * players + j) * n);
+        CHECK(alone.values[k * players + j] == one.values[begin + 70]);
+        double sum = 0;
+        for (int i = 0; i < n; i++) {
+          sum += one.values[begin + i];
+        }
+        CHECK(sum / n == Approx(0).margin(1e-10));
+      }
+    }
+  }
+}
+
+TEST_CASE("classes without observations have no Local MDI+, and what cannot be explained is an error") {
+  const TrainingData data = example_data(100, 3, 2), regression = example_data(100, 3);
+  const auto model = forest_of(data, 5, 2);
+  const LocalImportance two = local_mdi_plus(*model, data.X.data(), data.n, 2, 1, no_poll), three = local_mdi_plus(*model, data.X.data(), data.n, 3, 1, no_poll);
+  CHECK(std::equal(two.values.begin(), two.values.end(), three.values.begin()));
+  CHECK(std::all_of(three.values.begin() + static_cast<std::ptrdiff_t>(two.values.size()), three.values.end(), [](double value) { return value == 0; }));
+  CHECK(three.baseline[2] == 0);
+  CHECK_THROWS_AS(local_mdi_plus(*model, data.X.data(), data.n, 0, 1, no_poll), std::invalid_argument);
+  CHECK_THROWS_AS(local_mdi_plus(*model, data.X.data(), data.n, 1, 1, no_poll), std::invalid_argument);
+  const auto shapes = forest_of(regression, 5, 2, {{"split_candidates", "function trySplits(node) { return [{features: [0, 1], values: [node.rng().rand()]}]; }"},
+                                                   {"split_direction", "function goesRight(x, split) { return x[0] > split.values[0]; }"}});
+  CHECK_THROWS_WITH(local_mdi_plus(*shapes, regression.X.data(), regression.n, 0, 2, no_poll), Catch::Matchers::ContainsSubstring("several columns"));
+  const std::vector<double> x = {std::numeric_limits<double>::infinity(), 0, 0};
+  CHECK_THROWS_WITH(local_mdi_plus(*forest_of(regression, 5, 2), x.data(), 1, 0, 2, no_poll), Catch::Matchers::ContainsSubstring("infinite"));
+}

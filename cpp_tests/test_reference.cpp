@@ -455,6 +455,14 @@ TEST_CASE("studies") {
     }
     check(type == "permutation" ? "permutation importance" : "importance " + type, checksum);
   }
+  Checksum of_local;
+  for (int num_classes : {0, 3}) {
+    example.num_classes = num_classes;
+    const auto model = build(example, 2);
+    const LocalImportance local = local_mdi_plus(*model, model->data().X.data(), model->n(), num_classes, 2, no_poll);
+    of_local.add(local.values).add(local.baseline);
+  }
+  check("importance for single observations", of_local);
   example.num_classes = 2;
   RocOptions options;
   options.seed = 2026;

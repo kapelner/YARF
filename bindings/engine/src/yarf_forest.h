@@ -32,6 +32,7 @@ class Writer;
 class Sampler;  // yarf_options.h
 struct Importance;  // yarf_importance.h
 struct ImportanceOptions;
+struct LocalImportance;
 
 // called regularly on the thread of the caller; throws to stop the work (R: user interrupts)
 typedef std::function<void()> Poll;
@@ -394,6 +395,7 @@ class ForestModel {
   double observation_weight(const Tree& tree, int row) const;
   // for importance() in yarf_importance.h, which checks the options: call that. In the order of the groups
   Importance importance_of_groups(const ImportanceOptions& options, int num_threads, const Poll& poll);
+  LocalImportance regression_contributions(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);  // for local_mdi_plus(): call that
   // n_star x num_trees x num_outputs, column-major. NaN for trees that are not completed and, if only_oob, where a row is not out of bag
   void predict_all_trees(const double* X, int n_star, bool only_oob, double* out, int num_threads, const Poll& poll, int num_outputs = 1);
   // -1 for trees that are not completed and, if only_oob, where a row is not out of bag

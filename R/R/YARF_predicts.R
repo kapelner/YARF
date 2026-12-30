@@ -33,6 +33,24 @@
 #' Be careful with their mean size as a measure of importance: if the signal is weak, independent noise can have larger SHAP values than correlated columns that matter, as they explain the trees and not the
 #' data. See the section on this in \code{\link{YARF_importance}}, whose types \code{"impurity_oob"} and \code{"permutation"} are better for that.
 #'
+#' @section Local MDI+:
+#' With \code{type = "mdi_plus"}, each column gets what it adds by the regressions of MDI+ (Liang et al., 2026), the same as those of \code{\link{YARF_importance}} with \code{type = "mdi_plus"}. For each tree, there is a ridge regression of the response on
+#' its splits and on the columns that it splits on. A column gets the sum of its coefficients times the values of its splits, and of the column itself, in this row, each less the mean in the training data. A tree that does not split on
+#' it gives 0. The values are averaged over the trees. To rank the columns for a row, take the absolute values. A factor has one value, and a classification has one for each class.
+#'
+#' \bold{The values and the baseline do not add up to the prediction of the forest}, as SHAP values do, but to that of these regressions, which had a correlation of 0.89 to 0.97 with it in our simulations. The baseline is the average response. SHAP values explain what the forest
+#' predicts, and Local MDI+ a smoother model of the response made from the same splits. So what the leaves predict and custom aggregations play no role, and \code{\link{YARF_shrink}} changes nothing. As the columns have linear effects,
+#' the values go on beyond the range of the training data, where the predictions of a forest are constant. A missing value has the average linear effect.
+#'
+#' The regressions have all observations of the training data, as in the paper. So for a row of the training data, its own response has an effect on its values. The penalty is the one with which observations, or clusters, are predicted best by the regressions without them.
+#' The paper has an elastic net and a logistic regression for classes. Here it is a ridge regression, with squared errors for each class.
+#'
+#' In our simulations, regressions with 250 observations and 20 columns, 5 of them useful, Local MDI+ and SHAP values ranked the columns of a row \bold{equally well}: a useful one was above a useless one in 82\% of the pairs for both. Local MDI+ was better where effects were
+#' linear, columns correlated and there was little noise (86\% against 81\%), and otherwise neither was clearly better. The paper finds a larger advantage, on other data and with other regressions. The time is that of the regressions, which grows with about the third power of the number of leaves, and hardly
+#' depends on the number of rows of \code{new_data}; that of SHAP values grows with it. So for few rows SHAP values are faster, and for many rows Local MDI+ is, unless there are thousands of training observations in small leaves.
+#'
+#' Models with several columns in a custom split have no Local MDI+: this is an error, and so are infinite values in a column that a tree splits on.
+#'
 #' @section Standard errors:
 #' With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
 #' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias, and that
@@ -67,14 +85,15 @@
 #' @param new_data 	A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 #'   default; otherwise, rows with missing values are left out, with a message.
-#' @param type 		\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, or \code{"shap"} for how much each column has moved the predictions (see below)
+#' @param type 		\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, \code{"shap"} for how much each column has moved the predictions,
+#'   or \code{"mdi_plus"} for what each column adds by the regressions of Local MDI+ (see below)
 #' @param se 			If \code{TRUE}, standard errors too (see below): of the predictions of a regression, or of the probabilities of a classification with \code{type = "prob"}. The default is \code{FALSE}.
 #' @param se_method 	How they are computed: \code{"infjack"} (the default) or \code{"jack"}
 #' @param se_calibrate 	If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.
 #' @param ... 			Not used
 #' @method predict YARF
-#' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"}, for a regression a matrix with a row for each
-#'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+#' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"} or \code{"mdi_plus"}, for a regression a matrix with a row for each
+#'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
 #'   With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
@@ -86,6 +105,8 @@
 #'   \doi{10.1111/j.2517-6161.1992.tb01866.x}.
 #'
 #'   Efron, B. (2016). Empirical Bayes deconvolution estimates. Biometrika 103(1), 1-20, \doi{10.1093/biomet/asv068}.
+#'
+#'   Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. Transactions on Machine Learning Research, \href{https://arxiv.org/abs/2506.08928}{arXiv:2506.08928}.
 #'
 #'   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
 #'   explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.
@@ -122,6 +143,9 @@
 #' attr(shap, "baseline") + rowSums(shap)
 #' predict(fit, iris[c(1, 51), 2:5])
 #'
+#' # what each column adds by the regressions of Local MDI+
+#' predict(fit, iris[c(1, 51), 2:5], type = "mdi_plus")
+#'
 #' # standard errors, which need more trees
 #' fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 1000, seed = 1, verbose = FALSE)
 #' predict(fit, iris[c(1, 51, 101), 2:5], se = TRUE)
@@ -131,7 +155,7 @@
 predict.YARF = function(object, new_data, type = "response", se = FALSE, se_method = "infjack", se_calibrate = FALSE, ...){
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
-	assertChoice(type, c("response", "prob", "shap"))
+	assertChoice(type, c("response", "prob", "shap", "mdi_plus"))
 	assertFlag(se)
 	if (se){
 		check_standard_errors(object, type, se_method, se_calibrate)
@@ -146,11 +170,11 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
-	if (type == "shap"){
+	if (type %in% c("shap", "mdi_plus")){
 		if (!is.null(object$calibration)){
-			warning("The SHAP values explain the probabilities before their correction by YARF_calibrate().", call. = FALSE)
+			warning(if (type == "shap") "The SHAP values explain" else "Local MDI+ explains", " the probabilities before their correction by YARF_calibrate().", call. = FALSE)
 		}
-		return(shap_values(object, new_data, num_cores))
+		return(contributions(object, new_data, if (type == "shap") cpp_shap_values else cpp_local_mdi_plus, num_cores))
 	}
 	if (type == "prob"){
 		calibration = calibration_of(object)
@@ -176,6 +200,9 @@ check_standard_errors = function(yarf_mod, type, se_method, se_calibrate){
 	assertFlag(se_calibrate)
 	if (type == "shap"){
 		stop("SHAP values have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
+	}
+	if (type == "mdi_plus"){
+		stop("Local MDI+ has no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
 	}
 	if (yarf_mod$pred_type == "classification"){
 		if (type == "response"){
@@ -217,15 +244,15 @@ standard_errors = function(yarf_mod, new_data, num_classes, se_method, se_calibr
 	errors$values
 }
 
-##private: new_data: the matrix of the features
-shap_values = function(object, new_data, num_cores){
+##private: what each column gives to each prediction. new_data: the matrix of the features. in_engine: cpp_shap_values or cpp_local_mdi_plus
+contributions = function(object, new_data, in_engine, num_cores){
 	storage.mode(new_data) = "double"
-	shap = cpp_shap_values(forest_pointer(object), new_data, if (object$pred_type == "classification") object$num_y_levels else 0L, num_cores)
+	found = in_engine(forest_pointer(object), new_data, if (object$pred_type == "classification") object$num_y_levels else 0L, num_cores)
 	columns = vapply(training_columns(object), `[[`, character(1), "name")
 	if (object$pred_type == "regression"){
-		return(structure(matrix(shap$values, nrow(new_data), dimnames = list(NULL, columns)), baseline = shap$baseline))
+		return(structure(matrix(found$values, nrow(new_data), dimnames = list(NULL, columns)), baseline = found$baseline))
 	}
-	structure(array(shap$values, c(nrow(new_data), length(columns), object$num_y_levels), list(NULL, columns, object$y_levels)), baseline = stats::setNames(shap$baseline, object$y_levels))
+	structure(array(found$values, c(nrow(new_data), length(columns), object$num_y_levels), list(NULL, columns, object$y_levels)), baseline = stats::setNames(found$baseline, object$y_levels))
 }
 
 ##private: can the model give class probabilities? A warning if it has custom functions that do not matter for them
