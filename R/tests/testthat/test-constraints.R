@@ -10,7 +10,7 @@ worst_step = function(mod, X, column, sign, type = "response", values = seq(min(
 	max(0, -sign * unlist(Map(`-`, at[-1], at[-length(at)])))
 }
 #`a` has missing values and a true effect, which is not monotone in `b`
-y_wave = y_reg + 2 * sin(8 * X_reg$b)
+y_wave = round(y_reg + 2 * sin(8 * X_reg$b), 3) #the last digits of sin() differ between systems, and can decide which of two equally good splits is taken
 y_two = factor(ifelse(y_wave > 1.5, "yes", "no"))
 
 test_that("monotone features work with everything else", {
@@ -126,7 +126,7 @@ test_that("penalties for features that are not used yet work with everything els
 	for (y in list(y_wave, y_two)){
 		for (more in list(list(), list(factors = "ordered"), list(split_rule = "extratrees"), list(monotone = c(a = 1L)), list(interaction_constraints = list(c("a", "b", "c"))))){
 			#(with a chooseSplit() a penalty is an error, so this part of the test is without it)
-			expect_works_together(y, c(list(feature_penalty = 0.5), more), X = X_more, chooses = FALSE)
+			expect_works_together(y, c(list(feature_penalty = 0.95), more), X = X_more, chooses = FALSE)
 		}
 	}
 	#how many columns are used

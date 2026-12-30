@@ -3,9 +3,9 @@
 
 #include "yarf_math.h"
 #include "yarf_options.h"
+#include "yarf_plots.h"
 #include "yarf_rules.h"
 
-#include <cstdio>
 #include <map>
 #include <numeric>
 #include <set>
@@ -358,9 +358,7 @@ std::string text_of(const Rule& rule, const std::vector<std::string>& names, con
       if (is_level.at(static_cast<std::size_t>(condition.feature)) != 0) {
         text = (condition.below ? "not " : "") + name;
       } else {
-        char number[40];
-        std::snprintf(number, sizeof(number), "%.6g", condition.value);
-        text = name + (condition.below ? " < " : " >= ") + number;
+        text = name + (condition.below ? " < " : " >= ") + number_text("%.6g", condition.value);
       }
       text += condition.missing_holds ? " or missing" : "";
     }

@@ -119,6 +119,10 @@ SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericM
                                    seeds, static_cast<std::int64_t>(seed))));
 }
 
+// R finds the functions of the package only by the objects of NAMESPACE, not by names as text
+// [[Rcpp::init]]
+void force_symbols(DllInfo* dll) { R_forceSymbols(dll, TRUE); }
+
 // a seed for each tree, from that of the model
 // [[Rcpp::export(rng = false)]]
 Rcpp::NumericVector cpp_tree_seeds(double seed, int num_trees) {

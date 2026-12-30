@@ -147,7 +147,8 @@ predict(tuned$model, iris[1:5, 2:4])
 
 # all three, in one go
 data(automobile)
-tuned = YARF_tune(Xy = automobile, tune = c("mtry", "nodesize", "num_trees"), seed = 1, verbose = FALSE)
+tuned = YARF_tune(Xy = automobile, tune = c("mtry", "nodesize", "num_trees"), seed = 1,
+  verbose = FALSE)
 tuned$best
 
 # values of your own, for one of them

@@ -6,9 +6,10 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <cstdio>
 #include <limits>
-
 #include <numeric>
+#include <tuple>
 
 using Catch::Approx;
 using namespace yarf;
@@ -39,6 +40,39 @@ TEST_CASE("rates are joined from left to right, without the missing ones") {
   CHECK(curve.curve.x_limits.low == 0);
   CHECK(curve.curve.y_limits.high == 1);
   CHECK(curve.labels.x == "fdr");
+}
+
+TEST_CASE("halves are printed with an even last digit on every system") {
+  for (const auto& [format, value, text] : std::vector<std::tuple<const char*, double, std::string>>{
+           {"%.2f", 0.125, "0.12"}, {"%.2f", 0.375, "0.38"}, {"%.2f", -827.875, "-827.88"}, {"%.1f", 0.25, "0.2"}, {"%.1f", 2.75, "2.8"}, {"%.0f", 2.5, "2"}, {"%.0f", 3.5, "4"}, {"%.0f", 0.5, "0"},
+           {"%.3g", 0.0625, "0.0625"}, {"%.2g", 0.0625, "0.062"}, {"%.2g", 0.09375, "0.094"}, {"%.3g", 1235, "1.24e+03"}, {"%.3g", 1245, "1.24e+03"}, {"%.10g", 0.25048828125, "0.2504882812"},
+           {"%.3g", 100.5, "100"}, {"%.3g", 101.5, "102"}, {"%.3g", 1000, "1e+03"}, {"%.5g", 0.1, "0.1"}, {"%.2f", 0, "0.00"}}) {
+    CHECK(number_text(format, value) == text);
+  }
+  // What is printed is that of the C library here, which rounds halves to even, and no half is left to it. All numbers with a few binary digits, among which there are many halves
+  int num_halves = 0;
+  for (const char* format : {"%.0f", "%.1f", "%.2f", "%.3f", "%.1g", "%.2g", "%.3g", "%.5g", "%.10g"}) {
+    for (int e = -14; e <= 14; e++) {
+      for (int m = -1501; m <= 1501; m += 2) {
+        const double value = std::ldexp(m, e), moved = off_the_half(format, value);
+        char exact[100], half[100];
+        std::snprintf(exact, sizeof(exact), format, value);
+        std::snprintf(half, sizeof(half), format, moved);
+#if defined(__GLIBC__)
+        REQUIRE(std::string(exact) == half);
+#endif
+        num_halves += moved != value ? 1 : 0;
+        REQUIRE(off_the_half(format, moved) == moved);
+        REQUIRE(std::abs(moved - value) <= std::abs(value) * 1e-15);
+        // both neighbours are printed alike only if the value is no half
+        char below[100], above[100];
+        std::snprintf(below, sizeof(below), format, std::nextafter(value, -HUGE_VAL));
+        std::snprintf(above, sizeof(above), format, std::nextafter(value, HUGE_VAL));
+        REQUIRE((std::string(below) != above) == (moved != value));
+      }
+    }
+  }
+  CHECK(num_halves > 1000);
 }
 
 TEST_CASE("the borders of bins are round, as those of pretty() in R") {

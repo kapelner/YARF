@@ -321,9 +321,9 @@ of its levels gets, since \code{mtry} counts them as features: so equal weights 
 
 \item{redraw_constant}{Matters for factors, 0/1 columns and other features with few values. The \code{mtry} features that are drawn in a node may all be constant in it. By default (\code{FALSE}) the node
 is a leaf then, whatever its size and although other features could divide it, as in the packages randomForest and ranger. If \code{TRUE}, features are drawn until one varies, as in
-scikit-learn. This helps if \code{mtry} is small, as it is by default with few features, or if the response follows from the features with little noise. With noisy responses and a small
-\code{nodesize} it can do harm, as the trees become larger: give a larger \code{nodesize}, or let \code{\link{YARF_tune}} choose both. It has no effect if all features are tried, and forests
-on continuous features are the same. The default is \code{FALSE}.}
+scikit-learn. This can help a forest that is not tuned, if \code{mtry} is small and the response follows from the features with little noise. With noisy responses and a small
+\code{nodesize} it does harm, as the trees become larger. Tuning \code{mtry} and \code{nodesize} with \code{\link{YARF_tune}} usually gains much more and makes it unnecessary, as such nodes are
+rare with a larger \code{mtry}. It has no effect if all features are tried, and forests on continuous features are the same. The default is \code{FALSE}.}
 
 \item{missing_direction_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
                                             (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node, its \code{other_indices} included, has missing values in the feature, and otherwise 

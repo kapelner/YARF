@@ -4,7 +4,10 @@
 #include "yarf_plots.h"
 #include "yarf_studies.h"
 
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <numeric>
 
 namespace yarf {
@@ -38,33 +41,68 @@ std::string joined(const std::vector<std::string>& texts) {
 }
 
 // the largest power of 10 that is at most x > 0. No logarithm, whose last digit depends on the system
-double power_of_10_below(double x) {
-  // powers up to 10^22 are exact, and so 1 / 10^k is rounded only once
-  const auto power = [](int k) {
-    double result = 1;
-    for (int i = 0; i < std::abs(k); i++) {
-      result *= 10;
-    }
-    return k < 0 ? 1 / result : result;
-  };
-  int k = 0;
-  while (k < 300 && power(k + 1) <= x) {
-    k++;
+// 10^k. Powers up to 10^22 are exact, and so 1 / 10^k is rounded only once
+double power_of_10(int k) {
+  double result = 1;
+  for (int i = 0; i < std::abs(k); i++) {
+    result *= 10;
   }
-  while (k > -300 && power(k) > x) {
-    k--;
-  }
-  return power(k);
+  return k < 0 ? 1 / result : result;
 }
 
+// the largest k with 10^k <= x
+int magnitude_of(double x) {
+  int k = 0;
+  while (k < 300 && power_of_10(k + 1) <= x) {
+    k++;
+  }
+  while (k > -300 && power_of_10(k) > x) {
+    k--;
+  }
+  return k;
+}
+
+double power_of_10_below(double x) { return power_of_10(magnitude_of(x)); }
+
 }  // namespace
+
+double off_the_half(const char* format, double value) {
+  const char kind = format[std::strlen(format) - 1];
+  const int digits = std::atoi(std::strchr(format, '.') + 1);
+  if (value == 0 || !std::isfinite(value)) {
+    return value;
+  }
+  // The last digit that is printed stands for 10^-places
+  int places = digits;
+  if (kind == 'g') {
+    places = std::max(1, digits) - 1 - magnitude_of(std::abs(value));
+  }
+  // value = m 2^e with an odd m is a half of the last digit, (k + 1/2) 10^-places, only if 2 m 5^places 2^(places + e) is an odd number: if e = -places - 1, and for negative places m is a
+  // multiple of 5^-places. As 5 = 1 modulo 4, k is even if m = 1 modulo 4, and then the half is rounded down.
+  int e = 0;
+  std::int64_t m = static_cast<std::int64_t>(std::ldexp(std::frexp(std::abs(value), &e), 53));
+  for (e -= 53; m % 2 == 0; e++) {
+    m /= 2;
+  }
+  if (e != -places - 1) {
+    return value;
+  }
+  std::int64_t multiple = m;
+  for (int i = places; i < 0; i++) {
+    if (multiple % 5 != 0) {
+      return value;
+    }
+    multiple /= 5;
+  }
+  return std::nextafter(value, m % 4 == 1 ? 0 : (value > 0 ? HUGE_VAL : -HUGE_VAL));
+}
 
 std::string number_text(const char* format, double value) {
   if (is_missing(value) || std::isinf(value)) {
     return is_missing(value) ? "unknown" : value > 0 ? "Inf" : "-Inf";
   }
   char text[400];  // enough for the largest double with two digits after the point
-  std::snprintf(text, sizeof(text), format, value);
+  std::snprintf(text, sizeof(text), format, off_the_half(format, value));
   std::string result = text;
   std::replace(result.begin(), result.end(), ',', '.');
   return result;

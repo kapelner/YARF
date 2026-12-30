@@ -543,7 +543,8 @@
 #'   num_trees = 50, seed = 1, verbose = FALSE)
 #' fit$rmse_oob
 #'
-#' # predictions that only rise with the width of the petal, and no split of the species below one of the sepal
+#' # predictions that only rise with the width of the petal,
+#' # and no split of the species below one of the sepal
 #' fit = YARF(iris[, 2:5], iris$Sepal.Length, monotone = c(Petal.Width = 1),
 #'   interaction_constraints = list(c("Sepal.Width", "Petal.Length", "Petal.Width"),
 #'     c("Petal.Length", "Petal.Width", "Species")), num_trees = 50, seed = 1, verbose = FALSE)

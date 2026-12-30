@@ -42,8 +42,10 @@ LinkingTo:
     Rcpp,
     RcppEigen
 Suggests:
+    glmnet,
     knitr,
     rmarkdown,
+    rpart,
     testthat (>= 3.0.0)
 VignetteBuilder: knitr
 Encoding: UTF-8
