@@ -30,6 +30,14 @@ ImportanceType importance_type_called(const std::string& name) {
   return static_cast<ImportanceType>(found - names.begin());
 }
 
+std::vector<std::vector<int>> original_columns(const TrainingData& data) {
+  std::vector<std::vector<int>> result = data.feature_groups;
+  for (int j = 0; data.feature_groups.empty() && j < data.p; j++) {
+    result.push_back({j});
+  }
+  return result;
+}
+
 bool permutes(ImportanceType type) { return type == ImportanceType::PERMUTATION || type == ImportanceType::CONDITIONAL; }
 
 // The loss of an observation of the training data for the predictions of these trees
@@ -276,16 +284,18 @@ std::vector<std::vector<int>> groups_of_features(const std::vector<std::vector<i
   return result;
 }
 
-// the groups that have a feature of this split, each once
-std::vector<int> groups_of_split(const Node& node, const std::vector<std::vector<int>>& groups_of) {
+// the groups that have one of the features, each once
+std::vector<int> groups_with(const std::vector<int>& features, const std::vector<std::vector<int>>& groups_of) {
   std::vector<int> result;
-  for (int j : features_of(node)) {
+  for (int j : features) {
     result.insert(result.end(), groups_of[j].begin(), groups_of[j].end());
   }
   std::sort(result.begin(), result.end());
   result.erase(std::unique(result.begin(), result.end()), result.end());
   return result;
 }
+
+std::vector<int> groups_of_split(const Node& node, const std::vector<std::vector<int>>& groups_of) { return groups_with(features_of(node), groups_of); }
 
 int num_classes_of(const double* y, int n) {
   int result = 1;
@@ -725,16 +735,19 @@ class TreeRegression {
   std::vector<std::vector<int>> blocks;  // the rows that are left out together
   std::size_t K = 1, num_columns = 0;
 
-  // For each of the sets of columns, by how much the mean squared error, over all K numbers, is lower than that of the mean alone, if the columns that are not in the set have their mean value. Each prediction is of the regression without
-  // the block of the row. The penalty is the one with the lowest error of all columns.
-  std::vector<double> decreases(const std::vector<std::vector<int>>& sets) const {
+  // What fit() finds out: the weighted means of the columns and of the K numbers
+  std::vector<double> means, mean_y;
+
+  // Before decreases() and coefficients(). The penalty is the one with which all columns predict best, each row by the regression without its block.
+  void fit() {
     const std::size_t n = rows.size(), m = num_columns;
     Sum sum;
     for (double weight : weights) {
       sum.add(weight);
     }
-    const double W = sum.value();
-    std::vector<double> means(m, 0), mean_y(K, 0);
+    W = sum.value();
+    means.assign(m, 0);
+    mean_y.assign(K, 0);
     for (std::size_t i = 0; i < n; i++) {
       for (const Entry& entry : rows[i]) {
         means[entry.column] += weights[i] * entry.value / W;
@@ -756,25 +769,21 @@ class TreeRegression {
         V(a, b) -= W * means[a] * means[b];
       }
     }
-    std::vector<double> d;
     symmetric_eigen(V, d);
-    Square at(m);  // the transpose: row c has what column c is in the directions of the eigenvectors
+    at = Square(m);
     for (std::size_t a = 0; a < m; a++) {
       d[a] = std::max(d[a], 0.0);
       for (std::size_t c = 0; c < m; c++) {
         at(c, a) = V(a, c);
       }
     }
-    const auto add = [m](std::vector<double>& to, double factor, const double* what) {
-      for (std::size_t a = 0; a < m; a++) {
-        to[a] += factor * what[a];
-      }
-    };
     std::vector<double> center(m, 0);
     for (std::size_t c = 0; c < m; c++) {
       add(center, means[c], at.row(c));
     }
-    std::vector<double> U(n * m), gamma(m * K, 0), root(n);  // rows times the root of their weights
+    U.resize(n * m);
+    gamma.assign(m * K, 0);
+    root.resize(n);
     std::vector<double> u(m);
     for (std::size_t i = 0; i < n; i++) {
       root[i] = std::sqrt(weights[i]);
@@ -834,8 +843,8 @@ class TreeRegression {
       }
       return true;
     };
-    double lowest = std::numeric_limits<double>::infinity(), penalty = 0;
-    std::vector<double> residuals, best;
+    double lowest = std::numeric_limits<double>::infinity();
+    std::vector<double> residuals;
     for (int power = 20; power >= -6; power -= 2) {  // 2^20, 2^18, ..., 2^-6
       const double candidate = std::ldexp(1, power);
       if (residuals_without(candidate, residuals)) {
@@ -847,6 +856,12 @@ class TreeRegression {
         }
       }
     }
+  }
+
+  // For each of the sets of columns, by how much the mean squared error, over all K numbers, is lower than that of the mean alone, if the columns that are not in the set have their mean value. Each prediction is of the regression without
+  // the block of the row.
+  std::vector<double> decreases(const std::vector<std::vector<int>>& sets) const {
+    const std::size_t m = num_columns;
     std::vector<double> result(sets.size(), 0);
     if (best.empty()) {
       return result;
@@ -863,13 +878,6 @@ class TreeRegression {
     }
     std::vector<Sum> sums(sets.size());
     std::vector<double> coefficients(m), of_entries;
-    const auto dot = [m](const double* a, const std::vector<double>& b) {
-      double value = 0;
-      for (std::size_t j = 0; j < m; j++) {
-        value += a[j] * b[j];
-      }
-      return value;
-    };
     for (const std::vector<int>& block : blocks) {
       for (std::size_t k = 0; k < K; k++) {
         double intercept = 0;  // less mean_y
@@ -907,13 +915,171 @@ class TreeRegression {
     }
     return result;
   }
+
+  // Those of the regression on all rows, K for each column. All 0 if there is no penalty, as if one block has all rows
+  std::vector<double> coefficients() const {
+    const std::size_t m = num_columns;
+    std::vector<double> result(m * K, 0), shrunk(m);
+    for (std::size_t k = 0; k < K && !best.empty(); k++) {
+      for (std::size_t a = 0; a < m; a++) {
+        shrunk[a] = gamma[k * m + a] / (d[a] + penalty);
+      }
+      for (std::size_t c = 0; c < m; c++) {
+        result[c * K + k] = dot(at.row(c), shrunk);
+      }
+    }
+    return result;
+  }
+
+ private:
+  double W = 0, penalty = 0;
+  std::vector<double> d;       // the eigenvalues of what the columns have in common
+  Square at = Square(0);       // the transpose of the eigenvectors: row c has what column c is in their directions
+  std::vector<double> root;    // of the weights
+  std::vector<double> U;       // the rows in the directions of the eigenvectors, times this root
+  std::vector<double> gamma;   // the products of U and the responses
+  std::vector<double> best;    // the residuals of each block without itself, times the root; empty: not to be had
+
+  static void add(std::vector<double>& to, double factor, const double* what) {
+    for (std::size_t a = 0; a < to.size(); a++) {
+      to[a] += factor * what[a];
+    }
+  }
+  static double dot(const double* a, const std::vector<double>& b) {
+    double value = 0;
+    for (std::size_t j = 0; j < b.size(); j++) {
+      value += a[j] * b[j];
+    }
+    return value;
+  }
 };
+
+// The regression for a tree, and what its columns are: first the splits, then the features themselves
+struct RegressionOfTree {
+  struct Column {
+    std::vector<int> features;
+    const Node* split;       // nullptr: a feature itself. Only as long as the root is there
+    double left, right;      // of a split: the values on its sides
+    double mean, deviation;  // of a feature: what it is scaled with
+  };
+  TreeRegression regression;  // not fitted yet
+  std::vector<Column> columns;
+};
+
+// clusters: Settings::clusters
+RegressionOfTree regression_of(const Tree& tree, const Node& root, const TrainingData& data, const std::vector<int>& clusters, const Hooks& hooks) {
+  RegressionOfTree result;
+  const Responses y(tree);
+  TreeRegression& regression = result.regression;
+  regression.K = y.K;
+  std::vector<int> place(static_cast<std::size_t>(data.n), -1);
+  std::vector<int> known;
+  Sum total;
+  for (int i = 0; i < data.n; i++) {
+    if (y.counts(i)) {
+      place[i] = static_cast<int>(known.size());
+      known.push_back(i);
+      total.add(y.weight(i));
+    }
+  }
+  if (known.empty()) {
+    return result;
+  }
+  const double mean_weight = total.value() / static_cast<double>(known.size());  // so that the penalties mean the same whatever the unit of the weights is
+  std::vector<std::vector<int>> of_cluster(clusters.empty() ? 0 : num_groups(clusters));
+  for (std::size_t i = 0; i < known.size(); i++) {
+    const int row = known[i];
+    regression.weights.push_back(y.weight(row) / mean_weight);
+    if (tree.is_a_regression) {
+      regression.y.push_back(tree.responses()[row]);
+    } else {
+      for (std::size_t k = 0; k < y.K; k++) {
+        regression.y.push_back(tree.responses()[row] == static_cast<double>(k + 1) ? 1 : 0);
+      }
+    }
+    if (clusters.empty()) {
+      regression.blocks.push_back({static_cast<int>(i)});
+    } else {
+      of_cluster[clusters[row]].push_back(static_cast<int>(i));
+    }
+  }
+  std::copy_if(of_cluster.begin(), of_cluster.end(), std::back_inserter(regression.blocks), [](const std::vector<int>& block) { return !block.empty(); });
+  regression.rows.resize(known.size());
+  std::vector<char> is_used(static_cast<std::size_t>(data.p), 0);
+  const auto new_column = [&](RegressionOfTree::Column column) {
+    result.columns.push_back(std::move(column));
+    return static_cast<int>(regression.num_columns++);
+  };
+  Way way(data, hooks);
+  struct Step {
+    const Node* node;
+    std::vector<int> sample, all;
+  };
+  std::vector<Step> todo;
+  todo.push_back(Step{&root, tree.bootstrap_indices, known});
+  while (!todo.empty()) {
+    const Step step = std::move(todo.back());
+    todo.pop_back();
+    if (step.node->is_leaf) {
+      continue;
+    }
+    Step left{step.node->left, {}, {}}, right{step.node->right, {}, {}};
+    way.divide(*step.node, step.sample, left.sample, right.sample);
+    way.divide(*step.node, step.all, left.all, right.all);
+    const double on_left = y.sums(left.sample)[y.K], on_right = y.sums(right.sample)[y.K];
+    if (on_left > 0 && on_right > 0) {
+      const double value_left = std::sqrt(on_right / on_left), value_right = -std::sqrt(on_left / on_right);
+      const int column = new_column({features_of(*step.node), step.node, value_left, value_right, MISSING, MISSING});
+      for (int row : left.all) {
+        regression.rows[place[row]].push_back({column, value_left});
+      }
+      for (int row : right.all) {
+        regression.rows[place[row]].push_back({column, value_right});
+      }
+      for (int j : features_of(*step.node)) {
+        is_used[j] = 1;
+      }
+    }
+    todo.push_back(std::move(right));
+    todo.push_back(std::move(left));
+  }
+  // the features themselves, with the mean 0 and the variance 1
+  for (int j = 0; j < data.p; j++) {
+    if (is_used[j] == 0 || data.is_grouped(j)) {
+      continue;
+    }
+    Sum sum, weight, squares;
+    for (std::size_t i = 0; i < known.size(); i++) {
+      const double x = data.X(known[i], j);
+      if (!is_missing(x)) {
+        sum.add(regression.weights[i] * x);
+        weight.add(regression.weights[i]);
+      }
+    }
+    const double mean = sum.value() / weight.value();
+    for (std::size_t i = 0; i < known.size(); i++) {
+      const double x = data.X(known[i], j);
+      squares.add(is_missing(x) ? 0 : regression.weights[i] * (x - mean) * (x - mean));
+    }
+    const double deviation = std::sqrt(squares.value() / static_cast<double>(known.size()));
+    if (!(deviation > 0) || !std::isfinite(deviation)) {
+      continue;
+    }
+    const int column = new_column({{j}, nullptr, MISSING, MISSING, mean, deviation});
+    for (std::size_t i = 0; i < known.size(); i++) {
+      const double x = data.X(known[i], j);
+      if (!is_missing(x)) {  // a missing value counts as the mean
+        regression.rows[i].push_back({column, (x - mean) / deviation});
+      }
+    }
+  }
+  return result;
+}
 
 }  // namespace
 
 ForestModel::ValuesOfGroups ForestModel::regression_decreases(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll) {
   const Hooks hooks = this->hooks();
-  const TrainingData& data = forest_.data;
   const std::size_t G = groups.size();
   const std::vector<std::vector<int>> groups_of = groups_of_features(groups, p());
   std::vector<std::vector<double>> of_trees(forest_.num_trees);  // empty: not completed
@@ -921,115 +1087,22 @@ ForestModel::ValuesOfGroups ForestModel::regression_decreases(const std::vector<
     if (!completed(t)) {
       return;
     }
-    const Tree& tree = *forest_.trees[t];
-    const Responses y(tree);
-    TreeRegression regression;
-    regression.K = y.K;
-    std::vector<int> place(static_cast<std::size_t>(n()), -1);
-    std::vector<int> known;
-    Sum total;
-    for (int i = 0; i < n(); i++) {
-      if (y.counts(i)) {
-        place[i] = static_cast<int>(known.size());
-        known.push_back(i);
-        total.add(y.weight(i));
-      }
-    }
     std::vector<std::vector<int>> sets(G);
-    if (!known.empty()) {
-      const double mean_weight = total.value() / static_cast<double>(known.size());  // so that the penalties mean the same whatever the unit of the weights is
-      std::vector<std::vector<int>> of_cluster(settings_.clusters.empty() ? 0 : num_groups(settings_.clusters));
-      for (std::size_t i = 0; i < known.size(); i++) {
-        const int row = known[i];
-        regression.weights.push_back(y.weight(row) / mean_weight);
-        if (tree.is_a_regression) {
-          regression.y.push_back(tree.responses()[row]);
-        } else {
-          for (std::size_t k = 0; k < y.K; k++) {
-            regression.y.push_back(tree.responses()[row] == static_cast<double>(k + 1) ? 1 : 0);
-          }
-        }
-        if (settings_.clusters.empty()) {
-          regression.blocks.push_back({static_cast<int>(i)});
-        } else {
-          of_cluster[settings_.clusters[row]].push_back(static_cast<int>(i));
+    TreeRegression regression;
+    with_nodes(t, [&](Node& root) {
+      RegressionOfTree of_tree = regression_of(*forest_.trees[t], root, forest_.data, settings_.clusters, hooks);
+      for (std::size_t c = 0; c < of_tree.columns.size(); c++) {
+        for (int g : groups_with(of_tree.columns[c].features, groups_of)) {
+          sets[g].push_back(static_cast<int>(c));
         }
       }
-      std::copy_if(of_cluster.begin(), of_cluster.end(), std::back_inserter(regression.blocks), [](const std::vector<int>& block) { return !block.empty(); });
-      regression.rows.resize(known.size());
-      std::vector<char> is_used(static_cast<std::size_t>(p()), 0);
-      const auto new_column = [&](const std::vector<int>& of_groups) {
-        for (int g : of_groups) {
-          sets[g].push_back(static_cast<int>(regression.num_columns));
-        }
-        return static_cast<int>(regression.num_columns++);
-      };
-      with_nodes(t, [&](Node& root) {
-        Way way(data, hooks);
-        struct Step {
-          const Node* node;
-          std::vector<int> sample, all;
-        };
-        std::vector<Step> todo;
-        todo.push_back(Step{&root, tree.bootstrap_indices, known});
-        while (!todo.empty()) {
-          const Step step = std::move(todo.back());
-          todo.pop_back();
-          if (step.node->is_leaf) {
-            continue;
-          }
-          Step left{step.node->left, {}, {}}, right{step.node->right, {}, {}};
-          way.divide(*step.node, step.sample, left.sample, right.sample);
-          way.divide(*step.node, step.all, left.all, right.all);
-          const double on_left = y.sums(left.sample)[y.K], on_right = y.sums(right.sample)[y.K];
-          if (on_left > 0 && on_right > 0) {
-            const int column = new_column(groups_of_split(*step.node, groups_of));
-            for (int row : left.all) {
-              regression.rows[place[row]].push_back({column, std::sqrt(on_right / on_left)});
-            }
-            for (int row : right.all) {
-              regression.rows[place[row]].push_back({column, -std::sqrt(on_left / on_right)});
-            }
-            for (int j : features_of(*step.node)) {
-              is_used[j] = 1;
-            }
-          }
-          todo.push_back(std::move(right));
-          todo.push_back(std::move(left));
-        }
-      });
-      // the features themselves, with the mean 0 and the variance 1
-      for (int j = 0; j < p(); j++) {
-        if (is_used[j] == 0 || data.is_grouped(j)) {
-          continue;
-        }
-        Sum sum, weight, squares;
-        for (std::size_t i = 0; i < known.size(); i++) {
-          const double x = data.X(known[i], j);
-          if (!is_missing(x)) {
-            sum.add(regression.weights[i] * x);
-            weight.add(regression.weights[i]);
-          }
-        }
-        const double mean = sum.value() / weight.value();
-        for (std::size_t i = 0; i < known.size(); i++) {
-          const double x = data.X(known[i], j);
-          squares.add(is_missing(x) ? 0 : regression.weights[i] * (x - mean) * (x - mean));
-        }
-        const double deviation = std::sqrt(squares.value() / static_cast<double>(known.size()));
-        if (!(deviation > 0) || !std::isfinite(deviation)) {
-          continue;
-        }
-        const int column = new_column(groups_of[j]);
-        for (std::size_t i = 0; i < known.size(); i++) {
-          const double x = data.X(known[i], j);
-          if (!is_missing(x)) {  // a missing value counts as the mean
-            regression.rows[i].push_back({column, (x - mean) / deviation});
-          }
-        }
-      }
+      regression = std::move(of_tree.regression);
+    });
+    of_trees[t].assign(G, 0);
+    if (regression.num_columns > 0) {
+      regression.fit();
+      of_trees[t] = regression.decreases(sets);
     }
-    of_trees[t] = known.empty() || regression.num_columns == 0 ? std::vector<double>(G, 0) : regression.decreases(sets);
   });
   ValuesOfGroups result;
   for (std::size_t g = 0; g < G; g++) {
@@ -1042,6 +1115,158 @@ ForestModel::ValuesOfGroups ForestModel::regression_decreases(const std::vector<
     result.values.push_back(mean_of(values));
   }
   return result;
+}
+
+namespace {
+
+// The regression for a tree, ready for new rows
+struct LocalTree {
+  const Node* root = nullptr;
+  std::vector<int> column_of;       // of each node by its id, -1: none
+  std::vector<int> player_of;       // of each column
+  std::vector<double> left, right;  // of each column and output, what an observation on this side of the split gets. For a feature itself, `right` is the coefficient
+  std::vector<int> features;        // that are columns themselves, the last ones
+  std::vector<double> means, deviations;
+  std::vector<double> start;  // players x outputs: what an observation gets for which all columns are 0
+  std::vector<double> baseline;
+};
+
+}  // namespace
+
+// The nodes of the trees stay in memory, as for SHAP values
+LocalImportance ForestModel::regression_contributions(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll) {
+  const TrainingData& data = forest_.data;
+  const Hooks hooks = this->hooks();
+  if ((num_classes == 0) != data.is_a_regression) {
+    throw std::invalid_argument("Local MDI+: the number of classes must be 0 for a regression, and only then");
+  }
+  const std::vector<std::vector<int>> players = original_columns(data), players_of = groups_of_features(players, p());
+  LocalImportance result;
+  result.num_players = static_cast<int>(players.size());
+  result.num_outputs = std::max(1, num_classes);
+  const std::size_t P = players.size(), K = static_cast<std::size_t>(result.num_outputs), width = P * K, num_features = static_cast<std::size_t>(p());
+  std::vector<int> trees;
+  for (int t = 0; t < num_trees(); t++) {
+    if (completed(t)) {
+      trees.push_back(t);
+    }
+  }
+  if (trees.empty()) {
+    throw std::invalid_argument("there is no completed tree yet");
+  }
+  const auto prepare = [&](int t) {
+    const Tree& tree = this->tree(t);
+    if (tree.is_a_regression != data.is_a_regression) {
+      throw std::invalid_argument("Local MDI+: a prepare_tree_script has made regression trees for a classification, or the other way round");
+    }
+    LocalTree local;
+    local.root = tree.root;
+    RegressionOfTree of_tree = regression_of(tree, *tree.root, data, settings_.clusters, hooks);
+    TreeRegression& regression = of_tree.regression;
+    if (regression.rows.empty()) {
+      throw std::invalid_argument("Local MDI+: a tree has no observation with a known response and a weight");
+    }
+    if (regression.K > K) {
+      throw std::invalid_argument("Local MDI+: the responses have more classes than " + std::to_string(K));
+    }
+    regression.fit();
+    const std::vector<double> coefficients = regression.coefficients();
+    local.start.assign(width, 0);
+    local.baseline = regression.mean_y;
+    local.baseline.resize(K, 0);  // the last classes may not be there
+    for (std::size_t c = 0; c < of_tree.columns.size(); c++) {
+      const RegressionOfTree::Column& column = of_tree.columns[c];
+      const std::vector<int> with = groups_with(column.features, players_of);
+      if (with.size() != 1) {
+        throw std::invalid_argument("a split on several columns of the data belongs to none of them, so there is no Local MDI+ for forests with such custom splits");
+      }
+      local.player_of.push_back(with[0]);
+      if (column.split != nullptr) {
+        const std::size_t id = static_cast<std::size_t>(column.split->id);
+        local.column_of.resize(std::max(local.column_of.size(), id + 1), -1);
+        local.column_of[id] = static_cast<int>(c);
+      } else {
+        local.features.push_back(column.features[0]);
+        local.means.push_back(column.mean);
+        local.deviations.push_back(column.deviation);
+      }
+      for (std::size_t k = 0; k < K; k++) {
+        const double coefficient = k < regression.K ? coefficients[c * regression.K + k] : 0;
+        local.left.push_back(column.split != nullptr ? column.left * coefficient : 0);
+        local.right.push_back(column.split != nullptr ? column.right * coefficient : coefficient);
+        local.start[k * P + with[0]] -= regression.means[c] * coefficient;
+      }
+    }
+    return local;
+  };
+  const auto explain = [&](const LocalTree& local, const double* x, double* to) {
+    const auto add = [&](std::size_t c, const std::vector<double>& values, double factor) {
+      for (std::size_t k = 0; k < K; k++) {
+        to[k * P + local.player_of[c]] += factor * values[c * K + k];
+      }
+    };
+    for (std::size_t w = 0; w < width; w++) {
+      to[w] += local.start[w];
+    }
+    for (const Node* node = local.root; !node->is_leaf;) {
+      const Node* next = next_node(*node, x, data.p, hooks);
+      const std::size_t id = static_cast<std::size_t>(node->id);
+      if (id < local.column_of.size() && local.column_of[id] >= 0) {
+        add(static_cast<std::size_t>(local.column_of[id]), next == node->right ? local.right : local.left, 1);
+      }
+      node = next;
+    }
+    const std::size_t num_splits = local.player_of.size() - local.features.size();
+    for (std::size_t f = 0; f < local.features.size(); f++) {
+      const double value = x[local.features[f]];
+      if (std::isinf(value)) {
+        throw std::invalid_argument("Local MDI+ has a linear effect of each feature, which is infinite for an infinite value. Take a large number instead, or NA if it is unknown");
+      }
+      if (!is_missing(value)) {  // a missing value counts as the mean
+        add(num_splits + f, local.right, (value - local.means[f]) / local.deviations[f]);
+      }
+    }
+  };
+  std::vector<double> sums(width * n_star, 0);  // row by row
+  std::vector<Sum> baseline(K);
+  // Some trees at a time, always added in the same order
+  const std::size_t TOGETHER = 16;
+  const int BLOCK_SIZE = 64;
+  for (std::size_t first = 0; first < trees.size(); first += TOGETHER) {
+    std::vector<LocalTree> prepared(std::min(TOGETHER, trees.size() - first));
+    parallel_for(static_cast<int>(prepared.size()), num_threads, poll, [&](int t) { prepared[t] = prepare(trees[first + t]); });
+    for (const LocalTree& local : prepared) {
+      for (std::size_t k = 0; k < K; k++) {
+        baseline[k].add(local.baseline[k]);
+      }
+    }
+    parallel_for((n_star + BLOCK_SIZE - 1) / BLOCK_SIZE, num_threads, poll, [&](int b) {
+      std::vector<double> x(num_features);
+      for (int i = b * BLOCK_SIZE; i < std::min(n_star, (b + 1) * BLOCK_SIZE); i++) {
+        for (std::size_t j = 0; j < num_features; j++) {
+          x[j] = X[j * n_star + i];
+        }
+        for (const LocalTree& local : prepared) {
+          explain(local, x.data(), sums.data() + static_cast<std::size_t>(i) * width);
+        }
+      }
+    });
+  }
+  const double num = static_cast<double>(trees.size());
+  for (const Sum& sum : baseline) {
+    result.baseline.push_back(sum.value() / num);
+  }
+  result.values.resize(sums.size());
+  for (int i = 0; i < n_star; i++) {
+    for (std::size_t w = 0; w < width; w++) {
+      result.values[w * n_star + i] = sums[static_cast<std::size_t>(i) * width + w] / num;
+    }
+  }
+  return result;
+}
+
+LocalImportance local_mdi_plus(ForestModel& model, const double* X, int n_star, int num_classes, int num_threads, const Poll& poll) {
+  return model.regression_contributions(X, n_star, num_classes, num_threads, poll);
 }
 
 namespace {
@@ -1541,10 +1766,7 @@ Importance importance(ForestModel& model, const ImportanceOptions& options, int 
   ImportanceOptions complete = options;
   const TrainingData& data = model.data();
   if (complete.groups.empty()) {
-    complete.groups = data.feature_groups;
-    for (int j = 0; data.feature_groups.empty() && j < data.p; j++) {
-      complete.groups.push_back({j});
-    }
+    complete.groups = original_columns(data);
   }
   for (const std::vector<int>& group : complete.groups) {
     for (int j : group) {

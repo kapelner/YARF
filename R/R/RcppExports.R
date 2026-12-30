@@ -161,6 +161,10 @@ cpp_shap_values <- function(forest, X, num_classes, num_cores) {
     .Call(`_YARF_cpp_shap_values`, forest, X, num_classes, num_cores)
 }
 
+cpp_local_mdi_plus <- function(forest, X, num_classes, num_cores) {
+    .Call(`_YARF_cpp_local_mdi_plus`, forest, X, num_classes, num_cores)
+}
+
 cpp_standard_errors <- function(forest, X, num_classes, method, calibrate, num_cores) {
     .Call(`_YARF_cpp_standard_errors`, forest, X, num_classes, method, calibrate, num_cores)
 }

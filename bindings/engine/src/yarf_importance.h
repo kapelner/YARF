@@ -89,10 +89,28 @@ struct Importance {
 };
 
 int default_subsample_size(int n);
+std::vector<std::vector<int>> original_columns(const TrainingData& data);  // the features of each column of the original data
 
 // The forest must have a completed tree. Throws std::invalid_argument if no observation is out of bag, if the predictions have several numbers but there is no custom cost, or
 // if there are to be subsamples but the samples of the trees were given, as nobody knows how to draw them from a part of the observations.
 Importance importance(ForestModel& model, const ImportanceOptions& options, int num_threads, const Poll& poll);
+
+// Local MDI+ of Liang, Rewolinski, Agarwal, Tang and Yu (2026, Local MDI+: local feature importances for tree-based models, https://arxiv.org/abs/2506.08928, section 3.3): what each feature adds to the prediction of single
+// observations by the regressions of MDI_PLUS. Of a tree, a feature gets the sum over its columns of the coefficient times the value of the column, less its mean in the training data; 0 if the tree does not split on it. The values are the
+// means over the trees. The coefficients are those of the regression on all observations of the training data: only the penalty is chosen by leaving them out.
+//
+// The baseline is the mean response of the regressions. With the values of a row it adds up to the mean prediction of the regressions, not to that of the forest.
+//
+// The players are the columns of the original data (TrainingData::feature_groups), so a factor is one player. As for MDI_PLUS, classes have squared errors, and what the leaves predict and custom aggregations play no role.
+struct LocalImportance {
+  int num_players = 0, num_outputs = 1;  // outputs: 1, or the classes
+  std::vector<double> values;            // rows x players x outputs, column-major
+  std::vector<double> baseline;          // of each output
+};
+
+// X: n_star x p, column-major. num_classes: 0 for a regression. Throws std::invalid_argument for custom splits that use several columns, for infinite values of a feature that a tree splits on, and for trees with other kinds of
+// responses than the data.
+LocalImportance local_mdi_plus(ForestModel& model, const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
 
 }  // namespace yarf
 

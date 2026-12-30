@@ -74,3 +74,21 @@ for (kind in names(forests)) test_that(paste("all types of importance work for t
 		}
 	}
 })
+
+for (kind in names(forests)) test_that(paste("Local MDI+ works for the forest", kind), {
+	mod = forests[[kind]]()
+	if (kind == "custom_splits"){
+		expect_error(predict(mod, mod$X, type = "mdi_plus"), "several columns")
+		return()
+	}
+	values = predict(mod, mod$X[1 : 40, ], type = "mdi_plus")
+	expect_true(all(is.finite(values)))
+	expect_true(all(is.finite(attr(values, "baseline"))))
+	expect_identical(with_cores(3, predict(mod, mod$X[1 : 40, ], type = "mdi_plus")), values)
+	if (mod$pred_type == "classification"){
+		expect_equal(unname(apply(values, 1 : 2, sum)), matrix(0, 40, ncol(mod$X)))
+		values = values[, , 1]
+	}
+	if ("const" %in% names(mod$X)) expect_true(all(values[, "const"] == 0))
+	expect_gt(mean(abs(values[, "a"])), 0)
+})

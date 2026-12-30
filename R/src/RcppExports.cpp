@@ -545,6 +545,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_local_mdi_plus
+Rcpp::List cpp_local_mdi_plus(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int num_cores);
+RcppExport SEXP _YARF_cpp_local_mdi_plus(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_local_mdi_plus(forest, X, num_classes, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_standard_errors
 Rcpp::List cpp_standard_errors(SEXP forest, Rcpp::NumericMatrix X, int num_classes, int method, bool calibrate, int num_cores);
 RcppExport SEXP _YARF_cpp_standard_errors(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP methodSEXP, SEXP calibrateSEXP, SEXP num_coresSEXP) {
@@ -1328,6 +1341,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_extract_rules", (DL_FUNC) &_YARF_cpp_extract_rules, 10},
     {"_YARF_cpp_predict_rules", (DL_FUNC) &_YARF_cpp_predict_rules, 4},
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},
+    {"_YARF_cpp_local_mdi_plus", (DL_FUNC) &_YARF_cpp_local_mdi_plus, 4},
     {"_YARF_cpp_standard_errors", (DL_FUNC) &_YARF_cpp_standard_errors, 6},
     {"_YARF_cpp_standard_errors_of_predictions", (DL_FUNC) &_YARF_cpp_standard_errors_of_predictions, 8},
     {"_YARF_cpp_permutation_test", (DL_FUNC) &_YARF_cpp_permutation_test, 8},

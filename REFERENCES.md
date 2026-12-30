@@ -108,6 +108,8 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32.
   [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
   — `YARF_importance(type = "impurity_oob")`
+- Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
+  — `predict(type = "mdi_plus")`
 - Phipson, B. and Smyth, G. K. (2010). Permutation P-values should never be zero: calculating exact P-values when permutations are randomly drawn.
   *Statistical Applications in Genetics and Molecular Biology* 9(1), Article 39. [doi:10.2202/1544-6115.1585](https://doi.org/10.2202/1544-6115.1585)
   — the p-value of `cov_importance_test()`
@@ -124,7 +126,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — the limits of `query_variable_counts()` and of `YARF_importance(type = "impurity")`
 
 - Golub, G. H. and Van Loan, C. F. (2013). *Matrix computations*, 4th edition. Johns Hopkins University Press.
-  — the eigenvalues for `YARF_importance(type = "mdi_plus")`
+  — the eigenvalues for `YARF_importance(type = "mdi_plus")` and `predict(type = "mdi_plus")`
 
 ## Data in the package
 

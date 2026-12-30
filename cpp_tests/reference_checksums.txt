@@ -34,6 +34,7 @@ e2f25cf184f9855a feature selection
 b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
 dab54edb9d84c7c4 importance conditional
+014673ad320c1d38 importance for single observations
 143f5643e89a7655 importance impurity
 6a9eb65eebcd07b8 importance impurity_oob
 c62e88cd511ec917 importance mdi_plus
