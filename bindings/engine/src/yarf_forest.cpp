@@ -692,7 +692,7 @@ void ForestModel::run_worker() {
     const bool in_rounds = hooks.prepare_tree != nullptr;
     const bool penalized = !settings_.feature_penalties.empty();
     std::vector<char> used;
-    SpareNodes spare;
+    BuildMemory memory;
     for (int t = take_tree(); t < limit_ && !stop_; t = take_tree()) {
       if (completed(t)) {  // by copy_tree()
         continue;
@@ -704,14 +704,14 @@ void ForestModel::run_worker() {
         break;
       }
       draw_sample(*forest_.trees[t]);
-      bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, spare, used);
+      bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, memory, used);
       if (is_completed) {
         change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda}, settings_.monotone);
         flatten(t);
         if (in_rounds) {
           compute_fitted(t, hooks);
         }
-        drop_nodes(t, &spare);
+        drop_nodes(t, &memory);
         is_completed = tree_completed(t);
       }
       if (!is_completed) {  // stopped, or not needed any more. Nobody has seen it.
@@ -977,31 +977,53 @@ void visit_flat(const std::vector<FlatNode>& nodes, Visit visit) {
   }
 }
 
+// Gives the leaves their row numbers, which are here from left to right
+void give_rows(Node& root, std::vector<int>& rows) {
+  auto next = rows.begin();
+  visit_nodes(&root, [&](Node& node) {
+    if (node.is_leaf) {
+      node.own_indices.assign(next, next + node.size);
+      next += node.size;
+      node.size = -1;  // as in all leaves that have their row numbers
+    }
+  });
+  rows.clear();
+}
+
 }  // namespace
 
 // Keeps a finished tree in a tenth of the memory. Custom functions are to find the forest as they know it, also those that look at other trees or
 // keep pointers to nodes. So with any custom function nothing is dropped, and set_hooks() brings back what was.
-void ForestModel::drop_nodes(int t, SpareNodes* spare) {
+void ForestModel::drop_nodes(int t, BuildMemory* memory) {
   std::lock_guard<std::mutex> lock(node_mutexes_[t]);
   Tree& tree = *forest_.trees[t];
   FlatTree& flat = flat_[t];
+  const bool has_rows = memory != nullptr && !memory->rows.empty();  // the leaves have none then
   if (keep_nodes_ || flat.nodes.empty() || !tree.other_indices.empty() ||
       std::any_of(tree.nodes.begin(), tree.nodes.end(), [](const std::unique_ptr<Node>& node) { return !node->other_info.empty() || !node->y_preds.empty(); })) {
+    if (has_rows) {  // a custom function was set while the tree grew
+      give_rows(*tree.root, memory->rows);
+    }
     return;
   }
   flat.costs.resize(tree.nodes.size());
   flat.sizes.resize(tree.nodes.size());
-  flat.rows.reserve(tree.bootstrap_indices.size());
+  if (has_rows) {
+    flat.rows = std::move(memory->rows);
+    memory->rows.clear();
+  } else {
+    flat.rows.reserve(tree.bootstrap_indices.size());
+  }
   visit_nodes(tree.root, [&](Node& node) {
     flat.costs[node.id] = node.node_cost;
     flat.sizes[node.id] = static_cast<std::uint32_t>(node.nodeSize()) | (node.split_on_missing ? ON_MISSING : 0);
-    if (node.is_leaf) {
+    if (node.is_leaf && !has_rows) {
       flat.rows.insert(flat.rows.end(), node.own_indices.begin(), node.own_indices.end());
     }
   });
   tree.root = nullptr;
-  if (spare != nullptr) {
-    spare->insert(spare->end(), std::make_move_iterator(tree.nodes.rbegin()), std::make_move_iterator(tree.nodes.rend()));
+  if (memory != nullptr) {
+    memory->nodes.insert(memory->nodes.end(), std::make_move_iterator(tree.nodes.rbegin()), std::make_move_iterator(tree.nodes.rend()));
   }
   std::vector<std::unique_ptr<Node>>().swap(tree.nodes);
   dropped_[t] = true;

@@ -521,6 +521,158 @@ TEST_CASE("a custom function that is set while the trees are built finds the nod
   }
 }
 
+// --- While a tree grows, its row numbers are in two arrays and not in the nodes, unless somebody else looks at the nodes ---
+
+namespace {
+
+typedef std::function<void(yarf::Settings&)> SetUp;
+
+// data and settings with which the row numbers are in arrays, for regressions and classifications
+struct GrowthExample {
+  const char* name;
+  int num_classes;
+  SetUp set;
+  bool weighted = false;
+  bool ordered = false;  // are the levels of feature 0 split in groups?
+};
+
+const std::vector<GrowthExample> IN_ARRAYS = {
+    {"a regression", 0, [](yarf::Settings&) {}},
+    {"a classification", 3, [](yarf::Settings&) {}},
+    {"few leaves", 0, [](yarf::Settings& s) { s.max_leaves = 12; }},
+    {"few leaves of a classification with weights", 3, [](yarf::Settings& s) { s.max_leaves = 12; }, true},
+    {"weights and sides by quantile", 0, [](yarf::Settings& s) { s.missing_by_quantile = true; }, true},
+    {"factors in groups", 0, [](yarf::Settings&) {}, false, true},
+    {"factors in groups of a classification with weights", 3, [](yarf::Settings&) {}, true, true},
+    {"limits", 0, [](yarf::Settings& s) { s.max_depth = 5; s.min_leaf_size = 4; }},
+    {"a tree without splits", 0, [](yarf::Settings& s) { s.max_depth = 1; }},
+    {"drawing of features", 0, [](yarf::Settings& s) { s.mtry = 1; s.feature_weights = {1, 0.5, 2}; s.always_try = {1}; s.redraw_constant = true; }},
+    {"groups of features", 0, [](yarf::Settings& s) { s.interaction_groups = {{0, 1}, {1, 2}}; }},
+    {"entropy", 3, [](yarf::Settings& s) { s.split_rule = yarf::SplitRule::ENTROPY; }},
+};
+
+const std::vector<GrowthExample> IN_NODES = {
+    {"extremely randomized trees", 0, [](yarf::Settings& s) { s.split_rule = yarf::SplitRule::EXTRATREES; }},
+    {"ranks", 0, [](yarf::Settings& s) { s.split_rule = yarf::SplitRule::RANK; }},
+    {"absolute errors", 0, [](yarf::Settings& s) { s.split_rule = yarf::SplitRule::ABSOLUTE; }},
+    {"Poisson deviances", 0, [](yarf::Settings& s) { s.split_rule = yarf::SplitRule::POISSON; }},
+    {"entropy with weights", 3, [](yarf::Settings& s) { s.split_rule = yarf::SplitRule::ENTROPY; }, true},
+    {"monotone features", 0, [](yarf::Settings& s) { s.monotone = {1, 0, 0}; }},
+    {"penalties", 0, [](yarf::Settings& s) { s.feature_penalties = {0.1, 0.5, 0.5}; }},
+    {"trimming", 0, [](yarf::Settings& s) { s.trim_alpha = 0.1; }},
+    {"shrinking", 0, [](yarf::Settings& s) { s.shrink_lambda = 1; }},
+};
+
+yarf::TrainingData data_of(const GrowthExample& example) {
+  yarf::TrainingData data = data_with_missing(example.num_classes);
+  for (int i = 0; i < data.n; i++) {
+    if (example.weighted) {
+      data.weights.push_back(i % 5);
+    }
+    if (example.ordered && !yarf::is_missing(data.X(i, 0))) {
+      data.X(i, 0) = 1 + i % 6;
+    }
+  }
+  if (example.ordered) {
+    data.levels = {{"a", "b", "c", "d", "e", "f"}, {}, {}};
+  }
+  return data;
+}
+
+yarf::Settings settings_of(const GrowthExample& example) {
+  yarf::Settings settings;
+  settings.mtry = 2;
+  settings.nodesize = 2;
+  example.set(settings);
+  return settings;
+}
+
+// Are the row numbers of a tree that was just built in the memory of the thread? If so, they must not be in the nodes, too.
+bool grows_in_arrays(const GrowthExample& example, bool with_others = false, bool with_hook = false) {
+  const yarf::TrainingData data = data_of(example);
+  const yarf::Settings settings = settings_of(example);
+  yarf::FeatureRanks ranks;
+  ranks.compute(data);
+  yarf::Hooks hooks;
+  if (with_hook) {
+    hooks.after_node_birth = &does_nothing;
+  }
+  yarf::Tree tree;
+  tree.data = &data;
+  tree.is_a_regression = data.is_a_regression;
+  tree.bootstrap_indices = yarf::bootstrap_sample(data.n, data.n, 7);
+  if (with_others) {
+    tree.other_indices = {1, 2, 3};
+  }
+  const std::atomic<bool> stop{false};
+  yarf::BuildMemory memory;
+  REQUIRE(yarf::build_tree(tree, ranks, settings, hooks, stop, memory));
+  const bool in_arrays = !memory.rows.empty();
+  for (const auto& node : tree.nodes) {
+    CHECK(node->own_indices.empty() == (in_arrays || !node->is_leaf));
+  }
+  if (in_arrays) {
+    std::vector<int> rows = memory.rows, sample = tree.bootstrap_indices;
+    std::sort(rows.begin(), rows.end());
+    std::sort(sample.begin(), sample.end());
+    CHECK(rows == sample);
+  }
+  return in_arrays;
+}
+
+}  // namespace
+
+TEST_CASE("the row numbers of a growing tree are in arrays unless somebody needs them in the nodes") {
+  for (const GrowthExample& example : IN_ARRAYS) {
+    INFO(example.name);
+    CHECK(grows_in_arrays(example));
+    CHECK_FALSE(grows_in_arrays(example, true, false));
+    CHECK_FALSE(grows_in_arrays(example, false, true));
+  }
+  for (const GrowthExample& example : IN_NODES) {
+    INFO(example.name);
+    CHECK_FALSE(grows_in_arrays(example));
+  }
+}
+
+TEST_CASE("a tree is the same wherever its row numbers are while it grows, and whether or not its nodes are kept") {
+  const int num_trees = 8;
+  for (const GrowthExample& example : IN_ARRAYS) {
+    INFO(example.name);
+    const yarf::TrainingData data = data_of(example);
+    const std::vector<std::int64_t> seeds = yarf::tree_seeds(4, num_trees);
+    const auto forest = [&](bool hook, bool keep) {
+      std::unique_ptr<yarf::ForestModel> model(new yarf::ForestModel(data, settings_of(example), yarf::bootstrap(data.n, data.n, seeds), {}, seeds, 1));
+      if (keep) {
+        model->set_hooks([](yarf::Hooks& hooks) { hooks.after_node_birth = &does_nothing; });
+      }
+      if (!hook) {  // nodes are kept if there ever was a custom function, but these trees grow without one
+        model->set_hooks([](yarf::Hooks& hooks) { hooks.after_node_birth = nullptr; });
+      }
+      model->build(2);
+      model->wait(no_poll);
+      REQUIRE(model->error().empty());
+      return model;
+    };
+    const auto in_nodes = forest(true, true), dropped = forest(false, false), kept = forest(false, true);
+    CHECK(num_compact(*dropped) == num_trees);
+    CHECK(num_compact(*kept) == 0);
+    for (yarf::ForestModel* other : {dropped.get(), kept.get()}) {
+      CHECK((trees_of(*other) == trees_of(*in_nodes)));
+      CHECK(other->predict(data.X.data(), data.n, 2, no_poll) == in_nodes->predict(data.X.data(), data.n, 2, no_poll));
+      for (int t = 0; t < num_trees; t++) {
+        const yarf::Tree &a = other->tree(t), &b = in_nodes->tree(t);
+        REQUIRE(a.nodes.size() == b.nodes.size());
+        for (std::size_t i = 0; i < a.nodes.size(); i++) {
+          check_same(*a.nodes[i], *b.nodes[i]);
+          CHECK(a.nodes[i]->own_indices == b.nodes[i]->own_indices);
+          CHECK(a.nodes[i]->size == b.nodes[i]->size);
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("the gap of large data is that of a sample of the observations") {
   yarf::TrainingData data = example_data(3000, 3, 2);
   for (int i = 0; i < data.n; i += 4) {

@@ -136,6 +136,14 @@ class FeatureRanks {
 // Nodes of finished trees that a thread uses again for its next tree, as allocating them takes about a tenth of the time of a tree
 typedef std::vector<std::unique_ptr<Node>> SpareNodes;
 
+// What a thread keeps from tree to tree
+struct BuildMemory {
+  SpareNodes nodes;
+  // The row numbers in the leaves of the tree that was built last, from left to right, if they are not in Node::own_indices; empty if they are there. See TreeBuilder::rows_of()
+  std::vector<int> rows;
+  std::vector<int> other_rows;  // only used while a tree grows
+};
+
 // Does build_tree() look at the ranks of the values with these settings?
 bool needs_ranks(const Settings& settings, const Hooks& hooks);
 
@@ -146,8 +154,9 @@ int num_known_trees(int t);
 // Grows one tree from its samples, seed, responses and weights. Returns false if `stop` was set before the end; the tree is then of no use. Throws
 // std::runtime_error if a custom function fails or returns what makes no sense. `ranks` must have been computed from the same training data, unless they are not needed.
 // used: for each feature whether a tree before uses it. Only with penalties for the others
+// The row numbers of the leaves can be in memory.rows afterwards, and are for ForestModel::drop_nodes() then.
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
-                const std::atomic<bool>& stop, SpareNodes& spare, const std::vector<char>& used = {});
+                const std::atomic<bool>& stop, BuildMemory& memory, const std::vector<char>& used = {});
 
 // The default costs, predictions and aggregations. No vector may be empty and no response missing.
 // The sum of squared errors around the mean, the cost of a regression as in CART (Breiman, Friedman, Olshen and Stone 1984, Classification and regression
@@ -585,7 +594,7 @@ class ForestModel {
   double cost_of(const std::vector<double>& y_hat, int i, const Hooks& hooks) const;
   void join();
   void flatten(int t);  // throws if its leaves have another number of values than those before
-  void drop_nodes(int t, SpareNodes* spare = nullptr);  // unless they have something that flat_ has not, or there is a custom function
+  void drop_nodes(int t, BuildMemory* memory = nullptr);  // unless they have something that flat_ has not, or there is a custom function
   bool write_flat(int t, Writer& out) const;
   void write_tree(int t, Writer& out) const;
   void read_tree(int t, Reader& in, const Hooks& hooks);  // throws if the bytes make no tree that can be used
