@@ -315,6 +315,32 @@ more
 c(tuned = rmse(tuned$model), more = rmse(more$model))
 #>  tuned   more 
 #> 39.108 39.145
+## Homes that belong together
+agent = sample(1:40, 1000, replace = TRUE)
+more = rnorm(40, sd = 40)                         # what each agent gets more, or less
+price = homes$price + more[agent]
+fit = YARF_mixed(X, price, clusters = agent, num_trees = 300, seed = 1, verbose = FALSE)
+fit
+#> YARF v2.0.0, mixed-effects forest for regression
+#> 300 trees, training data n = 1000 and p = 12 in 40 clusters
+#> Converged after 6 iterations.
+#> Variances:
+#> (Intercept)    residual 
+#>        1471        1786 
+#> RMSE for observations that the model did not see (5 folds):
+#>   of known clusters: 47.91 
+#>   of new clusters:   59.78
+round(cor(fit$random_effects[, 1], more), 2)      # are the agents recognized?
+#> [1] 0.98
+
+new_agent = sample(1:40, 2000, replace = TRUE)
+new_price = new_homes$price + more[new_agent]
+plain = YARF(X, price, num_trees = 300, seed = 1, verbose = FALSE)
+error = function(predicted) round(sqrt(mean((predicted - new_price)^2)), 1)
+c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters = new_agent)),
+  agents_unknown = error(predict(fit, new, clusters = NA)))
+#>          plain          mixed agents_unknown 
+#>           57.0           44.3           56.3
 ## Missing values
 colSums(is.na(X))
 #>     size    rooms    built distance   energy   garden   photos   staged     area 

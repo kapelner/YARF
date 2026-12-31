@@ -570,6 +570,40 @@ Here the two settings gain nothing, and this is so for most data. On the data se
 
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
 
+## Homes that belong together
+
+Every home is sold by one of 40 agents, and some agents get higher prices than others for the same home. A forest cannot know this from the features of the homes. `YARF_mixed()` adds a random effect for each agent to the forest (Hajjem et al., 2014). It fits several forests, each to the prices without the effects of the agents that are known so far, and estimates these from the out-of-bag errors. `random` can name features with a slope of its own for each cluster.
+
+```r
+agent = sample(1:40, 1000, replace = TRUE)
+more = rnorm(40, sd = 40)                         # what each agent gets more, or less
+price = homes$price + more[agent]
+fit = YARF_mixed(X, price, clusters = agent, num_trees = 300, seed = 1, verbose = FALSE)
+fit
+#> YARF v2.0.0, mixed-effects forest for regression
+#> 300 trees, training data n = 1000 and p = 12 in 40 clusters
+#> Converged after 6 iterations.
+#> Variances:
+#> (Intercept)    residual 
+#>        1471        1786 
+#> RMSE for observations that the model did not see (5 folds):
+#>   of known clusters: 47.91 
+#>   of new clusters:   59.78
+round(cor(fit$random_effects[, 1], more), 2)      # are the agents recognized?
+#> [1] 0.98
+
+new_agent = sample(1:40, 2000, replace = TRUE)
+new_price = new_homes$price + more[new_agent]
+plain = YARF(X, price, num_trees = 300, seed = 1, verbose = FALSE)
+error = function(predicted) round(sqrt(mean((predicted - new_price)^2)), 1)
+c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters = new_agent)),
+  agents_unknown = error(predict(fit, new, clusters = NA)))
+#>          plain          mixed agents_unknown 
+#>           57.0           44.3           56.3
+```
+
+There are two errors, as homes of an agent that we know can be predicted better than those of a new one. Both are of models that did not see the home. They are a little too large, as each of these models has only about 60% of the homes. For new agents, such a model has no advantage over a plain forest. The `clusters` of `YARF()` are something else: they only keep the homes of an agent together, in or out of bag.
+
 ## Missing values
 
 YARF does not impute. For each split, missing values are tried on both sides, and whether the value is missing is tried as a split of its own: *missingness incorporated in attributes* (Twala et al., 2008; Kapelner and Bleich, 2015). So a value that is missing for a reason helps to predict.
@@ -2489,6 +2523,7 @@ The help pages of each function have more examples and all details. If you write
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
+- Hajjem, A., Bellavance, F. and Larocque, D. (2014). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84, 1313-1328. [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)

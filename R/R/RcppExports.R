@@ -81,6 +81,14 @@ cpp_importance_matrix <- function(forest, groups, names, importance, type, unit,
     .Call(`_YARF_cpp_importance_matrix`, forest, groups, names, importance, type, unit, most)
 }
 
+cpp_fit_mixed <- function(forest, clusters, slopes, min_iterations, max_iterations, em_steps, tolerance, num_folds, seed, on_iteration, num_cores) {
+    .Call(`_YARF_cpp_fit_mixed`, forest, clusters, slopes, min_iterations, max_iterations, em_steps, tolerance, num_folds, seed, on_iteration, num_cores)
+}
+
+cpp_random_part <- function(effects, clusters, slopes) {
+    .Call(`_YARF_cpp_random_part`, effects, clusters, slopes)
+}
+
 cpp_write_model <- function(model) {
     .Call(`_YARF_cpp_write_model`, model)
 }

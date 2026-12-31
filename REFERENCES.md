@@ -22,6 +22,14 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
   — `YARF_threshold()`
 
+## Clusters
+
+- Hajjem, A. (2010). Mixed effects trees and forests for clustered data. Thesis, HEC Montréal. [biblos.hec.ca](http://biblos.hec.ca/biblio/theses/003002.PDF)
+  — its chapter 3 is the paper below: the formulas of `YARF_mixed()`
+- Hajjem, A., Bellavance, F. and Larocque, D. (2014). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84, 1313-1328.
+  [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
+  — `YARF_mixed()`
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.

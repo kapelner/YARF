@@ -42,6 +42,8 @@ reference:
   - YARF_tune
   - print.YARF_tune
   - plot.YARF_tune
+  - YARF_mixed
+  - print.YARF_mixed
   - YARFROC
   - YARF_custom_functions
   - YARF_components
@@ -50,6 +52,7 @@ reference:
 - title: Predict and evaluate
   contents:
   - predict.YARF
+  - predict.YARF_mixed
   - predict_if
   - YARF_predict_all_trees
   - YARF_set_aggregation_method
