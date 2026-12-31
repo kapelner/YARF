@@ -29,6 +29,8 @@
 #'       Lower scores are better. If the model has \code{weights}, the means are weighted.
 #'   }
 #'
+#' With \code{\link{YARF_threshold}}, the predicted classes, and so the errors, costs and the confusion matrix, are those by the threshold.
+#'
 #' @section Scores of probabilities:
 #' The Brier score is between 0 and 2. For two classes, it is twice the mean squared difference for one of them, which is also called by this name.
 #'
@@ -92,7 +94,7 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 
 	custom_cost = !is.null(oob_cost_calculation_script)
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	oob = cpp_forest_oob_summary(forest_pointer(yarf_mod), yarf_mod$num_y_levels, indices, custom_cost, num_cores)
+	oob = cpp_forest_oob_summary(forest_pointer(yarf_mod), yarf_mod$num_y_levels, indices, custom_cost, threshold_shares(yarf_mod), threshold_calibration(yarf_mod), num_cores)
 	yarf_mod$num_trees_completed = cpp_forest_status(forest_pointer(yarf_mod))$num_trees_completed
 	yarf_mod$num_oob_obs_missing = oob$num_missing
 	oob = lapply(oob, function(x) replace(x, is.nan(x), NA))

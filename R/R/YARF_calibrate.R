@@ -15,7 +15,7 @@
 #' Out of bag, only about a third of the trees predict an observation, so its probabilities vary a little more than those of new data. With a few hundred trees or more this does not matter.
 #'
 #' Observations count by their \code{weights}. \code{class_weights} do not count: they change the trees, but probabilities are always the shares of the classes in the data. The predicted
-#' classes do not change, as they are the votes of the trees, so the class with the largest corrected probability can be another one. \code{predict(type = "shap")} explains the
+#' classes do not change, as they are the votes of the trees (unless the model has a \code{\link{YARF_threshold}}, which then goes by the corrected probabilities), so the class with the largest corrected probability can be another one. \code{predict(type = "shap")} explains the
 #' probabilities before the correction, and \code{\link{predict_if}} does not correct those of a part of the trees. Both say so in a warning.
 #'
 #' The curves belong to the trees. \code{\link{YARF_add_trees}}, \code{\link{YARF_merge}} (if all models have the same method), \code{\link{yarf_duplicate}} and \code{\link{prune_YARF_model}} fit them

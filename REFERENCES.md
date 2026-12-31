@@ -13,6 +13,15 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
   — the split criteria, `YARFCART()`, `prune_YARF_model()`
 
+## Rare classes
+
+- Menon, A. K., Jayasumana, S., Rawat, A. S., Jain, H., Veit, A. and Kumar, S. (2021). Long-tail learning via logit adjustment. *ICLR*.
+  [arXiv:2007.07314](https://arxiv.org/abs/2007.07314)
+  — `YARF_threshold()` for more than two classes
+- O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249.
+  [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
+  — `YARF_threshold()`
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.
@@ -59,7 +68,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — the example of boosting with `prepare_tree_script`
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999.
   [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
-  — the example of quantiles with an `aggregation_script`
+  — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242.
   [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
   — honest trees, with `other_indices`, and standard errors for samples without replacement
@@ -77,6 +86,24 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. *Journal of Machine Learning Research* 15, 1625-1651.
   [arXiv:1311.4555](https://arxiv.org/abs/1311.4555)
   — both methods, and their corrections for a finite number of trees
+
+## Prediction intervals and sets of classes
+
+- Gupta, C., Kuchibhotla, A. K. and Ramdas, A. (2022). Nested conformal prediction and quantile out-of-bag ensemble methods. *Pattern Recognition* 127, 108496.
+  [doi:10.1016/j.patcog.2021.108496](https://doi.org/10.1016/j.patcog.2021.108496)
+  — sets of classes from the same comparisons as the intervals: `predict(interval = "conformal")`
+- Kim, B., Xu, C. and Barber, R. F. (2020). Predictive inference is free with the jackknife+-after-bootstrap. *Advances in Neural Information Processing Systems* 33. [arXiv:2002.09025](https://arxiv.org/abs/2002.09025)
+  — `predict(interval = "conformal")`
+- Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. [arXiv:2306.06342](https://arxiv.org/abs/2306.06342)
+  — the same with `clusters`
+- Romano, Y., Sesia, M. and Candès, E. J. (2020). Classification with valid and adaptive coverage. *Advances in Neural Information Processing Systems* 33. [arXiv:2006.02544](https://arxiv.org/abs/2006.02544)
+  — the score of a class in the sets, without its random part
+- Wang, Y., Wu, H. and Nettleton, D. (2023). Stability of random forests and coverage of random-forest prediction intervals. *Advances in Neural Information Processing Systems* 36.
+  [arXiv:2310.18814](https://arxiv.org/abs/2310.18814)
+  — when intervals from the absolute out-of-bag errors have the right coverage, with weaker assumptions than Zhang et al.
+- Zhang, H., Zimmerman, J., Nettleton, D. and Nordman, D. J. (2020). Random forest prediction intervals. *The American Statistician* 74(4), 392-406.
+  [doi:10.1080/00031305.2019.1585288](https://doi.org/10.1080/00031305.2019.1585288)
+  — `predict(interval = "oob")`
 
 ## Importance, tests, proximity and ROC curves
 

@@ -365,6 +365,7 @@ class ForestModel {
   // of a completed tree, without making its nodes again, as tree() does
   const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }
   const std::vector<int>& other_indices_of(int t) const { return forest_.trees[t]->other_indices; }
+  const std::vector<char>& out_of_bag(int t) const { return forest_.trees[t]->is_oob; }  // for each row
   std::int64_t seed() const { return seed_; }  // that of the model, not of a tree
   Hooks current_hooks() const { return hooks(); }  // a copy
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
@@ -391,6 +392,9 @@ class ForestModel {
   // only with the trees where the leaf of the row passes hooks.predict_if; NaN if there are none
   std::vector<double> predict_if(const double* X, int n_star, int num_threads, const Poll& poll, int* num_outputs = nullptr);
   std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll, int* num_outputs = nullptr);
+  // For one new row (p numbers) of a regression, or with a custom aggregation: what predict() would say if the forest had only the trees of a part. parts: positions in `trees`, which are completed. A number for each
+  // part, NaN for one without trees. Throws std::invalid_argument if the aggregation gives several numbers
+  std::vector<double> predict_with_parts(const double* x, const std::vector<int>& trees, const std::vector<std::vector<int>>& parts);
   // The probabilities of the classes 1, ..., num_classes of a classification: a column for each, n_star rows. The mean over the trees of the shares of the classes in the
   // leaf of the row, with the weights of the observations if there are any, but not those of the classes (Malley et al. 2012, Probability machines,
   // https://doi.org/10.3414/ME00-01-0052). Custom predictions of leaves and custom aggregations play no role. NaN where no tree predicts the row, as above. Throws if the
@@ -398,6 +402,12 @@ class ForestModel {
   std::vector<double> class_probabilities(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
   std::vector<double> class_probabilities_if(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);  // as predict_if()
   std::vector<double> class_probabilities_out_of_bag(int num_classes, int num_threads, const Poll& poll);
+  // Quantile regression forests (Meinshausen 2006, Quantile regression forests, https://www.jmlr.org/papers/v7/meinshausen06a.html), for a regression: a column for each of the alphas, which are in [0, 1], and
+  // n_star rows. The weight of an observation is the mean over the trees of its share of the sample in the leaf of the row, as in Query::weights(), which are the weights with which a forest is an average of the
+  // responses (equations 4 and 5). With weights of the observations, it is its share of their weight, as the prediction then is a weighted average too. The alpha quantile is the smallest response, among those
+  // with a weight above 0, for which it and those below it have at least the weight alpha: inf{y: F(y) >= alpha} (equations 1 and 6). So quantiles are always responses, and never cross. The responses are those of
+  // the training data. A leaf without a known one does not count; NaN if there is no other. What the leaves and the forest predict plays no role. Throws std::invalid_argument without a completed tree.
+  std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll);
   // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, from which these probabilities come
   std::vector<double> class_shares(int t, int num_classes) const;
   // The weight of a row in this tree, without that of its class, which does not count in probabilities

@@ -1,0 +1,97 @@
+# Prediction intervals from out-of-bag errors, predict(interval = "oob"): how often is a new response in them, on simulated and real data, and where not?
+# Scripts and data: benchmarking/oob_intervals (see its README.md).
+#
+#   - By hand, for any branch or tag of the package that has these intervals.
+#   - The run fails only if a fit does. The report is on the summary page of the run, and with the single fits in the artifact oob_intervals-benchmark-report.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit of the package to measure (default: that of the workflow)'
+        default: ''
+        type: string
+      reps:
+        description: 'Repetitions'
+        default: '100'
+        type: string
+
+name: oob_intervals-benchmark
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+
+jobs:
+  fit:
+    name: fit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      REPS: ${{ inputs.reps || '100' }}
+    steps:
+      # the benchmark
+      - uses: actions/checkout@v7
+
+      # the package that it measures
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          path: measured
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: measured/R
+          dependencies: '"hard"'
+          extra-packages: local::.
+
+      - name: Fit
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: Rscript benchmarking/oob_intervals/compare.R --reps "$REPS" --shard "$SHARD/4" --cores "$(nproc)" --out "intervals-$SHARD.csv"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oob_intervals-benchmark-intervals-${{ matrix.shard }}
+          path: intervals-${{ matrix.shard }}.csv
+
+  report:
+    needs: fit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: oob_intervals-benchmark-intervals-*
+          path: fits
+          merge-multiple: true
+
+      - name: Report
+        run: Rscript benchmarking/oob_intervals/summarize.R --out report fits/*.csv
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report/summary.md ]; then cat report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: oob_intervals-benchmark-report
+          path: |
+            report/
+            fits/

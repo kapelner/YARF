@@ -110,7 +110,7 @@ plot.YARF = function(x, indices = NULL, ...){
 	picture = if (x$pred_type == "regression"){
 		diagnostics_picture(cpp_oob_diagnostics(forest_pointer(x), indices, 5000L, num_cores))
 	} else {
-		confusion_matrix_picture(cpp_confusion_picture(forest_pointer(x), enc2utf8(x$y_levels), indices, num_cores))
+		confusion_matrix_picture(cpp_confusion_picture(forest_pointer(x), enc2utf8(x$y_levels), indices, threshold_shares(x), threshold_calibration(x), num_cores))
 	}
 	print(picture)
 	invisible(picture)
@@ -122,7 +122,7 @@ plot.YARF = function(x, indices = NULL, ...){
 #'
 #' For a regression, a cell is the darker the higher its prediction is, and an observation has the color of its response on the same scale. For a classification, each class has a color. The cells
 #' show the predictions of \code{predict()}, and are the paler the less likely the class is by \code{predict(type = "prob")}, which does not use custom functions for the predictions: they are
-#' white where the class is not more likely than others.
+#' white where the class is not more likely than others, or, with \code{\link{YARF_threshold}}, than its share.
 #'
 #' All other features are at their median, or their most frequent level, with the weights of the observations if there are any. The observations on top are not at these values, so many
 #' of them can lie in cells of another color although the forest predicts them well. The picture is that of the forest only in this slice, and where there are few observations the forest guesses.
@@ -177,7 +177,7 @@ plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num
 		}
 	}
 	picture = boundaries_picture(cpp_boundaries(forest_pointer(yarf_mod), training, columns[1], columns[2], as.integer(num_cells), values, is_set,
-		enc2utf8(as.character(yarf_mod$y_levels)), calibration_of(yarf_mod), as.integer(num_points), as.integer(get("YARF_NUM_CORES", YARF_globals))))
+		enc2utf8(as.character(yarf_mod$y_levels)), calibration_of(yarf_mod), threshold_shares(yarf_mod), as.integer(num_points), as.integer(get("YARF_NUM_CORES", YARF_globals))))
 	print(picture)
 	invisible(picture)
 }

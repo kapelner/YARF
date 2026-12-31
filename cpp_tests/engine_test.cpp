@@ -5,6 +5,7 @@
 #include "yarf_leaves.h"
 #include "yarf_proximity.h"
 #include "yarf_shap.h"
+#include "yarf_conformal.h"
 #include "yarf_standard_errors.h"
 
 #include <cstdio>
@@ -324,6 +325,7 @@ void test_finished() {
   CHECK(same(proximity_map(*model, 2, 1, 4, NO_POLL).points, proximity_map(*other, 2, 1, 1, NO_POLL).points));
   const double* X = model->data().X.data();
   CHECK(same(shap_values(*model, X, N, 0, 4, NO_POLL).values, shap_values(*other, X, N, 0, 1, NO_POLL).values));
+  CHECK(same(model->quantiles(X, N, {0.1, 0.5, 0.9}, 4, NO_POLL), other->quantiles(X, N, {0.1, 0.5, 0.9}, 1, NO_POLL)));
   for (StandardErrorMethod method : {StandardErrorMethod::INFINITESIMAL_JACKKNIFE, StandardErrorMethod::JACKKNIFE_AFTER_BOOTSTRAP}) {
     StandardErrorOptions options;
     options.method = method;
@@ -331,6 +333,7 @@ void test_finished() {
     const std::vector<double> several = standard_errors(*model, X, N, 0, options, 4, NO_POLL).values, one = standard_errors(*other, X, N, 0, options, 1, NO_POLL).values;
     CHECK(same(several, one));
   }
+  CHECK(same(conformal_intervals(*model, X, N, 0.9, 4, NO_POLL).upper, conformal_intervals(*other, X, N, 0.9, 1, NO_POLL).upper));
 }
 
 // other ways to split a node, on several threads

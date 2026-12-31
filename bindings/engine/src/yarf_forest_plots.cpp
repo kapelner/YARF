@@ -345,12 +345,13 @@ Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, in
   return result;
 }
 
-ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll) {
+ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll,
+                                   const ClassThreshold& threshold) {
   const int num = static_cast<int>(classes.size());
   if (model.data().is_a_regression || num == 0) {
     throw std::invalid_argument("a confusion matrix is that of a classification, and this is a regression");
   }
-  const OobSummary oob = oob_summary(model, num, rows, false, num_threads, poll);
+  const OobSummary oob = oob_summary(model, num, rows, false, num_threads, poll, threshold);
   if (oob.num_outputs > 1) {
     throw std::invalid_argument("there is no confusion matrix, as each prediction has " + std::to_string(oob.num_outputs) + " numbers");
   }
@@ -535,6 +536,9 @@ Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& trainin
   if (!data.is_a_regression) {
     probabilities = model.class_probabilities(x.data(), num, num_classes, num_threads, poll);
     calibrate(options.calibration, probabilities, num_classes);
+    if (!options.shares.empty()) {
+      result.value = classes_above_shares(probabilities, options.shares);
+    }
   }
   for (std::size_t k = 0; k < result.value.size(); k++) {
     const int predicted = class_of(result.value[k]);
@@ -544,8 +548,9 @@ Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& trainin
     } else if (predicted == 0) {
       result.shade.push_back(MISSING);
     } else {
-      const double p = probabilities[static_cast<std::size_t>(predicted - 1) * static_cast<std::size_t>(num) + k], equal = 1.0 / std::max(2, num_classes);
-      result.shade.push_back(is_missing(p) ? 0 : std::max(0.0, (p - equal) / (1 - equal)));
+      const double p = probabilities[static_cast<std::size_t>(predicted - 1) * static_cast<std::size_t>(num) + k];
+      const double equal = options.shares.empty() ? 1.0 / std::max(2, num_classes) : options.shares[static_cast<std::size_t>(predicted - 1)];
+      result.shade.push_back(is_missing(p) ? 0 : equal < 1 ? std::max(0.0, (p - equal) / (1 - equal)) : 1);
     }
   }
 

@@ -164,6 +164,10 @@ YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, nu
 		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw samples from a part of the observations: there are no standard errors.")
 	}
 	
+	if (cpp_importance_permutes(type)){ #the others have squared errors of the probabilities
+		warn_of_votes(yarf_mod, "The error that rises is")
+	}
+	
 	groups = importance_groups(yarf_mod, covariates)
 	name = groups$name
 	names_in_X = groups$names_in_X

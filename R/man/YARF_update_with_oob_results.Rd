@@ -41,6 +41,8 @@ The model with the results as components, so assign it: \code{fit = YARF_update_
       \code{brier_score_oob}, the mean of the summed squared differences between the probabilities of all classes and 1 for the actual class or 0 for the others (Brier, 1950); and \code{num_zero_prob_oob} (see below).
       Lower scores are better. If the model has \code{weights}, the means are weighted.
   }
+
+With \code{\link{YARF_threshold}}, the predicted classes, and so the errors, costs and the confusion matrix, are those by the threshold.
 }
 \description{
 Predicts each training observation with only the trees whose sample does not have it, and calculates the errors of these predictions. This tells, without

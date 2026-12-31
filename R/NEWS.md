@@ -67,6 +67,12 @@ constant nodes below. Only then were the random numbers and the regression split
   jackknife (Wager et al., 2014). They are not for an interval that a new response falls into, leave out the bias, and need at least as many trees as there are observations. They are best with `replace = FALSE`. `se_method = "jack"` is the jackknife after bootstrap, and
   `se_calibrate = TRUE` takes out the noise of too few trees, so that the standard error of a row depends on the others. These are the two methods of ranger: for the same trees and samples, both packages give the same numbers,
   except that YARF corrects the jackknife for the size of the samples too. See `?predict.YARF`.
+* `predict(interval = "oob", level = 0.95)` gives prediction intervals for a regression, as a matrix with the columns `fit`, `lwr` and `upr`: the prediction plus quantiles of the out-of-bag errors (Zhang et al., 2020), without a new forest.
+  The level holds on average over all rows, not for each, as all intervals have the same width. Weights, clusters and custom aggregations are supported.
+* `predict()` for a YARF model stops if it gets an argument that it does not know. Before, a misspelled one was ignored.
+* `predict(interval = "conformal", level = 0.95)` gives an interval that a new response falls into, or for a classification a set of classes, from the trees without each training observation: the jackknife+-after-bootstrap (Kim, Xu and
+  Barber, 2020). At the level 0.95, new responses are mostly in them in about 95% of the cases. At least 90% on average are guaranteed whatever the distribution of the data is, which is proved in full if the number of trees is drawn at random, see the help. Whole clusters are left out together.
+  `benchmarking/conformal` compares them with simpler ones.
 * `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
   responses is exactly the out-of-bag prediction. `YARF_outliers()` finds observations that are far from their class, and `YARF_map()` gives each observation a place, such that those that are alike to the forest are close.
 * The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:
@@ -95,6 +101,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_interactions()` finds sets of two or more variables that often share a path in the trees, and how stable they are over bootstrap samples: iterative random forests (Basu et al., 2018).
 * `YARF_importance(type = "mdi_plus")` is MDI+ (Agarwal et al., 2023): the decrease in impurity as what a ridge regression on the splits and the variables explains, with each observation left out. Good at ranking variables if there is much noise.
 * `predict(type = "mdi_plus")` is Local MDI+ (Liang et al., 2026): what each column adds to single observations by the regressions of MDI+, for training data and new data, in the form of `predict(type = "shap")`. The values add up to what these regressions predict, not to the prediction of the forest.
+* `predict(type = "quantiles", quantiles = c(0.1, 0.5, 0.9))` gives quantiles of the response of a regression, by quantile regression forests (Meinshausen, 2006): those of the training responses, with the weights that make the prediction of the forest.
+  Two of them make a prediction interval that is wide where the responses vary much. Before, this needed an `aggregation_script`. See `benchmarking/quantile_forests`.
 * `YARF_rules()` replaces a forest by a short list of rules that is nearly the same for other samples of the data: SIRUS (Bénard et al., 2021). `predict()` predicts with them.
 * `plot()` draws the importance of the variables as bars, with their standard errors.
 * `illustrate_trees(color_by = "prediction")` colors the nodes, and `branch_width` makes branches as wide as their share of the observations. The nodes are then boxes that do not overlap, with the names of the classes.
@@ -105,6 +113,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `plot()` of a classification model draws the out-of-bag confusion matrix, with the counts and the shares of the actual classes.
 * `plot_boundaries()` draws the predictions, or classes, for two features with all others fixed, and the observations on top.
 * `YARF_calibrate()` corrects the class probabilities of a forest with a logistic or a monotone curve that is fitted to the out-of-bag probabilities. `predict(type = "prob")` uses it, and the out-of-bag scores come from curves that did not see the observations. `plot_calibration()` draws the probabilities against the shares of the classes.
+* `YARF_threshold()` makes a model predict the class whose probability is the largest compared with its share of the data (O'Brien and Ishwaran, 2019), so that rare classes are predicted more often, without another fit. The out-of-bag results, `print()` and the plots go with it. It takes shares of your own too, and more than two classes, which the paper treats in another way. More of the rare observations are found, and more predictions are wrong in total: see `benchmarking/rare_classes`.
 * `illustrate_trees(show_data = TRUE)` draws the observations inside each node: the responses against the feature with the cutoff, or a histogram with the classes.
 * `plot_importance_matrix()` draws the importance of the features and how often two of them are split right below one another in one matrix.
 * `illustrate_trees(file_format = "html")` writes each tree as a page that can be zoomed, folded and asked about its nodes, by mouse or keyboard. It needs neither a server nor the internet.

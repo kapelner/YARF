@@ -5,6 +5,7 @@
 // only, it is not the file that is wrong.
 #include "example.h"
 
+#include "yarf_conformal.h"
 #include "yarf_data.h"
 #include "yarf_importance.h"
 #include "yarf_javascript.h"
@@ -13,6 +14,7 @@
 #include "yarf_options.h"
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
+#include "yarf_oob_intervals.h"
 #include "yarf_plots.h"
 #include "yarf_rules.h"
 #include "yarf_standard_errors.h"
@@ -455,6 +457,7 @@ TEST_CASE("studies") {
     }
     check(type == "permutation" ? "permutation importance" : "importance " + type, checksum);
   }
+  check("quantiles", Checksum().add(regression->quantiles(regression->data().X.data(), regression->n(), {0.05, 0.5, 0.95}, 2, no_poll)));
   Checksum of_local;
   for (int num_classes : {0, 3}) {
     example.num_classes = num_classes;
@@ -529,4 +532,42 @@ TEST_CASE("standard errors of predictions") {
     }
   }
   check("standard errors", checksum);
+}
+
+TEST_CASE("prediction intervals from out-of-bag errors") {
+  Example example;
+  example.num_classes = 0;
+  const auto model = build(example, 3);
+  Checksum checksum;
+  for (double level : {0.5, 0.9}) {
+    checksum.add(oob_intervals(*model, model->data().X.data(), model->n(), level, 3, no_poll).values);
+  }
+  check("prediction intervals from out-of-bag errors", checksum);
+}
+
+TEST_CASE("conformal intervals and sets") {
+  Checksum checksum;
+  for (bool clusters : {false, true}) {
+    for (int num_classes : {0, 3}) {
+      Example example;
+      example.num_classes = num_classes;
+      example.num_trees = 100;
+      if (clusters) {
+        example.set = [](Settings& settings) {
+          for (int i = 0; i < 300; i++) {
+            settings.clusters.push_back(i < 200 ? i / 4 : 50 + (i - 200) / 3);
+          }
+        };
+      }
+      const auto model = build(example, 3);
+      const double* X = model->data().X.data();
+      if (num_classes == 0) {
+        const ConformalIntervals intervals = conformal_intervals(*model, X, model->n(), 0.9, 3, no_poll);
+        checksum.add(intervals.lower).add(intervals.upper);
+      } else {
+        checksum.add(conformal_sets(*model, X, model->n(), num_classes, 0.9, 3, no_poll).in_set);
+      }
+    }
+  }
+  check("conformal intervals and sets", checksum);
 }

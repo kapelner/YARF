@@ -56,6 +56,7 @@ class Sampler {
   // Throws std::invalid_argument if the settings do not fit the data or each other, or if there are fewer rows than are drawn without replacement
   Sampler(const TrainingData& data, const Settings& settings);
   std::vector<int> draw(std::int64_t tree_seed) const;
+  const std::vector<int>& stratum_sizes() const { return group_sizes_; }  // how many rows are drawn from each stratum; empty without strata
 
  private:
   int n_, size_;
