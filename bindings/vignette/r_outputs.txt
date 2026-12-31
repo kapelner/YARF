@@ -86,7 +86,7 @@ fit
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.01 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93678 
 #>   RMSE: 42.219 
@@ -156,7 +156,7 @@ candidate = YARF_update_with_oob_validation_results(candidate, validation_propor
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.02 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.95346 
 #>   RMSE: 36.329 
@@ -168,7 +168,7 @@ candidate = YARF_update_with_oob_test_results(candidate)
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 500 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0 minutes.
+#> Model construction completed within 0.02 minutes.
 #> OOB results on all observations:
 #>   R^2: 0.93178 
 #>   RMSE: 43.545 
@@ -188,7 +188,7 @@ round(mean(!is.na(out_of_bag)), 3) # the share of trees for which a home is out 
 until_good = YARF(X, homes$price, fit_until_convergence = TRUE, tolerance = 0.001, seed = 1, verbose = FALSE)
 errors = YARF_convergence(until_good, time_delay_in_seconds = 0.5)   # plots the error until the forest has converged
 #> This model converged in 143 trees (estimated gap to infinitely many trees: 0.00099 with tolerance 0.001)
-#> within 0 min.
+#> within 0.1 min.
 YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 #> [1] TRUE
 library(ggplot2)
@@ -223,41 +223,65 @@ repeat {
   progress = YARF_progress(natural)
   if (isTRUE(progress$gap <= 0.00001)) break
 }
-#> 2487 / 1e+06 trees completed (0.2% done in 0min).
+#> 1081 / 1e+06 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00014. A tolerance of 1e-05 needs about 14640 trees.
+#> 2228 / 1e+06 trees completed (0.2% done in 0min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 6.6e-05. A tolerance of 1e-05 needs about 14689 trees.
+#> 3130 / 1e+06 trees completed (0.3% done in 0.1min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 4.7e-05. A tolerance of 1e-05 needs about 14674 trees.
+#> 4271 / 1e+06 trees completed (0.4% done in 0.1min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 3.5e-05. A tolerance of 1e-05 needs about 14736 trees.
+#> 5212 / 1e+06 trees completed (0.5% done in 0.1min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 2.8e-05. A tolerance of 1e-05 needs about 14735 trees.
+#> 6143 / 1e+06 trees completed (0.6% done in 0.1min).
+#> Estimated time until completion: 0.2min.
+#> Not converged: the estimated gap to infinitely many trees is 2.4e-05. A tolerance of 1e-05 needs about 14736 trees.
+#> 6994 / 1e+06 trees completed (0.7% done in 0.1min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 5.9e-05. A tolerance of 1e-05 needs about 14675 trees.
-#> 5104 / 1e+06 trees completed (0.5% done in 0min).
+#> Not converged: the estimated gap to infinitely many trees is 2.1e-05. A tolerance of 1e-05 needs about 14755 trees.
+#> 7986 / 1e+06 trees completed (0.8% done in 0.2min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 2.9e-05. A tolerance of 1e-05 needs about 14735 trees.
-#> 7574 / 1e+06 trees completed (0.8% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 1.9e-05. A tolerance of 1e-05 needs about 14771 trees.
+#> 8893 / 1e+06 trees completed (0.9% done in 0.2min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.9e-05. A tolerance of 1e-05 needs about 14761 trees.
-#> 9885 / 1e+06 trees completed (1% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 1.7e-05. A tolerance of 1e-05 needs about 14795 trees.
+#> 9770 / 1e+06 trees completed (1% done in 0.2min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14815 trees.
+#> 10675 / 1e+06 trees completed (1.1% done in 0.2min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.4e-05. A tolerance of 1e-05 needs about 14817 trees.
+#> 11826 / 1e+06 trees completed (1.2% done in 0.2min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14821 trees.
+#> 12796 / 1e+06 trees completed (1.3% done in 0.2min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14819 trees.
-#> 12293 / 1e+06 trees completed (1.2% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14820 trees.
+#> 13813 / 1e+06 trees completed (1.4% done in 0.3min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14810 trees.
-#> 14468 / 1e+06 trees completed (1.4% done in 0.1min).
-#> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1e-05. A tolerance of 1e-05 needs about 14832 trees.
+#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14824 trees.
 #> This model converged in 14831 trees (estimated gap to infinitely many trees: 1e-05 with tolerance 1e-05)
-#> within 0.1 min.
+#> within 0.3 min.
 natural = YARF_wait(natural)
 ### A manual stop
 manual = start()
 Sys.sleep(1)
 progress = YARF_progress(manual)
-#> 1955 / 1e+06 trees completed (0.2% done in 0min).
-#> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 7.5e-05. A tolerance of 1e-05 needs about 14714 trees.
+#> 789 / 1e+06 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 0.7min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00019. A tolerance of 1e-05 needs about 14703 trees.
 rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 #>           [,1] [,2] [,3] [,4] [,5]
-#> predicted  265  394  628  356  207
+#> predicted  265  394  631  359  206
 #> price      268  408  634  319  196
 manual = YARF_update_with_oob_results(manual)
 round(manual$rmse_oob, 1)
-#> [1] 41.8
+#> [1] 42.2
 YARF_stop(manual)
 #> stopped
 YARF_stop(manual, verbose = FALSE)          # without the message. To stop twice does no harm
@@ -268,7 +292,7 @@ data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), t
   out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
 #>        forest trees out_of_bag_rmse rmse_next_year
 #> 1 natural end 14831            41.8           43.3
-#> 2 manual stop  2590            41.8           43.2
+#> 2 manual stop  1356            42.1           43.4
 trees(manual) < trees(natural)
 #> [1] TRUE
 ## Tuning the forest
@@ -533,6 +557,44 @@ round(sapply(list(trees_5000 = sure$se.fit, trees_500 = noisy, calibrated = cali
 #> 10%        6.3       7.0       10.0
 #> 50%       10.4      15.3       10.5
 #> 90%       17.0      30.0       12.0
+### A range for the price
+forest = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+quantiles = predict(forest, new, type = "quantiles", quantiles = c(0.05, 0.95))
+ranges = list(oob = predict(forest, new, interval = "oob", level = 0.9),
+  conformal = predict(forest, new, interval = "conformal", level = 0.9),
+  quantiles = cbind(lwr = quantiles[, 1], upr = quantiles[, 2]))
+round(ranges$oob[1:3, ])
+#>      fit lwr upr
+#> [1,] 265 200 326
+#> [2,] 397 333 459
+#> [3,] 630 565 691
+
+large = new$size > 120
+t(sapply(ranges, function(range) {
+  inside = new_homes$price >= range[, "lwr"] & new_homes$price <= range[, "upr"]
+  width = range[, "upr"] - range[, "lwr"]
+  round(c(inside = mean(inside), inside_large_homes = mean(inside[large]), width = mean(width), width_large_homes = mean(width[large])), 2)
+}))
+#>           inside inside_large_homes  width width_large_homes
+#> oob         0.90               0.84 125.94            125.94
+#> conformal   0.91               0.84 126.43            127.00
+#> quantiles   0.95               0.96 186.14            265.53
+## Honest trees
+set.seed(2)
+tip = rnorm(1000) + ifelse(runif(1000) < 0.05, 20, 0)
+tips = function(...) {
+  predicted = predict(YARF(X, tip, num_trees = 500, mtry = "all", seed = 1, verbose = FALSE, ...), new)
+  c(error = sqrt(mean((predicted - 1)^2)), highest = max(predicted))
+}
+round(rbind(usual = tips(), same_samples = tips(replace = FALSE, sample_fraction = 0.5), honest = tips(honest = TRUE)), 2)
+#>              error highest
+#> usual         1.03    9.25
+#> same_samples  0.96    8.13
+#> honest        0.36    1.70
+prices = function(...) rmse(YARF(X, homes$price, num_trees = 500, mtry = "all", seed = 1, verbose = FALSE, ...))
+c(usual = prices(), honest = prices(honest = TRUE))
+#>  usual honest 
+#> 39.108 47.084
 ## Understanding a forest
 ### Which variables does it use?
 fit = YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE)
@@ -603,6 +665,14 @@ new[1:3, ]
 #> 1   98     4  1924      3.4    183      1     13      0 suburb
 #> 2  107     4  1912      0.2    223      0     21      0  hills
 #> 3  116     5  1932      0.5    177      0     13      1 center
+larger = YARF(X, homes$price, num_trees = 100, mtry = "all", min_leaf_size = 10, seed = 1, verbose = FALSE)
+local = predict(larger, new[1:3, ], type = "mdi_plus")
+baseline = attr(local, "baseline")
+round(cbind(baseline, local, sum = baseline + rowSums(local), forest = predict(larger, new[1:3, ])))
+#>      baseline size rooms built distance energy garden photos staged area sum forest
+#> [1,]      375  -22     0    -6       -9     13     11      0     -7  -91 263    270
+#> [2,]      375   45     0    -8        9      6    -10      1     -7  -22 389    411
+#> [3,]      375   87     0    -5        8      0    -10     -1      7  180 641    624
 ### Does a variable matter?
 cov_importance_test(fit, c("distance", "garden"), num_permutation_samples = 100)
 #> YARF test for importance of covariate(s): distance, garden 
