@@ -170,7 +170,7 @@ run_case = function(case, record){
 	response = function(m, data = X) predict(m, data)
 	values = function(m, data = X) if (classes) predict(m, data, type = "prob") else predict(m, data)
 	size = if (classes) 1 else max(abs(known), 0)
-	near = function(a, b, tolerance = 1e-8) length(a) == length(b) && identical(is.na(as.vector(a)), is.na(as.vector(b))) && all(as.vector(a) == as.vector(b) | abs(as.vector(a) - as.vector(b)) <= tolerance * size, na.rm = TRUE)
+	near = function(a, b, tolerance = 1e-8) if (is.factor(a) || is.factor(b)) identical(as.character(a), as.character(b)) else length(a) == length(b) && identical(is.na(as.vector(a)), is.na(as.vector(b))) && all(as.vector(a) == as.vector(b) | abs(as.vector(a) - as.vector(b)) <= tolerance * size, na.rm = TRUE)
 	in_range = function(x, what){
 		must(!anyNA(x), what, ": ", sum(is.na(x)), " of ", length(x), " are missing, without a warning")
 		must(all(x >= min(known) - 1e-9 * size & x <= max(known) + 1e-9 * size), what, " are outside the range of y")
@@ -306,7 +306,7 @@ run_case = function(case, record){
 
 	# --- what matters ---
 	for (type in YARF:::cpp_importance_types()) try_call(paste("importance", type), function(){
-		table = YARF_importance(mod, type = type, seed = 1)$table
+		table = (if (YARF:::cpp_importance_permutes(type)) YARF_importance(mod, type = type, seed = 1) else YARF_importance(mod, type = type))$table
 		must(nrow(table) == ncol(mod$X), "the table has ", nrow(table), " rows for ", ncol(mod$X), " columns")
 		must(!any(is.infinite(table$importance)) || size > 1e150, "an importance is infinite")
 	})
@@ -338,7 +338,7 @@ run_case = function(case, record){
 		if (nlevels(y) == 2) try_call("ROC", function(){
 			grDevices::pdf(NULL)
 			on.exit(grDevices::dev.off())
-			YARFROC(mod)
+			YARFROC(X, y, num_trees = 15, seed = 1, verbose = FALSE)
 		})
 	} else {
 		try_call("shrink", function() if (!anyNA(y)) in_range(predict(YARF_shrink(fit()), X), "predictions of a shrunk forest"))

@@ -2,7 +2,7 @@
 # observations, hundreds of levels, classes with one observation, responses near the limits of floating point, and messy real data, with
 # settings drawn at random. Scripts and what counts as a failure: benchmarking/crazy_data (see its README.md).
 #
-#   - Pushes and pull requests that change the engine, the R code or these scripts: the fixed cases and 200 random ones, always the same.
+#   - Pushes and pull requests that change the engine, the R code or these scripts: the fixed cases and 1000 random ones, always the same.
 #   - Weekly: 2000 random cases that no run before had. By hand: as many as wanted.
 #   - "sanitizers" runs fewer cases with AddressSanitizer and UndefinedBehaviorSanitizer.
 #   - The run fails if a case does. The report, with the command to see each failure again, is on the summary page of the run.
@@ -60,7 +60,7 @@ jobs:
         sanitizers: [false, true]
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      RANDOM_CASES: ${{ inputs.random || (github.event_name == 'schedule' && '2000' || '200') }}
+      RANDOM_CASES: ${{ inputs.random || (github.event_name == 'schedule' && '2000' || '1000') }}
       GIVEN_SEED: ${{ inputs.seed }}
       FRESH: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       SHARD: ${{ matrix.shard }}
@@ -94,6 +94,19 @@ jobs:
           echo "SANITIZER_RUNTIME=$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" >> "$GITHUB_ENV"
           LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" ASAN_OPTIONS=detect_leaks=0 \
             R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL --no-docs --no-test-load R
+
+      # does an error get from a forked process into the log? Otherwise "nothing found" would mean nothing
+      - name: Try the sanitizers with a known error
+        if: matrix.sanitizers
+        run: |
+          cd "$RUNNER_TEMP"
+          printf 'void known_error(int *x) { x[0] += 2147483647; }\n' > known_error.c
+          gcc -fPIC -shared -fsanitize=undefined -I"$(R RHOME)/include" -o known_error.so known_error.c
+          LD_PRELOAD="$SANITIZER_RUNTIME" ASAN_OPTIONS="detect_leaks=0:log_path=$PWD/control" UBSAN_OPTIONS="log_path=$PWD/control" Rscript -e '
+            dyn.load("known_error.so")
+            parallel::mccollect(parallel::mcparallel(.C("known_error", 1L)))'
+          grep "runtime error: signed integer overflow" control.*
+          nm "$(Rscript -e 'cat(find.package("YARF"))')/libs/YARF.so" | grep -q __ubsan_handle_float_cast_overflow
 
       - name: Fit
         run: |

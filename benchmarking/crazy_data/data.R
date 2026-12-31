@@ -95,9 +95,8 @@ shapes_of_y = list(
 
 # --- real data ---
 from_R = function(package, name, response, drop = character(), class = FALSE) function(){
-	env = new.env()
-	utils::data(list = name, package = package, envir = env)
-	data = as.data.frame(env[[name]])
+	data = as.data.frame(getExportedValue(package, name))
+	stopifnot(response %in% names(data))
 	data = data[!is.na(data[[response]]), ]
 	y = data[[response]]
 	list(X = data[setdiff(names(data), c(response, drop))], y = if (class) factor(as.character(y)) else as.numeric(y))
