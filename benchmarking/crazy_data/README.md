@@ -17,7 +17,7 @@ A case is some data, settings and a seed, all of which follow from its name. Fix
 - `crash`, `timeout`: the process ended, or took too long.
 - `internal_error`: an error of R or C++ itself, such as "subscript out of bounds". `internal_warning`: the same for warnings, such as "NaNs produced".
 - `broken`: something that must hold does not. Predictions of a regression are in the range of `y` and not missing; probabilities are between 0 and 1 and
-  add up to 1; SHAP values add up to the predictions; the same seed, another number of threads, a file, a duplicate and trees that are added later
+  add up to 1; every node has observations; SHAP values add up to the predictions; the same seed, another number of threads, a file, a duplicate and trees that are added later
   give the same forest; the order of the rows, and features multiplied by 2, change nothing.
 - `sanitizer`: AddressSanitizer or UndefinedBehaviorSanitizer found something, in the job with these.
 

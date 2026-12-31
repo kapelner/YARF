@@ -217,7 +217,12 @@ run_case = function(case, record){
 		must(length(oob) == nrow(X), "there are ", length(oob), " out-of-bag predictions for ", nrow(X), " rows")
 		oob = oob[!is.na(oob)]
 		if (!classes && length(oob) > 0) in_range(oob, "out-of-bag predictions")
-		if (!classes && length(oob) > 0 && all(is.finite(known)) && size < 1e150) must(is.finite(mod$rmse_oob), "the out-of-bag RMSE is ", format(mod$rmse_oob))
+		if (!classes && any(!is.na(mod$y_oob) & !is.na(y)) && all(is.finite(known)) && size < 1e150) must(is.finite(mod$rmse_oob), "the out-of-bag RMSE is ", format(mod$rmse_oob))
+	})
+	#the leaves of honest trees may have no observation in the half that estimates them
+	if (is.null(settings$honest)) try_call("nodes", function() for (t in seq_len(mod$num_trees)){
+		sizes = YARF:::cpp_tree_nodes(YARF:::forest_pointer(mod), t - 1L)$size
+		must(all(sizes > 0), "a tree has ", sum(sizes == 0), " nodes without observations")
 	})
 	try_call("print, summary, plot", function(){
 		grDevices::pdf(NULL)
