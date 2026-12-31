@@ -62,9 +62,9 @@
 #' 											observations of a tree are not out of bag for it. You may
 #' 											specify more than enough (i.e. more than \code{num_trees}) elements in this list. Only the first
 #' 											\code{num_trees} will be used. No warning message will be displayed if you include too many. If 
-#' 											this parameter is specified, there is no need to specify \code{n_max_per_tree}.
+#' 											this parameter is specified, \code{n_max_per_tree} and the other arguments that say how samples are drawn cannot be given.
 #' @param n_max_per_tree					The number of observations drawn, with replacement, for each tree. If this parameter is specified,
-#' 											there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.
+#' 											\code{bootstrap_indices} cannot be given. Default is \code{NULL} for the entire dataset, \code{n}.
 #' 											With \code{replace = FALSE}, they are drawn without replacement.
 #' @param replace							Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
 #' 											the share \code{sample_fraction} of them, by default 0.632. The part that a bootstrap sample has at least once is as large on average.
@@ -81,8 +81,8 @@
 #' @param poisson_bootstrap				If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or \code{sample_fraction}, or
 #' 											\code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
 #' 											\code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
-#' 											of the trees. The default is \code{FALSE} for samples of a fixed size. It has no effect if you specify \code{bootstrap_indices},
-#' 											and cannot be used with \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.
+#' 											of the trees. The default is \code{FALSE} for samples of a fixed size. It cannot be used
+#' 											with \code{bootstrap_indices}, \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.
 #' @param other_indices						An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 #' 											you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
 #' 											from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
@@ -1126,16 +1126,9 @@ prepare_YARF = function(
 				stop("The bootstrap_indicies values must all be vectors whose elements are all in {1,...,n}")
 			}
 		}
-		if (!is.null(n_max_per_tree)){
-			warning("Argument \"n_max_per_tree\" ignored since \"bootstrap_indices\" was specified.")
-		}
-		without_effect = c("replace", "sample_fraction", "strata", "sample_sizes")[c(!replace, !is.null(sample_fraction), !is.null(strata), !is.null(sample_sizes))]
+		without_effect = c("n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "poisson_bootstrap")[c(!is.null(n_max_per_tree), !replace, !is.null(sample_fraction), !is.null(strata), !is.null(sample_sizes), poisson_bootstrap)]
 		if (length(without_effect) > 0){
 			stop("'", without_effect[1], "' says how samples are drawn, but 'bootstrap_indices' gives them.")
-		}
-		if (poisson_bootstrap){
-			warning("Argument \"poisson_bootstrap\" ignored since \"bootstrap_indices\" was specified.")
-			poisson_bootstrap = FALSE
 		}
 	}
 
