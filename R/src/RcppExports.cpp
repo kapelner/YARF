@@ -527,6 +527,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_forest_quantiles
+Rcpp::NumericMatrix cpp_forest_quantiles(SEXP forest, Rcpp::NumericMatrix X, std::vector<double> quantiles, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_quantiles(SEXP forestSEXP, SEXP XSEXP, SEXP quantilesSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type quantiles(quantilesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_quantiles(forest, X, quantiles, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_extract_rules
 Rcpp::List cpp_extract_rules(SEXP forest, int depth, int num_quantiles, int num_trees, int max_rules, double min_frequency, int num_folds, std::vector<bool> is_level, double seed, int num_cores);
 RcppExport SEXP _YARF_cpp_extract_rules(SEXP forestSEXP, SEXP depthSEXP, SEXP num_quantilesSEXP, SEXP num_treesSEXP, SEXP max_rulesSEXP, SEXP min_frequencySEXP, SEXP num_foldsSEXP, SEXP is_levelSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
@@ -1367,6 +1380,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_proximities", (DL_FUNC) &_YARF_cpp_proximities, 6},
     {"_YARF_cpp_outlier_scores", (DL_FUNC) &_YARF_cpp_outlier_scores, 3},
     {"_YARF_cpp_proximity_map", (DL_FUNC) &_YARF_cpp_proximity_map, 4},
+    {"_YARF_cpp_forest_quantiles", (DL_FUNC) &_YARF_cpp_forest_quantiles, 4},
     {"_YARF_cpp_extract_rules", (DL_FUNC) &_YARF_cpp_extract_rules, 10},
     {"_YARF_cpp_predict_rules", (DL_FUNC) &_YARF_cpp_predict_rules, 4},
     {"_YARF_cpp_shap_values", (DL_FUNC) &_YARF_cpp_shap_values, 4},

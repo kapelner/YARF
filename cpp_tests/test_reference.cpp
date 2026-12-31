@@ -457,6 +457,7 @@ TEST_CASE("studies") {
     }
     check(type == "permutation" ? "permutation importance" : "importance " + type, checksum);
   }
+  check("quantiles", Checksum().add(regression->quantiles(regression->data().X.data(), regression->n(), {0.05, 0.5, 0.95}, 2, no_poll)));
   Checksum of_local;
   for (int num_classes : {0, 3}) {
     example.num_classes = num_classes;

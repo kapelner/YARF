@@ -157,6 +157,10 @@ cpp_proximity_map <- function(forest, num_dimensions, seed, num_cores) {
     .Call(`_YARF_cpp_proximity_map`, forest, num_dimensions, seed, num_cores)
 }
 
+cpp_forest_quantiles <- function(forest, X, quantiles, num_cores) {
+    .Call(`_YARF_cpp_forest_quantiles`, forest, X, quantiles, num_cores)
+}
+
 cpp_extract_rules <- function(forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores) {
     .Call(`_YARF_cpp_extract_rules`, forest, depth, num_quantiles, num_trees, max_rules, min_frequency, num_folds, is_level, seed, num_cores)
 }

@@ -393,6 +393,12 @@ class ForestModel {
   std::vector<double> class_probabilities(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
   std::vector<double> class_probabilities_if(const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);  // as predict_if()
   std::vector<double> class_probabilities_out_of_bag(int num_classes, int num_threads, const Poll& poll);
+  // Quantile regression forests (Meinshausen 2006, Quantile regression forests, https://www.jmlr.org/papers/v7/meinshausen06a.html), for a regression: a column for each of the alphas, which are in [0, 1], and
+  // n_star rows. The weight of an observation is the mean over the trees of its share of the sample in the leaf of the row, as in Query::weights(), which are the weights with which a forest is an average of the
+  // responses (equations 4 and 5). With weights of the observations, it is its share of their weight, as the prediction then is a weighted average too. The alpha quantile is the smallest response, among those
+  // with a weight above 0, for which it and those below it have at least the weight alpha: inf{y: F(y) >= alpha} (equations 1 and 6). So quantiles are always responses, and never cross. The responses are those of
+  // the training data. A leaf without a known one does not count; NaN if there is no other. What the leaves and the forest predict plays no role. Throws std::invalid_argument without a completed tree.
+  std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll);
   // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, from which these probabilities come
   std::vector<double> class_shares(int t, int num_classes) const;
   // The weight of a row in this tree, without that of its class, which does not count in probabilities
