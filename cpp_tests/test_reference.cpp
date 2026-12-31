@@ -9,6 +9,7 @@
 #include "yarf_data.h"
 #include "yarf_importance.h"
 #include "yarf_javascript.h"
+#include "yarf_local_errors.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
@@ -544,6 +545,14 @@ TEST_CASE("prediction intervals from out-of-bag errors") {
     checksum.add(oob_intervals(*model, model->data().X.data(), model->n(), level, 3, no_poll).values);
   }
   check("prediction intervals from out-of-bag errors", checksum);
+}
+
+TEST_CASE("errors of similar observations") {
+  Example example;
+  example.num_classes = 0;
+  const auto model = build(example, 3);
+  const LocalErrors errors = local_errors(*model, model->data().X.data(), model->n(), {0.05, 0.5, 0.95}, 3, no_poll);
+  check("errors of similar observations", Checksum().add(errors.quantiles).add(errors.bias).add(errors.mean_square));
 }
 
 TEST_CASE("conformal intervals and sets") {

@@ -28,6 +28,7 @@ b86cbfc10a74c51c corrected probabilities
 88ca4d4d935bc75c counts
 16f53973a7c266a8 entropy
 d5ce153be7dddcc5 entropy with weights
+ed7c46f90172c218 errors of similar observations
 e5f9745fed030c07 extremely randomized trees
 082c008c10fffa0b extremely randomized trees of a classification with weights
 abb408ddcdc348f4 fast tests

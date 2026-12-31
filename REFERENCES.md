@@ -110,6 +110,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — `predict(interval = "conformal")`
 - Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. [arXiv:2306.06342](https://arxiv.org/abs/2306.06342)
   — the same with `clusters`
+- Lu, B. and Hardin, J. (2021). A unified framework for random forest prediction error estimation. *Journal of Machine Learning Research* 22(8), 1-41.
+  [arXiv:1912.07435](https://arxiv.org/abs/1912.07435)
+  — `predict(interval = "local")` and `predict(type = "local_error")` (section 4)
 - Romano, Y., Sesia, M. and Candès, E. J. (2020). Classification with valid and adaptive coverage. *Advances in Neural Information Processing Systems* 33. [arXiv:2006.02544](https://arxiv.org/abs/2006.02544)
   — the score of a class in the sets, without its random part
 - Wang, Y., Wu, H. and Nettleton, D. (2023). Stability of random forests and coverage of random-forest prediction intervals. *Advances in Neural Information Processing Systems* 36.

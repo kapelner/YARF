@@ -301,6 +301,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_local_errors
+Rcpp::List cpp_local_errors(SEXP forest, Rcpp::NumericMatrix X, std::vector<double> probabilities, int num_cores);
+RcppExport SEXP _YARF_cpp_local_errors(SEXP forestSEXP, SEXP XSEXP, SEXP probabilitiesSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type probabilities(probabilitiesSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_local_errors(forest, X, probabilities, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_fit_mixed
 Rcpp::List cpp_fit_mixed(SEXP forest, std::vector<int> clusters, Rcpp::NumericMatrix slopes, int min_iterations, int max_iterations, int em_steps, double tolerance, int num_folds, double seed, Rcpp::Nullable<Rcpp::Function> on_iteration, int num_cores);
 RcppExport SEXP _YARF_cpp_fit_mixed(SEXP forestSEXP, SEXP clustersSEXP, SEXP slopesSEXP, SEXP min_iterationsSEXP, SEXP max_iterationsSEXP, SEXP em_stepsSEXP, SEXP toleranceSEXP, SEXP num_foldsSEXP, SEXP seedSEXP, SEXP on_iterationSEXP, SEXP num_coresSEXP) {
@@ -1613,6 +1626,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_confusion_picture", (DL_FUNC) &_YARF_cpp_confusion_picture, 6},
     {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 12},
     {"_YARF_cpp_importance_matrix", (DL_FUNC) &_YARF_cpp_importance_matrix, 7},
+    {"_YARF_cpp_local_errors", (DL_FUNC) &_YARF_cpp_local_errors, 4},
     {"_YARF_cpp_fit_mixed", (DL_FUNC) &_YARF_cpp_fit_mixed, 11},
     {"_YARF_cpp_random_part", (DL_FUNC) &_YARF_cpp_random_part, 3},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},

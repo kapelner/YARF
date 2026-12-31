@@ -54,18 +54,19 @@
 #' Models with several columns in a custom split have no Local MDI+: this is an error, and so are infinite values in a column that a tree splits on.
 #'
 #' @section Which intervals for new responses:
-#' There are three kinds. On seven data sets with 15 repetitions each, for the level 0.9 and with the same forests:
+#' There are four kinds. On seven data sets with 20 repetitions each, for the level 0.9 and with the same forests (\code{benchmarking/local_errors} in the repository):
 #' \tabular{lrrr}{
 #'   \tab responses inside \tab least and most of a data set \tab width \cr
-#'   \code{interval = "oob"} \tab 90\% \tab 87 to 91\% \tab 1 \cr
-#'   \code{interval = "conformal"} \tab 90\% \tab 89 to 91\% \tab 1.01 \cr
-#'   \code{type = "quantiles"} for 0.05 and 0.95 \tab 92\% \tab 82 to 98\% \tab 1.09
+#'   \code{interval = "oob"} \tab 90\% \tab 87 to 90\% \tab 1 \cr
+#'   \code{interval = "local"} \tab 90\% \tab 86 to 93\% \tab 0.95 \cr
+#'   \code{interval = "conformal"} \tab 90\% \tab 90 to 91\% \tab 1.01 \cr
+#'   \code{type = "quantiles"} for 0.05 and 0.95 \tab 92\% \tab 83 to 98\% \tab 1.09
 #' }
 #' \itemize{
-#'   \item \code{interval = "oob"} is the simplest, and nothing was better on average.
+#'   \item \code{interval = "local"} was the best on average: by the interval score, which counts width and misses, 5\% better than \code{"oob"}. The widths follow the errors of similar observations. Take it if the errors differ between rows. It was 1 to 2\% worse where there was little to learn.
+#'   \item \code{interval = "oob"} is the simplest, with the same width for all rows, and as good if there is much noise that is the same everywhere.
 #'   \item \code{interval = "conformal"} is for few observations, for \code{clusters}, if a guarantee is needed, and for sets of classes.
-#'   \item \code{type = "quantiles"} is for a noise that differs between observations, or if the whole distribution matters. The widths of the other two hardly depend on the row. By the interval score, which counts width and misses, it was 15 to 17\% better on two data
-#'     sets and up to 27\% worse on the other five.
+#'   \item \code{type = "quantiles"} is if the whole distribution matters. By the interval score, it was 12 to 16\% better than \code{"local"} on two data sets, red wine and triazine, and 3 to 37\% worse on the other five.
 #' }
 #' The standard errors below are for none of this: they are about the prediction, not about a new response.
 #'
@@ -163,6 +164,36 @@
 #'
 #' There is an error for a classification, for predictions of several numbers, and for a \code{prepare_tree_script}, whose trees can depend on each other. So there is if no observation is out of bag, as with \code{\link{YARFCART}} or \code{sample_fraction = 1} and \code{replace = FALSE}.
 #'
+#' @section Errors of similar observations:
+#' The out-of-bag errors also tell where a forest is good and where it is bad. For each row, Lu and Hardin (2021) weight the error of each training observation by the number of trees in which this observation is out of bag and in the same leaf as the
+#' row, divided by the sum of these numbers over all observations. So the errors are those of observations that are similar to the row, as the trees see it. From this distribution come
+#' \itemize{
+#'   \item \code{interval = "local"}: prediction intervals, \code{fit} plus the quantiles of the errors at \code{(1 - level) / 2} and \code{(1 + level) / 2}. Unlike those of \code{interval = "oob"}, they have another width for each row, and they need not have \code{fit} in them if the forest is mostly
+#'     too high or too low there;
+#'   \item \code{type = "local_error"}: the \code{bias}, by how much the predictions of similar observations are too high on average, and \code{mse}, the mean of their squared errors. \code{fit - bias} is the corrected prediction of the paper, and \code{sqrt(mse)} the usual size of an error.
+#' }
+#'
+#' \emph{The intervals.} In 20 repetitions (\code{benchmarking/local_errors} in the repository), those of level 0.9 held 90\% of new responses on average, between 86 and 93\% for 15 data sets. By the interval score, which counts width and misses, they were better than those of
+#' \code{interval = "oob"} on 10 of these, by 1 to 15\%, and worse on two, by 1 and 2\%: a noisy Friedman function and pure noise. They also helped somewhat where the noise was the same everywhere, probably as they move with the bias. \bold{They are more even, but not even}: where the noise depended on a
+#' feature that also moves the mean, they held 86\% of the responses where there is much noise, and those of \code{interval = "oob"} 80\%. Where it depended on a feature that does not, it was 82\% against 81\%.
+#'
+#' \emph{The bias.} \code{fit - bias} had a lower mean squared error than \code{fit} on 13 of the 15 data sets, by 2 to 35\%, most where there is little noise. It was 2\% higher for pure noise, and for one small data set perhaps 4\%. \code{\link{YARF_boost_once}} takes out more where there is little noise, but raises
+#' the error more, by 7\%, if there is nothing to learn, and needs a second forest.
+#'
+#' \emph{The mean squared errors} told more than the one of the whole forest where the errors differ, and a little less where the noise is the same everywhere.
+#'
+#' \bold{There is no guarantee}: the proof of the paper, for many observations, is for another version, in which separate parts of the data grow the forest that predicts and the one that gives the weights. The splits look for differences of the mean. So if the noise depends on a feature that the mean does not depend on, the trees do not
+#' see it, and similar observations are similar in the mean only.
+#'
+#' What is said on rows of the training data, \code{weights}, \code{clusters}, few trees, custom functions and choices by the out-of-bag error for \code{interval = "oob"} holds here too: an error comes from trees that have not seen the observation or anything of its cluster, or with
+#' \code{honest = TRUE} neither half of the sample. The weights of the paper are multiplied by \code{weights}. Besides:
+#' \itemize{
+#'   \item \bold{Rows of the training data} are similar to themselves, so their own errors count much. Judge \code{fit - bias} with new data, not with these rows.
+#'   \item \bold{Few similar observations}: each interval needs \code{2 / (1 - level) - 1} errors, 39 for 0.95. There is a warning if some rows have fewer. A row without any, as with very few trees, has \code{NA}, with a warning.
+#'   \item \bold{A custom aggregation} makes the predictions and so the errors, but the weights are always those above.
+#' }
+#' They are errors where \code{interval = "oob"} is one. The leaves of all training observations are looked up first, for which 4 bytes for each observation and tree are needed: 100 MB for 50,000 observations and 500 trees. Each row then takes about as long as with \code{type = "quantiles"}.
+#'
 #' @section Conformal intervals and sets of classes:
 #' With \code{interval = "conformal"}, a regression gives an interval for the response of each new observation, not only for its mean, and a classification gives a set of classes. They come from the
 #' forest itself, by the jackknife+-after-bootstrap (Kim, Xu and Barber, 2020). For each training observation \eqn{i}{i}, there is the prediction of the trees without it, for its own row with the error
@@ -202,11 +233,11 @@
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
 #'   default; otherwise, rows with missing values are left out, with a message.
 #' @param type 		\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, \code{"shap"} for how much each column has moved the predictions,
-#'   \code{"mdi_plus"} for what each column adds by the regressions of Local MDI+, or \code{"quantiles"} for quantiles of the response of a regression (see below)
+#'   \code{"mdi_plus"} for what each column adds by the regressions of Local MDI+, \code{"quantiles"} for quantiles of the response of a regression, or \code{"local_error"} for the bias and the mean squared error of its predictions (see below)
 #' @param se 			If \code{TRUE}, standard errors too (see below): of the predictions of a regression, or of the probabilities of a classification with \code{type = "prob"}. The default is \code{FALSE}.
 #' @param se_method 	How they are computed: \code{"infjack"} (the default) or \code{"jack"}
 #' @param se_calibrate 	If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.
-#' @param interval 	\code{"oob"} for prediction intervals from the out-of-bag errors of a regression, or \code{"conformal"} for conformal intervals of a regression or sets of classes of a classification (see below). Only for \code{type = "response"}, and not together with
+#' @param interval 	\code{"oob"} for prediction intervals from the out-of-bag errors of a regression, \code{"local"} for those of similar observations only, or \code{"conformal"} for conformal intervals of a regression or sets of classes of a classification (see below). Only for \code{type = "response"}, and not together with
 #'   \code{se = TRUE}. The default is \code{"none"}.
 #' @param level 		How often new responses should be in their intervals or sets, above 0 and below 1, and at least 0.5 for \code{"conformal"}. The default is 0.95. Only with an \code{interval}.
 #' @param quantiles 	Which quantiles, for \code{type = "quantiles"} only: numbers between 0 and 1, in any order. The default is \code{c(0.1, 0.5, 0.9)}.
@@ -214,7 +245,7 @@
 #' @method predict YARF
 #' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"} or \code{"mdi_plus"}, for a regression a matrix with a row for each
 #'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. With \code{type = "quantiles"}, a matrix with a row for each
-#'   observation and a column for each of the \code{quantiles}, named as by \code{\link[stats]{quantile}}: \code{"10\%"}. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+#'   observation and a column for each of the \code{quantiles}, named as by \code{\link[stats]{quantile}}: \code{"10\%"}. With \code{type = "local_error"}, a matrix with the columns \code{fit}, \code{bias} and \code{mse}. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
 #'   With an \code{interval}, for a regression a matrix with a row for each observation and the columns \code{fit}, the usual prediction, \code{lwr} and \code{upr}, the limits, as from \code{\link[stats]{predict.lm}}. For a classification with
@@ -238,6 +269,8 @@
 #'   Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. \href{https://arxiv.org/abs/2306.06342}{arXiv:2306.06342}.
 #'
 #'   Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. Transactions on Machine Learning Research, \href{https://arxiv.org/abs/2506.08928}{arXiv:2506.08928}.
+#'
+#'   Lu, B. and Hardin, J. (2021). A unified framework for random forest prediction error estimation. Journal of Machine Learning Research 22(8), 1-41, \href{https://arxiv.org/abs/1912.07435}{arXiv:1912.07435}.
 #'
 #'   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
 #'   explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.
@@ -299,6 +332,10 @@
 #' # intervals that 90% of new responses fall into, on average over the flowers
 #' predict(fit, iris[c(1, 51, 101), 2:5], interval = "oob", level = 0.9)
 #'
+#' # intervals, biases and mean squared errors from the errors of similar flowers only
+#' predict(fit, iris[c(1, 51, 101), 2:5], interval = "local", level = 0.9)
+#' predict(fit, iris[c(1, 51, 101), 2:5], type = "local_error")
+#'
 #' # an interval that a new response falls into, and sets of classes
 #' fit = YARF(iris[train, 2:5], iris$Sepal.Length[train], num_trees = 200, seed = 1,
 #'   verbose = FALSE)
@@ -312,14 +349,14 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 	check_no_other_arguments(match.call(expand.dots = FALSE)$...)
 	assertClass(object, "YARF")
 	assertDataFrame(new_data)
-	assertChoice(type, c("response", "prob", "shap", "mdi_plus", "quantiles"))
+	assertChoice(type, c("response", "prob", "shap", "mdi_plus", "quantiles", "local_error"))
 	assertFlag(se)
 	if (se){
 		check_standard_errors(object, type, se_method, se_calibrate)
 	} else if (!missing(se_method) || !missing(se_calibrate)){
 		stop("'se_method' and 'se_calibrate' have no effect without 'se = TRUE'.")
 	}
-	assertChoice(interval, c("none", "oob", "conformal"))
+	assertChoice(interval, c("none", "oob", "conformal", "local"))
 	if (interval != "none"){
 		check_prediction_intervals(object, type, se, interval, level)
 	} else if (!missing(level)){
@@ -334,10 +371,17 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 		stop("'quantiles' has no effect without type = \"quantiles\".", call. = FALSE)
 	}
 	
+	if (type == "local_error" && object$pred_type == "classification"){
+		stop("type = \"local_error\" is for regressions only: a class has no bias or squared error. type = \"prob\" tells how sure the forest is.", call. = FALSE)
+	}
+	
 	new_data = prepare_new_data(object, new_data)
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	
+	if (type == "local_error"){
+		return(local_error_sizes(object, new_data, num_cores))
+	}
 	if (type == "quantiles"){
 		return(response_quantiles(object, new_data, quantiles, num_cores))
 	}
@@ -397,8 +441,8 @@ check_prediction_intervals = function(yarf_mod, type, se, interval, level){
 	if (se){
 		stop("An 'interval' and 'se = TRUE' do not go together, as an interval for a new response is not made from standard errors. Ask for them in two calls.", call. = FALSE)
 	}
-	if (interval == "oob" && yarf_mod$pred_type == "classification"){
-		stop("interval = \"oob\" is for regressions only: a class has no error to add to it. interval = \"conformal\" gives sets of classes, and type = \"prob\" their probabilities.", call. = FALSE)
+	if (interval %in% c("oob", "local") && yarf_mod$pred_type == "classification"){
+		stop("interval = \"", interval, "\" is for regressions only: a class has no error to add to it. interval = \"conformal\" gives sets of classes, and type = \"prob\" their probabilities.", call. = FALSE)
 	}
 }
 
@@ -406,8 +450,44 @@ check_prediction_intervals = function(yarf_mod, type, se, interval, level){
 prediction_intervals = function(yarf_mod, new_data, interval, level, num_cores){
 	switch(interval,
 		oob = oob_intervals(yarf_mod, new_data, level, num_cores),
-		conformal = conformal_intervals(yarf_mod, new_data, level, num_cores)
+		conformal = conformal_intervals(yarf_mod, new_data, level, num_cores),
+		local = local_intervals(yarf_mod, new_data, level, num_cores)
 	)
+}
+
+##private: the predictions plus the quantiles of the out-of-bag errors of similar observations
+local_intervals = function(yarf_mod, new_data, level, num_cores){
+	found = errors_of_similar(yarf_mod, new_data, c(1 - level, 1 + level) / 2, num_cores)
+	#with fewer, each end needs an error of its own, as in intervals_of_errors()
+	needed = ceiling(2 / (1 - level) - 1 - 1e-6)
+	num_few = sum(found$num_units > 0 & found$num_units < needed)
+	if (num_few > 0){
+		warning("The intervals of ", num_few, " of ", nrow(new_data), " rows are probably too narrow for level = ", level, ": they come from the out-of-bag errors of fewer than ", needed, if (is.null(.subset2(yarf_mod, "clusters"))) " observations" else " clusters", 
+			" that are similar. More trees, larger leaves or a lower level help, and interval = \"oob\" uses the errors of all.", call. = FALSE)
+	}
+	cbind(fit = found$fit, lwr = found$fit + found$quantiles[, 1], upr = found$fit + found$quantiles[, 2])
+}
+
+##private: a matrix with the prediction, its bias and its mean squared error, by the out-of-bag errors of similar observations
+local_error_sizes = function(yarf_mod, new_data, num_cores){
+	found = errors_of_similar(yarf_mod, new_data, numeric(0), num_cores)
+	cbind(fit = found$fit, bias = found$bias, mse = found$mean_square)
+}
+
+##private: what cpp_local_errors() gives and the predictions `fit`, with warnings for observations without an error and for rows without similar ones
+errors_of_similar = function(yarf_mod, new_data, probabilities, num_cores){
+	storage.mode(new_data) = "double"
+	found = cpp_local_errors(forest_pointer(yarf_mod), new_data, probabilities, num_cores)
+	if (found$num_missing > 0){
+		warning(found$num_missing, " of ", found$num_missing + found$num_errors, " observations have no out-of-bag prediction, mostly as they are in the samples of all trees. Their errors are unknown and do not count. More trees help: see YARF_add_trees().", call. = FALSE)
+	}
+	num_without = sum(found$num_units == 0)
+	if (num_without > 0){
+		warning("There is no out-of-bag error of a similar observation for ", num_without, " of ", nrow(new_data), " rows, so what is made from them is NA. More trees help: see YARF_add_trees().", call. = FALSE)
+	}
+	for (name in c("quantiles", "bias", "mean_square")) found[[name]][is.nan(found[[name]])] = NA
+	found$fit = cpp_forest_predict(forest_pointer(yarf_mod), new_data, num_cores)[, 1]
+	found
 }
 
 ##private: the predictions plus the quantiles of the out-of-bag errors
@@ -474,6 +554,9 @@ check_standard_errors = function(yarf_mod, type, se_method, se_calibrate){
 	}
 	if (type == "quantiles"){
 		stop("Quantiles have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
+	}
+	if (type == "local_error"){
+		stop("Biases and squared errors have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".", call. = FALSE)
 	}
 	if (yarf_mod$pred_type == "classification"){
 		if (type == "response"){
