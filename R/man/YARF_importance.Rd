@@ -75,7 +75,7 @@ that of the loss: for a squared error, the root of the importance is in units of
 
 \section{Honest trees}{
 
-With \code{honest = TRUE}, "the sample" is always the half that estimates the leaves. So \code{"impurity"} judges the splits by observations that did not choose them, which takes most of its preference for noise with many values away, though it still cannot be negative. The regressions of
+With \code{honest = TRUE}, "the sample" is always the half that estimates the leaves. So \code{"impurity"} judges the splits by observations that did not choose them, which takes most of its preference for noise with many values away, though it still cannot be negative. It leaves out the splits where all choosing observations have the same response, as these were made on any feature. The regressions of
 \code{"mdi_plus"} leave out the observations that chose the splits. The other types are measured out of bag, as always.
 }
 
