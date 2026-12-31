@@ -16,7 +16,8 @@ int default_mtry(int p, bool is_a_regression);
 int default_nodesize(bool is_a_regression);
 
 // What is tried if the user names no values: the default first, then in ascending order. For mtry the square root of p and parts of p from a tenth to all, and
-// for nodesize from 1 to 80, but at most a fifth of the n observations.
+// for nodesize from 1 to 80, but at most a fifth of the n observations, and 1%, 3% and 10% of n where that is at least 120. Large nodes matter for noisy data with few features,
+// where a forest with a fixed nodesize does not get better as n grows (Chetverikov, Shaikh and Wilhelm 2026, Inconsistency of deep random forests, https://arxiv.org/abs/2612.06569).
 std::vector<int> mtrys_to_try(int p, bool is_a_regression);
 std::vector<int> nodesizes_to_try(int n, bool is_a_regression);
 // The sizes of the bootstrap samples as parts of n: 1 and from 0.2 to 2, but larger than 1 only if num_trees trees are enough to compare the forests, see tune() in yarf_studies.h
