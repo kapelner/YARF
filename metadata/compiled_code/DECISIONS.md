@@ -51,8 +51,28 @@ About the report of pull request #13 (24 hot functions, on `3718a1d`): reviewed,
 
 | Prototype | Measured | Decision |
 |---|---|---|
-| The row numbers of a growing tree are in two arrays of the thread, not in a vector for each node. Only without custom functions and `other_indices` | `reg5k` 0.923 (0.915 to 0.932), `miss` 0.927 (0.918 to 0.936), `reg500` 0.937 (0.931 to 0.943), `converge` 0.942 (0.935 to 0.950), `cls5k` 0.945 (0.933 to 0.957), `predict` 0.965 (0.957 to 0.973), `wide` 1.002 (0.991 to 1.013), `hook` 1.002 (0.995 to 1.008). n = 100,000: regression 0.958 (0.950 to 0.967), classification 0.975 (0.965 to 0.986). Same peak memory | To be added, for all and without an argument, once the work on version 2.1 of the roadmap, which changes the same code, is on `master` |
+| The row numbers of a growing tree are in two arrays of the thread, not in a vector for each node. Only without custom functions and `other_indices` | `reg5k` 0.923 (0.915 to 0.932), `miss` 0.927 (0.918 to 0.936), `reg500` 0.937 (0.931 to 0.943), `converge` 0.942 (0.935 to 0.950), `cls5k` 0.945 (0.933 to 0.957), `predict` 0.965 (0.957 to 0.973), `wide` 1.002 (0.991 to 1.013), `hook` 1.002 (0.995 to 1.008). n = 100,000: regression 0.958 (0.950 to 0.967), classification 0.975 (0.965 to 0.986). Same peak memory | Added on 2026-12-31, see below: the gain is smaller now |
 | The memory of a split node goes to later nodes, the idea of 2026-12-26 | With custom functions, 1.027 to 1.038 if any buffer will do, and up to 26% more memory after the fit; 1.002 to 1.010 if it may be at most twice too large | Rejected |
 | Scratch vectors are kept from tree to tree | 0.98 to 1.02 | Rejected: no gain |
 
 With a custom cost function, most of what is left is the memory of the function itself, which the engine cannot save.
+
+## 2026-12-31
+
+The row numbers of a growing tree are in two arrays of the thread (`TreeBuilder::rows_of()`), written anew for `f4e49d3`. User cycles, new / old, with 95% intervals over all blocks of one to four runs with fixed numbers of
+blocks (10 to 82 blocks for each case), two of them on a busy computer:
+
+| Cases | Measured |
+|---|---|
+| Default forests | `reg5k` 0.957 (0.950 to 0.965), `reg500` 0.959 (0.944 to 0.975), `cls5k` 0.972 (0.961 to 0.983), `miss` 0.951 (0.940 to 0.962), `converge` 0.943 (0.918 to 0.968), `predict` 0.971 (0.955 to 0.987), `wide` 1.003 (0.995 to 1.011), `reg100k` 0.962 (0.950 to 0.975), `cls100k` 0.990 (0.976 to 1.004) |
+| Real data | `triazine` 0.978 (0.951 to 1.005), `wine` 0.965 (0.945 to 0.984), `german` 0.944 (0.927 to 0.960) |
+| Weights | `reg5kw` 0.967 (0.958 to 0.976), `cls5kw` 0.989 (0.981 to 0.998), `winew` 0.984 (0.965 to 1.004), `germanw` 0.979 (0.960 to 0.998) |
+| `factors = "ordered"`, `max_leaves` | `regord` 0.956 (0.944 to 0.968), `clsord` 0.989 (0.976 to 1.003), `germano` 0.970 (0.959 to 0.981), `leaves5k` 0.966 (0.949 to 0.983) |
+| Not in this way: a custom function, extremely randomized trees, monotone features | `hook` 0.998 (0.994 to 1.003), `extra5k` 1.001 (0.983 to 1.019), `mono5k` 0.987 (0.973 to 1.001) |
+
+* The prototype saved 5 to 8% where this saves 3 to 5%. Classifications gain least: the interval of `cls5k` was below 0.98 in only one of its four runs, so by itself it does not meet the rule for a change. The instructions executed,
+  which do not depend on the load, are 0.954 (`reg5k`), 0.958 (`reg500`), 0.971 (`cls5k`) and 0.941 (`miss`).
+* Peak memory is the same within 1 MB for one thread.
+* The old way stays for custom functions and `other_indices` (somebody may look at the nodes), trimming and shrinking (they read the rows of all nodes when a tree is finished), monotone features, penalties for new features,
+  ranks and extremely randomized trees (they read the rows of daughters that do not belong to the tree yet), and Poisson deviances, absolute errors and entropies with weights (all splits are listed, with rows as vectors).
+* Setting only the changed members of a node that is used again, instead of `*node = Node()`, is 10 to 30% of the instructions saved.

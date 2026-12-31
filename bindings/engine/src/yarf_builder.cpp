@@ -2583,7 +2583,7 @@ class TreeBuilder {
     }
     std::unique_ptr<Node> node = std::move(spare_.back());
     spare_.pop_back();
-    if (in_arrays_) {  // Then all trees of this thread were built in this way, so all else is as in a new node. Setting all of it takes 2% of the time of a tree.
+    if (in_arrays_) {  // Then all trees of this thread were built in this way, so all else is as in a new node. Setting all of it takes about 1% of the instructions for a tree.
       node->parent = node->left = node->right = nullptr;
       node->depth = 1;
       node->is_leaf = node->split_on_missing = node->send_missing_data_right = false;
