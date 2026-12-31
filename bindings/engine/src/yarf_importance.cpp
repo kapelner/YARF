@@ -343,6 +343,10 @@ class Responses {
 
   double weight(int row) const { return weights_ == nullptr ? 1 : (*weights_)[row]; }
   bool counts(int row) const { return !is_missing(y_[row]) && weight(row) > 0; }
+  bool differ(const std::vector<int>& rows) const {
+    const auto first = std::find_if(rows.begin(), rows.end(), [this](int row) { return counts(row); });
+    return std::any_of(first, rows.end(), [&](int row) { return counts(row) && y_[row] != y_[*first]; });
+  }
   // the weighted sums of the K numbers and the sum of the weights
   std::vector<double> sums(const std::vector<int>& rows) const {
     std::vector<Sum> sums(K + 1);
@@ -389,6 +393,8 @@ class Responses {
 }  // namespace
 
 // The observations go down each tree together, those of its sample and those that are out of bag. One pass, so it takes about as long as predicting them.
+// Honest trees also split where the observations that choose have equal responses: see cut_off_lowest() in yarf_builder.cpp. Such a split is made on any feature, and lowers the impurity of the others only by chance, but never
+// raises it, so without `out_of_bag` it would count for features that explain nothing. It does not count then. Out of bag, chance adds up to about 0.
 ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll) {
   const Hooks hooks = this->hooks();
   const std::size_t G = groups.size();
@@ -404,10 +410,15 @@ ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<st
     struct Step {
       const Node* node = nullptr;
       std::vector<int> sample, judges;  // of the node
+      std::vector<int> choosing;        // the same of an honest tree, without `out_of_bag`: those that choose the splits
       std::vector<double> sums, judged;  // of both. Without `out_of_bag`, the sample is the judge
     };
     Step start;
     start.sample = sample_of_leaves(tree, settings_);
+    const bool only_chosen = settings_.honest && !out_of_bag;
+    if (only_chosen) {
+      start.choosing = tree.bootstrap_indices;
+    }
     for (int i = 0; out_of_bag && i < n(); i++) {
       if (tree.is_oob[i]) {
         start.judges.push_back(i);
@@ -440,6 +451,7 @@ ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<st
         right.node = step.node->right;
         way.divide(*step.node, step.sample, left.sample, right.sample);
         way.divide(*step.node, step.judges, left.judges, right.judges);
+        way.divide(*step.node, step.choosing, left.choosing, right.choosing);
         Sum decrease;
         for (Step* side : {&left, &right}) {
           side->sums = y.sums(side->sample);
@@ -449,8 +461,10 @@ ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<st
             decrease.add((to - from) * (side->judged[k] - side->judged[K] * (step.judged[k] / step.judged[K])));
           }
         }
-        for (int g : groups_of_split(*step.node, groups_of)) {
-          values[g].add(decrease.value());
+        if (!only_chosen || y.differ(step.choosing)) {
+          for (int g : groups_of_split(*step.node, groups_of)) {
+            values[g].add(decrease.value());
+          }
         }
         todo.push_back(std::move(right));
         todo.push_back(std::move(left));

@@ -18,7 +18,7 @@ A named vector of counts with length \code{p}, the number of features of the mod
 }
 \description{
 Counts say how much the forest uses a variable, not how much the variable improves the predictions. Variables with many different values offer more splits, so they are
-used more often even if they do not matter (Strobl et al., 2007). \code{\link{cov_importance_test}} tests whether a variable matters.
+used more often even if they do not matter (Strobl et al., 2007). Honest trees also split without a gain (see \code{\link{YARF}}), on any feature, and these splits count too. \code{\link{cov_importance_test}} tests whether a variable matters.
 }
 \examples{
 fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)

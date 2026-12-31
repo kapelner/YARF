@@ -56,6 +56,12 @@ by_hand = function(mod, X, y, least = 1, ...){
 	w = if (is.null(mod$weights)) rep(1, nrow(M)) else mod$weights
 	lapply(1 : mod$num_trees, function(t) leaves_by_hand(M, tree_by_hand(M, tree_table(ordinary, t), halves$estimates[[t]], function(rows) length(rows) >= least && any(w[rows] > 0))))
 }
+#The same with the splits of the honest trees themselves, for responses that are often equal: ordinary trees do not split nodes without a gain
+by_own_splits = function(mod){
+	M = mod$model_matrix_training_data
+	halves = halves_of(mod)
+	lapply(1 : mod$num_trees, function(t) leaves_by_hand(M, tree_by_hand(M, tree_table(mod, t), halves$estimates[[t]], function(rows) TRUE)))
+}
 #n x trees: f of the rows in the leaves
 in_leaves = function(leaves, f) sapply(leaves, function(of_tree) vapply(of_tree, f, numeric(1)))
 
@@ -81,7 +87,9 @@ test_that("honest forests are those of a direct calculation", {
 	#other ways to split. With absolute errors, leaves are medians
 	for (rule in c("absolute", "rank", "extratrees")){
 		mod = honest(X_miss, y_reg, split_rule = rule)
-		expect_equal(predict(mod, X_miss), rowMeans(in_leaves(by_hand(mod, X_miss, y_reg, split_rule = rule), if (rule == "absolute") function(rows) median(y_reg[rows]) else mean_of)))
+		#absolute errors and ranks are often not lowered by any split, and only honest trees are split then
+		leaves = if (rule == "extratrees") by_hand(mod, X_miss, y_reg, split_rule = rule) else by_own_splits(mod)
+		expect_equal(predict(mod, X_miss), rowMeans(in_leaves(leaves, if (rule == "absolute") function(rows) median(y_reg[rows]) else mean_of)))
 	}
 	mod = honest(X_miss, y_count, split_rule = "poisson", max_leaves = 6)
 	expect_equal(predict(mod, X_miss), rowMeans(in_leaves(by_hand(mod, X_miss, y_count, split_rule = "poisson", max_leaves = 6), function(rows) mean(y_count[rows]))))
@@ -92,7 +100,7 @@ test_that("class probabilities of honest forests are the shares in the estimatin
 	#gini and entropy; class weights choose splits but do not count in probabilities
 	for (arguments in list(list(), list(split_rule = "entropy"), list(weights = w), list(strata = rep(1 : 3, n / 3)))){
 		mod = do.call(honest, c(list(X_miss, y_cls, mtry = 3), arguments))
-		leaves = do.call(by_hand, c(list(mod, X_miss, y_cls, mtry = 3), arguments[names(arguments) != "strata"]))
+		leaves = by_own_splits(mod)
 		of = if (is.null(arguments$weights)) rep(1, n) else w
 		for (class in levels(y_cls))
 			expect_equal(predict(mod, X_miss, type = "prob")[, class], rowMeans(in_leaves(leaves, function(rows) sum(of[rows] * (y_cls[rows] == class)) / sum(of[rows]))), ignore_attr = TRUE)
@@ -103,6 +111,68 @@ test_that("class probabilities of honest forests are the shares in the estimatin
 		shares = table(y_cls[rows])
 		expect_equal(unname(shares[node$y_pred]), max(shares))
 	})
+})
+
+test_that("nodes whose choosing observations have equal responses are split until nodesize, but not in ordinary trees", {
+	set.seed(6)
+	features = data.frame(u = runif(200), v = runif(200), g = factor(sample(letters[1 : 5], 200, TRUE)))
+	twice = rbind(features, features) #the first half chooses, the second one estimates
+	halves = list(bootstrap_indices = rep(list(1 : 200), 5), other_indices = rep(list(201 : 400), 5))
+	of_second = runif(200) < features$u
+	for (y in list(factor(c(rep("no", 200), ifelse(of_second, "yes", "no"))), c(rep(0, 200), of_second))){
+		type = if (is.factor(y)) "prob" else "response"
+		last = function(P) if (is.matrix(P)) P[, 2] else P
+		for (arguments in list(list(), list(split_rule = "extratrees"), list(factors = "ordered"), list(weights = rep(1 : 2, 200)), list(max_depth = 5), list(split_rule = if (is.factor(y)) "entropy" else "poisson"))){
+			make = function(...) do.call(fit, c(list(twice, y, num_trees = 5, nodesize = 15, mtry = "all"), halves, arguments, list(...)))
+			mod = make(honest = TRUE)
+			w = if (is.null(arguments$weights)) rep(1, 400) else arguments$weights
+			P = 0
+			for (t in 1 : 5){
+				tab = tree_table(mod, t)
+				#each choosing observation has a copy that estimates, so sizes are the same in both halves
+				expect_true(all(tab$size[tab$is_leaf] < 15 | tab$depth[tab$is_leaf] == max(0, arguments$max_depth)))
+				expect_true(all(tab$size[!tab$is_leaf] >= 15))
+				value = numeric(200)
+				for (id in tab$id[tab$is_leaf]){
+					rows = node_rows(mod, t, id)
+					expect_gt(min(rows), 200)
+					value[rows - 200] = weighted.mean(of_second[rows - 200], w[rows])
+				}
+				P = P + value / 5
+			}
+			expect_equal(last(predict(mod, features, type = type)), P, ignore_attr = TRUE)
+			if (is.null(arguments$max_depth)) expect_gt(cor(P, features$u), 0.7) #the tree depends on u only by the estimating half
+			expect_true(all(vapply(all_trees(make()), nrow, 0) == 1))
+			expect_identical(with_cores(3, last(predict(make(honest = TRUE), features, type = type))), last(predict(mod, features, type = type)))
+		}
+		#splits that did not look at the responses have no impurity importance, and those out of bag need trees with other samples
+		expect_equal(YARF_importance(fit(twice, y, num_trees = 5, honest = TRUE, bootstrap_indices = halves$bootstrap_indices, other_indices = halves$other_indices), type = "impurity")$table$importance, c(0, 0, 0))
+	}
+	#a cost of your own decides itself whether there is a gain
+	cost = js("function nodeCost(node) { const y = node.node_ys(); let m = 0, s = 0; for (const v of y) m += v / y.length; for (const v of y) s += (v - m) * (v - m); return s; }")
+	expect_true(all(vapply(all_trees(fit(twice, c(rep(0, 200), of_second), num_trees = 5, honest = TRUE, bootstrap_indices = halves$bootstrap_indices, other_indices = halves$other_indices, cost_single_node_calc_script = cost)), nrow, 0) == 1))
+})
+
+test_that("honest forests are monotone also where the estimating half contradicts the splits", {
+	set.seed(3)
+	X = data.frame(a = runif(300), b = runif(300), c = runif(300))
+	moved = transform(X, a = a + 0.2, b = b - 0.2)
+	for (seed in 1 : 5) for (y in list(rnorm(300), factor(rbinom(300, 1, 0.5)))){ #nothing but noise
+		mod = honest(X, y, monotone = c(a = 1, b = -1), mtry = 3, nodesize = 5, seed = seed)
+		of = function(new) if (is.factor(y)) predict(mod, new, type = "prob")[, 2] else predict(mod, new)
+		expect_gte(min(of(moved) - of(X)), -1e-12)
+	}
+})
+
+test_that("a boosted step, an offset and mixed effects work with honest trees and responses that are often equal", {
+	y = round(y_reg / 3) #few values
+	models = list(
+		quiet(YARF_boost_once(X_reg, y, honest = TRUE, num_trees = 20, seed = 1, verbose = FALSE)),
+		quiet(YARF_offset(X_reg, y, honest = TRUE, num_trees = 20, seed = 1, verbose = FALSE)),
+		quiet(suppressWarnings(YARF_mixed(X_reg, y, clusters = rep(1 : 30, 5), honest = TRUE, num_trees = 20, max_iterations = 3, min_iterations = 2, seed = 1, verbose = FALSE)))
+	)
+	for (mod in models[1 : 2]) expect_true(all(is.finite(predict(mod, X_reg))))
+	expect_true(all(is.finite(predict(models[[3]], X_reg, clusters = rep(1 : 30, 5)))))
 })
 
 #---- samples ----
