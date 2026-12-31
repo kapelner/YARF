@@ -4,6 +4,7 @@
 
 #include "yarf_calibration.h"
 #include "yarf_forest.h"
+#include "yarf_threshold.h"
 
 namespace yarf {
 
@@ -32,9 +33,9 @@ struct OobSummary {
 };
 
 // num_classes: 0 for a regression. rows: only these (from 0), or nullptr for all; std::out_of_range if one does not exist. custom_cost: summarize the
-// custom function for the cost, which the model must have
+// custom function for the cost, which the model must have. threshold: if it has shares, the classes come from the probabilities by it, not from the votes of the trees
 OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
-                       const Poll& poll);
+                       const Poll& poll, const ClassThreshold& threshold = ClassThreshold());
 
 // The class probabilities of the rows and how good they are. A row that no tree predicts out of bag, or without a response, is left out of the scores.
 // With weights of the observations, the means are weighted.

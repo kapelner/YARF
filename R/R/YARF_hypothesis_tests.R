@@ -84,6 +84,7 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	if (method == "negative" && !missing(num_permutation_samples)){
 		stop("'num_permutation_samples' has no effect with method = \"negative\", which permutes nothing.")
 	}
+	warn_of_votes(yarf_mod, "The error that is tested is")
 	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
 	if (method != "refit"){
 		if (!samples_are_drawn(yarf_mod)){
@@ -320,6 +321,11 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	}
 	if (!is.null(yarf_mod$calibration)){
 		copy = fit_calibration(copy, yarf_mod$calibration$method)
+	}
+	copy["threshold"] = list(yarf_mod$threshold)
+	if (identical(yarf_mod$threshold, "prevalence") && !draw && samples_are_drawn(yarf_mod) && !sampling_of(yarf_mod)$by_class){
+		#the copy got the samples as numbers and does not know that they were drawn whatever the class, so it gets the shares in the data as numbers too
+		copy$threshold = stats::setNames(cpp_threshold_shares(forest_pointer(copy), copy$num_y_levels, numeric(), TRUE), copy$y_levels)
 	}
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }

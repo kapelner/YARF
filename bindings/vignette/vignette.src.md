@@ -601,6 +601,15 @@ round(c(before = distance(small_leaves), after = distance(corrected)), 3)
 The log score is much better, as no home is called impossible any more. But the probabilities are no closer to the truth: a curve can only move them all together, while larger leaves make each of them better. So a correction does not replace good settings.
 
 `plot_calibration(corrected)` draws how often homes go above against how likely the forest says it is.
+
+Such probabilities can also decide which class is predicted. `YARF_threshold()` changes a finished model, so that it predicts the class that is the likeliest compared with its share of the data (O'Brien and Ishwaran, 2019). It calls a home above as soon as that is more likely than for homes in general, not only if it is more likely than staying below:
+
+```{r threshold}
+YARF_update_with_oob_results(corrected)$confusion_matrix
+YARF_threshold(corrected)$confusion_matrix
+```
+
+More of the homes that go above are found, for more false hopes, and no tree was built again.
 <!-- end only -->
 
 ## How sure is a prediction?
@@ -646,7 +655,7 @@ c(mean_prediction = inside(rowMeans(others)), true_mean = inside((value(new_home
 ```
 <!-- end only -->
 
-Two standard errors to each side hold the average prediction of the other years for most homes. They hold the true mean price less often, as a forest is also *biased*: it makes expensive homes too cheap and cheap ones too expensive, and it would do so again with other sales. And they hold only half of the prices, which also depend on hidden faults and on luck. So do not use them as confidence or prediction intervals. For a range of prices, see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
+Two standard errors to each side hold the average prediction of the other years for most homes. They hold the true mean price less often, as a forest is also *biased*: it makes expensive homes too cheap and cheap ones too expensive, and it would do so again with other sales. And they hold only half of the prices, which also depend on hidden faults and on luck. So do not use them as confidence or prediction intervals. For a range of prices, {{r: ask `predict()` for one with `interval = "oob"` or `interval = "conformal"`, or with `type = "quantiles"` if some prices are harder to tell than others: its help compares them. Or }}see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
 
 With too few trees, the standard errors are mostly noise. There is a warning, and where the estimated variance is negative, the standard error is `NA`:
 
@@ -961,7 +970,7 @@ The out-of-bag cost is now in the agency's own money. `cost_single_node_calc_scr
 
 *`aggregation_script`*
 
-A seller wants to hear a range, not a number. A quantile regression forest (Meinshausen, 2006) looks at the *training observations* that share leaves with the new home. Each gets a weight, `query.weights()`, and the quantiles are those of the training prices with these weights. The trees themselves are the usual ones.
+A seller wants to hear a range, not a number. A quantile regression forest (Meinshausen, 2006) looks at the *training observations* that share leaves with the new home. Each gets a weight, `query.weights()`, and the quantiles are those of the training prices with these weights. The trees themselves are the usual ones.{{r:  `predict()` has this built in, with `type = "quantiles"`. It is a good example of a function of your own:}}
 
 <!-- custom price_range -->
 
@@ -1555,6 +1564,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
+- O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
 - Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)

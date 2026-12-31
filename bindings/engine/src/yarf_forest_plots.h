@@ -83,8 +83,9 @@ struct ConfusionPicture {
   bool turn_names = false;
   Labels labels;
 };
-// as oob_diagnostics(), for a classification with these classes
-ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll);
+// as oob_diagnostics(), for a classification with these classes. threshold: as in oob_summary()
+ConfusionPicture confusion_picture(ForestModel& model, const std::vector<std::string>& classes, const std::vector<int>* rows, int num_threads, const Poll& poll,
+                                   const ClassThreshold& threshold = ClassThreshold());
 
 // --- What the forest predicts for two columns of the data, with all others fixed ---
 
@@ -96,10 +97,11 @@ struct BoundaryOptions {
   std::vector<char> is_set;
   std::vector<std::string> class_names;  // of a classification
   Calibration calibration;               // of its probabilities
+  std::vector<double> shares;            // as in ClassThreshold: the classes come from these probabilities; empty: from the votes of the trees
   int most_points = 1000;                // of the data on top; with more observations, a random part of them. 0: none
 };
 struct Boundaries {
-  // The cells, with their centers, borders, predictions and colors (as in TreePicture). The shade of a class is the larger, the more likely the class is: 0 if it is not more likely than others.
+  // The cells, with their centers, borders, predictions and colors (as in TreePicture). The shade of a class is the larger, the more likely the class is: 0 if it is not more likely than others, or than its share if there are shares.
   std::vector<double> x, y, left, right, bottom, top, value, shade;
   std::vector<int> color_class;
   // Observations with their response, in the same colors. Those with a missing value are left out. At the levels of a factor, they are spread at random.

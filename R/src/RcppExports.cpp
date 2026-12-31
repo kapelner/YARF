@@ -224,21 +224,23 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_confusion_picture
-Rcpp::List cpp_confusion_picture(SEXP forest, std::vector<std::string> classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, int num_cores);
-RcppExport SEXP _YARF_cpp_confusion_picture(SEXP forestSEXP, SEXP classesSEXP, SEXP rowsSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_confusion_picture(SEXP forest, std::vector<std::string> classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, std::vector<double> shares, int calibration_method, int num_cores);
+RcppExport SEXP _YARF_cpp_confusion_picture(SEXP forestSEXP, SEXP classesSEXP, SEXP rowsSEXP, SEXP sharesSEXP, SEXP calibration_methodSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< std::vector<std::string> >::type classes(classesSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::IntegerVector> >::type rows(rowsSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type shares(sharesSEXP);
+    Rcpp::traits::input_parameter< int >::type calibration_method(calibration_methodSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_confusion_picture(forest, classes, rows, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_confusion_picture(forest, classes, rows, shares, calibration_method, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
 // cpp_boundaries
-Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, Rcpp::RObject calibration, int most_points, int num_cores);
-RcppExport SEXP _YARF_cpp_boundaries(SEXP forestSEXP, SEXP trainingSEXP, SEXP firstSEXP, SEXP secondSEXP, SEXP num_cellsSEXP, SEXP atSEXP, SEXP is_setSEXP, SEXP class_namesSEXP, SEXP calibrationSEXP, SEXP most_pointsSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_boundaries(SEXP forest, Rcpp::List training, int first, int second, int num_cells, std::vector<double> at, std::vector<int> is_set, std::vector<std::string> class_names, Rcpp::RObject calibration, std::vector<double> shares, int most_points, int num_cores);
+RcppExport SEXP _YARF_cpp_boundaries(SEXP forestSEXP, SEXP trainingSEXP, SEXP firstSEXP, SEXP secondSEXP, SEXP num_cellsSEXP, SEXP atSEXP, SEXP is_setSEXP, SEXP class_namesSEXP, SEXP calibrationSEXP, SEXP sharesSEXP, SEXP most_pointsSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
@@ -250,9 +252,10 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< std::vector<int> >::type is_set(is_setSEXP);
     Rcpp::traits::input_parameter< std::vector<std::string> >::type class_names(class_namesSEXP);
     Rcpp::traits::input_parameter< Rcpp::RObject >::type calibration(calibrationSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type shares(sharesSEXP);
     Rcpp::traits::input_parameter< int >::type most_points(most_pointsSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_boundaries(forest, training, first, second, num_cells, at, is_set, class_names, calibration, most_points, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_boundaries(forest, training, first, second, num_cells, at, is_set, class_names, calibration, shares, most_points, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -856,6 +859,30 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_threshold_shares
+std::vector<double> cpp_threshold_shares(SEXP forest, int num_classes, std::vector<double> given, bool corrected);
+RcppExport SEXP _YARF_cpp_threshold_shares(SEXP forestSEXP, SEXP num_classesSEXP, SEXP givenSEXP, SEXP correctedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type given(givenSEXP);
+    Rcpp::traits::input_parameter< bool >::type corrected(correctedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_threshold_shares(forest, num_classes, given, corrected));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_classes_above_shares
+std::vector<double> cpp_classes_above_shares(Rcpp::NumericMatrix probabilities, std::vector<double> shares);
+RcppExport SEXP _YARF_cpp_classes_above_shares(SEXP probabilitiesSEXP, SEXP sharesSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type probabilities(probabilitiesSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type shares(sharesSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_classes_above_shares(probabilities, shares));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_new
 SEXP cpp_forest_new(Rcpp::NumericMatrix X, Rcpp::NumericVector y, Rcpp::NumericMatrix Xother, std::vector<std::string> feature_names, std::vector<std::string> other_data_names, std::vector<int> feature_columns, std::vector<std::string> feature_group_names, Rcpp::List bootstrap_indices, Rcpp::List other_indices, Rcpp::NumericVector tree_seeds, double seed, bool is_a_regression, int mtry, int nodesize, bool stop_at_convergence, double tolerance, bool missing_by_quantile, int max_leaves, int trees_per_round, std::vector<double> weights, int sample_size, Rcpp::List sampling, double max_seconds, double trim_alpha, double shrink_lambda, int max_depth, int min_leaf_size, std::vector<double> class_weights, std::vector<double> feature_weights, std::vector<int> always_try, Rcpp::List splitting, Rcpp::List feature_levels);
 RcppExport SEXP _YARF_cpp_forest_new(SEXP XSEXP, SEXP ySEXP, SEXP XotherSEXP, SEXP feature_namesSEXP, SEXP other_data_namesSEXP, SEXP feature_columnsSEXP, SEXP feature_group_namesSEXP, SEXP bootstrap_indicesSEXP, SEXP other_indicesSEXP, SEXP tree_seedsSEXP, SEXP seedSEXP, SEXP is_a_regressionSEXP, SEXP mtrySEXP, SEXP nodesizeSEXP, SEXP stop_at_convergenceSEXP, SEXP toleranceSEXP, SEXP missing_by_quantileSEXP, SEXP max_leavesSEXP, SEXP trees_per_roundSEXP, SEXP weightsSEXP, SEXP sample_sizeSEXP, SEXP samplingSEXP, SEXP max_secondsSEXP, SEXP trim_alphaSEXP, SEXP shrink_lambdaSEXP, SEXP max_depthSEXP, SEXP min_leaf_sizeSEXP, SEXP class_weightsSEXP, SEXP feature_weightsSEXP, SEXP always_trySEXP, SEXP splittingSEXP, SEXP feature_levelsSEXP) {
@@ -1096,16 +1123,18 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_forest_oob_summary
-Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, bool custom_cost, int num_cores);
-RcppExport SEXP _YARF_cpp_forest_oob_summary(SEXP forestSEXP, SEXP num_classesSEXP, SEXP rowsSEXP, SEXP custom_costSEXP, SEXP num_coresSEXP) {
+Rcpp::List cpp_forest_oob_summary(SEXP forest, int num_classes, Rcpp::Nullable<Rcpp::IntegerVector> rows, bool custom_cost, std::vector<double> shares, int calibration_method, int num_cores);
+RcppExport SEXP _YARF_cpp_forest_oob_summary(SEXP forestSEXP, SEXP num_classesSEXP, SEXP rowsSEXP, SEXP custom_costSEXP, SEXP sharesSEXP, SEXP calibration_methodSEXP, SEXP num_coresSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
     Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
     Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::IntegerVector> >::type rows(rowsSEXP);
     Rcpp::traits::input_parameter< bool >::type custom_cost(custom_costSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type shares(sharesSEXP);
+    Rcpp::traits::input_parameter< int >::type calibration_method(calibration_methodSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_forest_oob_summary(forest, num_classes, rows, custom_cost, num_cores));
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_oob_summary(forest, num_classes, rows, custom_cost, shares, calibration_method, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1358,8 +1387,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_split_values", (DL_FUNC) &_YARF_cpp_split_values, 5},
     {"_YARF_cpp_first_depths", (DL_FUNC) &_YARF_cpp_first_depths, 4},
     {"_YARF_cpp_oob_diagnostics", (DL_FUNC) &_YARF_cpp_oob_diagnostics, 4},
-    {"_YARF_cpp_confusion_picture", (DL_FUNC) &_YARF_cpp_confusion_picture, 4},
-    {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 11},
+    {"_YARF_cpp_confusion_picture", (DL_FUNC) &_YARF_cpp_confusion_picture, 6},
+    {"_YARF_cpp_boundaries", (DL_FUNC) &_YARF_cpp_boundaries, 12},
     {"_YARF_cpp_importance_matrix", (DL_FUNC) &_YARF_cpp_importance_matrix, 7},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
@@ -1402,6 +1431,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_tune", (DL_FUNC) &_YARF_cpp_tune, 13},
     {"_YARF_cpp_values_to_try", (DL_FUNC) &_YARF_cpp_values_to_try, 4},
     {"_YARF_cpp_combinations_to_try", (DL_FUNC) &_YARF_cpp_combinations_to_try, 10},
+    {"_YARF_cpp_threshold_shares", (DL_FUNC) &_YARF_cpp_threshold_shares, 4},
+    {"_YARF_cpp_classes_above_shares", (DL_FUNC) &_YARF_cpp_classes_above_shares, 2},
     {"_YARF_cpp_forest_new", (DL_FUNC) &_YARF_cpp_forest_new, 32},
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 3},
@@ -1421,7 +1452,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_predict", (DL_FUNC) &_YARF_cpp_forest_predict, 3},
     {"_YARF_cpp_forest_num_outputs", (DL_FUNC) &_YARF_cpp_forest_num_outputs, 1},
     {"_YARF_cpp_forest_predict_if", (DL_FUNC) &_YARF_cpp_forest_predict_if, 3},
-    {"_YARF_cpp_forest_oob_summary", (DL_FUNC) &_YARF_cpp_forest_oob_summary, 5},
+    {"_YARF_cpp_forest_oob_summary", (DL_FUNC) &_YARF_cpp_forest_oob_summary, 7},
     {"_YARF_cpp_forest_probabilities", (DL_FUNC) &_YARF_cpp_forest_probabilities, 5},
     {"_YARF_cpp_forest_oob_probabilities", (DL_FUNC) &_YARF_cpp_forest_oob_probabilities, 6},
     {"_YARF_cpp_forest_predict_all_trees", (DL_FUNC) &_YARF_cpp_forest_predict_all_trees, 4},

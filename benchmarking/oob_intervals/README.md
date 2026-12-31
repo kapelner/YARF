@@ -52,6 +52,19 @@ So use these intervals if the errors have about the same size everywhere, or if 
 
 The package rfinterval has the same method, but was not installed, so it is not compared.
 
+## Against the other intervals
+
+The benchmarks of `conformal` and `quantile_forests` have the same data, splits and seeds: the quantiles of the out-of-bag errors that are computed in R agree in all three. So their csv files can be joined. For the 7 data sets and the first 15 repetitions that all have,
+with changes against these quantiles:
+
+| | coverage % (range over data sets) | width | interval score (standard error) |
+|---|---|---|---|
+| `interval = "oob"` | 89.9 (87 to 91) | +0.7% | +0.1% (0.0) |
+| `interval = "conformal"` | 90.3 (89 to 91) | +1.5% | +0.7% (0.4) |
+| `type = "quantiles"`, 0.05 and 0.95 | 92.1 (82 to 98) | +9.7% | +2.2% (0.9) |
+
+The quantiles were 17 and 15% better by the interval score on red wine and triazine, and 4 to 27% worse on the other five, most on Friedman, where the noise is the same everywhere.
+
 ## Running it
 
 `.github/workflows/oob_intervals-benchmark.yaml` runs it by hand for any branch, tag or commit of the package that has these intervals. Or here, with R and YARF:

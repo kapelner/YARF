@@ -45,6 +45,7 @@ With \code{type = "prob"}, a matrix with a row for each observation and a column
 }
 \description{
 The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+If classes are rare, \code{\link{YARF_threshold}} makes a model predict them more often.
 An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
 }
 \details{

@@ -69,12 +69,12 @@ cpp_oob_diagnostics <- function(forest, rows, most_points, num_cores) {
     .Call(`_YARF_cpp_oob_diagnostics`, forest, rows, most_points, num_cores)
 }
 
-cpp_confusion_picture <- function(forest, classes, rows, num_cores) {
-    .Call(`_YARF_cpp_confusion_picture`, forest, classes, rows, num_cores)
+cpp_confusion_picture <- function(forest, classes, rows, shares, calibration_method, num_cores) {
+    .Call(`_YARF_cpp_confusion_picture`, forest, classes, rows, shares, calibration_method, num_cores)
 }
 
-cpp_boundaries <- function(forest, training, first, second, num_cells, at, is_set, class_names, calibration, most_points, num_cores) {
-    .Call(`_YARF_cpp_boundaries`, forest, training, first, second, num_cells, at, is_set, class_names, calibration, most_points, num_cores)
+cpp_boundaries <- function(forest, training, first, second, num_cells, at, is_set, class_names, calibration, shares, most_points, num_cores) {
+    .Call(`_YARF_cpp_boundaries`, forest, training, first, second, num_cells, at, is_set, class_names, calibration, shares, most_points, num_cores)
 }
 
 cpp_importance_matrix <- function(forest, groups, names, importance, type, unit, most) {
@@ -245,6 +245,14 @@ cpp_combinations_to_try <- function(mtry, nodesize, sample_size, max_leaves, red
     .Call(`_YARF_cpp_combinations_to_try`, mtry, nodesize, sample_size, max_leaves, redraw_constant, max_depth, min_leaf_size, usual, max_num, seed)
 }
 
+cpp_threshold_shares <- function(forest, num_classes, given, corrected) {
+    .Call(`_YARF_cpp_threshold_shares`, forest, num_classes, given, corrected)
+}
+
+cpp_classes_above_shares <- function(probabilities, shares) {
+    .Call(`_YARF_cpp_classes_above_shares`, probabilities, shares)
+}
+
 cpp_forest_new <- function(X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda, max_depth, min_leaf_size, class_weights, feature_weights, always_try, splitting, feature_levels) {
     .Call(`_YARF_cpp_forest_new`, X, y, Xother, feature_names, other_data_names, feature_columns, feature_group_names, bootstrap_indices, other_indices, tree_seeds, seed, is_a_regression, mtry, nodesize, stop_at_convergence, tolerance, missing_by_quantile, max_leaves, trees_per_round, weights, sample_size, sampling, max_seconds, trim_alpha, shrink_lambda, max_depth, min_leaf_size, class_weights, feature_weights, always_try, splitting, feature_levels)
 }
@@ -321,8 +329,8 @@ cpp_forest_predict_if <- function(forest, X, num_cores) {
     .Call(`_YARF_cpp_forest_predict_if`, forest, X, num_cores)
 }
 
-cpp_forest_oob_summary <- function(forest, num_classes, rows, custom_cost, num_cores) {
-    .Call(`_YARF_cpp_forest_oob_summary`, forest, num_classes, rows, custom_cost, num_cores)
+cpp_forest_oob_summary <- function(forest, num_classes, rows, custom_cost, shares, calibration_method, num_cores) {
+    .Call(`_YARF_cpp_forest_oob_summary`, forest, num_classes, rows, custom_cost, shares, calibration_method, num_cores)
 }
 
 cpp_forest_probabilities <- function(forest, X, num_classes, only_if, num_cores) {

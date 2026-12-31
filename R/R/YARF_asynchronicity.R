@@ -144,6 +144,7 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 	assertNumeric(time_delay_in_seconds, lower = 0.1, null.ok = TRUE)
 	assertCount(trail_pts, positive = TRUE, null.ok = TRUE)
 	
+	warn_of_votes(yarf_mod, "The error after each tree is")
 	pointer = forest_pointer(yarf_mod)
 	cpp_forest_track_oob_costs(pointer, TRUE)
 	on.exit(cpp_forest_track_oob_costs(pointer, FALSE))

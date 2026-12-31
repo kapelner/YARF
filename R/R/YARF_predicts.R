@@ -1,6 +1,7 @@
 #' Predict new observations
 #'
 #' The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+#' If classes are rare, \code{\link{YARF_threshold}} makes a model predict them more often.
 #' An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
 #'
 #' For the training data, this uses all trees, also those that were built with an observation, so the errors look too small. Use the out-of-bag
@@ -51,6 +52,22 @@
 #'
 #' Models with several columns in a custom split have no Local MDI+: this is an error, and so are infinite values in a column that a tree splits on.
 #'
+#' @section Which intervals for new responses:
+#' There are three kinds. On seven data sets with 15 repetitions each, for the level 0.9 and with the same forests:
+#' \tabular{lrrr}{
+#'   \tab responses inside \tab least and most of a data set \tab width \cr
+#'   \code{interval = "oob"} \tab 90\% \tab 87 to 91\% \tab 1 \cr
+#'   \code{interval = "conformal"} \tab 90\% \tab 89 to 91\% \tab 1.01 \cr
+#'   \code{type = "quantiles"} for 0.05 and 0.95 \tab 92\% \tab 82 to 98\% \tab 1.09
+#' }
+#' \itemize{
+#'   \item \code{interval = "oob"} is the simplest, and nothing was better on average.
+#'   \item \code{interval = "conformal"} is for few observations, for \code{clusters}, if a guarantee is needed, and for sets of classes.
+#'   \item \code{type = "quantiles"} is for a noise that differs between observations, or if the whole distribution matters. The widths of the other two hardly depend on the row. By the interval score, which counts width and misses, it was 15 to 17\% better on two data
+#'     sets and up to 27\% worse on the other five.
+#' }
+#' The standard errors below are for none of this: they are about the prediction, not about a new response.
+#'
 #' @section Quantiles:
 #' With \code{type = "quantiles"}, a regression gives quantiles of the response for each row, by quantile regression forests (Meinshausen, 2006). The forest is the usual one: its prediction is an average of the
 #' training responses, in which those that share many leaves with the row have a large weight. The same weights give a whole distribution of the response, not only its average. The quantile for 0.9 is the smallest
@@ -61,7 +78,7 @@
 #' as the leaves also have observations with another mean than the row.
 #'
 #' When to use them: if the spread or the shape of the distribution differs between observations. Where the noise depended on a feature, these intervals held 88 and 91\% of the responses in the noisiest third, and
-#' the prediction plus the quantiles of the out-of-bag errors \code{y - y_oob}, which have the same width everywhere, only 78 and 80\%. But \bold{if the noise is the same everywhere, the out-of-bag errors are better}: their
+#' the intervals of \code{interval = "oob"}, which have the same width everywhere, only 78 and 80\%. But \bold{if the noise is the same everywhere, the out-of-bag errors are better}: their
 #' intervals were 9 to 35\% narrower, and held 90\%.
 #'
 #' Between a \code{nodesize} of 1, the default 5 and 10, no difference was seen, and larger ones were worse. With fewer than 200 observations, 10 or 20 came closer to 90\%, as the forest then has few responses for a row.
@@ -162,7 +179,7 @@
 #' \bold{Sets of classes} (Gupta, Kuchibhotla and Ramdas, 2022) are made the same way. The score of a class is the total probability of all classes that are more probable, which is that of adaptive prediction sets (Romano, Sesia and Candes, 2020) without its
 #' random part. A class is left out if its score is larger than that of the training observations for their own classes, for as many of them as the level says. The most probable class has the score 0, sets are larger where the forest is
 #' less sure, and nothing is random. A set is never empty: in the rare case that all classes are left out, the one with the fewest observations against it is taken. The price is that sets of one class can cover more often than the level says: if 98\% of the predictions are right, 98\% is what sets for the level 0.9 have. The sets use the probabilities of \code{type = "prob"}, and before
-#' \code{\link{YARF_calibrate}}, with a warning, since the correction knows the responses of all observations. The class with the most votes, which \code{predict} gives without \code{interval}, may not be in the set.
+#' \code{\link{YARF_calibrate}}, with a warning, since the correction knows the responses of all observations. \code{\link{YARF_threshold}} plays no role for them, also with a warning. The class with the most votes, which \code{predict} gives without \code{interval}, may not be in the set.
 #'
 #' \bold{If the limits are infinite} or all classes are in the set, there are too few observations for the level, fewer than \eqn{(1 - \alpha) / \alpha}{(1 - alpha) / alpha}, which is 19 for 0.95, or too few trees: an observation that is in the samples of all trees counts as if its error could have any size.
 #' There is a warning in both cases. With 100 trees or more and the default samples, the second does not happen.
@@ -196,12 +213,10 @@
 #'   observation and a column for each of the \code{quantiles}, named as by \code{\link[stats]{quantile}}: \code{"10\%"}. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 #'
-#'   With \code{interval = "conformal"}, for a regression a matrix with the columns \code{fit}, the prediction, \code{lwr} and \code{upr}, the limits, as from \code{\link[stats]{predict.lm}}. For a classification, a logical matrix with a row for each
-#'   observation and a column for each class: is it in the set?
+#'   With an \code{interval}, for a regression a matrix with a row for each observation and the columns \code{fit}, the usual prediction, \code{lwr} and \code{upr}, the limits, as from \code{\link[stats]{predict.lm}}. For a classification with
+#'   \code{interval = "conformal"}, a logical matrix with a column for each class: is it in the set?
 #'
 #'   With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
-#'
-#'   With \code{interval = "oob"}, a matrix with a row for each observation and the columns \code{fit}, the usual prediction, \code{lwr} and \code{upr}, as from \code{\link[stats]{predict.lm}}.
 #'
 #' @seealso \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}
 #' @references Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
@@ -328,17 +343,24 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 		}
 		return(contributions(object, new_data, if (type == "shap") cpp_shap_values else cpp_local_mdi_plus, num_cores))
 	}
-	if (type == "prob"){
+	if (interval != "none"){
+		return(prediction_intervals(object, new_data, interval, level, num_cores))
+	}
+	shares = threshold_shares(object)
+	if (type == "prob" || length(shares) > 0){
 		calibration = calibration_of(object)
 		probabilities = cpp_forest_probabilities(forest_pointer(object), new_data, object$num_y_levels, FALSE, num_cores)
-		probabilities = name_classes(object, if (is.null(calibration)) probabilities else cpp_calibrate(probabilities, calibration))
+		if (!is.null(calibration)){
+			probabilities = cpp_calibrate(probabilities, calibration)
+		}
+		if (type == "response"){
+			return(native_predictions(object, cpp_classes_above_shares(probabilities, shares)))
+		}
+		probabilities = name_classes(object, probabilities)
 		if (!se){
 			return(probabilities)
 		}
 		return(list(fit = probabilities, se.fit = name_classes(object, standard_errors(object, new_data, object$num_y_levels, se_method, se_calibrate, num_cores))))
-	}
-	if (interval != "none"){
-		return(prediction_intervals(object, new_data, interval, level, num_cores))
 	}
 	y_hats = native_predictions(object, cpp_forest_predict(forest_pointer(object), new_data, num_cores))
 	if (se){
@@ -408,6 +430,9 @@ conformal_intervals = function(object, new_data, level, num_cores){
 		check_probabilities(object)
 		if (!is.null(object$calibration)){
 			warning("The sets of classes come from the probabilities before their correction by YARF_calibrate(), which knows the responses of all observations.", call. = FALSE)
+		}
+		if (!is.null(object$threshold)){
+			warning("The threshold of YARF_threshold() plays no role for the sets of classes, which come from the probabilities.", call. = FALSE)
 		}
 	}
 	storage.mode(new_data) = "double"
@@ -653,6 +678,11 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 		}
 	}
 	
+	shares = if (type == "response") threshold_shares(yarf_mod, corrected = FALSE)
+	if (length(shares) > 0 && !is.null(yarf_mod$calibration)){
+		warning("The classes come from probabilities that are not corrected: the correction of YARF_calibrate() is for those of all trees together.", call. = FALSE)
+	}
+	
 	new_data = prepare_new_data(yarf_mod, new_data)
 	
 	set_custom_functions(yarf_mod, list(predict_if = predict_if_script))
@@ -660,7 +690,7 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 	
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	#a matrix
-	y_hats = if (type == "prob"){
+	y_hats = if (type == "prob" || length(shares) > 0){
 		cpp_forest_probabilities(forest_pointer(yarf_mod), new_data, yarf_mod$num_y_levels, TRUE, num_cores)
 	} else {
 		cpp_forest_predict_if(forest_pointer(yarf_mod), new_data, num_cores)
@@ -669,6 +699,9 @@ predict_if = function(yarf_mod, new_data, predict_if_script, type = "response"){
 	none = rowSums(is.na(y_hats)) == ncol(y_hats)
 	if (any(none)){
 		warning("No tree passed the test for ", sum(none), " of ", length(none), " rows: their predictions are NA.", call. = FALSE)
+	}
+	if (length(shares) > 0){
+		y_hats = cpp_classes_above_shares(y_hats, shares)
 	}
 	if (type == "prob") name_classes(yarf_mod, y_hats) else native_predictions(yarf_mod, y_hats)
 }
@@ -809,6 +842,9 @@ check_output_names = function(yarf_mod){
 YARF_set_aggregation_method = function(yarf_mod, aggregation_script){
 	assertClass(yarf_mod, "YARF")
 	assertCharacter(aggregation_script, null.ok = TRUE)
+	if (!is.null(aggregation_script) && !is.null(yarf_mod$threshold)){
+		stop("This model predicts its classes by a threshold: remove it first, with YARF_threshold(model, \"none\").")
+	}
 	
 	set_custom_functions(yarf_mod, list(aggregation = aggregation_script))
 	

@@ -31,6 +31,12 @@ summary.YARF = function(object, ...){
 	}
 	
 	
+	if (!is.null(object$threshold)){
+		shares = threshold_shares(object)
+		cat("Predicts the class with the largest probability compared with ", if (is.numeric(object$threshold)) "the shares that were given" else "its share", ": ", 
+			paste(utils::head(object$y_levels, 10), signif(utils::head(shares, 10), 3), collapse = ", "), if (length(shares) > 10) ", ...", ".\n", sep = "")
+	}
+	
 	progress_report = YARF_progress(object, console_message = FALSE)
 	
 	if (progress_report$done){

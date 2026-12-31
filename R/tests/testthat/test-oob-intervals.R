@@ -175,8 +175,8 @@ test_that("other arguments of predict() are errors, not ignored", {
 	expect_error(predict(mod, new, intervall = "oob"), "does not know the argument(s) 'intervall'", fixed = TRUE)
 	expect_error(predict(mod, new, num_cores = 2, digits = 3), "'num_cores', 'digits'")
 	expect_error(predict(mod, newdata = new), "'newdata'.*The data are 'new_data'")
-	expect_error(predict(mod, new, "response", FALSE, "infjack", FALSE, "oob", 0.9, 1), "without a name|se_method")
-	expect_error(predict(mod, new, "response", TRUE, "infjack", FALSE, "none", 0.9, 1), "without a name")
+	expect_error(predict(mod, new, "response", FALSE, "infjack", FALSE, "oob", 0.9, 0.5, 1), "without a name|se_method")
+	expect_error(predict(mod, new, "response", TRUE, "infjack", FALSE, "none", 0.9, 0.5, 1), "without a name")
 	#arguments that are given by position or in a list still work
 	expect_identical(do.call(predict, list(mod, new, type = "response")), predict(mod, new))
 	expect_identical(do.call(predict, list(object = mod, new_data = new)), predict(mod, new))
