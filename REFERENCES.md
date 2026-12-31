@@ -78,6 +78,15 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [arXiv:1311.4555](https://arxiv.org/abs/1311.4555)
   — both methods, and their corrections for a finite number of trees
 
+## Prediction intervals
+
+- Wang, Y., Wu, H. and Nettleton, D. (2023). Stability of random forests and coverage of random-forest prediction intervals. *Advances in Neural Information Processing Systems* 36.
+  [arXiv:2310.18814](https://arxiv.org/abs/2310.18814)
+  — when intervals from the absolute out-of-bag errors have the right coverage, with weaker assumptions than Zhang et al.
+- Zhang, H., Zimmerman, J., Nettleton, D. and Nordman, D. J. (2020). Random forest prediction intervals. *The American Statistician* 74(4), 392-406.
+  [doi:10.1080/00031305.2019.1585288](https://doi.org/10.1080/00031305.2019.1585288)
+  — `predict(interval = "oob")`
+
 ## Importance, tests, proximity and ROC curves
 
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)

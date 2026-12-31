@@ -278,6 +278,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_oob_intervals
+Rcpp::List cpp_oob_intervals(SEXP forest, Rcpp::NumericMatrix X, double level, int num_cores);
+RcppExport SEXP _YARF_cpp_oob_intervals(SEXP forestSEXP, SEXP XSEXP, SEXP levelSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< double >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_oob_intervals(forest, X, level, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_error_curve
 Rcpp::List cpp_error_curve(std::vector<double> costs, int num_trees_of_last, int num_recent, bool custom_cost, bool regression);
 RcppExport SEXP _YARF_cpp_error_curve(SEXP costsSEXP, SEXP num_trees_of_lastSEXP, SEXP num_recentSEXP, SEXP custom_costSEXP, SEXP regressionSEXP) {
@@ -1322,6 +1335,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_importance_matrix", (DL_FUNC) &_YARF_cpp_importance_matrix, 7},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
+    {"_YARF_cpp_oob_intervals", (DL_FUNC) &_YARF_cpp_oob_intervals, 4},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},
     {"_YARF_cpp_rate_curve", (DL_FUNC) &_YARF_cpp_rate_curve, 4},
     {"_YARF_cpp_permutation_title", (DL_FUNC) &_YARF_cpp_permutation_title, 1},
