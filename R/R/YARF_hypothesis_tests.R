@@ -92,9 +92,7 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 		}
 		return(fast_importance_test(yarf_mod, covariates, features, method, if (missing(num_permutation_samples)) 1000 else num_permutation_samples, if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed)))
 	}
-	if (!is.null(yarf_mod$clusters)){
-		warning("The observations are permuted as if they had no clusters, so the p-value can be too small.")
-	}
+	warn_of_permutations(yarf_mod)
 	
 	covariate_names = if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else as.character(covariates)
 	cat(cpp_permutation_title(covariate_names), "\n")
@@ -121,13 +119,20 @@ cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samp
 	invisible(result)
 }
 
+##private
+warn_of_permutations = function(yarf_mod){
+	if (!is.null(yarf_mod$clusters)){
+		warning("The observations are permuted as if they had no clusters, so the p-value can be too small.", call. = FALSE)
+	} else if (length(dependent_groups(yarf_mod)) > 0){
+		warning("The observations are permuted as if they had no order in time, so the p-value can be too small.", call. = FALSE)
+	}
+}
+
 ##private: the tests that build two forests instead of one for each permutation
 fast_importance_test = function(yarf_mod, covariates, features, method, num_exchanges, seed){
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 	if (method == "exchange"){
-		if (!is.null(yarf_mod$clusters)){
-			warning("The observations are permuted as if they had no clusters, so the p-value can be too small.")
-		}
+		warn_of_permutations(yarf_mod)
 		test = cpp_tree_exchange_test(forest_pointer(yarf_mod), features, as.integer(num_exchanges), seed, num_cores)
 		cat("p_val = ", test$p_value, "\n")
 		return(invisible(list(permutation_samples_of_error = test$permuted, observed_error_estimate = test$observed, pval = test$p_value)))
@@ -260,6 +265,9 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		strata = if (draw) yarf_mod$strata,
 		sample_sizes = if (draw) yarf_mod$sample_sizes,
 		clusters = yarf_mod$clusters,
+		blocks = if (draw) yarf_mod$blocks,
+		circular_blocks = draw && isTRUE(yarf_mod$circular_blocks),
+		oob_gap = or_zero(yarf_mod$oob_gap),
 		poisson_bootstrap = draw && isTRUE(yarf_mod$poisson_bootstrap),
 		other_indices = yarf_mod$other_indices,
 		honest = isTRUE(yarf_mod$honest),

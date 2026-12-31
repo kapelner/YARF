@@ -164,6 +164,9 @@ YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, nu
 	if (num_subsamples == 1){
 		stop("Standard errors need at least two subsamples.")
 	}
+	if (num_subsamples > 0){
+		stop_if_in_time(yarf_mod, "Standard errors of importances")
+	}
 	if (num_subsamples > 0 && (!samples_are_drawn(yarf_mod) || !is.null(yarf_mod$other_indices))){
 		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw samples from a part of the observations: there are no standard errors.")
 	}

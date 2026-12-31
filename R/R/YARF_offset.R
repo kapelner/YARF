@@ -37,7 +37,8 @@
 #' @section The out-of-bag errors:
 #' The regression has seen all observations, so its residuals are too small, and adding the out-of-bag predictions of the forest to it would look too good, much so with few observations or many columns. So \code{y_oob} adds up two predictions
 #' that do not know the response: that of the regression without the observation, and that of the trees that do not have it. The residuals of the other observations know the response a little too, through the coefficients. They are replaced by those of the regression without
-#' it. All of this leaves out the whole cluster if there are \code{clusters}.
+#' it. All of this leaves out the whole cluster if there are \code{clusters}. For a time series with \code{blocks} or an \code{oob_gap}, the forest leaves the gap,
+#' and the regression leaves out a piece of the series that is as long as a block or the gap. For the first and last observations of a piece, the regression has seen a neighbor, which matters little unless there are many features.
 #'
 #' What remains is that all responses had a say in where the trees split and in the penalty. The splits make the error hardly wrong, and if so too large. The choice of the penalty makes it \bold{too low if there are few observations and many columns}: the same observations choose the penalty and judge it. In simulations with 60 observations and 100 features, the mean squared error was right for a penalty
 #' that was given, and 11\% too low for one that was chosen. With 5 or 20 features it was at most 7\% too high, and never clearly too low. So if the penalty is chosen, there is a corrected error too, \code{rmse_oob_corrected}, made as in \code{\link{YARF_tune}}: one half of the observations chooses and the other half judges, and the other way round,
@@ -141,13 +142,14 @@ YARF_offset = function(X, y = NULL, data = NULL, penalty = "sum", penalty_trees 
 	n = whole$n
 	weights = as.numeric(whole$weights)
 	clusters = as.integer(whole$clusters)
+	together = dependent_groups(whole) #what is left out together, and not divided
 	features = whole$model_matrix_training_data
 	storage.mode(features) = "double"
 	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
 
 	columns = whole$training_columns
 	indicators = cpp_offset_indicators(features, columns)
-	regression = cpp_offset_regression(features, columns, indicators, y, weights, clusters)
+	regression = cpp_offset_regression(features, columns, indicators, y, weights, together)
 
 	arguments[c("X", "data")] = list(whole$X, NULL)
 	custom_cost = !is.null(arguments$oob_cost_calculation_script)
@@ -168,7 +170,7 @@ YARF_offset = function(X, y = NULL, data = NULL, penalty = "sum", penalty_trees 
 	penalties = NULL
 	optimism = NULL
 	if (penalty_for == "regression"){
-		choice = cpp_offset_best_penalty(regression, clusters, seed)
+		choice = cpp_offset_best_penalty(regression, together, seed)
 		penalty = choice$penalty
 		optimism = choice$optimism
 	} else if (penalty_for == "sum"){
@@ -195,7 +197,7 @@ YARF_offset = function(X, y = NULL, data = NULL, penalty = "sum", penalty_trees 
 			stop("There are no out-of-bag predictions to choose the penalty by. Give a number, or penalty = \"regression\".", call. = FALSE)
 		}
 		penalties = data.frame(penalty = candidates, error = errors)
-		choice = cpp_offset_choose_penalty(rows, candidates, if (custom_cost) numeric() else weights, clusters, seed)
+		choice = cpp_offset_choose_penalty(rows, candidates, if (custom_cost) numeric() else weights, together, seed)
 		penalty = choice$penalty
 		optimism = choice$optimism
 	}

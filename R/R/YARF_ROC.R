@@ -111,7 +111,7 @@ YARFROC = function(X, y,
 	if ("n_max_per_tree" %in% ...names()){
 		stop("YARFROC() draws the samples of the trees itself: 'use_prop_data' sets their size, not 'n_max_per_tree'.")
 	}
-	given = intersect(...names(), c("bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", if (isTRUE(list(...)$poisson_bootstrap)) "poisson_bootstrap"))
+	given = intersect(...names(), c("bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "blocks", "circular_blocks", if (isTRUE(list(...)$poisson_bootstrap)) "poisson_bootstrap"))
 	if (length(given) > 0){
 		stop("YARFROC() draws the samples of the trees itself: '", given[1], "' cannot be given.")
 	}

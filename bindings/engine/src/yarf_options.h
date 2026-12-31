@@ -50,7 +50,8 @@ inline int num_groups(const std::vector<int>& groups) { return groups.empty() ? 
 // - sample_size rows, with replacement as bootstrap_sample() or without;
 // - with strata, stratum_sizes[s] rows of each stratum s, or without these numbers its share of sample_size, rounded, but at least 1. Equal numbers for all classes
 //   make balanced samples (Chen, Liaw and Breiman 2004, Using random forest to learn imbalanced data);
-// - with clusters, whole clusters, all equally likely: their share of sample_size, rounded, but at least 1. So a sample has about sample_size rows.
+// - with clusters, whole clusters, all equally likely: their share of sample_size, rounded, but at least 1. So a sample has about sample_size rows;
+// - with block_length, blocks of rows that follow each other: see block_sample().
 class Sampler {
  public:
   // Throws std::invalid_argument if the settings do not fit the data or each other, or if there are fewer rows than are drawn without replacement
@@ -61,6 +62,8 @@ class Sampler {
  private:
   int n_, size_;
   bool replace_, poisson_, whole_groups_;
+  int block_length_;
+  bool circular_blocks_;
   std::vector<std::vector<int>> groups_;  // the rows of each stratum or cluster; empty: neither
   std::vector<int> group_sizes_;          // how many rows to draw from each stratum
 };

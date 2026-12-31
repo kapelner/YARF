@@ -107,6 +107,13 @@ inline void set_splitting(yarf::Settings& settings, const Rcpp::List& splitting)
   }
 }
 
+// The length of the blocks, whether they are circular, and the gap around what is used: a list
+inline void set_blocks(yarf::Settings& settings, const Rcpp::List& blocks) {
+  settings.block_length = Rcpp::as<int>(blocks["length"]);
+  settings.circular_blocks = Rcpp::as<bool>(blocks["circular"]);
+  settings.oob_gap = Rcpp::as<int>(blocks["gap"]);
+}
+
 inline Rcpp::List splitting_of(const yarf::Settings& settings) {
   return Rcpp::List::create(Rcpp::_["split_rule"] = static_cast<int>(settings.split_rule), Rcpp::_["num_random_splits"] = settings.num_random_splits, Rcpp::_["monotone"] = settings.monotone,
                             Rcpp::_["interaction_groups"] = Rcpp::wrap(settings.interaction_groups),

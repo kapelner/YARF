@@ -8,6 +8,7 @@
 #include "yarf_custom_functions.h"
 
 #include "rcpp_convert.h"
+#include "yarf_blocks.h"
 #include "yarf_data.h"
 #include "yarf_leaves.h"
 #include "yarf_oob.h"
@@ -37,7 +38,7 @@ void check_features(ForestModel& model, const Rcpp::NumericMatrix& X) {
   }
 }
 
-// How samples are drawn, from what sampling_of() returns: replace, strata, by_class, stratum_sizes and clusters. Strata and clusters are counted from 1.
+// How samples are drawn, from what sampling_of() returns: replace, strata, by_class, stratum_sizes, clusters and blocks. Strata and clusters are counted from 1.
 void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& sampling) {
   settings.sample_size = sample_size;
   settings.replace = Rcpp::as<bool>(sampling["replace"]);
@@ -51,6 +52,7 @@ void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& s
       group--;
     }
   }
+  yarf_r::set_blocks(settings, sampling["blocks"]);
 }
 
 }  // namespace
@@ -151,6 +153,19 @@ Rcpp::IntegerVector cpp_validation_order(int n, double seed, Rcpp::IntegerVector
 // [[Rcpp::export(rng = false)]]
 int cpp_validation_size(Rcpp::IntegerVector order, Rcpp::IntegerVector clusters, int wanted) {
   return yarf::validation_size(from_0(order), from_0(clusters), wanted);
+}
+
+// The rows that must stay together when the data are divided: groups from 1, the clusters if there are any (from 1), or integer(). blocks: as in sampling_of()
+// [[Rcpp::export(rng = false)]]
+std::vector<int> cpp_dependent_groups(int n, std::vector<int> clusters, Rcpp::List blocks) {
+  yarf::Settings settings;
+  settings.clusters = clusters;
+  yarf_r::set_blocks(settings, blocks);
+  std::vector<int> groups = yarf::dependent_groups(settings, n);
+  for (int& group : groups) {
+    group += clusters.empty() ? 1 : 0;
+  }
+  return groups;
 }
 
 // a list with the rows (from 1) of the sample of each tree. sampling: as for cpp_forest_new()

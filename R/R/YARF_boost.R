@@ -174,6 +174,9 @@ check_boosting_arguments = function(for_both, second){
 	if (isFALSE(for_both$wait) || isFALSE(second$wait)){
 		stop("'wait = FALSE' is not possible, as the second forest needs the first one to be complete.", call. = FALSE)
 	}
+	if (length(dependent <- time_arguments(c(for_both, second))) > 0){
+		stop("The errors of a one-step boosted forest come from fits without a random part of the observations, whose neighbors in time would stay. So '", dependent[1], "' cannot be given. 'clusters' made of blocks can: see the section on time series in ?YARF.", call. = FALSE)
+	}
 	rule = if ("split_rule" %in% names(second)) second$split_rule else for_both$split_rule
 	if (identical(rule, "poisson")){
 		stop("split_rule = \"poisson\" is for responses that are not negative, and those of the second forest are residuals. Give it another one, such as second = list(split_rule = NULL).", call. = FALSE)

@@ -65,6 +65,7 @@ YARF_interactions = function(yarf_mod, class = NULL, num_iterations = 3, num_boo
 		assertChoice(as.character(class), yarf_mod$y_levels, .var.name = "class")
 		of_class = match(as.character(class), yarf_mod$y_levels)
 	}
+	stop_if_in_time(yarf_mod, "Stable interactions")
 	if (!samples_are_drawn(yarf_mod) || !is.null(yarf_mod$other_indices)){
 		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot build forests on other samples.")
 	}

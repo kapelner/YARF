@@ -30,6 +30,7 @@ Rcpp::RawVector cpp_write_model(Rcpp::List model) {
   file.clusters = yarf_r::columns_from(model["clusters"]);
   file.settings.max_depth = Rcpp::as<int>(model["max_depth"]);
   yarf_r::set_splitting(file.settings, model["splitting"]);
+  yarf_r::set_blocks(file.settings, model["blocks"]);
   file.calibration = yarf_r::calibration_from(model["calibration"]);
   file.settings.min_leaf_size = Rcpp::as<int>(model["min_leaf_size"]);
   file.settings.feature_weights = Rcpp::as<std::vector<double>>(model["feature_weights"]);
@@ -97,6 +98,7 @@ Rcpp::List cpp_read_model(Rcpp::RawVector bytes) {
   result["clusters"] = yarf_r::list_of(file.clusters);
   result["max_depth"] = file.settings.max_depth;
   result["splitting"] = yarf_r::splitting_of(file.settings);
+  result["blocks"] = Rcpp::List::create(Rcpp::_["length"] = file.settings.block_length, Rcpp::_["circular"] = file.settings.circular_blocks, Rcpp::_["gap"] = file.settings.oob_gap);
   result["calibration"] = yarf_r::list_of(file.calibration);
   result["min_leaf_size"] = file.settings.min_leaf_size;
   result["feature_weights"] = file.settings.feature_weights;

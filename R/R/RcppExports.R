@@ -333,6 +333,10 @@ cpp_validation_size <- function(order, clusters, wanted) {
     .Call(`_YARF_cpp_validation_size`, order, clusters, wanted)
 }
 
+cpp_dependent_groups <- function(n, clusters, blocks) {
+    .Call(`_YARF_cpp_dependent_groups`, n, clusters, blocks)
+}
+
 cpp_draw_samples <- function(y, is_a_regression, sample_size, sampling, tree_seeds) {
     .Call(`_YARF_cpp_draw_samples`, y, is_a_regression, sample_size, sampling, tree_seeds)
 }

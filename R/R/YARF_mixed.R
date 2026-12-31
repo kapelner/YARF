@@ -240,6 +240,9 @@ check_mixed_arguments = function(arguments){
 	if (length(given) > 0){
 		stop("YARF_mixed() does not take '", given[1], "': ", reasons[[given[1]]], ".", call. = FALSE)
 	}
+	if (length(dependent <- time_arguments(arguments)) > 0){
+		stop("YARF_mixed() does not take '", dependent[1], "': its errors come from fits without a random part of the observations, whose neighbors in time would stay.", call. = FALSE)
+	}
 	if (identical(arguments$split_rule, "poisson")){
 		stop("split_rule = \"poisson\" is for responses that are not negative. The forest is fitted to the responses without the random effects, which can be negative.", call. = FALSE)
 	}

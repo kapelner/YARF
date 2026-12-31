@@ -20,6 +20,10 @@ YARFBAG(
   strata = NULL,
   sample_sizes = NULL,
   clusters = NULL,
+  blocks = NULL,
+  circular_blocks = FALSE,
+  oob_gap = if (is.null(blocks)) 0 else blocks - 1,
+  times = NULL,
   poisson_bootstrap = FALSE,
   other_indices = NULL,
   honest = FALSE,
@@ -133,11 +137,21 @@ those of trees that saw balanced classes: more observations are predicted to be 
 \code{sample_fraction} of them, each equally likely, and an observation is out of bag only if nothing of its cluster was used. So the out-of-bag error is that for new clusters; without this
 argument, it is too low if observations of a cluster are alike. With \code{bootstrap_indices}, the clusters only decide what is out of bag. The default is \code{NULL} for none.}
 
+\item{blocks}{For observations in the order of time: the samples of the trees are blocks of so many observations that follow each other. See the section on time series. The default is \code{NULL} for samples of single observations.}
+
+\item{circular_blocks}{Does the first observation follow the last one in the \code{blocks}? The default is \code{FALSE}.}
+
+\item{oob_gap}{An observation is out of bag only if none of so many observations before and after it is in the sample (or in \code{other_indices}). The default is \code{blocks - 1}, and 0 without \code{blocks}. It can also be used with
+\code{bootstrap_indices} and \code{clusters}: a cluster is then out of bag only if all its observations are.}
+
+\item{times}{The time of each observation, only to check that they are in the order that \code{blocks} and \code{oob_gap} need: numbers, dates or times, each later than the one before, or it is an error. They are not a feature, and the model does not keep them.
+The default is \code{NULL} for no check.}
+
 \item{poisson_bootstrap}{If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or \code{sample_fraction}, or
 \code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
 \code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
 of the trees. The default is \code{FALSE} for samples of a fixed size. It cannot be used
-with \code{bootstrap_indices}, \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.}
+with \code{bootstrap_indices}, \code{replace = FALSE}, \code{strata}, \code{sample_sizes}, \code{clusters} or \code{blocks}.}
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
@@ -600,6 +614,40 @@ with 2,400 observations, a tenth of the error. Give \code{mtry = "all"} if there
 
 \emph{They do not make the prediction plus and minus two standard errors a confidence interval for the true mean by themselves.} The bias from leaves that are too wide remains, and it is larger than in ordinary trees. For a smooth function of two among five features, such intervals had the true mean in them in 75\% of the cases with 150 observations and in 89\% with 2,400
 (with \code{mtry = "all"}), but for one of five among ten features in only 35 to 40\% at any size. The package grf did as well. All of this is in \code{benchmarking/honest} in the repository.
+}
+
+\section{Time series}{
+
+Observations that follow each other in time are alike. So the usual out-of-bag error is too good: for an observation that a tree has not seen, it has seen the one before and the one after. For observations in the order of time there are two remedies:
+\itemize{
+  \item \code{oob_gap}: an observation is out of bag for a tree only if none of the \code{oob_gap} observations before it and after it is in the sample of the tree. This changes no tree, only which trees judge it.
+  \item \code{blocks}: the sample of a tree is made of blocks of so many observations that follow each other (Goehry et al., 2023, section 2.1). Without them, hardly any observation would have such a gap around it. There are \code{sample_fraction * n / blocks} blocks, rounded, but at least one. They are drawn
+    with replacement, and may have observations in common.
+}
+With \code{blocks}, the gap is \code{blocks - 1} by default: blocks are chosen so long that observations that are farther apart hardly depend on each other, and so all that are closer count as neighbors. \code{blocks = 1} is the usual forest.
+
+\bold{The observations must be in the order of time}, the oldest first, and of one series. YARF cannot see this in \code{X}, so give \code{times} to be sure: the model is not built if they are not ascending. Blocks and gaps count observations, not days or hours, so a time without an observation does not count.
+
+\emph{Which blocks.} With \code{circular_blocks = FALSE} (the moving block bootstrap), each block begins at one of the first \code{n - blocks + 1} observations, all equally likely. So the first and the last observations are in fewer samples than others. With \code{TRUE}, the first observation follows the last one, and
+all are equally likely, but one block can have the end and the beginning. The third way of the paper, blocks that do not overlap, needs no argument of its own: it is \code{clusters = (seq_len(n) - 1) \%/\% 24} for blocks of 24.
+
+\emph{How long.} The paper advises the shortest season of the data, such as 24 for hourly data with a daily pattern, or two or three times that.
+
+\emph{Number of trees.} With the default gap, an observation is out of bag for only about 5\% of the trees, not 37\%, so the out-of-bag predictions are those of a forest that is much smaller. Take 1,000 trees or more if you need them. For observations that are never out of bag, they are missing.
+
+\bold{What to expect.} In \code{benchmarking/time_series} in the repository, with 11 series, \bold{blocks did not make predictions better}, though the paper reports that they do for electric loads. With a trend they made them worse, by 33\% for the carbon dioxide in the air, and by more the longer the blocks were; with
+circular blocks it was 12\%. What they are good for is the error. In simulations whose errors depend on time, the usual out-of-bag error was 25 to 36\% too low, that with blocks but without a gap 3 to 11\%, and that with the gap within 6\% of the true one. \code{clusters} made of blocks, with an \code{oob_gap}, did this as well as \code{blocks}.
+For the best predictions with an honest error, fit the usual forest for the predictions, and one with blocks for the error: on no series was the usual forest clearly the worse one.
+
+\bold{It is not an error for the future if the series has a trend.} Out of bag, a tree has seen times before and after the observation, but forests cannot continue a trend. There, the error with the gap was still 30 and 56\% too low. Then keep the last part of the series for a test: the usual forest fitted to the first three quarters gave an
+error that was as good a guess as that with the gap, also without a trend, but it varied more. \code{\link{YARF_offset}} can continue a trend.
+
+\emph{With other arguments.} \code{weights}, \code{class_weights}, \code{sample_fraction}, \code{n_max_per_tree} and all custom functions work with \code{blocks}. An error are \code{replace = FALSE}, \code{honest = TRUE}, \code{strata}, \code{sample_sizes}, \code{clusters}, \code{poisson_bootstrap} and \code{bootstrap_indices}.
+\code{oob_gap} works with all of them. For honest trees, for samples in which nothing comes twice, and for \bold{several series}, take \code{clusters} made of blocks of each, such as \code{clusters = interaction(series, (time - 1) \%/\% 12)}. With several series, an \code{oob_gap} also counts the end of one and the beginning of the next as neighbors, which does no harm.
+
+\emph{What else changes.} All that is out of bag uses the gap: errors, intervals, conformal sets, importances, calibration, thresholds. Where the data are divided at random, as in \code{\link{YARF_tune}}, \code{\link{YARF_calibrate}} and the validation part, pieces of the series stay together, as long as a block or the gap. Conformal intervals lose
+their guarantee, as this needs observations whose order does not matter. The standard errors of \code{predict(se = TRUE)}, \code{\link{YARF_rules}}, \code{\link{YARF_interactions}}, the standard errors of \code{\link{YARF_importance}}, \code{\link{YARF_boost_once}} and \code{\link{YARF_mixed}} need samples or fits that divide a series, and stop. With \code{clusters} made of blocks they work.
+Importances permute single observations, not blocks as in section 2.3 of the paper.
 }
 
 \section{Formulas}{

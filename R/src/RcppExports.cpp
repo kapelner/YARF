@@ -1169,6 +1169,18 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_dependent_groups
+std::vector<int> cpp_dependent_groups(int n, std::vector<int> clusters, Rcpp::List blocks);
+RcppExport SEXP _YARF_cpp_dependent_groups(SEXP nSEXP, SEXP clustersSEXP, SEXP blocksSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type blocks(blocksSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_dependent_groups(n, clusters, blocks));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_draw_samples
 Rcpp::List cpp_draw_samples(Rcpp::NumericVector y, bool is_a_regression, int sample_size, Rcpp::List sampling, Rcpp::NumericVector tree_seeds);
 RcppExport SEXP _YARF_cpp_draw_samples(SEXP ySEXP, SEXP is_a_regressionSEXP, SEXP sample_sizeSEXP, SEXP samplingSEXP, SEXP tree_seedsSEXP) {
@@ -1674,6 +1686,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_tree_seeds", (DL_FUNC) &_YARF_cpp_tree_seeds, 2},
     {"_YARF_cpp_validation_order", (DL_FUNC) &_YARF_cpp_validation_order, 3},
     {"_YARF_cpp_validation_size", (DL_FUNC) &_YARF_cpp_validation_size, 3},
+    {"_YARF_cpp_dependent_groups", (DL_FUNC) &_YARF_cpp_dependent_groups, 3},
     {"_YARF_cpp_draw_samples", (DL_FUNC) &_YARF_cpp_draw_samples, 5},
     {"_YARF_cpp_defaults", (DL_FUNC) &_YARF_cpp_defaults, 2},
     {"_YARF_cpp_balanced_class_weights", (DL_FUNC) &_YARF_cpp_balanced_class_weights, 3},

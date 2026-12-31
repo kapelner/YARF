@@ -24,6 +24,13 @@ summary.YARF = function(object, ...){
 	if (isTRUE(object$honest)){
 		cat("Honest trees: one half of the sample of each chooses its splits, the other one estimates its leaves.\n")
 	}
+	blocks = blocks_of(object)
+	if (blocks$length > 0){
+		cat("The sample of each tree is made of ", if (blocks$circular) "circular ", "blocks of ", blocks$length, " consecutive observations.\n", sep = "")
+	}
+	if (blocks$gap > 0){
+		cat("Out of bag are observations with none of the sample among the", blocks$gap, "before and after them.\n")
+	}
 	n = object$n
 	#first print out characteristics of the training data
 	status = cpp_forest_status(forest_pointer(object))

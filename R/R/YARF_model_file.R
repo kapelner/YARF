@@ -70,6 +70,7 @@ YARF_export = function(yarf_mod, file){
 		max_depth = if (is.null(yarf_mod$max_depth)) 0L else yarf_mod$max_depth, min_leaf_size = if (is.null(yarf_mod$min_leaf_size)) 1L else yarf_mod$min_leaf_size,
 		feature_weights = as.numeric(settings$feature_weights), always_try = as.integer(settings$always_try), class_weights = as.numeric(settings$class_weights),
 		splitting = splitting_of(yarf_mod),
+		blocks = sampling$blocks,
 		calibration = calibration_of(yarf_mod),
 		weights = as.numeric(yarf_mod$weights),
 		seed = settings$seed, tree_seeds = settings$tree_seeds,
@@ -122,6 +123,9 @@ YARF_import = function(file, custom_functions = FALSE){
 	for (name in c("strata", "clusters")){
 		yarf_mod[name] = list(if (length(model[[name]]) > 0) columns_to_data(model[[name]], "factor")[[1]])
 	}
+	yarf_mod["blocks"] = list(if (model$blocks$length > 0) model$blocks$length)
+	yarf_mod$circular_blocks = model$blocks$circular
+	yarf_mod$oob_gap = model$blocks$gap
 	yarf_mod["sample_sizes"] = list(if (length(model$stratum_sizes) > 0) sizes_of_strata(model, yarf_mod$strata))
 	yarf_mod["other_indices"] = list(if (length(model$other_indices) > 0) model$other_indices)
 	yarf_mod$honest = model$splitting$honest

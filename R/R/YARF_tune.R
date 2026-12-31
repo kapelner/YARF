@@ -159,6 +159,8 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 		c("sample_fraction", "strata", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
 		c("sample_fraction", "sample_sizes", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
 		c("sample_fraction", "clusters", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
+		c("sample_fraction", "blocks", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
+		c("sample_fraction", "oob_gap", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know"),
 		c("sample_fraction", "other_indices", "changes how often an observation is out of bag, which tuning 'sample_fraction' must know")
 	)){
 		if (forbidden[1] %in% tune && !is.null(others[[forbidden[2]]])){

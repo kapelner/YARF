@@ -179,10 +179,11 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 	assertClass(yarf_mod, "YARF")
 	assertNumeric(validation_proportion, lower = .Machine$double.xmin, upper = 1)
 	n = yarf_mod$n
-	n_validation = cpp_validation_size(yarf_mod$validation_test_indices, as.integer(.subset2(yarf_mod, "clusters")), as.integer(round(n * validation_proportion)))
+	together = dependent_groups(yarf_mod)
+	n_validation = cpp_validation_size(yarf_mod$validation_test_indices, together, as.integer(round(n * validation_proportion)))
 	validation_indices = yarf_mod$validation_test_indices[1 : n_validation]
 	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, validation_indices, probabilities)
-	cat("Validation Results (", round((if (is.null(.subset2(yarf_mod, "clusters"))) validation_proportion else n_validation / n) * 100, 1), "% of the data) for...\n", sep = "")
+	cat("Validation Results (", round((if (length(together) == 0) validation_proportion else n_validation / n) * 100, 1), "% of the data) for...\n", sep = "")
 	print(yarf_mod)
 	#it's critical to return n_validation so the test results function can be run
 	yarf_mod$n_validation = n_validation
