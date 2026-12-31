@@ -111,10 +111,10 @@ of sampling \code{1, ..., n} with replacement (i.e. the non-parametric bootstrap
 observations of a tree are not out of bag for it. You may
 specify more than enough (i.e. more than \code{num_trees}) elements in this list. Only the first
 \code{num_trees} will be used. No warning message will be displayed if you include too many. If 
-this parameter is specified, there is no need to specify \code{n_max_per_tree}.}
+this parameter is specified, \code{n_max_per_tree} and the other arguments that say how samples are drawn cannot be given.}
 
 \item{n_max_per_tree}{The number of observations drawn, with replacement, for each tree. If this parameter is specified,
-there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.
+\code{bootstrap_indices} cannot be given. Default is \code{NULL} for the entire dataset, \code{n}.
 With \code{replace = FALSE}, they are drawn without replacement.}
 
 \item{replace}{Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap, and \code{FALSE} for \code{honest} trees, which cannot have the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
@@ -137,8 +137,8 @@ argument, it is too low if observations of a cluster are alike. With \code{boots
 \item{poisson_bootstrap}{If \code{TRUE}, how often an observation is in the sample of a tree is a Poisson random number with mean 1 (or \code{sample_fraction}, or
 \code{n_max_per_tree / n}), independent of the other observations (Oza and Russell, 2001). So the size of a sample is random, and
 \code{n} (or \code{n_max_per_tree}) is only its mean. As in the usual bootstrap, an observation is out of bag for about 37\%
-of the trees. The default is \code{FALSE} for samples of a fixed size. It has no effect if you specify \code{bootstrap_indices},
-and cannot be used with \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.}
+of the trees. The default is \code{FALSE} for samples of a fixed size. It cannot be used
+with \code{bootstrap_indices}, \code{replace = FALSE}, \code{strata}, \code{sample_sizes} or \code{clusters}.}
 
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves

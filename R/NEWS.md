@@ -200,6 +200,7 @@ constant nodes below. Only then were the random numbers and the regression split
 ## Bug fixes
 
 * `YARFROC()` ignored `n_max_per_tree` without a word. It is an error now, which names `use_prop_data`.
+* `n_max_per_tree` with `bootstrap_indices` is an error, no longer ignored with a warning: the samples are given, so their size cannot be too. The new arguments for drawing samples, such as `poisson_bootstrap`, do the same.
 * The out-of-bag pseudo-R^2 compares the errors with the total sum of squares of the same observations, those with an out-of-bag prediction, not of all.
   It was too high for forests with few trees: 0.26 instead of -0.73 for one tree on pure noise. Nothing changes once every observation has been out of bag.
   The same holds for the costs after each tree, as in `YARF_convergence()`.

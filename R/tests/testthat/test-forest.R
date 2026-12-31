@@ -510,9 +510,10 @@ test_that("a Poisson bootstrap with other arguments and functions", {
 	again = fit(X_reg, y_reg, num_trees = 50, poisson_bootstrap = TRUE, n_max_per_tree = tuned$forest$settings$sample_size)
 	expect_identical(tuned$bootstrap_indices, again$bootstrap_indices)
 	expect_identical(predict(tuned, X_reg), predict(again, X_reg))
-	expect_warning(ignored <- fit(X_reg, y_reg, poisson_bootstrap = TRUE, bootstrap_indices = same_rows(20)), "poisson_bootstrap.*ignored")
-	expect_identical(ignored$bootstrap_indices, same_rows(20))
-	expect_false(ignored$poisson_bootstrap)
+	expect_error(fit(X_reg, y_reg, poisson_bootstrap = TRUE, bootstrap_indices = same_rows(20)), "'poisson_bootstrap' says how samples are drawn, but 'bootstrap_indices' gives them")
+	expect_error(quiet(YARFBAG(X_reg, y_reg, num_trees = 20, poisson_bootstrap = TRUE, bootstrap_indices = same_rows(20), verbose = FALSE)), "poisson_bootstrap")
+	expect_false(fit(X_reg, y_reg, bootstrap_indices = same_rows(20))$poisson_bootstrap)
+	expect_error(fit(X_reg, y_reg, n_max_per_tree = 30, bootstrap_indices = same_rows(20)), "'n_max_per_tree' says how samples are drawn, but 'bootstrap_indices' gives them")
 	expect_error(fit(X_reg, y_reg, poisson_bootstrap = NA), "poisson_bootstrap")
 	expect_error(YARFROC(X_reg, factor(y_reg > 1), poisson_bootstrap = TRUE), "poisson_bootstrap")
 	#sample_fraction sets the mean size. How often a row is drawn cannot depend on others
