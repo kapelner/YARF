@@ -580,6 +580,16 @@ factors get a column for each level, as without a formula. The formula is only f
 names of columns.
 }
 
+\section{Noisy responses and few features}{
+
+The defaults grow each tree until its nodes are very small, and the average over the trees removes much of the noise. This is good for predictions with most data. But with a \code{nodesize} that does not grow
+with n and bootstrap samples, the observations nearest to \code{x} keep a large weight in its prediction, however many there are. So the forest does not come closer and closer to the regression function
+(Chetverikov, Shaikh and Wilhelm, 2026, who prove it for one feature). It matters most with few features and much noise: with a single feature, more data hardly help.
+
+The remedies are a larger \code{nodesize}, or smaller samples: \code{replace = FALSE} with a small \code{sample_fraction} or \code{n_max_per_tree}. How much is right depends on the data, and too much makes the forest worse, so
+let \code{\link{YARF_tune}} choose \code{nodesize}: it also tries up to a tenth of n. A tuned forest predicts better, but this does not make confidence intervals valid.
+}
+
 \section{Building in the background}{
 
 With \code{wait = FALSE}, or \code{fit_until_convergence = TRUE}, the function returns at once and the trees are built in the background. The completed trees can be used at any time.
@@ -690,6 +700,8 @@ fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 10, seed = 1, verbose = F
 }
 \references{
 Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A:1010933404324}.
+
+  Chetverikov, D., Shaikh, A. and Wilhelm, D. (2026). Inconsistency of deep random forests. arXiv:2612.06569, \url{https://arxiv.org/abs/2612.06569}.
 
   Breiman, L., Friedman, J. H., Olshen, R. A. and Stone, C. J. (1984). Classification and Regression Trees. Wadsworth,
   \doi{10.1201/9781315139470}.
