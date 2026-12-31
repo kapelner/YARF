@@ -21,6 +21,9 @@ struct OobErrorQuantiles {
 // Throws std::invalid_argument if level is not between 0 and 1, for a classification, for predictions with several numbers, for trees that can depend on each other (a hook prepare_tree), and if there is no error.
 OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll);
 
+// The same for other models with out-of-bag predictions y_hat of the responses y. NaN: there is none. weights, clusters: for each observation, or empty
+OobErrorQuantiles quantiles_of_errors(const std::vector<double>& y, const std::vector<double>& y_hat, const std::vector<double>& weights, const std::vector<int>& clusters, double level);
+
 // The smallest value such that at least the share `probability` (above 0) of the total weight belongs to values that are not larger. values: sorted, not empty
 double weighted_quantile(const std::vector<std::pair<double, double>>& values_and_weights, double probability);
 

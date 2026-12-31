@@ -295,6 +295,158 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_offset_indicators
+std::vector<int> cpp_offset_indicators(Rcpp::NumericMatrix X, Rcpp::List training);
+RcppExport SEXP _YARF_cpp_offset_indicators(SEXP XSEXP, SEXP trainingSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type training(trainingSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_indicators(X, training));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_regression
+SEXP cpp_offset_regression(Rcpp::NumericMatrix X, Rcpp::List training, std::vector<int> with_indicator, Rcpp::NumericVector y, Rcpp::NumericVector weights, std::vector<int> clusters);
+RcppExport SEXP _YARF_cpp_offset_regression(SEXP XSEXP, SEXP trainingSEXP, SEXP with_indicatorSEXP, SEXP ySEXP, SEXP weightsSEXP, SEXP clustersSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type training(trainingSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type with_indicator(with_indicatorSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type weights(weightsSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type clusters(clustersSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_regression(X, training, with_indicator, y, weights, clusters));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_penalties
+std::vector<double> cpp_offset_penalties(bool of_the_sum);
+RcppExport SEXP _YARF_cpp_offset_penalties(SEXP of_the_sumSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< bool >::type of_the_sum(of_the_sumSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_penalties(of_the_sum));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_choose_penalty
+Rcpp::List cpp_offset_choose_penalty(Rcpp::NumericMatrix errors, std::vector<double> candidates, Rcpp::NumericVector weights, std::vector<int> clusters, double seed);
+RcppExport SEXP _YARF_cpp_offset_choose_penalty(SEXP errorsSEXP, SEXP candidatesSEXP, SEXP weightsSEXP, SEXP clustersSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type errors(errorsSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type candidates(candidatesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type weights(weightsSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_choose_penalty(errors, candidates, weights, clusters, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_best_penalty
+Rcpp::List cpp_offset_best_penalty(SEXP regression, std::vector<int> clusters, double seed);
+RcppExport SEXP _YARF_cpp_offset_best_penalty(SEXP regressionSEXP, SEXP clustersSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type regression(regressionSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< double >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_best_penalty(regression, clusters, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_fit
+Rcpp::List cpp_offset_fit(SEXP regression, double penalty);
+RcppExport SEXP _YARF_cpp_offset_fit(SEXP regressionSEXP, SEXP penaltySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type regression(regressionSEXP);
+    Rcpp::traits::input_parameter< double >::type penalty(penaltySEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_fit(regression, penalty));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_names
+Rcpp::CharacterVector cpp_offset_names(Rcpp::NumericMatrix X, Rcpp::List training, std::vector<int> with_indicator);
+RcppExport SEXP _YARF_cpp_offset_names(SEXP XSEXP, SEXP trainingSEXP, SEXP with_indicatorSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type training(trainingSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type with_indicator(with_indicatorSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_names(X, training, with_indicator));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_out_of_bag
+std::vector<double> cpp_offset_out_of_bag(SEXP regression, double penalty, SEXP forest, int num_cores);
+RcppExport SEXP _YARF_cpp_offset_out_of_bag(SEXP regressionSEXP, SEXP penaltySEXP, SEXP forestSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type regression(regressionSEXP);
+    Rcpp::traits::input_parameter< double >::type penalty(penaltySEXP);
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_out_of_bag(regression, penalty, forest, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_linear
+std::vector<double> cpp_offset_linear(Rcpp::NumericMatrix X, Rcpp::List training, std::vector<int> with_indicator, double constant, std::vector<double> means, std::vector<double> coefficients);
+RcppExport SEXP _YARF_cpp_offset_linear(SEXP XSEXP, SEXP trainingSEXP, SEXP with_indicatorSEXP, SEXP constantSEXP, SEXP meansSEXP, SEXP coefficientsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type training(trainingSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type with_indicator(with_indicatorSEXP);
+    Rcpp::traits::input_parameter< double >::type constant(constantSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type means(meansSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type coefficients(coefficientsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_linear(X, training, with_indicator, constant, means, coefficients));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_errors
+Rcpp::List cpp_offset_errors(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, Rcpp::NumericVector weights);
+RcppExport SEXP _YARF_cpp_offset_errors(SEXP ySEXP, SEXP y_hatSEXP, SEXP weightsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y_hat(y_hatSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type weights(weightsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_errors(y, y_hat, weights));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_costs
+Rcpp::List cpp_offset_costs(SEXP forest, Rcpp::NumericVector y, Rcpp::NumericVector y_hat);
+RcppExport SEXP _YARF_cpp_offset_costs(SEXP forestSEXP, SEXP ySEXP, SEXP y_hatSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y_hat(y_hatSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_costs(forest, y, y_hat));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_offset_intervals
+Rcpp::List cpp_offset_intervals(Rcpp::NumericVector fit, Rcpp::NumericVector y, Rcpp::NumericVector y_hat, Rcpp::NumericVector weights, std::vector<int> clusters, double level);
+RcppExport SEXP _YARF_cpp_offset_intervals(SEXP fitSEXP, SEXP ySEXP, SEXP y_hatSEXP, SEXP weightsSEXP, SEXP clustersSEXP, SEXP levelSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type fit(fitSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y_hat(y_hatSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type weights(weightsSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< double >::type level(levelSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_offset_intervals(fit, y, y_hat, weights, clusters, level));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_oob_intervals
 Rcpp::List cpp_oob_intervals(SEXP forest, Rcpp::NumericMatrix X, double level, int num_cores);
 RcppExport SEXP _YARF_cpp_oob_intervals(SEXP forestSEXP, SEXP XSEXP, SEXP levelSEXP, SEXP num_coresSEXP) {
@@ -1392,6 +1544,18 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_importance_matrix", (DL_FUNC) &_YARF_cpp_importance_matrix, 7},
     {"_YARF_cpp_write_model", (DL_FUNC) &_YARF_cpp_write_model, 1},
     {"_YARF_cpp_read_model", (DL_FUNC) &_YARF_cpp_read_model, 1},
+    {"_YARF_cpp_offset_indicators", (DL_FUNC) &_YARF_cpp_offset_indicators, 2},
+    {"_YARF_cpp_offset_regression", (DL_FUNC) &_YARF_cpp_offset_regression, 6},
+    {"_YARF_cpp_offset_penalties", (DL_FUNC) &_YARF_cpp_offset_penalties, 1},
+    {"_YARF_cpp_offset_choose_penalty", (DL_FUNC) &_YARF_cpp_offset_choose_penalty, 5},
+    {"_YARF_cpp_offset_best_penalty", (DL_FUNC) &_YARF_cpp_offset_best_penalty, 3},
+    {"_YARF_cpp_offset_fit", (DL_FUNC) &_YARF_cpp_offset_fit, 2},
+    {"_YARF_cpp_offset_names", (DL_FUNC) &_YARF_cpp_offset_names, 3},
+    {"_YARF_cpp_offset_out_of_bag", (DL_FUNC) &_YARF_cpp_offset_out_of_bag, 4},
+    {"_YARF_cpp_offset_linear", (DL_FUNC) &_YARF_cpp_offset_linear, 6},
+    {"_YARF_cpp_offset_errors", (DL_FUNC) &_YARF_cpp_offset_errors, 3},
+    {"_YARF_cpp_offset_costs", (DL_FUNC) &_YARF_cpp_offset_costs, 3},
+    {"_YARF_cpp_offset_intervals", (DL_FUNC) &_YARF_cpp_offset_intervals, 6},
     {"_YARF_cpp_oob_intervals", (DL_FUNC) &_YARF_cpp_oob_intervals, 4},
     {"_YARF_cpp_error_curve", (DL_FUNC) &_YARF_cpp_error_curve, 5},
     {"_YARF_cpp_rate_curve", (DL_FUNC) &_YARF_cpp_rate_curve, 4},

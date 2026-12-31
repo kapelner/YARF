@@ -105,6 +105,12 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1080/00031305.2019.1585288](https://doi.org/10.1080/00031305.2019.1585288)
   — `predict(interval = "oob")`
 
+## Linear parts
+
+- Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science.
+  [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
+  — `YARF_offset()`, with a ridge regression instead of the lasso
+
 ## Importance, tests, proximity and ROC curves
 
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
