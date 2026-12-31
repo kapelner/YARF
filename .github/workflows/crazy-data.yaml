@@ -4,7 +4,7 @@
 #
 #   - Pushes and pull requests that change the engine, the R code or these scripts: the fixed cases and 1000 random ones, always the same.
 #   - Weekly: 2000 random cases that no run before had. By hand: as many as wanted.
-#   - "sanitizers" runs fewer cases with AddressSanitizer and UndefinedBehaviorSanitizer.
+#   - "address" and "undefined" run fewer cases with AddressSanitizer and UndefinedBehaviorSanitizer. They are apart, as the latter does not write to its log with both.
 #   - The run fails if a case does. The report, with the command to see each failure again, is on the summary page of the run.
 on:
   push:
@@ -50,20 +50,21 @@ concurrency:
 
 jobs:
   fit:
-    name: ${{ matrix.sanitizers && 'sanitizers' || 'fit' }} (${{ matrix.shard }}/4)
+    name: ${{ matrix.sanitizer || 'fit' }} (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-        sanitizers: [false, true]
+        sanitizer: ['', address, undefined]
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       RANDOM_CASES: ${{ inputs.random || (github.event_name == 'schedule' && '2000' || '1000') }}
       GIVEN_SEED: ${{ inputs.seed }}
       FRESH: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
       SHARD: ${{ matrix.shard }}
+      SANITIZER: ${{ matrix.sanitizer }}
     steps:
       - uses: actions/checkout@v7
 
@@ -82,31 +83,42 @@ jobs:
             any::survival
 
       - name: Install YARF
-        if: ${{ !matrix.sanitizers }}
+        if: ${{ !matrix.sanitizer }}
         run: MAKEFLAGS="-j$(nproc)" R CMD INSTALL --no-docs R
 
-      # R is not instrumented, so the libraries of the sanitizers must be loaded before it: see scripts/sanitizer_valgrind_check.sh
+      # R is not instrumented, so the library of the sanitizer must be loaded before it: see scripts/sanitizer_valgrind_check.sh
       - name: Install YARF with sanitizers
-        if: matrix.sanitizers
+        if: matrix.sanitizer
         run: |
-          flags="-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes -fsanitize=address,undefined,float-cast-overflow"
-          printf 'CXXFLAGS=%s\nCXX17FLAGS=%s\nLDFLAGS=%s\nMAKEFLAGS=-j%s\n' "$flags" "$flags" "-fsanitize=address,undefined" "$(nproc)" > "$RUNNER_TEMP/Makevars"
-          echo "SANITIZER_RUNTIME=$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" >> "$GITHUB_ENV"
-          LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" ASAN_OPTIONS=detect_leaks=0 \
-            R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL --no-docs --no-test-load R
+          if [ "$SANITIZER" = address ]; then checks=address; library=libasan.so; else checks=undefined,float-cast-overflow; library=libubsan.so; fi
+          flags="-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes -fsanitize=$checks"
+          printf 'CXXFLAGS=%s\nCXX17FLAGS=%s\nLDFLAGS=%s\nMAKEFLAGS=-j%s\n' "$flags" "$flags" "-fsanitize=$checks" "$(nproc)" > "$RUNNER_TEMP/Makevars"
+          runtime="$(gcc -print-file-name=$library)"
+          echo "SANITIZER_RUNTIME=$runtime" >> "$GITHUB_ENV"
+          LD_PRELOAD="$runtime" ASAN_OPTIONS=detect_leaks=0 R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL --no-docs --no-test-load R
 
       # does an error get from a forked process into the log? Otherwise "nothing found" would mean nothing
       - name: Try the sanitizers with a known error
-        if: matrix.sanitizers
+        if: matrix.sanitizer
         run: |
+          so="$(Rscript -e 'cat(find.package("YARF"))')/libs/YARF.so"
+          nm "$so" | grep -c "$([ "$SANITIZER" = address ] && echo __asan_report || echo __ubsan_handle_float_cast_overflow)"
           cd "$RUNNER_TEMP"
-          printf 'void known_error(int *x) { x[0] += 2147483647; }\n' > known_error.c
-          gcc -fPIC -shared -fsanitize=undefined -I"$(R RHOME)/include" -o known_error.so known_error.c
+          cat > known_error.c <<'C'
+          #include <stdlib.h>
+          void known_error(int *x) {
+          #ifdef __SANITIZE_ADDRESS__
+            int *y = malloc(4); x[0] = y[x[0]]; free(y);
+          #else
+            x[0] += 2147483647;
+          #endif
+          }
+          C
+          gcc -fPIC -shared -fsanitize=$SANITIZER -o known_error.so known_error.c
           LD_PRELOAD="$SANITIZER_RUNTIME" ASAN_OPTIONS="detect_leaks=0:log_path=$PWD/control" UBSAN_OPTIONS="log_path=$PWD/control" Rscript -e '
             dyn.load("known_error.so")
             parallel::mccollect(parallel::mcparallel(.C("known_error", 1L)))'
-          grep "runtime error: signed integer overflow" control.*
-          nm "$(Rscript -e 'cat(find.package("YARF"))')/libs/YARF.so" | grep -q __ubsan_handle_float_cast_overflow
+          grep -E "heap-buffer-overflow|signed integer overflow" control.*
 
       - name: Fit
         run: |
@@ -115,7 +127,7 @@ jobs:
           out="results-$SHARD.csv"
           timeout=120
           if [ -n "${SANITIZER_RUNTIME:-}" ]; then
-            RANDOM_CASES=$((RANDOM_CASES / 4)); timeout=600; out="results-sanitizers-$SHARD.csv"
+            RANDOM_CASES=$((RANDOM_CASES / 4)); timeout=600; out="results-$SANITIZER-$SHARD.csv"
             export LD_PRELOAD="$SANITIZER_RUNTIME" CRAZY_DATA_SANITIZER_LOG="$RUNNER_TEMP/sanitizer"
             export ASAN_OPTIONS="detect_leaks=0:log_path=$CRAZY_DATA_SANITIZER_LOG" UBSAN_OPTIONS="log_path=$CRAZY_DATA_SANITIZER_LOG"
           fi
@@ -124,7 +136,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: crazy-data-results-${{ matrix.sanitizers && 'sanitizers-' || '' }}${{ matrix.shard }}
+          name: crazy-data-results-${{ matrix.sanitizer || 'fit' }}-${{ matrix.shard }}
           path: results-*.csv
 
   report:

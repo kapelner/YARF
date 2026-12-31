@@ -212,6 +212,11 @@ run_case = function(case, record){
 		one = values(mod, X[1, , drop = FALSE])
 		must(near(one, if (classes) all[1, ] else all[1], 0), "the prediction for a row depends on the other rows")
 	})
+	try_call("predict with more columns", function(){
+		more = cbind(data.frame(not.in.the.model = seq_len(nrow(X))), X)
+		names(more) = c("not.in.the.model", names(X))
+		must(near(values(mod, more), values(mod), 0), "another column in new data changes the predictions")
+	})
 	try_call("out-of-bag", function(){
 		oob = mod$y_oob
 		must(length(oob) == nrow(X), "there are ", length(oob), " out-of-bag predictions for ", nrow(X), " rows")
