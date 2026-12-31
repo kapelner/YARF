@@ -152,6 +152,9 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   }
   out.put<std::uint64_t>(model.trees.size());
   out.bytes.insert(out.bytes.end(), model.trees.begin(), model.trees.end());
+  if (model.settings.honest) {  // all other files are as they were before there were honest trees, and versions of YARF that do not know them refuse this one
+    out.put<std::uint8_t>(1);
+  }
   out.put<std::uint64_t>(fnv1a(out.bytes.data(), out.bytes.size()));
   return std::move(out.bytes);
 }
@@ -289,6 +292,12 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
     model.r_options[name] = in.get_text();
   }
   model.trees = in.get_bytes(in.get<std::uint64_t>());
+  if (in.left() > 0) {
+    model.settings.honest = in.get<std::uint8_t>() == 1;
+    if (!model.settings.honest) {
+      in.damaged("what is after the trees is not known");
+    }
+  }
   if (in.left() > 0) {
     in.damaged("it goes on after the trees");
   }

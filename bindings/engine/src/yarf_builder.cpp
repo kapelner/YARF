@@ -12,6 +12,7 @@
 // - with candidates, if a custom function must see all splits, or with weights: find_candidate()
 #include "yarf_forest.h"
 #include "yarf_custom_functions.h"
+#include "yarf_honest.h"
 #include "yarf_math.h"
 
 #include <deque>
@@ -463,7 +464,7 @@ class TreeBuilder {
         throw std::runtime_error(std::string("the split rule is for a ") + (regression_ ? "classification" : "regression") + ", and tree " + std::to_string(tree_.tree_num + 1) + " is a " +
                                  (regression_ ? "regression" : "classification"));
       }
-      prepare_responses();
+      prepare_responses(tree_.bootstrap_indices);
     }
     if (monotone_) {
       check_monotone_responses();
@@ -490,6 +491,32 @@ class TreeBuilder {
       }
     }
     return !stop_;
+  }
+
+  // For an honest tree that is grown: see estimate_nodes() in yarf_honest.h
+  void estimate() {
+    if (has_own_cost(settings_.split_rule)) {
+      prepare_responses(tree_.other_indices);
+    }
+    for (const std::unique_ptr<Node>& node : tree_.nodes) {  // parents before their daughters
+      if (!node->is_leaf) {
+        node->own_indices = node->indices();
+      }
+      compute_cost(*node);
+      if (!node->is_leaf) {
+        std::vector<int>().swap(node->own_indices);
+      }
+    }
+    // The bounds of monotone features are those of these observations, not of the ones that chose the splits
+    const std::vector<double> bounded = monotone_ ? bounded_values(*tree_.root, tree_.nodes.size(), settings_.monotone, settings_.split_rule) : std::vector<double>();
+    for (const std::unique_ptr<Node>& node : tree_.nodes) {
+      if (node->is_leaf && monotone_) {
+        const double value = bounded[static_cast<std::size_t>(node->id)];
+        node->y_pred = regression_ ? value : vote_of_share(tree_, value);
+      } else if (node->is_leaf) {
+        assign_prediction(*node);
+      }
+    }
   }
 
  private:
@@ -552,7 +579,9 @@ class TreeBuilder {
 
   void make_leaf(Node& node) {
     node.is_leaf = true;
-    assign_prediction(node);
+    if (!settings_.honest) {  // see estimate_leaves()
+      assign_prediction(node);
+    }
     if (in_arrays_ && node.depth % 2 == 0) {
       const Rows rows = rows_of(node);
       std::copy(rows.begin(), rows.end(), memory_.rows.begin() + first_row_[node.id]);
@@ -753,13 +782,13 @@ class TreeBuilder {
   // --- Other costs ---
 
   // for each row of the training data what the costs need
-  void prepare_responses() {
-    if (std::any_of(tree_.bootstrap_indices.begin(), tree_.bootstrap_indices.end(), [this](int row) { return is_missing(y_[row]); })) {
+  void prepare_responses(const std::vector<int>& sample) {
+    if (std::any_of(sample.begin(), sample.end(), [this](int row) { return is_missing(y_[row]); })) {
       throw std::runtime_error("this split rule needs all responses, and the sample of tree " + std::to_string(tree_.tree_num + 1) + " has a missing one");
     }
     if (settings_.split_rule == SplitRule::POISSON) {
       y_log_y_.assign(static_cast<std::size_t>(data_.n), 0);
-      for (int row : tree_.bootstrap_indices) {
+      for (int row : sample) {
         const double y = y_[row];
         if (y < 0) {
           throw std::runtime_error("the Poisson deviance is for counts, so no response may be negative");
@@ -770,7 +799,7 @@ class TreeBuilder {
       ranks_in_node_.assign(static_cast<std::size_t>(data_.n), 0);
     } else if (settings_.split_rule == SplitRule::ENTROPY && weights_ == nullptr) {
       n_log_n_.assign(1, 0);
-      for (std::size_t n = 1; n <= tree_.bootstrap_indices.size(); n++) {
+      for (std::size_t n = 1; n <= sample.size(); n++) {
         n_log_n_.push_back(static_cast<double>(n) * log_of(static_cast<double>(n)));
       }
     }
@@ -3393,6 +3422,13 @@ bool needs_ranks(const Settings& settings, const Hooks& hooks) {
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
                 const std::atomic<bool>& stop, BuildMemory& memory, const std::vector<char>& used) {
   return TreeBuilder(tree, ranks, settings, hooks, stop, memory, used).build();
+}
+
+void estimate_nodes(Tree& tree, const Settings& settings, const Hooks& hooks) {
+  const FeatureRanks no_ranks;
+  const std::atomic<bool> stop{false};
+  BuildMemory memory;
+  TreeBuilder(tree, no_ranks, settings, hooks, stop, memory, {}).estimate();
 }
 
 }  // namespace yarf

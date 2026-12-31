@@ -571,3 +571,19 @@ TEST_CASE("conformal intervals and sets") {
   }
   check("conformal intervals and sets", checksum);
 }
+
+TEST_CASE("honest trees") {
+  for (const int num_classes : {0, 3}) {
+    Example example;
+    example.num_classes = num_classes;
+    example.weighted = true;
+    example.set = [&](Settings& s) {
+      s.honest = true;
+      s.replace = false;
+      s.sample_size = 150;
+      s.min_leaf_size = num_classes == 0 ? 1 : 3;
+      s.stratify_by_class = num_classes > 0;
+    };
+    check_forest(num_classes == 0 ? "honest trees" : "honest trees of a classification", example);
+  }
+}

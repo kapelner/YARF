@@ -768,8 +768,8 @@ StandardErrors standard_errors(ForestModel& model, const double* X, int n_star, 
   resampling.num_trees = static_cast<int>(trees.size());
 
   // Of the other indices, custom functions can make anything. If the two parts of a sample have no observation in common, and none twice, they are together a sample without replacement that is divided at random,
-  // as for the honest trees of Wager and Athey (2018), and an observation is in the tree if it is in one of them: which one is a part of the randomness of the tree. Without a custom function they play no role.
-  const bool with_others = model.has_custom_functions() && std::any_of(trees.begin(), trees.end(), [&](int t) { return !model.other_indices_of(t).empty(); });
+  // as for the honest trees of Wager and Athey (2018), and an observation is in the tree if it is in one of them: which one is a part of the randomness of the tree (footnote 3 there). Without a custom function they play no role, unless the trees are honest.
+  const bool with_others = (model.has_custom_functions() || settings.honest) && std::any_of(trees.begin(), trees.end(), [&](int t) { return !model.other_indices_of(t).empty(); });
   if (settings.sample_size > 0) {
     resampling.replace = settings.replace || settings.poisson_bootstrap;
   }

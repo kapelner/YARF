@@ -105,6 +105,9 @@ struct Settings {
   // what is done to the leaves of each tree when it was grown: see yarf_leaves.h. 0: nothing
   double trim_alpha = 0, shrink_lambda = 0;
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
+  // One half of the sample of each tree chooses the splits, and the other one estimates the leaves: see yarf_honest.h. If samples are given without other_indices, they are divided; with other_indices, the
+  // sample chooses and these estimate. nodesize counts the observations that choose, min_leaf_size those of each half.
+  bool honest = false;
 };
 
 // The place of each value among the distinct values of its feature. Sorting the observations of a node is then sorting small
@@ -363,7 +366,7 @@ class ForestModel {
   bool poisson_bootstrap() const { return settings_.poisson_bootstrap; }
   bool samples_were_changed() const;                          // by the hook prepare_tree, of any completed tree
   // of a completed tree, without making its nodes again, as tree() does
-  const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }
+  const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }  // of an honest tree, the observations that choose the splits; other_indices_of() estimate
   const std::vector<int>& other_indices_of(int t) const { return forest_.trees[t]->other_indices; }
   const std::vector<char>& out_of_bag(int t) const { return forest_.trees[t]->is_oob; }  // for each row
   std::int64_t seed() const { return seed_; }  // that of the model, not of a tree
@@ -575,6 +578,7 @@ class ForestModel {
   bool wait_for_known_trees(int t, std::vector<char>& used);  // sets which features they use. false: stopped
   void tree_done();                                // counts a tree of the round
   void draw_sample(Tree& tree) const;    // if it has none yet
+  void divide_sample(Tree& tree) const;  // of an honest tree, unless it is divided
   void check_samples(Tree& tree) const;  // and set is_oob
   void check_settings() const;           // throws if one cannot be
   double class_weight_of(int row) const;  // only if there are class weights

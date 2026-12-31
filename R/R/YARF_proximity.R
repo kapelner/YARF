@@ -11,6 +11,8 @@
 #'     prediction), and for a classification it gives the probabilities of the classes. The matrix is not symmetric, its rows add up to 1, and its diagonal is 0.}
 #' }
 #'
+#' With \code{honest = TRUE}, the sample in the description of \code{"gap"} is the half that estimates the leaves.
+#'
 #' With \code{"gap"}, \code{weights} of the model count as they do in the leaves. That the average is the prediction does not hold for models with custom functions for the predictions or their aggregation, or after
 #' \code{\link{YARF_shrink}}, whose predictions are no averages of the responses in a leaf.
 #'

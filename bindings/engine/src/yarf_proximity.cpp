@@ -1,6 +1,7 @@
 // Proximities, outliers and maps: see yarf_proximity.h
 #include "yarf_forest.h"
 
+#include "yarf_honest.h"
 #include "yarf_math.h"
 #include "yarf_options.h"
 #include "yarf_proximity.h"
@@ -94,7 +95,7 @@ std::vector<std::vector<double>> weights_in_samples(ForestModel& model, const st
   for (int t : trees) {
     const Tree& tree = model.tree(t);
     std::vector<double> of_tree(model.n(), 0);
-    for (int row : tree.bootstrap_indices) {
+    for (int row : sample_of_leaves(tree, model.settings())) {
       of_tree[row] += model.observation_weight(tree, row);
     }
     result.push_back(std::move(of_tree));

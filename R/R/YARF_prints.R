@@ -21,6 +21,9 @@ summary.YARF = function(object, ...){
 	if (object$use_missing_data){
 		cat("Missing data feature ON.\n")
 	}
+	if (isTRUE(object$honest)){
+		cat("Honest trees: one half of the sample of each chooses its splits, the other one estimates its leaves.\n")
+	}
 	n = object$n
 	#first print out characteristics of the training data
 	status = cpp_forest_status(forest_pointer(object))

@@ -34,6 +34,8 @@ e2f25cf184f9855a feature selection
 1ae54c8351468108 groups of features
 b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
+3915651364af313b honest trees
+4215043d6d824fa4 honest trees of a classification
 dab54edb9d84c7c4 importance conditional
 014673ad320c1d38 importance for single observations
 143f5643e89a7655 importance impurity

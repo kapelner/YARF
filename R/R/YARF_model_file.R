@@ -124,6 +124,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	}
 	yarf_mod["sample_sizes"] = list(if (length(model$stratum_sizes) > 0) sizes_of_strata(model, yarf_mod$strata))
 	yarf_mod["other_indices"] = list(if (length(model$other_indices) > 0) model$other_indices)
+	yarf_mod$honest = model$splitting$honest
 	yarf_mod[c("mtry", "nodesize")] = list(options$mtry, options$nodesize)
 	for (hook in names(specs)){
 		if (!(hook %in% c("prune_if", "prox_single_node", "print_at_split_node", "print_at_leaf", "predict_if"))){
