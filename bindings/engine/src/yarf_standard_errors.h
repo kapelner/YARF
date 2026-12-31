@@ -57,6 +57,9 @@ struct Resampling {
 };
 // The predictions of the trees for the rows begin, ..., end - 1: (end - begin) x trees x outputs, column-major
 typedef std::function<void(int begin, int end, std::vector<double>& predictions)> TreePredictions;
+// Those of these completed trees of a forest, in this order, for the n_star rows of X (column-major): of a regression with one number for each row, or with num_classes > 0 the shares of the classes in the leaf, NaN
+// if none of its responses is known. To be called on one thread, as long as the arguments exist.
+TreePredictions tree_predictions(ForestModel& model, const std::vector<int>& trees, const double* X, int n_star, int num_classes, int num_threads, const Poll& poll);
 // seed: for the random half of the trees
 StandardErrors standard_errors(const Resampling& resampling, const TreePredictions& predictions, int num_rows, int num_outputs, const StandardErrorOptions& options, std::int64_t seed, int num_threads,
                                const Poll& poll);

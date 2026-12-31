@@ -67,6 +67,9 @@ constant nodes below. Only then were the random numbers and the regression split
   jackknife (Wager et al., 2014). They are not for an interval that a new response falls into, leave out the bias, and need at least as many trees as there are observations. They are best with `replace = FALSE`. `se_method = "jack"` is the jackknife after bootstrap, and
   `se_calibrate = TRUE` takes out the noise of too few trees, so that the standard error of a row depends on the others. These are the two methods of ranger: for the same trees and samples, both packages give the same numbers,
   except that YARF corrects the jackknife for the size of the samples too. See `?predict.YARF`.
+* `predict(interval = "conformal", level = 0.95)` gives an interval that a new response falls into, or for a classification a set of classes, from the trees without each training observation: the jackknife+-after-bootstrap (Kim, Xu and
+  Barber, 2020). At the level 0.95, new responses are mostly in them in about 95% of the cases. At least 90% on average are guaranteed whatever the distribution of the data is, which is proved in full if the number of trees is drawn at random, see the help. Whole clusters are left out together.
+  `benchmarking/conformal` compares them with simpler ones.
 * `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
   responses is exactly the out-of-bag prediction. `YARF_outliers()` finds observations that are far from their class, and `YARF_map()` gives each observation a place, such that those that are alike to the forest are close.
 * The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:

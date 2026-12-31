@@ -78,6 +78,18 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [arXiv:1311.4555](https://arxiv.org/abs/1311.4555)
   — both methods, and their corrections for a finite number of trees
 
+## Intervals and sets of classes
+
+- Gupta, C., Kuchibhotla, A. K. and Ramdas, A. (2022). Nested conformal prediction and quantile out-of-bag ensemble methods. *Pattern Recognition* 127, 108496.
+  [doi:10.1016/j.patcog.2021.108496](https://doi.org/10.1016/j.patcog.2021.108496)
+  — sets of classes from the same comparisons as the intervals: `predict(interval = "conformal")`
+- Kim, B., Xu, C. and Barber, R. F. (2020). Predictive inference is free with the jackknife+-after-bootstrap. *Advances in Neural Information Processing Systems* 33. [arXiv:2002.09025](https://arxiv.org/abs/2002.09025)
+  — `predict(interval = "conformal")`
+- Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. [arXiv:2306.06342](https://arxiv.org/abs/2306.06342)
+  — the same with `clusters`
+- Romano, Y., Sesia, M. and Candès, E. J. (2020). Classification with valid and adaptive coverage. *Advances in Neural Information Processing Systems* 33. [arXiv:2006.02544](https://arxiv.org/abs/2006.02544)
+  — the score of a class in the sets, without its random part
+
 ## Importance, tests, proximity and ROC curves
 
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)

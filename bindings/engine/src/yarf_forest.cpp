@@ -2031,6 +2031,41 @@ std::vector<double> ForestModel::predict_rows_from_leaves(const double* X, int n
   return matrix;
 }
 
+std::vector<double> ForestModel::predict_with_parts(const double* x, const std::vector<int>& trees, const std::vector<std::vector<int>>& parts) {
+  const Hooks hooks = this->hooks();
+  const std::size_t num_values = static_cast<std::size_t>(num_outputs());
+  std::vector<double> y_hats(trees.size() * num_values);
+  std::vector<const Node*> leaves, of_tree;
+  for (std::size_t b = 0; b < trees.size(); b++) {
+    leaves_of(trees[b], x, 1, hooks, of_tree);
+    leaves.push_back(of_tree[0]);
+    outputs_of(*of_tree[0], x, hooks, static_cast<int>(num_values), y_hats.data() + b * num_values);
+  }
+  std::vector<double> result, of_part;
+  TreesOfRow of_row;
+  for (const std::vector<int>& part : parts) {
+    if (part.empty()) {
+      result.push_back(MISSING);
+      continue;
+    }
+    of_row.y_hats.clear();
+    of_row.trees.clear();
+    of_row.leaves.clear();
+    for (int b : part) {
+      const double* from = y_hats.data() + static_cast<std::size_t>(b) * num_values;
+      of_row.y_hats.insert(of_row.y_hats.end(), from, from + num_values);
+      of_row.trees.push_back(trees[b]);
+      of_row.leaves.push_back(leaves[b]);
+    }
+    aggregate(of_row, static_cast<int>(num_values), x, -1, hooks, of_part);
+    if (of_part.size() != 1) {
+      throw std::invalid_argument("the custom function of aggregation_script returned " + std::to_string(of_part.size()) + " numbers, and one is needed here");
+    }
+    result.push_back(of_part[0]);
+  }
+  return result;
+}
+
 // The test depends on the leaf only, so it is done once for each leaf that a row reaches, and by one thread for each tree
 ForestModel::Passes ForestModel::passes_of(const double* X, int n_star, int num_threads, const Poll& poll) {
   const Hooks hooks = this->hooks();

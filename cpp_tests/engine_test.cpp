@@ -5,6 +5,7 @@
 #include "yarf_leaves.h"
 #include "yarf_proximity.h"
 #include "yarf_shap.h"
+#include "yarf_conformal.h"
 #include "yarf_standard_errors.h"
 
 #include <cstdio>
@@ -331,6 +332,7 @@ void test_finished() {
     const std::vector<double> several = standard_errors(*model, X, N, 0, options, 4, NO_POLL).values, one = standard_errors(*other, X, N, 0, options, 1, NO_POLL).values;
     CHECK(same(several, one));
   }
+  CHECK(same(conformal_intervals(*model, X, N, 0.9, 4, NO_POLL).upper, conformal_intervals(*other, X, N, 0.9, 1, NO_POLL).upper));
 }
 
 // other ways to split a node, on several threads

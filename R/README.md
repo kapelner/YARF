@@ -17,6 +17,7 @@ splitting and aggregation behavior and missingness incorporated in attributes.
 - Missingness incorporated in attributes (MIA)
 - Asynchronous and parallel tree construction
 - Standard errors of predictions, from the same forest
+- Conformal intervals for new responses, and sets of classes
 - Variable-importance, interaction, proximity, and tree-inspection tools
 
 ## Installation
