@@ -547,6 +547,24 @@ c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters =
 There are two errors, as homes of an agent that we know can be predicted better than those of a new one. Both are of models that did not see the home. They are a little too large, as each of these models has only about 60% of the homes. For new agents, such a model has no advantage over a plain forest. The `clusters` of `YARF()` are something else: they only keep the homes of an agent together, in or out of bag.
 <!-- end only -->
 
+## A line for each home
+<!-- part local_linear -->
+
+One line for all homes is a strong assumption. `YARF_local_linear()` makes a weaker one: around each home, the price is about a line. It takes a forest that is there already and asks it which homes are alike: those that are often in the same leaf. For each prediction, a ridge regression is fitted with these weights, where a forest takes their mean (Friedberg, Tibshirani, Athey and Wager, 2020).
+
+<!-- only r -->
+```{r local_linear}
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+local_lines = YARF_local_linear(usual)
+local_lines
+c(usual = rmse(usual), local_lines = rmse(local_lines))     # for the homes of the next year
+
+round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "energy")], 2)     # what a square meter, a kilometer and a unit of energy more are worth there
+```
+<!-- end only -->
+
+The penalty is the one with the lowest out-of-bag error, and one of the candidates is infinite, which leaves the forest as it is. Here the gain is small, and smaller than the correction for the choice of the penalty, so it may be none; `YARF_offset()` did far better, as a square meter is worth about the same everywhere. The slopes are different for each home, as they are for those around it. Far outside of the data, the line goes on as it does with `YARF_offset()`, and can be as wrong.
+
 ## Missing values
 <!-- part missing -->
 
@@ -1616,6 +1634,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. Preprint. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
 - Efron, B. (1992). Jackknife-after-bootstrap standard errors and influence functions. *Journal of the Royal Statistical Society: Series B* 54(1), 83-111. [doi:10.1111/j.2517-6161.1992.tb01866.x](https://doi.org/10.1111/j.2517-6161.1992.tb01866.x)
+- Friedberg, R., Tibshirani, J., Athey, S. and Wager, S. (2020). Local linear forests. *Journal of Computational and Graphical Statistics* 30(2), 503-517. [doi:10.1080/10618600.2020.1831930](https://doi.org/10.1080/10618600.2020.1831930)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)

@@ -89,6 +89,14 @@ cpp_importance_matrix <- function(forest, groups, names, importance, type, unit,
     .Call(`_YARF_cpp_importance_matrix`, forest, groups, names, importance, type, unit, most)
 }
 
+cpp_local_linear_fit <- function(forest, features, stepwise, penalty, custom_cost, num_cores) {
+    .Call(`_YARF_cpp_local_linear_fit`, forest, features, stepwise, penalty, custom_cost, num_cores)
+}
+
+cpp_local_linear_predict <- function(forest, X, features, penalty, num_cores) {
+    .Call(`_YARF_cpp_local_linear_predict`, forest, X, features, penalty, num_cores)
+}
+
 cpp_fit_mixed <- function(forest, clusters, slopes, min_iterations, max_iterations, em_steps, tolerance, num_folds, seed, on_iteration, num_cores) {
     .Call(`_YARF_cpp_fit_mixed`, forest, clusters, slopes, min_iterations, max_iterations, em_steps, tolerance, num_folds, seed, on_iteration, num_cores)
 }

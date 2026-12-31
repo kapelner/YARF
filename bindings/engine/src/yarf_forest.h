@@ -294,6 +294,15 @@ struct Convergence {
   int num_trees_needed = 0;  // an estimate for the tolerance; 0: not known
 };
 
+// The observations in the leaf of a row in one tree, as often as they are in the sample that the leaf is estimated from
+struct LeafOfRow {
+  const int* rows = nullptr;
+  std::size_t num = 0;
+  const std::vector<double>* weights = nullptr;  // of all rows of the training data in this tree; nullptr: all count the same
+};
+// row: from 0; leaves: of the trees that count for it, in their order
+typedef std::function<void(int row, const std::vector<LeafOfRow>& leaves)> LeavesVisitor;
+
 // A forest with its data, settings, custom functions and threads.
 //
 // build() returns at once and worker threads build the trees; everything else is called by one thread, that of the caller. It may predict and ask for
@@ -411,6 +420,9 @@ class ForestModel {
   // with a weight above 0, for which it and those below it have at least the weight alpha: inf{y: F(y) >= alpha} (equations 1 and 6). So quantiles are always responses, and never cross. The responses are those of
   // the training data. A leaf without a known one does not count; NaN if there is no other. What the leaves and the forest predict plays no role. Throws std::invalid_argument without a completed tree.
   std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll);
+  // Shows the leaves of each row of X in all completed trees, for what is made from the weights of the observations: see add_shares() in yarf_weights.h. only_oob: X are the training data, and for each row only
+  // the trees for which it is out of bag. Each block of rows gets a visitor of its own, which can keep memory from row to row; several run at the same time. Throws std::invalid_argument without a completed tree.
+  void visit_leaves(const double* X, int n_star, bool only_oob, int num_threads, const Poll& poll, const std::function<LeavesVisitor()>& new_visitor);
   // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, from which these probabilities come
   std::vector<double> class_shares(int t, int num_classes) const;
   // The weight of a row in this tree, without that of its class, which does not count in probabilities

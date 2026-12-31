@@ -14,6 +14,7 @@
 #include "yarf_options.h"
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
+#include "yarf_local_linear.h"
 #include "yarf_offset.h"
 #include "yarf_oob_intervals.h"
 #include "yarf_plots.h"
@@ -627,4 +628,37 @@ TEST_CASE("a ridge regression and a forest for its residuals") {
     }
   }
   check("a ridge regression and a forest for its residuals", checksum);
+}
+
+TEST_CASE("local linear forests") {
+  Checksum checksum;
+  TrainingData data = reference_data();
+  std::vector<int> features;
+  for (int j = 0; j < data.p; j++) {
+    features.push_back(j);
+  }
+  std::vector<int> clusters;
+  for (int i = 0; i < data.n; i++) {
+    clusters.push_back(i < 60 ? 0 : i / 3 - 19);
+  }
+  for (const std::vector<int>& groups : {std::vector<int>(), clusters}) {
+    Settings settings;
+    settings.mtry = 2;
+    settings.nodesize = 5;
+    settings.sample_size = data.n;
+    settings.clusters = groups;
+    ForestModel model(data, settings, {}, {}, tree_seeds(5, 40), 5);
+    model.build(3);
+    model.wait(no_poll);
+    for (const bool stepwise : {false, true}) {
+      LocalLinearOptions options;
+      options.features = features;
+      options.stepwise = stepwise;
+      const LocalLinearFit fit = fit_local_linear(model, options, false, 3, no_poll);
+      checksum.add(fit.penalty).add(fit.errors).add(fit.optimism).add(fit.y_hat);
+      const LocalLinearPredictions found = local_linear_predictions(model, data.X.data(), data.n, fit.features, 0.01, 3, no_poll);
+      checksum.add(found.y_hat).add(found.slopes);
+    }
+  }
+  check("local linear forests", checksum);
 }

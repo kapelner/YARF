@@ -121,6 +121,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Linear parts
 
+- Friedberg, R., Tibshirani, J., Athey, S. and Wager, S. (2020). Local linear forests. *Journal of Computational and Graphical Statistics* 30(2), 503-517.
+  [doi:10.1080/10618600.2020.1831930](https://doi.org/10.1080/10618600.2020.1831930), [arXiv:1807.11408](https://arxiv.org/abs/1807.11408)
+  — `YARF_local_linear()`, without the splits on the residuals of regressions
 - Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science.
   [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
   — `YARF_offset()`, with a ridge regression instead of the lasso

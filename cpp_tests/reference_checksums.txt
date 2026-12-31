@@ -43,6 +43,7 @@ dab54edb9d84c7c4 importance conditional
 6a9eb65eebcd07b8 importance impurity_oob
 c62e88cd511ec917 importance mdi_plus
 e10397ffd33336a0 importance sobol
+3400e5dd176c4bfd local linear forests
 dedd6a31b935fc5a logarithms, exponentials and powers
 06077e300c6b140f monotone features
 b9ad3de72abf04d9 monotone features of a classification
