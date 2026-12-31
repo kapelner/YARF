@@ -315,6 +315,23 @@ more
 c(tuned = rmse(tuned$model), more = rmse(more$model))
 #>  tuned   more 
 #> 39.108 39.145
+## A second forest for what the first one misses
+boosted = YARF_boost_once(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+boosted
+#> YARF v2.0.0 one-step boosted forest for regression
+#> 500 trees, and 500 trees for their out-of-bag residuals; training data n = 1000 and p = 12
+#> Errors for observations that neither forest had seen, from fits without each of 5 parts of the data:
+#>        first forest alone both forests
+#>   R^2               0.933       0.9518
+#>   RMSE             43.460      36.8600
+#>   MAE              31.370      27.2800
+c(one = rmse(boosted$forests$first), both = rmse(boosted))   # for the homes of the next year
+#>    one   both 
+#> 43.637 35.638
+expensive = new_homes$price > quantile(new_homes$price, 0.95)
+c(one = mean((predict(boosted$forests$first, new) - new_homes$price)[expensive]), both = mean((predict(boosted, new) - new_homes$price)[expensive]))
+#>     one    both 
+#> -71.298 -34.322
 ## Missing values
 colSums(is.na(X))
 #>     size    rooms    built distance   energy   garden   photos   staged     area 

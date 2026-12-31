@@ -114,7 +114,7 @@ illustrate_trees = function(yarf_mod,
 		observation = NULL,
 		show_data = FALSE
 	){
-	#assert TODO
+	assertClass(yarf_mod, "YARF")
 	assertChoice(color_by, "prediction", null.ok = TRUE)
 	assertFlag(show_data)
 	assertNumber(branch_width, lower = 1, finite = TRUE, null.ok = TRUE)

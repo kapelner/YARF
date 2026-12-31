@@ -8,6 +8,16 @@
 
 namespace yarf {
 
+namespace {
+
+void check_level(double level) {
+  if (!(level > 0 && level < 1)) {
+    throw std::invalid_argument("the level of the intervals must be between 0 and 1");
+  }
+}
+
+}  // namespace
+
 double weighted_quantile(const std::vector<std::pair<double, double>>& values_and_weights, double probability) {
   Sum total;
   for (const std::pair<double, double>& value : values_and_weights) {
@@ -26,9 +36,7 @@ double weighted_quantile(const std::vector<std::pair<double, double>>& values_an
 }
 
 OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll) {
-  if (!(level > 0 && level < 1)) {
-    throw std::invalid_argument("the level of the intervals must be between 0 and 1");
-  }
+  check_level(level);
   const TrainingData& data = model.data();
   if (!data.is_a_regression) {
     throw std::invalid_argument("intervals from out-of-bag errors are for regressions only");
@@ -41,13 +49,17 @@ OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_
   if (num_outputs > 1) {
     throw std::invalid_argument("intervals from out-of-bag errors need one prediction for each observation, but the model predicts " + std::to_string(num_outputs) + " numbers");
   }
-  const std::vector<int>& clusters = model.settings().clusters;
+  return error_quantiles(std::vector<double>(data.y.data(), data.y.data() + data.n), y_hat, data.weights, model.settings().clusters, level);
+}
+
+OobErrorQuantiles error_quantiles(const std::vector<double>& y, const std::vector<double>& y_hat, const std::vector<double>& weights, const std::vector<int>& clusters, double level) {
+  check_level(level);
   OobErrorQuantiles result;
   std::vector<std::pair<double, double>> errors;  // with their weights
   std::set<int> of_clusters;
-  for (int i = 0; i < data.n; i++) {
-    const double weight = data.weights.empty() ? 1 : data.weights[i], error = data.y[i] - y_hat[i];
-    if (is_missing(data.y[i]) || weight == 0) {
+  for (std::size_t i = 0; i < y.size(); i++) {
+    const double weight = weights.empty() ? 1 : weights[i], error = y[i] - y_hat[i];
+    if (is_missing(y[i]) || weight == 0) {
       continue;
     }
     if (is_missing(error)) {

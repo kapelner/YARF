@@ -482,6 +482,25 @@ Here the two settings gain nothing, and this is so for most data. On the data se
 
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
 
+<!-- only r -->
+## A second forest for what the first one misses
+<!-- part boosted -->
+
+An average draws predictions towards the middle, so a forest is too low for the most expensive homes and too high for the cheapest ones. It makes this error again and again, so another forest can learn it. `YARF_boost_once()` fits a second forest to the out-of-bag residuals of the first and adds the two predictions (Ghosal and Hooker, 2020):
+
+```{r boosted-once}
+boosted = YARF_boost_once(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+boosted
+c(one = rmse(boosted$forests$first), both = rmse(boosted))   # for the homes of the next year
+expensive = new_homes$price > quantile(new_homes$price, 0.95)
+c(one = mean((predict(boosted$forests$first, new) - new_homes$price)[expensive]), both = mean((predict(boosted, new) - new_homes$price)[expensive]))
+```
+
+For the most expensive homes, one in twenty, the first forest is 71 too low on average, and both together are 34 too low. The errors in the table come from forests that had not seen the homes. Adding the out-of-bag predictions of the two forests would not give an honest error, as the residuals of the second one know the prices through the first. So both forests are fitted again without each fifth of the homes, which takes most of the time.
+
+This is not for every data set: the second forest removes bias and adds variance. Where the noise is much larger than the signal, it makes predictions worse. The table tells, so look at it before you use the model.
+<!-- end only -->
+
 ## Missing values
 <!-- part missing -->
 
@@ -1554,6 +1573,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
+- Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502. [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)

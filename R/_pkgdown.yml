@@ -78,6 +78,9 @@ reference:
   - illustrate_trees
   - prune_YARF_model
   - YARF_shrink
+  - YARF_boost_once
+  - predict.YARF_boosted_once
+  - print.YARF_boosted_once
   - YARF_calibrate
   - YARF_threshold
   - plot_calibration

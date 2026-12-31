@@ -13,6 +13,12 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
   — the split criteria, `YARFCART()`, `prune_YARF_model()`
 
+## Boosting
+
+- Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502.
+  [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345), [arXiv:1803.08000](https://arxiv.org/abs/1803.08000)
+  — `YARF_boost_once()`
+
 ## Rare classes
 
 - Menon, A. K., Jayasumana, S., Rawat, A. S., Jain, H., Veit, A. and Kumar, S. (2021). Long-tail learning via logit adjustment. *ICLR*.

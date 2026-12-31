@@ -7,7 +7,7 @@
 YARF_serialize(yarf_mod)
 }
 \arguments{
-\item{yarf_mod}{The YARF model object. It is changed itself, so there is nothing to assign.}
+\item{yarf_mod}{The YARF model object, or one from \code{\link{YARF_boost_once}}. It is changed itself, so there is nothing to assign.}
 }
 \value{
 \code{NULL}, invisibly
