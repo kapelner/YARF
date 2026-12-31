@@ -13,6 +13,7 @@
 #include "yarf_options.h"
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
+#include "yarf_oob_intervals.h"
 #include "yarf_plots.h"
 #include "yarf_rules.h"
 #include "yarf_standard_errors.h"
@@ -529,4 +530,15 @@ TEST_CASE("standard errors of predictions") {
     }
   }
   check("standard errors", checksum);
+}
+
+TEST_CASE("prediction intervals from out-of-bag errors") {
+  Example example;
+  example.num_classes = 0;
+  const auto model = build(example, 3);
+  Checksum checksum;
+  for (double level : {0.5, 0.9}) {
+    checksum.add(oob_intervals(*model, model->data().X.data(), model->n(), level, 3, no_poll).values);
+  }
+  check("prediction intervals from out-of-bag errors", checksum);
 }

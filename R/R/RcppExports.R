@@ -85,6 +85,10 @@ cpp_read_model <- function(bytes) {
     .Call(`_YARF_cpp_read_model`, bytes)
 }
 
+cpp_oob_intervals <- function(forest, X, level, num_cores) {
+    .Call(`_YARF_cpp_oob_intervals`, forest, X, level, num_cores)
+}
+
 cpp_error_curve <- function(costs, num_trees_of_last, num_recent, custom_cost, regression) {
     .Call(`_YARF_cpp_error_curve`, costs, num_trees_of_last, num_recent, custom_cost, regression)
 }
