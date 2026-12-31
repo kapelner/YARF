@@ -57,6 +57,14 @@ cpp_impute <- function(columns, reference) {
     .Call(`_YARF_cpp_impute`, columns, reference)
 }
 
+cpp_summarize_errors <- function(y, y_hat, weights) {
+    .Call(`_YARF_cpp_summarize_errors`, y, y_hat, weights)
+}
+
+cpp_error_quantiles <- function(y, y_hat, weights, clusters, level) {
+    .Call(`_YARF_cpp_error_quantiles`, y, y_hat, weights, clusters, level)
+}
+
 cpp_split_values <- function(forest, features, levels, num_bins, name) {
     .Call(`_YARF_cpp_split_values`, forest, features, levels, num_bins, name)
 }

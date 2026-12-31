@@ -183,6 +183,32 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_summarize_errors
+Rcpp::List cpp_summarize_errors(std::vector<double> y, std::vector<double> y_hat, std::vector<double> weights);
+RcppExport SEXP _YARF_cpp_summarize_errors(SEXP ySEXP, SEXP y_hatSEXP, SEXP weightsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type y_hat(y_hatSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type weights(weightsSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_summarize_errors(y, y_hat, weights));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_error_quantiles
+Rcpp::List cpp_error_quantiles(std::vector<double> y, std::vector<double> y_hat, std::vector<double> weights, std::vector<int> clusters, double level);
+RcppExport SEXP _YARF_cpp_error_quantiles(SEXP ySEXP, SEXP y_hatSEXP, SEXP weightsSEXP, SEXP clustersSEXP, SEXP levelSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type y_hat(y_hatSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type weights(weightsSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type clusters(clustersSEXP);
+    Rcpp::traits::input_parameter< double >::type level(levelSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_error_quantiles(y, y_hat, weights, clusters, level));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_split_values
 Rcpp::List cpp_split_values(SEXP forest, std::vector<int> features, std::vector<std::string> levels, int num_bins, std::string name);
 RcppExport SEXP _YARF_cpp_split_values(SEXP forestSEXP, SEXP featuresSEXP, SEXP levelsSEXP, SEXP num_binsSEXP, SEXP nameSEXP) {
@@ -1395,6 +1421,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_feature_columns", (DL_FUNC) &_YARF_cpp_feature_columns, 1},
     {"_YARF_cpp_match_new_data", (DL_FUNC) &_YARF_cpp_match_new_data, 3},
     {"_YARF_cpp_impute", (DL_FUNC) &_YARF_cpp_impute, 2},
+    {"_YARF_cpp_summarize_errors", (DL_FUNC) &_YARF_cpp_summarize_errors, 3},
+    {"_YARF_cpp_error_quantiles", (DL_FUNC) &_YARF_cpp_error_quantiles, 5},
     {"_YARF_cpp_split_values", (DL_FUNC) &_YARF_cpp_split_values, 5},
     {"_YARF_cpp_first_depths", (DL_FUNC) &_YARF_cpp_first_depths, 4},
     {"_YARF_cpp_oob_diagnostics", (DL_FUNC) &_YARF_cpp_oob_diagnostics, 4},

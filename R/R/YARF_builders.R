@@ -1493,7 +1493,7 @@ set_YARF_num_cores = function(num_cores){
 #' The trees are kept in C++, where R cannot save them. This function puts a copy of them into the model, so that \code{save()}, \code{saveRDS()} and \code{save.image()} write them too. With
 #' \code{serialize = TRUE}, \code{\link{YARF}} does it itself. Without either, a model that is loaded in another session has no trees.
 #'
-#' @param yarf_mod 	The YARF model object. It is changed itself, so there is nothing to assign.
+#' @param yarf_mod 	The YARF model object, or one from \code{\link{YARF_boost_once}}. It is changed itself, so there is nothing to assign.
 #' @return 			\code{NULL}, invisibly
 #'
 #' @seealso \code{\link{YARF_export}} writes a file that depends neither on R nor on this function.
@@ -1509,6 +1509,9 @@ set_YARF_num_cores = function(num_cores){
 #' @author Adam Kapelner
 #' @export
 YARF_serialize = function(yarf_mod){
+	if (inherits(yarf_mod, "YARF_boosted_once")){
+		return(invisible(lapply(yarf_mod$forests, YARF_serialize)))
+	}
 	assertClass(yarf_mod, "YARF")
 	
 	cat("serializing so that the YARF model could potentially be saved and transported to future R sessions...")
