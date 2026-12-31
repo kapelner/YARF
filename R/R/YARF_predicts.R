@@ -53,7 +53,7 @@
 #'
 #' @section Standard errors:
 #' With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
-#' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias, and that
+#' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider: see \code{interval} for that. They also leave out the bias, and that
 #' of a forest is often larger than its standard error, above all if many features have an effect and \code{mtry} is small. So \bold{the prediction plus and minus two standard errors is no 95\% confidence interval for the true mean}:
 #' in our simulations it had the mean prediction of such forests in it in 80 to 95\% of the cases, but the true mean in only 15 to 70\%.
 #'
@@ -112,6 +112,40 @@
 #'
 #' There is an error for a classification, for predictions of several numbers, and for a \code{prepare_tree_script}, whose trees can depend on each other. So there is if no observation is out of bag, as with \code{\link{YARFCART}} or \code{sample_fraction = 1} and \code{replace = FALSE}.
 #'
+#' @section Conformal intervals and sets of classes:
+#' With \code{interval = "conformal"}, a regression gives an interval for the response of each new observation, not only for its mean, and a classification gives a set of classes. They come from the
+#' forest itself, by the jackknife+-after-bootstrap (Kim, Xu and Barber, 2020). For each training observation \eqn{i}{i}, there is the prediction of the trees without it, for its own row with the error
+#' \eqn{R_i}{R_i}, and for the new row, \eqn{m_i}{m_i}. The interval goes from a low quantile of all \eqn{m_i - R_i}{m_i - R_i} to a high quantile of all \eqn{m_i + R_i}{m_i + R_i}.
+#'
+#' \bold{What is guaranteed}: write the level as \eqn{1 - \alpha}{1 - alpha}. If the training data and the new observation are exchangeable, such as independent draws from the same distribution, the new response is in its interval or
+#' set with a probability of at least \eqn{1 - 2\alpha}{1 - 2 alpha}, so 90\% for the level 0.95, whatever this distribution is and however bad the forest. In practice it is mostly about the level itself.
+#' Three limits matter:
+#' \itemize{
+#'   \item This is \bold{an average} over training data and new observations. For some values of the features the coverage can be lower and for others higher. The width of an interval hardly
+#'     depends on the features, so it is too small where there is much noise and too large where there is little. In the same way, a rare class can be in the sets of its observations less often than the level says.
+#'   \item The proof is for a number of trees that is \bold{drawn at random}, from a binomial distribution: \code{num_trees = rbinom(1, 800, (1 - 1 / (n + 1))^n)} for \code{n} observations and the default samples, about 294 trees, or with the probability
+#'     \code{1 - m / (n + 1)} for samples of \code{m} observations without replacement. For a fixed number, as usual, the paper proves something weaker, for averages of many trees: slightly wider intervals have nearly this guarantee. In its experiments and ours
+#'     there was no difference to be seen. It proves nothing for a number of trees that was chosen by the results, as with \code{fit_until_convergence}, or for settings that were tuned with the same data.
+#'   \item It is for \bold{new observations}. For rows of the training data, many trees know the response, so the intervals and sets have it in them too often. They then say what would be predicted for a new observation with the same features.
+#' }
+#'
+#' \bold{Sets of classes} (Gupta, Kuchibhotla and Ramdas, 2022) are made the same way. The score of a class is the total probability of all classes that are more probable, which is that of adaptive prediction sets (Romano, Sesia and Candes, 2020) without its
+#' random part. A class is left out if its score is larger than that of the training observations for their own classes, for as many of them as the level says. The most probable class has the score 0, sets are larger where the forest is
+#' less sure, and nothing is random. A set is never empty: in the rare case that all classes are left out, the one with the fewest observations against it is taken. The price is that sets of one class can cover more often than the level says: if 98\% of the predictions are right, 98\% is what sets for the level 0.9 have. The sets use the probabilities of \code{type = "prob"}, and before
+#' \code{\link{YARF_calibrate}}, with a warning, since the correction knows the responses of all observations. The class with the most votes, which \code{predict} gives without \code{interval}, may not be in the set.
+#'
+#' \bold{If the limits are infinite} or all classes are in the set, there are too few observations for the level, fewer than \eqn{(1 - \alpha) / \alpha}{(1 - alpha) / alpha}, which is 19 for 0.95, or too few trees: an observation that is in the samples of all trees counts as if its error could have any size.
+#' There is a warning in both cases. With 100 trees or more and the default samples, the second does not happen.
+#'
+#' With \code{clusters}, a new observation is one of a \bold{new cluster}. An observation is predicted by the trees without its whole cluster, and all clusters count the same, also if some have more observations (Lee, Barber and Willett, 2025). It takes 19 clusters for the
+#' level 0.95. \code{weights} count in the trees only: each training observation counts once in the quantiles, so the coverage is for new observations that are drawn as those of the training data were, not in proportion to the weights. \code{strata} and \code{sample_sizes} are possible, and the sets correct
+#' the probabilities of balanced samples. The proof covers them only for sizes that do not depend on the data.
+#'
+#' With an \code{aggregation_script}, a regression asks it once for each training observation and each new one, which takes long. It must treat all trees the same, and it and all other custom functions must not look at observations
+#' that are not in the sample of the tree. A \code{prepare_tree_script} and a \code{feature_penalty} are errors, as trees then depend on those before them, and so are several numbers for each observation, and trees that all have the same observations, as from \code{\link{YARFCART}}.
+#'
+#' The time grows with the number of training observations times that of new ones times that of trees: 2 to 4 seconds for a regression with 10,000 training observations, 1,000 new ones and 500 trees on one core, and about twice as long for three classes. It needs little memory.
+#'
 #' @param object 		The YARF model object
 #' @param new_data 	A data frame with a row for each observation, and the columns of the training data. A matrix is not accepted. Columns in another order, or more of them, give a
 #'   warning, and those of the training data are taken. Values may be missing if the model was built with \code{use_missing_data = TRUE}, the
@@ -121,13 +155,17 @@
 #' @param se 			If \code{TRUE}, standard errors too (see below): of the predictions of a regression, or of the probabilities of a classification with \code{type = "prob"}. The default is \code{FALSE}.
 #' @param se_method 	How they are computed: \code{"infjack"} (the default) or \code{"jack"}
 #' @param se_calibrate 	If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.
-#' @param interval 	\code{"none"}, the default, or \code{"oob"} for prediction intervals from the out-of-bag errors of a regression (see below). Only for \code{type = "response"}, and not together with \code{se = TRUE}.
-#' @param level 		The share of new responses that the intervals are to have in them, above 0 and below 1. The default is 0.95. Only with an \code{interval}.
+#' @param interval 	\code{"oob"} for prediction intervals from the out-of-bag errors of a regression, or \code{"conformal"} for conformal intervals of a regression or sets of classes of a classification (see below). Only for \code{type = "response"}, and not together with
+#'   \code{se = TRUE}. The default is \code{"none"}.
+#' @param level 		How often new responses should be in their intervals or sets, above 0 and below 1, and at least 0.5 for \code{"conformal"}. The default is 0.95. Only with an \code{interval}.
 #' @param ... 			Not used. Any other argument is an error, so that a misspelled one is noticed.
 #' @method predict YARF
 #' @return 			With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"} or \code{"mdi_plus"}, for a regression a matrix with a row for each
 #'   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
 #'   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
+#'
+#'   With \code{interval = "conformal"}, for a regression a matrix with the columns \code{fit}, the prediction, \code{lwr} and \code{upr}, the limits, as from \code{\link[stats]{predict.lm}}. For a classification, a logical matrix with a row for each
+#'   observation and a column for each class: is it in the set?
 #'
 #'   With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
 #'
@@ -141,6 +179,13 @@
 #'
 #'   Efron, B. (2016). Empirical Bayes deconvolution estimates. Biometrika 103(1), 1-20, \doi{10.1093/biomet/asv068}.
 #'
+#'   Gupta, C., Kuchibhotla, A. K. and Ramdas, A. (2022). Nested conformal prediction and quantile out-of-bag ensemble methods. Pattern Recognition 127, 108496,
+#'   \doi{10.1016/j.patcog.2021.108496}.
+#'
+#'   Kim, B., Xu, C. and Barber, R. F. (2020). Predictive inference is free with the jackknife+-after-bootstrap. Advances in Neural Information Processing Systems 33, \href{https://arxiv.org/abs/2002.09025}{arXiv:2002.09025}.
+#'
+#'   Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. \href{https://arxiv.org/abs/2306.06342}{arXiv:2306.06342}.
+#'
 #'   Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. Transactions on Machine Learning Research, \href{https://arxiv.org/abs/2506.08928}{arXiv:2506.08928}.
 #'
 #'   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
@@ -148,6 +193,8 @@
 #'
 #'   Malley, J. D., Kruppa, J., Dasgupta, A., Malley, K. G. and Ziegler, A. (2012). Probability machines: consistent probability estimation using
 #'   nonparametric learning machines. Methods of Information in Medicine 51(1), 74-81, \doi{10.3414/ME00-01-0052}.
+#'
+#'   Romano, Y., Sesia, M. and Candes, E. J. (2020). Classification with valid and adaptive coverage. Advances in Neural Information Processing Systems 33, \href{https://arxiv.org/abs/2006.02544}{arXiv:2006.02544}.
 #'
 #'   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the American Statistical Association 113(523),
 #'   1228-1242, \doi{10.1080/01621459.2017.1319839}.
@@ -193,6 +240,13 @@
 #' # intervals that 90% of new responses fall into, on average over the flowers
 #' predict(fit, iris[c(1, 51, 101), 2:5], interval = "oob", level = 0.9)
 #'
+#' # an interval that a new response falls into, and sets of classes
+#' fit = YARF(iris[train, 2:5], iris$Sepal.Length[train], num_trees = 200, seed = 1,
+#'   verbose = FALSE)
+#' predict(fit, iris[c(41, 91, 141), 2:5], interval = "conformal", level = 0.9)
+#' fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 200, seed = 1, verbose = FALSE)
+#' predict(fit, iris[c(41, 91, 147), 1:4], interval = "conformal", level = 0.98)
+#'
 #' @author Adam Kapelner
 #' @export
 predict.YARF = function(object, new_data, type = "response", se = FALSE, se_method = "infjack", se_calibrate = FALSE, interval = "none", level = 0.95, ...){
@@ -206,7 +260,7 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 	} else if (!missing(se_method) || !missing(se_calibrate)){
 		stop("'se_method' and 'se_calibrate' have no effect without 'se = TRUE'.")
 	}
-	assertChoice(interval, c("none", "oob"))
+	assertChoice(interval, c("none", "oob", "conformal"))
 	if (interval != "none"){
 		check_prediction_intervals(object, type, se, interval, level)
 	} else if (!missing(level)){
@@ -235,7 +289,9 @@ predict.YARF = function(object, new_data, type = "response", se = FALSE, se_meth
 		}
 		return(list(fit = probabilities, se.fit = name_classes(object, standard_errors(object, new_data, object$num_y_levels, se_method, se_calibrate, num_cores))))
 	}
-	if (interval != "none") return(prediction_intervals(object, new_data, interval, level, num_cores))
+	if (interval != "none"){
+		return(prediction_intervals(object, new_data, interval, level, num_cores))
+	}
 	y_hats = native_predictions(object, cpp_forest_predict(forest_pointer(object), new_data, num_cores))
 	if (se){
 		return(list(fit = y_hats, se.fit = as.vector(standard_errors(object, new_data, 0L, se_method, se_calibrate, num_cores))))
@@ -262,19 +318,22 @@ check_prediction_intervals = function(yarf_mod, type, se, interval, level){
 		stop("'level' must be above 0 and below 1.", call. = FALSE)
 	}
 	if (type != "response"){
-		stop("Prediction intervals are only for type = \"response\".", call. = FALSE)
+		stop("An 'interval' is only for type = \"response\".", call. = FALSE)
 	}
 	if (se){
-		stop("Ask for standard errors (se = TRUE) and for an 'interval' in two calls.", call. = FALSE)
+		stop("An 'interval' and 'se = TRUE' do not go together, as an interval for a new response is not made from standard errors. Ask for them in two calls.", call. = FALSE)
 	}
 	if (interval == "oob" && yarf_mod$pred_type == "classification"){
-		stop("interval = \"oob\" is for regressions only: a class has no error to add to it. The probabilities of the classes tell how sure a prediction is, with type = \"prob\".", call. = FALSE)
+		stop("interval = \"oob\" is for regressions only: a class has no error to add to it. interval = \"conformal\" gives sets of classes, and type = \"prob\" their probabilities.", call. = FALSE)
 	}
 }
 
-##private: a matrix with the columns fit, lwr and upr. new_data: the matrix of the features
+##private: a matrix with the columns fit, lwr and upr, or the sets of classes. new_data: the matrix of the features
 prediction_intervals = function(yarf_mod, new_data, interval, level, num_cores){
-	oob_intervals(yarf_mod, new_data, level, num_cores)
+	switch(interval,
+		oob = oob_intervals(yarf_mod, new_data, level, num_cores),
+		conformal = conformal_intervals(yarf_mod, new_data, level, num_cores)
+	)
 }
 
 ##private: the predictions plus the quantiles of the out-of-bag errors
@@ -292,6 +351,33 @@ oob_intervals = function(yarf_mod, new_data, level, num_cores){
 	found$values[is.nan(found$values)] = NA
 	dimnames(found$values) = list(NULL, c("fit", "lwr", "upr"))
 	found$values
+}
+
+##private: a matrix with the columns fit, lwr and upr, or for a classification a logical one with a column for each class
+conformal_intervals = function(object, new_data, level, num_cores){
+	classification = object$pred_type == "classification"
+	if (classification){
+		check_probabilities(object)
+		if (!is.null(object$calibration)){
+			warning("The sets of classes come from the probabilities before their correction by YARF_calibrate(), which knows the responses of all observations.", call. = FALSE)
+		}
+	}
+	storage.mode(new_data) = "double"
+	found = cpp_conformal(forest_pointer(object), new_data, if (classification) object$num_y_levels else 0L, level, num_cores)
+	units = if (is.null(object$clusters)) "observations" else "clusters"
+	says_nothing = if (classification) all(found$values) else all(is.infinite(found$values))
+	unlimited = if (classification) "all classes are in all sets" else "all limits are infinite"
+	if (found$too_few){
+		warning("There are ", found$num_units, " ", units, ", which is not enough for the level ", level, ": ", unlimited, ".", call. = FALSE)
+	} else if (found$num_never_out > 0){
+		warning(found$num_never_out, " of ", found$num_units, " ", units, " have no out-of-bag prediction, so they count as if their errors could have any size: ", 
+			if (says_nothing) unlimited else if (classification) "the sets are larger than they need be" else "the intervals are wider than they need be", 
+			". More trees help, see YARF_add_trees().", call. = FALSE)
+	}
+	if (classification){
+		return(structure(found$values, dimnames = list(NULL, object$y_levels)))
+	}
+	cbind(fit = cpp_forest_predict(forest_pointer(object), new_data, num_cores)[, 1], lwr = found$values[, 1], upr = found$values[, 2])
 }
 
 ##private: the arguments for standard errors. The engine knows which forests have none

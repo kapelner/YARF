@@ -13,6 +13,10 @@ cpp_calibration_plot <- function(before, after, classes, y, weights, num_points)
     .Call(`_YARF_cpp_calibration_plot`, before, after, classes, y, weights, num_points)
 }
 
+cpp_conformal <- function(forest, X, num_classes, level, num_cores) {
+    .Call(`_YARF_cpp_conformal`, forest, X, num_classes, level, num_cores)
+}
+
 cpp_custom_function_specs <- function() {
     .Call(`_YARF_cpp_custom_function_specs`)
 }

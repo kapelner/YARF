@@ -51,6 +51,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_conformal
+Rcpp::List cpp_conformal(SEXP forest, Rcpp::NumericMatrix X, int num_classes, double level, int num_cores);
+RcppExport SEXP _YARF_cpp_conformal(SEXP forestSEXP, SEXP XSEXP, SEXP num_classesSEXP, SEXP levelSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type X(XSEXP);
+    Rcpp::traits::input_parameter< int >::type num_classes(num_classesSEXP);
+    Rcpp::traits::input_parameter< double >::type level(levelSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_conformal(forest, X, num_classes, level, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_custom_function_specs
 Rcpp::List cpp_custom_function_specs();
 RcppExport SEXP _YARF_cpp_custom_function_specs() {
@@ -1317,6 +1331,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_fit_calibration", (DL_FUNC) &_YARF_cpp_fit_calibration, 4},
     {"_YARF_cpp_calibrate", (DL_FUNC) &_YARF_cpp_calibrate, 2},
     {"_YARF_cpp_calibration_plot", (DL_FUNC) &_YARF_cpp_calibration_plot, 6},
+    {"_YARF_cpp_conformal", (DL_FUNC) &_YARF_cpp_conformal, 5},
     {"_YARF_cpp_custom_function_specs", (DL_FUNC) &_YARF_cpp_custom_function_specs, 0},
     {"_YARF_cpp_check_script", (DL_FUNC) &_YARF_cpp_check_script, 3},
     {"_YARF_cpp_custom_functions_source", (DL_FUNC) &_YARF_cpp_custom_functions_source, 4},

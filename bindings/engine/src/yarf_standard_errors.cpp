@@ -712,6 +712,47 @@ void check_forest(ForestModel& model, int num_classes, const StandardErrorOption
 
 }  // namespace
 
+TreePredictions tree_predictions(ForestModel& model, const std::vector<int>& trees, const double* X, int n_star, int num_classes, int num_threads, const Poll& poll) {
+  const std::size_t p = static_cast<std::size_t>(model.p()), K = static_cast<std::size_t>(std::max(1, num_classes));
+  // The forest has a column for each tree that it could have, which can be many more than there are if it has converged. So its predictions are taken for a part of the rows at a time
+  const std::size_t MOST_NUMBERS = std::size_t(1) << 24;
+  const std::size_t num_trees = trees.size(), columns = static_cast<std::size_t>(model.num_trees()), most = std::max<std::size_t>(1, MOST_NUMBERS / columns);
+  std::vector<double> rows, of_columns;
+  std::vector<int> leaves;
+  return [=, &model, &trees, &poll](int first, int last, std::vector<double>& result) mutable {
+    const std::size_t stride = static_cast<std::size_t>(last - first);
+    result.resize(stride * num_trees * K);
+    for (std::size_t begin = 0; begin < stride; begin += most) {
+      const std::size_t size = std::min(most, stride - begin);
+      rows.clear();
+      for (std::size_t j = 0; j < p; j++) {
+        const double* from = X + j * n_star + first + begin;
+        rows.insert(rows.end(), from, from + size);
+      }
+      if (num_classes == 0) {
+        of_columns.resize(size * columns);
+        model.predict_all_trees(rows.data(), static_cast<int>(size), false, of_columns.data(), num_threads, poll);
+        for (std::size_t b = 0; b < num_trees; b++) {
+          std::copy_n(of_columns.data() + trees[b] * size, size, result.data() + b * stride + begin);
+        }
+        continue;
+      }
+      leaves.resize(size * columns);
+      model.predict_node_ids(rows.data(), static_cast<int>(size), false, leaves.data(), num_threads, poll);
+      ForestModel::parallel_for(static_cast<int>(num_trees), num_threads, poll, [&](int b) {
+        const std::vector<double> shares = model.class_shares(trees[b], num_classes);
+        const int* of_tree = leaves.data() + trees[b] * size;
+        for (std::size_t k = 0; k < K; k++) {
+          double* to = result.data() + (k * num_trees + b) * stride + begin;
+          for (std::size_t i = 0; i < size; i++) {
+            to[i] = shares[of_tree[i] * K + k];
+          }
+        }
+      });
+    }
+  };
+}
+
 StandardErrors standard_errors(ForestModel& model, const double* X, int n_star, int num_classes, const StandardErrorOptions& options, int num_threads, const Poll& poll) {
   check_forest(model, num_classes, options);
   std::vector<int> trees;
@@ -795,51 +836,14 @@ StandardErrors standard_errors(ForestModel& model, const double* X, int n_star, 
       throw std::invalid_argument("there are no standard errors with 'clusters' unless each tree has whole clusters, and tree " + std::to_string(t + 1) + " has a part of one");
     }
   };
-  const std::size_t p = static_cast<std::size_t>(model.p()), K = static_cast<std::size_t>(std::max(1, num_classes));
+  const std::size_t K = static_cast<std::size_t>(std::max(1, num_classes));
   if (num_classes > 0) {
     const VectorXd& y = model.data().y;
     if (std::any_of(y.data(), y.data() + n, [num_classes](double value) { return !is_missing(value) && !(value >= 1 && value <= num_classes); })) {
       throw std::invalid_argument("the responses are not all in the classes 1, ..., " + std::to_string(num_classes));
     }
   }
-  // The forest has a column for each tree that it could have, which can be many more than there are if it has converged. So its predictions are taken for a part of the rows at a time
-  const std::size_t MOST_NUMBERS = std::size_t(1) << 24;
-  const std::size_t num_trees = trees.size(), columns = static_cast<std::size_t>(model.num_trees()), most = std::max<std::size_t>(1, MOST_NUMBERS / columns);
-  std::vector<double> rows, of_columns;
-  std::vector<int> leaves;
-  const TreePredictions predictions = [&](int first, int last, std::vector<double>& result) {
-    const std::size_t stride = static_cast<std::size_t>(last - first);
-    result.resize(stride * num_trees * K);
-    for (std::size_t begin = 0; begin < stride; begin += most) {
-      const std::size_t size = std::min(most, stride - begin);
-      rows.clear();
-      for (std::size_t j = 0; j < p; j++) {
-        const double* from = X + j * n_star + first + begin;
-        rows.insert(rows.end(), from, from + size);
-      }
-      if (num_classes == 0) {
-        of_columns.resize(size * columns);
-        model.predict_all_trees(rows.data(), static_cast<int>(size), false, of_columns.data(), num_threads, poll);
-        for (std::size_t b = 0; b < num_trees; b++) {
-          std::copy_n(of_columns.data() + trees[b] * size, size, result.data() + b * stride + begin);
-        }
-        continue;
-      }
-      leaves.resize(size * columns);
-      model.predict_node_ids(rows.data(), static_cast<int>(size), false, leaves.data(), num_threads, poll);
-      ForestModel::parallel_for(static_cast<int>(num_trees), num_threads, poll, [&](int b) {
-        const std::vector<double> shares = model.class_shares(trees[b], num_classes);
-        const int* of_tree = leaves.data() + trees[b] * size;
-        for (std::size_t k = 0; k < K; k++) {
-          double* to = result.data() + (k * num_trees + b) * stride + begin;
-          for (std::size_t i = 0; i < size; i++) {
-            to[i] = shares[of_tree[i] * K + k];
-          }
-        }
-      });
-    }
-  };
-  return standard_errors(resampling, predictions, n_star, static_cast<int>(K), options, model.seed(), num_threads, poll);
+  return standard_errors(resampling, tree_predictions(model, trees, X, n_star, num_classes, num_threads, poll), n_star, static_cast<int>(K), options, model.seed(), num_threads, poll);
 }
 
 }  // namespace yarf

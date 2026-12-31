@@ -356,6 +356,7 @@ class ForestModel {
   // of a completed tree, without making its nodes again, as tree() does
   const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }
   const std::vector<int>& other_indices_of(int t) const { return forest_.trees[t]->other_indices; }
+  const std::vector<char>& out_of_bag(int t) const { return forest_.trees[t]->is_oob; }  // for each row
   std::int64_t seed() const { return seed_; }  // that of the model, not of a tree
   Hooks current_hooks() const { return hooks(); }  // a copy
   bool has_oob_cost() const { return hooks().oob_cost != nullptr; }  // a custom function for it
@@ -382,6 +383,9 @@ class ForestModel {
   // only with the trees where the leaf of the row passes hooks.predict_if; NaN if there are none
   std::vector<double> predict_if(const double* X, int n_star, int num_threads, const Poll& poll, int* num_outputs = nullptr);
   std::vector<double> predict_out_of_bag(int num_threads, const Poll& poll, int* num_outputs = nullptr);
+  // For one new row (p numbers) of a regression, or with a custom aggregation: what predict() would say if the forest had only the trees of a part. parts: positions in `trees`, which are completed. A number for each
+  // part, NaN for one without trees. Throws std::invalid_argument if the aggregation gives several numbers
+  std::vector<double> predict_with_parts(const double* x, const std::vector<int>& trees, const std::vector<std::vector<int>>& parts);
   // The probabilities of the classes 1, ..., num_classes of a classification: a column for each, n_star rows. The mean over the trees of the shares of the classes in the
   // leaf of the row, with the weights of the observations if there are any, but not those of the classes (Malley et al. 2012, Probability machines,
   // https://doi.org/10.3414/ME00-01-0052). Custom predictions of leaves and custom aggregations play no role. NaN where no tree predicts the row, as above. Throws if the

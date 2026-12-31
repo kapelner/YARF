@@ -32,20 +32,21 @@ or \code{"mdi_plus"} for what each column adds by the regressions of Local MDI+ 
 
 \item{se_calibrate}{If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.}
 
-\item{interval}{\code{"none"}, the default, or \code{"oob"} for prediction intervals from the out-of-bag errors of a regression (see below). Only for \code{type = "response"}, and not together with \code{se = TRUE}.}
+\item{interval}{\code{"conformal"} for an interval, or a set of classes, that a new response falls into (see below). Only for \code{type = "response"} and without \code{se}. The default is \code{"none"}.}
 
-\item{level}{The share of new responses that the intervals are to have in them, above 0 and below 1. The default is 0.95. Only with an \code{interval}.}
+\item{level}{How often the new responses should be in their intervals or sets, at least 0.5 and below 1. The default is 0.95.}
 
-\item{...}{Not used. Any other argument is an error, so that a misspelled one is noticed.}
+\item{...}{Not used}
 }
 \value{
 With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"} or \code{"mdi_plus"}, for a regression a matrix with a row for each
   observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 
-  With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
+  With \code{interval = "conformal"}, for a regression a matrix with the columns \code{fit}, the prediction, \code{lwr} and \code{upr}, the limits, as from \code{\link[stats]{predict.lm}}. For a classification, a logical matrix with a row for each
+  observation and a column for each class: is it in the set?
 
-  With \code{interval = "oob"}, a matrix with a row for each observation and the columns \code{fit}, the usual prediction, \code{lwr} and \code{upr}, as from \code{\link[stats]{predict.lm}}.
+  With \code{se = TRUE}, a list with these predictions as \code{fit}, and \code{se.fit}: a number for each of them, so a vector for a regression and a matrix for probabilities.
 }
 \description{
 The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
@@ -109,7 +110,7 @@ Models with several columns in a custom split have no Local MDI+: this is an err
 \section{Standard errors}{
 
 With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
-They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider. They also leave out the bias, and that
+They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider: see \code{interval} for that. They also leave out the bias, and that
 of a forest is often larger than its standard error, above all if many features have an effect and \code{mtry} is small. So \bold{the prediction plus and minus two standard errors is no 95\% confidence interval for the true mean}:
 in our simulations it had the mean prediction of such forests in it in 80 to 95\% of the cases, but the true mean in only 15 to 70\%.
 
@@ -138,37 +139,40 @@ the samples has an observation twice, they are taken to be drawn without replace
 as for honest trees (Wager and Athey, 2018).
 }
 
-\section{Prediction intervals from out-of-bag errors}{
+\section{Conformal intervals and sets of classes}{
 
-With \code{interval = "oob"}, a regression gives an interval that a new response falls into with a probability of about \code{level} (Zhang et al., 2020). The out-of-bag predictions tell how far the forest is off for
-observations that it has not seen: the errors are the responses minus these predictions, with their signs. The interval is the prediction plus the quantiles of these errors at
-\code{(1 - level) / 2} and \code{(1 + level) / 2}. So it need not be symmetric around the prediction, but \bold{it has the same width for every row}. It takes one more pass over the training data and no new forest. Unlike standard errors, it includes the noise of the
-new response. The quantiles are those of the empirical distribution, \code{quantile(errors, type = 1)}: the smallest error such that at least this share of the errors is not larger.
+With \code{interval = "conformal"}, a regression gives an interval for the response of each new observation, not only for its mean, and a classification gives a set of classes. They come from the
+forest itself, by the jackknife+-after-bootstrap (Kim, Xu and Barber, 2020). For each training observation \eqn{i}{i}, there is the prediction of the trees without it, for its own row with the error
+\eqn{R_i}{R_i}, and for the new row, \eqn{m_i}{m_i}. The interval goes from a low quantile of all \eqn{m_i - R_i}{m_i - R_i} to a high quantile of all \eqn{m_i + R_i}{m_i + R_i}.
 
-\bold{The level holds on average over all new rows, not for each of them.} Where the noise is larger than elsewhere, or the forest is worse, the interval has the response in it less often than \code{level}, and more often in quiet places. In our simulations
-with a noise that differs, intervals of level 0.9 had 80 to 82\% of the responses in them where there is much noise, and 98 to 100\% where there is little. If the errors of your forest are not of the same size everywhere, do not read the interval of a row as its own.
-To see it, plot the absolute \code{residuals} of the model against its predictions \code{y_oob}.
-
-The theory: for independent observations from one distribution, a continuous noise that does not depend on the features, and a forest that comes close to the true mean, the share of new responses in the intervals tends to
-\code{level} as the number of observations grows (Zhang et al., 2020, theorem 1). Wang et al. (2023) need neither the same noise everywhere nor the true mean, but that one observation changes the forest little, which they show for responses without heavy tails. Their theorems are for the absolute errors,
-so for the interval \code{fit} plus and minus one quantile, which Zhang et al. prefer if the errors are symmetric: \code{quantile(abs(model$residuals), level, type = 1)} is this quantile, for a model without weights. Nothing is guaranteed for a given number of observations. New rows
-that are unlike the training data, as in the future or at another place, are not covered at all.
-
-What to keep in mind:
+\bold{What is guaranteed}: write the level as \eqn{1 - \alpha}{1 - alpha}. If the training data and the new observation are exchangeable, such as independent draws from the same distribution, the new response is in its interval or
+set with a probability of at least \eqn{1 - 2\alpha}{1 - 2 alpha}, so 90\% for the level 0.95, whatever this distribution is and however bad the forest. In practice it is mostly about the level itself.
+Three limits matter:
 \itemize{
-  \item \bold{Rows of the training data}: \code{fit} comes from all trees, also those that saw the row, so it is too close to its response. The interval is then for a new response at the same place, and says nothing about the one that the
-    forest has seen, which is in it too often. For this one, add \code{y_oob} and the two distances \code{lwr - fit} and \code{upr - fit}.
-  \item \bold{Few observations}: at least \code{2 / (1 - level) - 1} errors are needed, 39 for 0.95 and 199 for 0.99. With fewer the interval goes from the smallest to the largest error, or nearly so, which is too narrow, and there is a warning.
-  \item \bold{Few trees}: only about 37\% of the trees have an observation out of bag, so its error is a little too large, and with few trees the intervals are too wide. An observation that is in the samples of all trees has no error and is
-    left out, with a warning.
-  \item \bold{\code{weights}}: the errors count by their weights in the quantiles, as in \code{rmse_oob}, and observations with weight 0 do not count. So \code{level} is for new rows that are as common as the weights say.
-  \item \bold{\code{clusters}}: an error comes from trees that saw nothing of the whole cluster, so the interval is for a row of a new cluster, and too wide for one of a cluster that the forest knows. Each observation counts, so large clusters count more. The warning for few observations then counts clusters. If your
-    observations are alike in groups and the model does not know it, the intervals are too narrow.
-  \item \bold{Custom functions}: a custom aggregation works, as it makes the out-of-bag predictions too, if it gives one number that does not depend on the number of trees, as a sum does: an out-of-bag prediction has fewer of them.
-  \item \bold{Choices by the out-of-bag error}, as by \code{\link{YARF_tune}}, \code{\link{YARF_select}} or a \code{feature_penalty}, make the errors a little too small.
+  \item This is \bold{an average} over training data and new observations. For some values of the features the coverage can be lower and for others higher. The width of an interval hardly
+    depends on the features, so it is too small where there is much noise and too large where there is little. In the same way, a rare class can be in the sets of its observations less often than the level says.
+  \item The proof is for a number of trees that is \bold{drawn at random}, from a binomial distribution: \code{num_trees = rbinom(1, 800, (1 - 1 / (n + 1))^n)} for \code{n} observations and the default samples, about 294 trees, or with the probability
+    \code{1 - m / (n + 1)} for samples of \code{m} observations without replacement. For a fixed number, as usual, the paper proves something weaker, for averages of many trees: slightly wider intervals have nearly this guarantee. In its experiments and ours
+    there was no difference to be seen. It proves nothing for a number of trees that was chosen by the results, as with \code{fit_until_convergence}, or for settings that were tuned with the same data.
+  \item It is for \bold{new observations}. For rows of the training data, many trees know the response, so the intervals and sets have it in them too often. They then say what would be predicted for a new observation with the same features.
 }
 
-There is an error for a classification, for predictions of several numbers, and for a \code{prepare_tree_script}, whose trees can depend on each other. So there is if no observation is out of bag, as with \code{\link{YARFCART}} or \code{sample_fraction = 1} and \code{replace = FALSE}.
+\bold{Sets of classes} (Gupta, Kuchibhotla and Ramdas, 2022) are made the same way. The score of a class is the total probability of all classes that are more probable, which is that of adaptive prediction sets (Romano, Sesia and Candes, 2020) without its
+random part. A class is left out if its score is larger than that of the training observations for their own classes, for as many of them as the level says. The most probable class has the score 0, sets are larger where the forest is
+less sure, and nothing is random. A set is never empty: in the rare case that all classes are left out, the one with the fewest observations against it is taken. The price is that sets of one class can cover more often than the level says: if 98\% of the predictions are right, 98\% is what sets for the level 0.9 have. The sets use the probabilities of \code{type = "prob"}, and before
+\code{\link{YARF_calibrate}}, with a warning, since the correction knows the responses of all observations. The class with the most votes, which \code{predict} gives without \code{interval}, may not be in the set.
+
+\bold{If the limits are infinite} or all classes are in the set, there are too few observations for the level, fewer than \eqn{(1 - \alpha) / \alpha}{(1 - alpha) / alpha}, which is 19 for 0.95, or too few trees: an observation that is in the samples of all trees counts as if its error could have any size.
+There is a warning in both cases. With 100 trees or more and the default samples, the second does not happen.
+
+With \code{clusters}, a new observation is one of a \bold{new cluster}. An observation is predicted by the trees without its whole cluster, and all clusters count the same, also if some have more observations (Lee, Barber and Willett, 2025). It takes 19 clusters for the
+level 0.95. \code{weights} count in the trees only: each training observation counts once in the quantiles, so the coverage is for new observations that are drawn as those of the training data were, not in proportion to the weights. \code{strata} and \code{sample_sizes} are possible, and the sets correct
+the probabilities of balanced samples. The proof covers them only for sizes that do not depend on the data.
+
+With an \code{aggregation_script}, a regression asks it once for each training observation and each new one, which takes long. It must treat all trees the same, and it and all other custom functions must not look at observations
+that are not in the sample of the tree. A \code{prepare_tree_script} and a \code{feature_penalty} are errors, as trees then depend on those before them, and so are several numbers for each observation, and trees that all have the same observations, as from \code{\link{YARFCART}}.
+
+The time grows with the number of training observations times that of new ones times that of trees: 2 to 4 seconds for a regression with 10,000 training observations, 1,000 new ones and 500 trees on one core, and about twice as long for three classes. It needs little memory.
 }
 
 \examples{
@@ -201,8 +205,12 @@ predict(fit, iris[c(1, 51), 2:5], type = "mdi_plus")
 fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 1000, seed = 1, verbose = FALSE)
 predict(fit, iris[c(1, 51, 101), 2:5], se = TRUE)
 
-# intervals that 90\% of new responses fall into, on average over the flowers
-predict(fit, iris[c(1, 51, 101), 2:5], interval = "oob", level = 0.9)
+# an interval that a new response falls into, and sets of classes
+fit = YARF(iris[train, 2:5], iris$Sepal.Length[train], num_trees = 200, seed = 1,
+  verbose = FALSE)
+predict(fit, iris[c(41, 91, 141), 2:5], interval = "conformal", level = 0.9)
+fit = YARF(iris[train, 1:4], iris$Species[train], num_trees = 200, seed = 1, verbose = FALSE)
+predict(fit, iris[c(41, 91, 147), 1:4], interval = "conformal", level = 0.98)
 
 }
 \references{
@@ -213,6 +221,13 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Efron, B. (2016). Empirical Bayes deconvolution estimates. Biometrika 103(1), 1-20, \doi{10.1093/biomet/asv068}.
 
+  Gupta, C., Kuchibhotla, A. K. and Ramdas, A. (2022). Nested conformal prediction and quantile out-of-bag ensemble methods. Pattern Recognition 127, 108496,
+  \doi{10.1016/j.patcog.2021.108496}.
+
+  Kim, B., Xu, C. and Barber, R. F. (2020). Predictive inference is free with the jackknife+-after-bootstrap. Advances in Neural Information Processing Systems 33, \href{https://arxiv.org/abs/2002.09025}{arXiv:2002.09025}.
+
+  Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. \href{https://arxiv.org/abs/2306.06342}{arXiv:2306.06342}.
+
   Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. Transactions on Machine Learning Research, \href{https://arxiv.org/abs/2506.08928}{arXiv:2506.08928}.
 
   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
@@ -221,16 +236,13 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
   Malley, J. D., Kruppa, J., Dasgupta, A., Malley, K. G. and Ziegler, A. (2012). Probability machines: consistent probability estimation using
   nonparametric learning machines. Methods of Information in Medicine 51(1), 74-81, \doi{10.3414/ME00-01-0052}.
 
+  Romano, Y., Sesia, M. and Candes, E. J. (2020). Classification with valid and adaptive coverage. Advances in Neural Information Processing Systems 33, \href{https://arxiv.org/abs/2006.02544}{arXiv:2006.02544}.
+
   Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. Journal of the American Statistical Association 113(523),
   1228-1242, \doi{10.1080/01621459.2017.1319839}.
 
   Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. Journal of Machine Learning Research 15,
   1625-1651, \url{https://www.jmlr.org/papers/v15/wager14a.html}.
-
-  Wang, Y., Wu, H. and Nettleton, D. (2023). Stability of random forests and coverage of random-forest prediction intervals. Advances in Neural Information Processing Systems 36,
-  \href{https://arxiv.org/abs/2310.18814}{arXiv:2310.18814}.
-
-  Zhang, H., Zimmerman, J., Nettleton, D. and Nordman, D. J. (2020). Random forest prediction intervals. The American Statistician 74(4), 392-406, \doi{10.1080/00031305.2019.1585288}.
 }
 \seealso{
 \code{\link{YARF_predict_all_trees}}, \code{\link{predict_if}}, \code{\link{prediction_nodes}}

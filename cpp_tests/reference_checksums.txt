@@ -22,6 +22,7 @@ ae51c6515772db5c absolute errors as the split rule
 4d7e5e369ec2d2c2 boosting
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
+c0902637078bce10 conformal intervals and sets
 b86cbfc10a74c51c corrected probabilities
 88ca4d4d935bc75c counts
 16f53973a7c266a8 entropy
