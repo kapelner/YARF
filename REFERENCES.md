@@ -62,7 +62,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 - Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. *The Annals of Statistics* 47(2), 1148-1178.
   [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
-  — forest weights: `query.weights()` in an `aggregation_script`
+  — forest weights: `query.weights()` in an `aggregation_script`; how `honest = TRUE` divides the samples (algorithm 1)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232.
   [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
   — the example of boosting with `prepare_tree_script`
@@ -71,7 +71,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242.
   [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
-  — honest trees, with `other_indices`, and standard errors for samples without replacement
+  — honest trees, with `honest = TRUE` (procedure 1) or `other_indices`, and standard errors for samples without replacement
 
 ## Standard errors of predictions
 

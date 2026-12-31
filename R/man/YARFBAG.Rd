@@ -15,13 +15,14 @@ YARFBAG(
   max_seconds = NULL,
   bootstrap_indices = NULL,
   n_max_per_tree = NULL,
-  replace = TRUE,
+  replace = !honest,
   sample_fraction = NULL,
   strata = NULL,
   sample_sizes = NULL,
   clusters = NULL,
   poisson_bootstrap = FALSE,
   other_indices = NULL,
+  honest = FALSE,
   nodesize = NULL,
   mtry_script = NULL,
   split_vals_script = NULL,
@@ -115,11 +116,11 @@ this parameter is specified, there is no need to specify \code{n_max_per_tree}.}
 there is no need to specify \code{bootstrap_indices}. Default is \code{NULL} for the entire dataset, \code{n}.
 With \code{replace = FALSE}, they are drawn without replacement.}
 
-\item{replace}{Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
+\item{replace}{Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap, and \code{FALSE} for \code{honest} trees, which cannot have the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
 the share \code{sample_fraction} of them, by default 0.632. The part that a bootstrap sample has at least once is as large on average.}
 
 \item{sample_fraction}{The number of observations of each tree, as a share of \code{n}. It may be above 1 if they are drawn with replacement. The best value depends on the data
-(Probst et al., 2019). The default is \code{NULL} for 1, and for 0.632 with \code{replace = FALSE}. Near 1 without replacement, few observations are out of bag, and with 1 none.}
+(Probst et al., 2019). The default is \code{NULL} for 1, for 0.632 with \code{replace = FALSE}, and for 0.5 with \code{honest = TRUE}, where it is the share of both halves together. Near 1 without replacement, few observations are out of bag, and with 1 none.}
 
 \item{strata}{A vector or factor that puts each observation into a group. Each tree gets the same number of observations from a group: \code{sample_sizes}, or by default the
 share \code{sample_fraction} (at least one). The default is \code{NULL} for no groups, or for the classes if there are \code{sample_sizes} and \code{y} is a factor.}
@@ -141,10 +142,13 @@ and cannot be used with \code{replace = FALSE}, \code{strata}, \code{sample_size
 \item{other_indices}{An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
 from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
-makes use of this, it does not change the trees. However, indices specified here will not be part of 
+makes use of this, it does not change the trees, unless \code{honest = TRUE}: then they estimate the leaves. However, indices specified here will not be part of 
 the out-of-bag collection of indices. If this is not your wish, the elements in the vectors
 specified in this list's values should be a subset of those in the values of \code{bootstrap_indices}.
 The default is \code{NULL} indicating you do not wish to specify any "other" data records.}
+
+\item{honest}{If \code{TRUE}, one half of the sample of each tree chooses its splits, and the other one estimates its leaves (Wager and Athey, 2018): see the section on honest trees. The samples are
+then drawn without replacement, by default half of the observations. The default is \code{FALSE}.}
 
 \item{nodesize}{The minimum number of observations that a node must have to be split. Its daughters may have fewer.
 If \code{NULL} the out-of-the-box default of 5 for regression and 1 for classification 
@@ -303,7 +307,7 @@ at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \co
 
 \item{min_leaf_size}{The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
-\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
+\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}. With \code{honest = TRUE}, it counts for each half of the sample.}
 
 \item{factors}{How factors and characters are split. With \code{"dummies"}, the default, each level is a feature of its own, 0 or 1, so a node can split off only one level at a time, and a factor with many levels has
 many chances to be tried. With \code{"ordered"}, a factor is one feature, and its levels are split into two groups: they are put in the order of their mean response and
@@ -552,6 +556,45 @@ its other arguments mean the same.
 
 Values of the features may be missing. With \code{use_missing_data = TRUE}, the default, missingness is incorporated in attributes (Twala et al., 2008; Kapelner and Bleich, 2015): for each split, missing values are tried on both
 sides, and whether the value is missing is tried as a split of its own. So nothing is imputed, and that a value is missing can itself help to predict.
+}
+
+\section{Honest trees}{
+
+An ordinary tree uses each response twice: to choose its splits, and to predict in the leaves. It splits off large responses because they are large, and then predicts that they are. An honest tree uses each response for one of
+the two only. With \code{honest = TRUE}, YARF builds the double-sample trees of Wager and Athey (2018, procedure 1), as in algorithm 1 of Athey et al. (2019):
+\enumerate{
+  \item A sample is drawn \bold{without replacement}: the share \code{sample_fraction} of the observations, by default 0.5, as in the package grf. It is divided at random into two halves.
+  \item One half chooses the splits, in the usual way. \code{nodesize} counts its observations.
+  \item The other half goes down the tree and is what its leaves are made of: predictions, class probabilities and everything else that looks at them.
+}
+Every tree divides its sample anew, so each observation takes part in both in some trees.
+
+\emph{Leaves without estimating observations} are removed: the sibling takes the place of the node above, as if that had not been split. The package grf does the same. This looks only at the features of
+these observations, not at their responses, so the tree stays honest. \code{min_leaf_size} counts in both halves: no split leaves fewer choosing observations on a side, and leaves with fewer estimating ones are removed too. The paper asks for the latter;
+the default is 1.
+
+\emph{Out of bag} for a tree are the observations in neither half. So out-of-bag errors, and all that is made from them, are as usual, from trees that have not seen the observation at all.
+
+\emph{Other samples.} \code{clusters}: whole clusters are on one side, and half of those drawn estimate. \code{strata} and \code{sample_sizes}: each stratum is divided into halves. \code{replace = TRUE} and
+\code{poisson_bootstrap} are errors. With \code{bootstrap_indices} alone, the samples that you give are divided (all copies of an observation go to the same side). With \code{other_indices} too, \code{bootstrap_indices} choose the splits and \code{other_indices} estimate;
+they must have no observation or cluster in common. The halves follow from the \code{seed}, as the samples do. \code{\link{YARFROC}}, which draws samples with replacement, divides these in the same way.
+
+\emph{Custom functions} all work. While a tree grows, they see both halves apart, as with \code{other_indices}: \code{node.node_ys()} etc. are the choosing half and \code{node.other_ys()} etc. the estimating one. The leaves are estimated afterwards, and from then on \bold{both are
+the estimating half}. So a \code{node_assign_script}, \code{leaf_predict_script} or \code{aggregation_script} is honest, whether it was written for ordinary trees or for \code{other_indices}: see \code{\link{YARF_custom_functions}}.
+
+\emph{What is an error}, as it would not be honest: a \code{feature_penalty}, with which the splits of a tree depend on other trees, and \code{\link{YARF_rules}}, which estimates rules from the observations that chose them. With \code{monotone}, the bounds are
+found anew from the estimating half, so the predictions are monotone.
+
+\emph{What the theory needs} for predictions that vary around the true mean like a normal distribution: honest trees, samples that are a smaller and smaller part of the data as n grows, splits that leave at least a certain share of the observations on each side, and
+a chance for every feature to be split on in every node. YARF gives the first. The second is up to you, with \code{sample_fraction}. For the third, it only has \code{min_leaf_size}, a number and not a share (grf has \code{alpha}). For the fourth, \code{mtry} below the number of features gives every feature
+a chance to be tried, but one that never lowers the cost most is never split on.
+
+\emph{When to use them.} \bold{Not for the best predictions}: on 21 data sets, honest forests had errors that were 14\% larger for regressions and 23\% for classifications than those of the default forest, since each tree has a quarter of the data for the splits and a quarter for the leaves.
+They were better only where there is hardly any signal. Use them if the true mean itself is the question, above all with outliers or much noise. In a simulation where 5\% of the responses are outliers and no feature matters, ordinary forests predicted that outliers are common in some places, and more data did not help, while honest forests had nearly no bias and,
+with 2,400 observations, a tenth of the error. Give \code{mtry = "all"} if there are up to 20 features or so, as the defaults of \code{\link{YARF}} try few of them and so have a large bias, honest or not.
+
+\emph{They do not make the prediction plus and minus two standard errors a confidence interval for the true mean by themselves.} The bias from leaves that are too wide remains, and it is larger than in ordinary trees. For a smooth function of two among five features, such intervals had the true mean in them in 76\% of the cases with 150 observations and in 89\% with 2,400
+(with \code{mtry = "all"}), but for one of five among ten features in only 35 to 40\% at any size. The package grf did as well. All of this is in \code{benchmarking/honest} in the repository.
 }
 
 \section{Formulas}{

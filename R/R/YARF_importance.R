@@ -24,6 +24,10 @@
 #' The trees are not built again, unless you ask for standard errors. Around 0, the forest is as good without the variable. Values can be negative, by chance, except for \code{"impurity"}. A variable that no tree splits on has exactly 0. The size is
 #' that of the loss: for a squared error, the root of the importance is in units of the response.
 #'
+#' @section Honest trees:
+#' With \code{honest = TRUE}, "the sample" is always the half that estimates the leaves. So \code{"impurity"} judges the splits by observations that did not choose them, which takes most of its preference for noise with many values away, though it still cannot be negative. The regressions of
+#' \code{"mdi_plus"} leave out the observations that chose the splits. The other types are measured out of bag, as always.
+#'
 #' @section MDI+:
 #' For each tree, the value of a variable is by how much the squared error of the regression is lower than that of the mean, if only the columns of this variable are used; so it is an \eqn{R^2} times the variance of the response, averaged over the trees. The penalty is the one of 14 with the lowest error. Observations of a
 #' cluster are left out together. For a classification, there is a regression for the probability of each class, with squared errors, while the paper has a logistic one. The splits themselves were chosen with the responses that are predicted, so noise with many values is not quite at 0: it had 10\% of its raw decrease in

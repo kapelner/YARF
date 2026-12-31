@@ -426,6 +426,14 @@ Rcpp::IntegerVector cpp_node_indices(SEXP forest, int t, int id) {
   return indices + 1;
 }
 
+// what a completed tree was grown from (rows from 1): its sample, or of an honest tree the half that chose the splits; the other indices, or the half that estimated the leaves; and which rows are out of bag
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_samples_of_tree(SEXP forest, int t) {
+  const yarf::Tree& tree = get(forest).tree(t);
+  const Rcpp::IntegerVector sample(tree.bootstrap_indices.begin(), tree.bootstrap_indices.end()), others(tree.other_indices.begin(), tree.other_indices.end());
+  return Rcpp::List::create(Rcpp::_["bootstrap_indices"] = sample + 1, Rcpp::_["other_indices"] = others + 1, Rcpp::_["is_oob"] = Rcpp::LogicalVector(tree.is_oob.begin(), tree.is_oob.end()));
+}
+
 // the other_indices (from 1) of the tree that are in a node
 // [[Rcpp::export(rng = false)]]
 Rcpp::IntegerVector cpp_node_other_indices(SEXP forest, int t, int id) {

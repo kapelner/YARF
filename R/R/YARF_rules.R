@@ -59,6 +59,9 @@ YARF_rules = function(yarf_mod, depth = 2, num_quantiles = 10, num_trees = 1000,
 	if (yarf_mod$pred_type == "classification" && yarf_mod$num_y_levels != 2){
 		stop("There are rules only for regressions and for classifications with two classes.")
 	}
+	if (isTRUE(yarf_mod$honest)){
+		stop("The rules are chosen and estimated from the same observations, so they are not honest. Extract them from a forest with honest = FALSE.")
+	}
 	if (!samples_are_drawn(yarf_mod) || !is.null(yarf_mod$other_indices)){
 		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw others.")
 	}

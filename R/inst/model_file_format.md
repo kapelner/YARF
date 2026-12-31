@@ -43,6 +43,7 @@ elements. Rows, features and trees are counted from 0; levels and classes from 1
 | names of the numbers of a prediction, if there are several and they have names | list of text |
 | options that only the R package needs: name and value | list of (text, text) |
 | trees | `u64` with the number of bytes, then the bytes of `ForestModel::serialize()`, which begin with `YARF0002` |
+| 1 if one half of the sample of each tree chose its splits and the other one estimated its leaves; otherwise this row is not there | `u8` or nothing |
 | checksum of all bytes before it (FNV-1a, 64 bits) | `u64` |
 
 Files that begin with `YARFMOD2` do not have the rows from the largest depth to the correction of the probabilities: there were no such settings. They can still be read.
@@ -52,6 +53,8 @@ its levels. A column that is no factor but has levels is ordered: the trees spli
 
 How the samples were drawn is only needed to draw others: the samples themselves are in the file. Only the clusters matter without that, as they are in or out of bag together.
 The format `YARFMOD2` of YARF 2.0 is the same without the six rows from "observations in the sample of a tree" to "alpha with which". YARF still reads it.
+
+Of honest trees, the samples in the file are divided into halves by the seeds of the trees, unless there are other indices, which are the half that estimates then. Versions of YARF without honest trees refuse such a file, as they do not know its last row.
 
 The matrix that the trees split on is not in the file. `model_matrix()` makes it: the columns that are no factors and the numbers of the levels of those that are split in groups, then for each other factor a dummy for each level.
 

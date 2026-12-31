@@ -8,7 +8,8 @@
 #' @inheritParams YARF
 #' @param mtry				The number of features tried at each split, drawn at random. The default, \code{NULL}, is for all of them, as is \code{"all"}.
 #' @param bootstrap_indices A list with one element: the indices of the observations to build the tree from. The default, \code{NULL}, is for each observation once.
-#' @param other_indices	A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. The default is \code{NULL} for none.
+#' @param other_indices	A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. With \code{honest = TRUE}, they estimate the leaves. The default is \code{NULL} for none.
+#' @param honest			If \code{TRUE}, one half of the observations, drawn at random, chooses the splits, and the other one estimates the leaves: see \code{\link{YARF}}. The default is \code{FALSE}.
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
 #' @inheritSection YARF Formulas
@@ -41,6 +42,7 @@ YARFCART = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
+		honest = FALSE, #one half of the sample of a tree chooses the splits, the other one estimates the leaves
 		mtry = NULL,
 		nodesize = NULL,
 		#all custom scripts/functions
@@ -99,6 +101,7 @@ YARFCART = function(
 			#customizable bootstrap
 			bootstrap_indices = bootstrap_indices, #if you want to specify data indices for the trees
 			other_indices = other_indices, #other indices you pass to the tree which will NOT be included in the OOB
+			honest = honest,
 			mtry = if (is.null(mtry)) "all" else mtry,
 			nodesize = nodesize,
 			#all custom scripts/functions

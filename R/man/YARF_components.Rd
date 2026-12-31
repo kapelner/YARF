@@ -24,5 +24,5 @@ The component, or \code{NULL} if there is none with this name
 A model is a list, and its components are read as those of any list. Only the bootstrap samples, \code{bootstrap_indices}, are not kept in it
 unless they were given to \code{\link{YARF}}: they are drawn again from the seeds of the trees whenever they are asked for. This gives the same samples
 each time, but takes time and memory if there are many trees. It has a sample for each of the \code{num_trees} trees that the model may have, even if
-fewer were built because it converged.
+fewer were built because it converged. With \code{honest = TRUE}, these are both halves of each sample together.
 }

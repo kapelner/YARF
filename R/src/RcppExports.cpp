@@ -1227,6 +1227,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// cpp_samples_of_tree
+Rcpp::List cpp_samples_of_tree(SEXP forest, int t);
+RcppExport SEXP _YARF_cpp_samples_of_tree(SEXP forestSEXP, SEXP tSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< int >::type t(tSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_samples_of_tree(forest, t));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_node_other_indices
 Rcpp::IntegerVector cpp_node_other_indices(SEXP forest, int t, int id);
 RcppExport SEXP _YARF_cpp_node_other_indices(SEXP forestSEXP, SEXP tSEXP, SEXP idSEXP) {
@@ -1460,6 +1471,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_tree_nodes", (DL_FUNC) &_YARF_cpp_tree_nodes, 2},
     {"_YARF_cpp_forest_is_oob", (DL_FUNC) &_YARF_cpp_forest_is_oob, 2},
     {"_YARF_cpp_node_indices", (DL_FUNC) &_YARF_cpp_node_indices, 3},
+    {"_YARF_cpp_samples_of_tree", (DL_FUNC) &_YARF_cpp_samples_of_tree, 2},
     {"_YARF_cpp_node_other_indices", (DL_FUNC) &_YARF_cpp_node_other_indices, 3},
     {"_YARF_cpp_tree_node_texts", (DL_FUNC) &_YARF_cpp_tree_node_texts, 3},
     {"_YARF_cpp_forest_tree_sizes", (DL_FUNC) &_YARF_cpp_forest_tree_sizes, 1},

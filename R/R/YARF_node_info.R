@@ -16,6 +16,7 @@
 #' \code{cost}, \code{parent_cost} and \code{size}, the number of observations of the sample of the tree in it. For a classification, \code{y_pred} is the number of the class. A node with a split of your own (see \code{split_candidates_script} of \code{\link{YARF}}) has \code{NA} as its
 #' \code{split_attribute}, and the numbers of its columns and its values in \code{custom_features} and \code{custom_values}. Also, \code{node$parent}, \code{node$left} and \code{node$right} are the nodes
 #' around it (\code{NULL} if there is none) and \code{node$indices} the rows of the training data in it. A row that the bootstrap sample has twice is there twice.
+#' With \code{honest = TRUE}, the observations, sizes and costs are those of the half of the sample that estimates the leaves.
 #'
 #' @seealso \code{\link{proximity_info}} for the way to the leaf, \code{\link{illustrate_trees}}
 #' @examples

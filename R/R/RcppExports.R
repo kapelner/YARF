@@ -361,6 +361,10 @@ cpp_node_indices <- function(forest, t, id) {
     .Call(`_YARF_cpp_node_indices`, forest, t, id)
 }
 
+cpp_samples_of_tree <- function(forest, t) {
+    .Call(`_YARF_cpp_samples_of_tree`, forest, t)
+}
+
 cpp_node_other_indices <- function(forest, t, id) {
     .Call(`_YARF_cpp_node_other_indices`, forest, t, id)
 }

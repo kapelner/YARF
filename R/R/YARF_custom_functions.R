@@ -75,13 +75,28 @@
 #'   \code{node.data()} \tab all training data: \code{n}, \code{p}, \code{X}, \code{y}, \code{Xother}, \code{weights} (may be empty), \code{feature_names}, \code{other_data_names}, 
 #'     and for each column of the original \code{X} its columns in the matrix (\code{feature_groups}) and its name (\code{feature_group_names}) \cr
 #'   \code{node.tree->tree_num}, \code{node.tree->num_leaves} \tab the number of the tree (from 0), and its leaves so far, with the nodes that are not split yet \cr
-#'   \code{node.tree->other_indices} \tab the \code{other_indices} of this tree (from 0) \cr
+#'   \code{node.tree->other_indices} \tab the \code{other_indices} of this tree (from 0); with \code{honest = TRUE}, the observations that estimate its leaves \cr
 #'   \code{node.tree->splits_on(j)} \tab does the tree of this node split on feature \code{j} (from 0) anywhere? While the tree grows, the splits so far count \cr
 #'   \code{node.rng()} \tab the random numbers of the tree: \code{rand()}, \code{rand_int(bound)} and \code{shuffle(vector)}
 #' }
 #' The functions \code{percentile(vector, p)}, \code{median(vector)} and \code{is_missing(x)} are available too, and all of the C++
 #' standard library and Eigen after an \code{#include}. The first two need a vector without missing values: leave out the NaN of \code{node.node_Xs_by_feature(j)} first. All of this is in the file
 #' \code{system.file("include", "YARF.h", package = "YARF")}.
+#'
+#' @section Honest trees:
+#' With \code{honest = TRUE} (see \code{\link{YARF}}), all custom functions work, and none needs to be written anew. Which observations \code{node.node_ys()} and \code{node.other_ys()} are, with all their relatives (\code{node.indices()}, \code{node.nodeSize()},
+#' \code{node.weights()}, \code{node.other_Xs()}, ...), depends on when the function is called:
+#' \tabular{lll}{
+#'   \tab \code{node.node_ys()} \tab \code{node.other_ys()} \cr
+#'   \emph{while the tree grows}: functions for splits, costs, features, stopping, missing values, priorities and new nodes \tab the half that chooses the splits \tab the half that estimates the leaves \cr
+#'   \emph{when it is grown}: \code{assignYhatToNode()}, \code{predictAtLeaf()}, \code{pruneIf()}, the functions of \code{\link{predict_if}}, for proximities and for drawings \tab the half that estimates \tab the same half \cr
+#' }
+#' \code{query.weights()} and \code{query.other_weights()} are both those of the estimating half. So a function for leaves that was written for ordinary trees becomes honest, and one that was written for \code{other_indices} stays it.
+#'
+#' For this, \code{assignYhatToNode()} is only called when the tree is grown and its leaves without estimating observations are removed. Right before, \code{nodeCost()} is called again for every node that is left, with the estimating half as both, so a \code{node.y_pred} that it sets
+#' is honest too. A cost function that throws an error for few observations should know that a node can have a single one. While the tree grows, a function that looks at \code{node.other_ys()} can make the tree dishonest:
+#' the features of these observations may help to choose splits, but not their responses. The same is true for what your functions keep in \code{node.other_info} for the leaves, and for a \code{prepareTree()} that takes responses from the trees before, as in boosting.
+#' \code{prepareTree()} finds the halves in \code{tree.bootstrap_indices} (choosing) and \code{tree.other_indices} (estimating), and may change them, but they must have nothing in common.
 #'
 #' @section Choosing splits:
 #' \code{candidates[k]} for \code{k} = 0, ..., \code{candidates.size() - 1} is a \code{Candidate}: \code{feature} (from 0), \code{value}, \code{on_missing} (is the rule whether the
