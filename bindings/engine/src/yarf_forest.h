@@ -556,7 +556,7 @@ class ForestModel {
   Hooks hooks() const;  // a copy
   void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
   void check_constraints(const Hooks& hooks) const;  // the same for monotone features, groups of features and penalties
-  void run_worker();    // what each thread does. Throws nothing.
+  void run_worker(const Hooks& hooks);    // what each thread does. Throws nothing.
   int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);
   void stop_all();                                 // the threads stop as soon as they notice

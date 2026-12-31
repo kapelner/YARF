@@ -3386,7 +3386,8 @@ class TreeBuilder {
 }  // namespace
 
 bool needs_ranks(const Settings& settings, const Hooks& hooks) {
-  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks) || lists_random_splits(settings);
+  // missing_by_quantile: with weights and other indices, needs_candidates() lists all splits
+  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks) || lists_random_splits(settings) || settings.missing_by_quantile;
 }
 
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,

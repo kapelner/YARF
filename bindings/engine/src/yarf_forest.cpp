@@ -588,11 +588,13 @@ void ForestModel::build(int num_threads, int num_trees) {
   }
   num_threads = std::max(1, std::min(num_threads, forest_.num_trees));
   num_running_ = num_threads;
+  // all threads grow trees with the custom functions of now, for which the ranks are there, also if others are set before a thread begins
+  const Hooks hooks = this->hooks();
   for (int i = 0; i < num_threads; i++) {
     try {
-      threads_.emplace_back([this] {
+      threads_.emplace_back([this, hooks] {
         const CloseJavascript at_the_end;
-        run_worker();
+        run_worker(hooks);
       });
     } catch (const std::system_error&) {  // no more threads: go on with those there are
       num_running_ -= num_threads - i;
@@ -686,9 +688,8 @@ int ForestModel::take_tree() {
 }
 
 // Takes the next tree until there are none, so the threads need not wait for each other. The first error stops them all.
-void ForestModel::run_worker() {
+void ForestModel::run_worker(const Hooks& hooks) {
   try {
-    const Hooks hooks = this->hooks();
     const bool in_rounds = hooks.prepare_tree != nullptr;
     const bool penalized = !settings_.feature_penalties.empty();
     std::vector<char> used;
@@ -1484,7 +1485,7 @@ void ForestModel::check_that_cost_is_known(const Hooks& hooks) {
 
 // Of all trees so far; the rows without an out-of-bag prediction add nothing. MISSING if predictions have several numbers and there is no custom cost.
 double ForestModel::current_oob_cost(const Hooks& hooks) {
-  Random rng(static_cast<std::int64_t>(oob_costs_by_iteration_.size()));  // for ties between classes
+  Random rng(num_oob_seen_ - 1);  // for ties between classes. From the number of trees, so that it does not matter whether the cost was tracked all the time
   double cost = 0;
   // of the responses with a prediction: their weight, mean and squared distances from it (Welford 1962)
   double sum_weights = 0, mean = 0, around_mean = 0;

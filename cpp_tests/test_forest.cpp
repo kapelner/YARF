@@ -789,6 +789,29 @@ TEST_CASE("trees are counted once each and in order, whoever counts them") {
   }
 }
 
+TEST_CASE("the cost after some trees does not depend on how many costs were noted before") {
+  const yarf::TrainingData data = example_data(80, 3, 2);
+  const auto tracked = example_forest(data, 60, 1, false);
+  tracked->track_oob_costs(true);
+  tracked->build(1);
+  tracked->wait(no_poll);
+  int num_compared = 0;
+  for (int first = 2; first < 58; first++) {  // few trees have many ties between the classes, which are broken at random
+    const auto late = example_forest(data, 60, 1, false);
+    late->build(1, first);
+    late->wait(no_poll);
+    late->track_oob_costs(true);
+    late->build(1, first + 2);
+    late->wait(no_poll);
+    const int num = late->num_trees_of_last_cost();
+    if (num > 0) {
+      CHECK(late->oob_costs_by_iteration().back() == tracked->oob_costs_by_iteration()[static_cast<std::size_t>(num) - 1]);
+      num_compared++;
+    }
+  }
+  CHECK(num_compared > 40);
+}
+
 TEST_CASE("the cost can be tracked and not tracked in turns while many threads build") {
   const yarf::TrainingData data = example_data(80, 3, 2);
   const int num_trees = 1500;

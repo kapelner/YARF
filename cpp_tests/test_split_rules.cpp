@@ -723,3 +723,28 @@ TEST_CASE("split rules that do not fit the data or the custom functions are erro
   CHECK_THROWS_WITH(build([](Settings& s) { s.split_rule = SplitRule::EXTRATREES; }, {{"split_vals", "function tryVals(node, j) { return [0.5]; }"}}), ContainsSubstring("split_vals_script"));
   CHECK_THROWS_AS(build([](Settings& s) { s.split_rule = SplitRule::EXTRATREES; s.num_random_splits = 0; }, {}), std::invalid_argument);
 }
+
+TEST_CASE("extremely randomized trees have all they need if weights, other indices and the quantile rule for missing values come together") {
+  TrainingData data = example_data(100, 5);
+  for (int i = 0; i < 100; i++) {
+    data.weights.push_back(1 + i % 3);
+  }
+  for (int i = 0; i < 20; i++) {
+    data.X(i, 0) = MISSING;
+  }
+  Settings settings;
+  settings.split_rule = SplitRule::EXTRATREES;
+  settings.nodesize = 5;
+  settings.sample_size = 80;
+  settings.missing_by_quantile = true;
+  const std::vector<std::vector<int>> others(10, std::vector<int>{1, 2, 3, 30, 31});
+  std::vector<std::vector<double>> found;
+  for (int threads : {1, 3}) {
+    ForestModel model(data, settings, {}, others, tree_seeds(3, 10), 3);
+    model.build(threads);
+    model.wait(no_poll);
+    CHECK(model.progress() == 10);
+    found.push_back(model.predict(model.data().X.data(), 100, 1, no_poll));
+  }
+  CHECK(found[0] == found[1]);
+}
