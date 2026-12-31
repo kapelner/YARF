@@ -457,6 +457,25 @@ For the most expensive homes, one in twenty, the first forest is 71 too low on a
 
 This is not for every data set: the second forest removes bias and adds variance. Where the noise is much larger than the signal, it makes predictions worse. The table tells, so look at it before you use the model.
 
+## A line first, and a forest for the rest
+<!-- part offset -->
+
+A forest predicts means of prices that it has seen. So a home that is larger than all of these is worth no more to it than a large one. `YARF_offset()` first fits a ridge regression, which takes all that is a line in the features, then a forest to what the regression leaves over, and adds both (Zhang, Nettleton and Zhu, 2017).
+
+```{r offset}
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+with_line = YARF_offset(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+with_line
+c(usual = rmse(usual), with_line = rmse(with_line))     # for the homes of the next year
+
+max(homes$size)
+villa = data.frame(size = 400, rooms = 14, built = 2010, distance = 1, energy = 80, garden = 1, photos = 20, staged = 0,
+  area = factor("center", levels(homes$area)))          # larger than all homes that were sold
+round(c(usual = predict(usual, villa), with_line = predict(with_line, villa), truth = value(villa)))
+```
+
+The penalty of the regression is the one with the lowest out-of-bag error of the sum, and these errors come from regressions and trees that have not seen the home. But they are for homes like those that were sold. For the villa, it all depends on whether the line goes on, and **no data can tell**: if the truth bends where the data end, the line is wrong without a limit, and the forest is the safer choice. Here it does go on. The prediction is still too low, as the regression has one price of a square meter for all areas, and it is higher in the center.
+
 ## Missing values
 <!-- part missing -->
 
@@ -2112,3 +2131,4 @@ The help pages of each function have more examples and all details. If you write
 - Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. *Journal of Machine Learning Research* 15, 1625-1651. [jmlr.org](https://www.jmlr.org/papers/v15/wager14a.html)
 - Wright, M. N. and König, I. R. (2019). Splitting on categorical predictors in random forests. *PeerJ* 7, e6339. [doi:10.7717/peerj.6339](https://doi.org/10.7717/peerj.6339)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
+- Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science. [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)

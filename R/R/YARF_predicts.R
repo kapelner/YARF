@@ -414,22 +414,22 @@ prediction_intervals = function(yarf_mod, new_data, interval, level, num_cores){
 oob_intervals = function(yarf_mod, new_data, level, num_cores){
 	storage.mode(new_data) = "double"
 	found = cpp_oob_intervals(forest_pointer(yarf_mod), new_data, level, num_cores)
-	warn_of_error_quantiles(found, level, !is.null(.subset2(yarf_mod, "clusters")))
-	found$values[is.nan(found$values)] = NA
-	dimnames(found$values) = list(NULL, c("fit", "lwr", "upr"))
-	found$values
+	intervals_of_errors(found, level, !is.null(.subset2(yarf_mod, "clusters")))
 }
 
-##private: warnings if errors are missing or too few for this level
-warn_of_error_quantiles = function(found, level, has_clusters){
+##private: the matrix with the columns fit, lwr and upr, with warnings if the errors that it is made from are few or incomplete. found: as from cpp_oob_intervals()
+intervals_of_errors = function(found, level, has_clusters){
 	if (found$num_missing > 0){
 		warning(found$num_missing, " of ", found$num_missing + found$num_errors, " observations have no out-of-bag prediction, mostly as they are in the samples of all trees. Their errors are unknown and do not count in the intervals. More trees help: see YARF_add_trees().", call. = FALSE)
 	}
 	#with fewer, a new error is above the largest or below the smallest one with a higher probability than (1 - level) / 2
 	if ((found$num_units + 1) * (1 - level) / 2 < 1 - 1e-9){
-		warning("The intervals are too narrow for level = ", level, ": there are out-of-bag errors of only ", found$num_units, if (!has_clusters) " observations" else " clusters", ", and ", 
+		warning("The intervals are too narrow for level = ", level, ": there are out-of-bag errors of only ", found$num_units, if (has_clusters) " clusters" else " observations", ", and ", 
 			ceiling(2 / (1 - level) - 1 - 1e-6), " are needed.", call. = FALSE)
 	}
+	found$values[is.nan(found$values)] = NA
+	dimnames(found$values) = list(NULL, c("fit", "lwr", "upr"))
+	found$values
 }
 
 ##private: a matrix with the columns fit, lwr and upr, or for a classification a logical one with a column for each class

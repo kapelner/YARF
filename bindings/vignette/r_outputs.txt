@@ -332,6 +332,29 @@ expensive = new_homes$price > quantile(new_homes$price, 0.95)
 c(one = mean((predict(boosted$forests$first, new) - new_homes$price)[expensive]), both = mean((predict(boosted, new) - new_homes$price)[expensive]))
 #>     one    both 
 #> -71.298 -34.322
+## A line first, and a forest for the rest
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+with_line = YARF_offset(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+with_line
+#> Ridge regression with a forest for its residuals
+#> training data n = 1000 with 13 columns in the regression, and 500 trees
+#> penalty: 0.00391 chosen for the sum 
+#> Out-of-bag errors, from what has not seen the observation:
+#>   R^2: 0.9615 
+#>   RMSE: 32.944 (or 32.94 corrected for the choice of the penalty) 
+#>   MAE: 25.126 
+#>   RMSE of the linear part alone: 49.01
+c(usual = rmse(usual), with_line = rmse(with_line))     # for the homes of the next year
+#>     usual with_line 
+#>    43.637    33.128
+
+max(homes$size)
+#> [1] 322
+villa = data.frame(size = 400, rooms = 14, built = 2010, distance = 1, energy = 80, garden = 1, photos = 20, staged = 0,
+  area = factor("center", levels(homes$area)))          # larger than all homes that were sold
+round(c(usual = predict(usual, villa), with_line = predict(with_line, villa), truth = value(villa)))
+#>     usual with_line     truth 
+#>       969      1716      2259
 ## Missing values
 colSums(is.na(X))
 #>     size    rooms    built distance   energy   garden   photos   staged     area 

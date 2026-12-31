@@ -14,6 +14,7 @@
 #include "yarf_options.h"
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
+#include "yarf_offset.h"
 #include "yarf_oob_intervals.h"
 #include "yarf_plots.h"
 #include "yarf_rules.h"
@@ -586,4 +587,44 @@ TEST_CASE("honest trees") {
     };
     check_forest(num_classes == 0 ? "honest trees" : "honest trees of a classification", example);
   }
+}
+
+TEST_CASE("a ridge regression and a forest for its residuals") {
+  Checksum checksum;
+  TrainingData data = reference_data();
+  std::vector<DataColumn> columns(static_cast<std::size_t>(data.p));
+  for (int j = 0; j < data.p; j++) {
+    columns[j].name = data.feature_names[j];
+  }
+  const LinearColumns linear(columns, columns_with_missing_values(columns, data.X.data(), data.n));
+  std::vector<int> clusters;
+  for (int i = 0; i < data.n; i++) {
+    clusters.push_back(i < 60 ? 0 : i / 3 - 19);
+  }
+  const std::vector<double> y(data.y.data(), data.y.data() + data.n);
+  for (const std::vector<int>& groups : {std::vector<int>(), clusters}) {
+    const OffsetRegression regression(data.X.data(), linear, y, data.weights, groups, no_poll);
+    const std::vector<double> candidates = offset_penalties(false);
+    const PenaltyChoice choice = regression.best_penalty(candidates, half_of_rows(data.n, 7, groups));
+    checksum.add(choice.optimism);
+    const double best = candidates[choice.best];
+    for (double penalty : {best, 0.01}) {
+      const OffsetRegression::Fit fit = regression.fit(penalty);
+      checksum.add(penalty).add(fit.part.constant).add(fit.part.coefficients).add(fit.fitted).add(fit.without);
+      TrainingData residuals = data;
+      for (int i = 0; i < data.n; i++) {
+        residuals.y[i] = y[i] - fit.fitted[i];
+      }
+      Settings settings;
+      settings.mtry = 2;
+      settings.nodesize = 5;
+      settings.sample_size = data.n;
+      settings.clusters = groups;
+      ForestModel model(residuals, settings, {}, {}, tree_seeds(5, 40), 5);
+      model.build(3);
+      model.wait(no_poll);
+      checksum.add(regression.out_of_bag(fit, model, 3, no_poll));
+    }
+  }
+  check("a ridge regression and a forest for its residuals", checksum);
 }

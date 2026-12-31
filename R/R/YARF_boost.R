@@ -335,8 +335,8 @@ predict.YARF_boosted_once = function(object, new_data, type = "response", se = F
 		return(y_hats)
 	}
 	errors = cpp_error_quantiles(object$y, object$y_oob, as.numeric(object$weights), as.integer(object$clusters), level)
-	warn_of_error_quantiles(errors, level, !is.null(object$clusters))
-	cbind(fit = y_hats, lwr = y_hats + errors$lower, upr = y_hats + errors$upper)
+	errors$values = cbind(y_hats, y_hats + errors$lower, y_hats + errors$upper)
+	intervals_of_errors(errors, level, !is.null(object$clusters))
 }
 
 #' Print a one-step boosted forest

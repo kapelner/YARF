@@ -97,6 +97,54 @@ cpp_read_model <- function(bytes) {
     .Call(`_YARF_cpp_read_model`, bytes)
 }
 
+cpp_offset_indicators <- function(X, training) {
+    .Call(`_YARF_cpp_offset_indicators`, X, training)
+}
+
+cpp_offset_regression <- function(X, training, with_indicator, y, weights, clusters) {
+    .Call(`_YARF_cpp_offset_regression`, X, training, with_indicator, y, weights, clusters)
+}
+
+cpp_offset_penalties <- function(of_the_sum) {
+    .Call(`_YARF_cpp_offset_penalties`, of_the_sum)
+}
+
+cpp_offset_choose_penalty <- function(errors, candidates, weights, clusters, seed) {
+    .Call(`_YARF_cpp_offset_choose_penalty`, errors, candidates, weights, clusters, seed)
+}
+
+cpp_offset_best_penalty <- function(regression, clusters, seed) {
+    .Call(`_YARF_cpp_offset_best_penalty`, regression, clusters, seed)
+}
+
+cpp_offset_fit <- function(regression, penalty) {
+    .Call(`_YARF_cpp_offset_fit`, regression, penalty)
+}
+
+cpp_offset_names <- function(X, training, with_indicator) {
+    .Call(`_YARF_cpp_offset_names`, X, training, with_indicator)
+}
+
+cpp_offset_out_of_bag <- function(regression, penalty, forest, num_cores) {
+    .Call(`_YARF_cpp_offset_out_of_bag`, regression, penalty, forest, num_cores)
+}
+
+cpp_offset_linear <- function(X, training, with_indicator, constant, means, coefficients) {
+    .Call(`_YARF_cpp_offset_linear`, X, training, with_indicator, constant, means, coefficients)
+}
+
+cpp_offset_errors <- function(y, y_hat, weights) {
+    .Call(`_YARF_cpp_offset_errors`, y, y_hat, weights)
+}
+
+cpp_offset_costs <- function(forest, y, y_hat) {
+    .Call(`_YARF_cpp_offset_costs`, forest, y, y_hat)
+}
+
+cpp_offset_intervals <- function(fit, y, y_hat, weights, clusters, level) {
+    .Call(`_YARF_cpp_offset_intervals`, fit, y, y_hat, weights, clusters, level)
+}
+
 cpp_oob_intervals <- function(forest, X, level, num_cores) {
     .Call(`_YARF_cpp_oob_intervals`, forest, X, level, num_cores)
 }

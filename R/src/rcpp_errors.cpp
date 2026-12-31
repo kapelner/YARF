@@ -16,6 +16,6 @@ Rcpp::List cpp_summarize_errors(std::vector<double> y, std::vector<double> y_hat
 // clusters: numbers, or empty for none
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_error_quantiles(std::vector<double> y, std::vector<double> y_hat, std::vector<double> weights, std::vector<int> clusters, double level) {
-  const yarf::OobErrorQuantiles q = yarf::error_quantiles(y, y_hat, weights, clusters, level);
+  const yarf::OobErrorQuantiles q = yarf::quantiles_of_errors(y, y_hat, weights, clusters, level);
   return Rcpp::List::create(Rcpp::_["lower"] = q.lower, Rcpp::_["upper"] = q.upper, Rcpp::_["num_errors"] = q.num_errors, Rcpp::_["num_units"] = q.num_units, Rcpp::_["num_missing"] = q.num_missing);
 }

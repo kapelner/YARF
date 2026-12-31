@@ -8,16 +8,6 @@
 
 namespace yarf {
 
-namespace {
-
-void check_level(double level) {
-  if (!(level > 0 && level < 1)) {
-    throw std::invalid_argument("the level of the intervals must be between 0 and 1");
-  }
-}
-
-}  // namespace
-
 double weighted_quantile(const std::vector<std::pair<double, double>>& values_and_weights, double probability) {
   Sum total;
   for (const std::pair<double, double>& value : values_and_weights) {
@@ -35,30 +25,15 @@ double weighted_quantile(const std::vector<std::pair<double, double>>& values_an
   return values_and_weights.back().first;
 }
 
-OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll) {
-  check_level(level);
-  const TrainingData& data = model.data();
-  if (!data.is_a_regression) {
-    throw std::invalid_argument("intervals from out-of-bag errors are for regressions only");
+OobErrorQuantiles quantiles_of_errors(const std::vector<double>& y, const std::vector<double>& y_hat, const std::vector<double>& weights, const std::vector<int>& clusters, double level) {
+  if (!(level > 0 && level < 1)) {
+    throw std::invalid_argument("the level of the intervals must be between 0 and 1");
   }
-  if (model.current_hooks().prepare_tree != nullptr) {
-    throw std::invalid_argument("there are no intervals from out-of-bag errors with a 'prepare_tree_script', which can make trees depend on each other, so that a tree without an observation still knows its response");
-  }
-  int num_outputs = 1;
-  const std::vector<double> y_hat = model.predict_out_of_bag(num_threads, poll, &num_outputs);
-  if (num_outputs > 1) {
-    throw std::invalid_argument("intervals from out-of-bag errors need one prediction for each observation, but the model predicts " + std::to_string(num_outputs) + " numbers");
-  }
-  return error_quantiles(std::vector<double>(data.y.data(), data.y.data() + data.n), y_hat, data.weights, model.settings().clusters, level);
-}
-
-OobErrorQuantiles error_quantiles(const std::vector<double>& y, const std::vector<double>& y_hat, const std::vector<double>& weights, const std::vector<int>& clusters, double level) {
-  check_level(level);
   OobErrorQuantiles result;
   std::vector<std::pair<double, double>> errors;  // with their weights
   std::set<int> of_clusters;
   for (std::size_t i = 0; i < y.size(); i++) {
-    const double weight = weights.empty() ? 1 : weights[i], error = y[i] - y_hat[i];
+    const double weight = weights.empty() ? 1 : weights[i], error = y[i] - y_hat.at(i);
     if (is_missing(y[i]) || weight == 0) {
       continue;
     }
@@ -80,6 +55,25 @@ OobErrorQuantiles error_quantiles(const std::vector<double>& y, const std::vecto
   result.lower = weighted_quantile(errors, (1 - level) / 2);
   result.upper = weighted_quantile(errors, (1 + level) / 2);
   return result;
+}
+
+OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll) {
+  if (!(level > 0 && level < 1)) {
+    throw std::invalid_argument("the level of the intervals must be between 0 and 1");
+  }
+  const TrainingData& data = model.data();
+  if (!data.is_a_regression) {
+    throw std::invalid_argument("intervals from out-of-bag errors are for regressions only");
+  }
+  if (model.current_hooks().prepare_tree != nullptr) {
+    throw std::invalid_argument("there are no intervals from out-of-bag errors with a 'prepare_tree_script', which can make trees depend on each other, so that a tree without an observation still knows its response");
+  }
+  int num_outputs = 1;
+  const std::vector<double> y_hat = model.predict_out_of_bag(num_threads, poll, &num_outputs);
+  if (num_outputs > 1) {
+    throw std::invalid_argument("intervals from out-of-bag errors need one prediction for each observation, but the model predicts " + std::to_string(num_outputs) + " numbers");
+  }
+  return quantiles_of_errors(std::vector<double>(data.y.data(), data.y.data() + data.n), y_hat, data.weights, model.settings().clusters, level);
 }
 
 OobIntervals oob_intervals(ForestModel& model, const double* X, int n_star, double level, int num_threads, const Poll& poll) {

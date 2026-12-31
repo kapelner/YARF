@@ -44,12 +44,12 @@ TEST_CASE("the quantiles of such errors") {
     y.push_back(i + 1);
   }
   y_hat[4] = MISSING;  // y = 5
-  const OobErrorQuantiles q = error_quantiles(y, y_hat, {}, {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9}, 0.8);
+  const OobErrorQuantiles q = quantiles_of_errors(y, y_hat, {}, {0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9}, 0.8);
   CHECK(q.num_errors == 19);
   CHECK(q.num_missing == 1);
   CHECK(q.num_units == 10);
   CHECK(q.lower == 2);    // of 19, the share 0.1 is reached by the second one
   CHECK(q.upper == 19);   // and 0.9 by the 18th
-  CHECK_THROWS_AS(error_quantiles(y, y_hat, {}, {}, 1), std::invalid_argument);
-  CHECK_THROWS_AS(error_quantiles({1}, {MISSING}, {}, {}, 0.5), std::invalid_argument);
+  CHECK_THROWS_AS(quantiles_of_errors(y, y_hat, {}, {}, 1), std::invalid_argument);
+  CHECK_THROWS_AS(quantiles_of_errors({1}, {MISSING}, {}, {}, 0.5), std::invalid_argument);
 }
