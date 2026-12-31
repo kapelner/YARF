@@ -1,0 +1,145 @@
+# Does YARF crash, hang, or give impossible results on data that nobody expects? Infinite, missing and constant features, more features than
+# observations, hundreds of levels, classes with one observation, responses near the limits of floating point, and messy real data, with
+# settings drawn at random. Scripts and what counts as a failure: benchmarking/crazy_data (see its README.md).
+#
+#   - Pushes and pull requests that change the engine, the R code or these scripts: the fixed cases and 200 random ones, always the same.
+#   - Weekly: 2000 random cases that no run before had. By hand: as many as wanted.
+#   - "sanitizers" runs fewer cases with AddressSanitizer and UndefinedBehaviorSanitizer.
+#   - The run fails if a case does. The report, with the command to see each failure again, is on the summary page of the run.
+on:
+  push:
+    branches: [master, crazy-data]
+    paths:
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'R/configure'
+      - 'bindings/engine/**'
+      - 'benchmarking/crazy_data/**'
+      - 'benchmarking/data_sets.R'
+      - '.github/workflows/crazy-data.yaml'
+  pull_request:
+    paths:
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'R/configure'
+      - 'bindings/engine/**'
+      - 'benchmarking/crazy_data/**'
+      - 'benchmarking/data_sets.R'
+      - '.github/workflows/crazy-data.yaml'
+  schedule:
+    - cron: '23 3 * * 3'
+  workflow_dispatch:
+    inputs:
+      random:
+        description: 'Number of random cases'
+        default: '2000'
+        type: string
+      seed:
+        description: 'The first of them (default: those that no run before had)'
+        default: ''
+        type: string
+
+name: crazy-data
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'push' || github.event_name == 'pull_request') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
+jobs:
+  fit:
+    name: ${{ matrix.sanitizers && 'sanitizers' || 'fit' }} (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+        sanitizers: [false, true]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      RANDOM_CASES: ${{ inputs.random || (github.event_name == 'schedule' && '2000' || '200') }}
+      GIVEN_SEED: ${{ inputs.seed }}
+      FRESH: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+      SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          dependencies: '"hard"'
+          extra-packages: |
+            any::glmnet
+            any::MASS
+            any::rpart
+            any::survival
+
+      - name: Install YARF
+        if: ${{ !matrix.sanitizers }}
+        run: MAKEFLAGS="-j$(nproc)" R CMD INSTALL --no-docs R
+
+      # R is not instrumented, so the libraries of the sanitizers must be loaded before it: see scripts/sanitizer_valgrind_check.sh
+      - name: Install YARF with sanitizers
+        if: matrix.sanitizers
+        run: |
+          flags="-g -O1 -fno-omit-frame-pointer -Wno-ignored-attributes -fsanitize=address,undefined,float-cast-overflow"
+          printf 'CXXFLAGS=%s\nCXX17FLAGS=%s\nLDFLAGS=%s\nMAKEFLAGS=-j%s\n' "$flags" "$flags" "-fsanitize=address,undefined" "$(nproc)" > "$RUNNER_TEMP/Makevars"
+          echo "SANITIZER_RUNTIME=$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" >> "$GITHUB_ENV"
+          LD_PRELOAD="$(gcc -print-file-name=libasan.so) $(gcc -print-file-name=libubsan.so)" ASAN_OPTIONS=detect_leaks=0 \
+            R_MAKEVARS_USER="$RUNNER_TEMP/Makevars" R CMD INSTALL --no-docs --no-test-load R
+
+      - name: Fit
+        run: |
+          seed=1
+          if [ "$FRESH" = true ]; then seed="${GIVEN_SEED:-$((GITHUB_RUN_NUMBER * 100000 + 1))}"; fi
+          out="results-$SHARD.csv"
+          timeout=120
+          if [ -n "${SANITIZER_RUNTIME:-}" ]; then
+            RANDOM_CASES=$((RANDOM_CASES / 4)); timeout=600; out="results-sanitizers-$SHARD.csv"
+            export LD_PRELOAD="$SANITIZER_RUNTIME" CRAZY_DATA_SANITIZER_LOG="$RUNNER_TEMP/sanitizer"
+            export ASAN_OPTIONS="detect_leaks=0:log_path=$CRAZY_DATA_SANITIZER_LOG" UBSAN_OPTIONS="log_path=$CRAZY_DATA_SANITIZER_LOG"
+          fi
+          Rscript benchmarking/crazy_data/run.R --random "$RANDOM_CASES" --seed "$seed" --shard "$SHARD/4" --cores "$(nproc)" --timeout "$timeout" --out "$out"
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crazy-data-results-${{ matrix.sanitizers && 'sanitizers-' || '' }}${{ matrix.shard }}
+          path: results-*.csv
+
+  report:
+    needs: fit
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: crazy-data-results-*
+          path: results
+          merge-multiple: true
+
+      - name: Report and check
+        run: Rscript benchmarking/crazy_data/summarize.R --out report.md results/*.csv
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report.md ]; then head -c 1000000 report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: crazy-data-report
+          path: report.md
