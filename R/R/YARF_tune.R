@@ -58,7 +58,7 @@
 #' @param mtry				If it is tuned, the values to try. The default, \code{NULL}, is for the usual one of \code{\link{YARF}}, the square root of p and 10\%, 20\%, 33\%, 50\%, 75\% and 100\%
 #'   of p, the number of features, where a factor has one for each level. If it is not tuned, its value, as in \code{\link{YARF}}.
 #' @param nodesize			If it is tuned, the values to try. The default, \code{NULL}, is for the usual one of \code{\link{YARF}} and 1, 5, 10, 20, 40 and 80, up to a fifth of the number of
-#'   observations. If it is not tuned, its value, as in \code{\link{YARF}}.
+#'   observations, and for 1\%, 3\% and 10\% of the number of observations where that is at least 120. If it is not tuned, its value, as in \code{\link{YARF}}.
 #' @param num_trees			The number of trees of the final forest. If it is tuned, the largest number allowed. The default, \code{NULL}, is 500, or 10,000 if it is tuned.
 #' @param tolerance			If the number of trees is tuned, when to stop: see \code{\link{YARF}}
 #' @param verbose			Whether to print the progress. The default is \code{TRUE}.

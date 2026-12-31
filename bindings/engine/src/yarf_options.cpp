@@ -40,6 +40,12 @@ std::vector<int> nodesizes_to_try(int n, bool is_a_regression) {
       values.push_back(value);
     }
   }
+  for (double part : {0.01, 0.03, 0.1}) {
+    const int value = static_cast<int>(std::nearbyint(part * n));
+    if (value >= 120) {  // else too close to 80
+      values.push_back(value);
+    }
+  }
   return with_first(values, default_nodesize(is_a_regression));
 }
 

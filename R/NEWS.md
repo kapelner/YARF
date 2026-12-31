@@ -128,6 +128,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
   compared fairly: each gets as many trees as make the out-of-bag forests equally large. Random combinations are tried, as many as `num_combinations`. Neither
   is tuned by default: on the data sets of `benchmarking/tuning`, the first helped a little with regressions, and the second did not help.
+* `YARF_tune()` also tries 1%, 3% and 10% of n for `nodesize`, where that is at least 120. With noise and very few features this lowers the error much (by 40% to 66% in simulations with one feature), and it changed next to nothing for other data.
 * `YARF_tune()` can tune `"max_depth"` and `"min_leaf_size"` too, for experiments. On the data sets of `benchmarking/tuning` this did not improve the forests, so neither is tuned by default.
 * The number of trees of `YARF_tune(tune = "num_trees")` could depend on the number of cores, by a few trees. It no longer does.
 * `YARF_wait()` waits for a model that is built in the background, and returns it with its out-of-bag results, as if `YARF()` had waited. Interrupting it does not halt the model.
