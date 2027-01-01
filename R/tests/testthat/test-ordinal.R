@@ -98,9 +98,10 @@ test_that("the honest classes come from cuts that were chosen without the fold",
 })
 
 test_that("blocks of observations in the order of time are not divided", {
-	mod = ordinal_fit(X_ord, y_ord, blocks = 10, folds = 15, num_trees = 60)
+	in_blocks = (seq_along(y_ord) - 1) %/% 10
+	mod = ordinal_fit(X_ord, y_ord, clusters = in_blocks, folds = 15, num_trees = 60)
 	expect_equal(mod$measures_oob[1 : 5], direct_measures(y_ord, mod$y_oob))
-	expect_error(ordinal_fit(X_ord, y_ord, blocks = 10, folds = 16), "only 15 clusters")
+	expect_error(ordinal_fit(X_ord, y_ord, clusters = in_blocks, folds = 16), "only 15 clusters")
 })
 
 test_that("medians", {

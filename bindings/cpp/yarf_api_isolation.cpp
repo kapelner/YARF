@@ -44,8 +44,6 @@ const char* isolation_reason(const std::string& name) {
       {"n_max_per_tree", "give 'sample_size'"},
       {"strata", own_samples},
       {"sample_sizes", own_samples},
-      {"blocks", in_time},
-      {"circular_blocks", in_time},
       {"oob_gap", in_time},
       {"times", in_time},
       {"weights", "an observation counts for a leaf or not"},

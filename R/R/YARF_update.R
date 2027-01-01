@@ -9,7 +9,7 @@
 #' the order is that of the new one, as it matters for ordered factors. \code{alpha} and \code{lambda} of \code{\link{prune_YARF_model}} and \code{\link{YARF_shrink}} stay as they are. To choose \code{lambda} again, call
 #' \code{\link{YARF_shrink}} for the result.
 #'
-#' For a time series, with \code{blocks} or \code{oob_gap}, the order of the observations matters: the new ones must be those that come after all others. If you take out some in the middle, those before and after them
+#' For a time series, with \code{oob_gap}, the order of the observations matters: the new ones must be those that come after all others. If you take out some in the middle, those before and after them
 #' become neighbors, as in \code{\link{YARF}} for these data. There is no check of \code{times}.
 #'
 #' @section The number of trees:

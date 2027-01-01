@@ -313,10 +313,11 @@ test_that("what cannot be is an error, and functions for forests do not take the
 	expect_error(counts_fit(exposure = time_counts, monotone = c(a = 1)), "monotone")
 	expect_error(counts_fit(exposure = time_counts, zero = list(monotone = c(a = 1))), NA)
 	#observations in the order of time: only a single forest has all of them
-	expect_error(counts_fit(blocks = 5), "'clusters' made of blocks")
+	expect_error(counts_fit(oob_gap = 3), "'clusters' made of blocks")
 	expect_error(counts_fit(zero = list(oob_gap = 3)), "'clusters' made of blocks")
-	in_time = suppressWarnings(counts_fit(zero_forest = FALSE, blocks = 5))
-	expect_identical(in_time$y_oob, suppressWarnings(fit(X_counts, y_counts, num_trees = 30, split_rule = "poisson", blocks = 5))$y_oob)
+	in_blocks = (1 : n_counts - 1) %/% 5
+	in_time = suppressWarnings(counts_fit(zero_forest = FALSE, clusters = in_blocks, oob_gap = 4))
+	expect_identical(in_time$y_oob, suppressWarnings(fit(X_counts, y_counts, num_trees = 30, split_rule = "poisson", clusters = in_blocks, oob_gap = 4))$y_oob)
 	mod = counts_fit(exposure = time_counts)
 	expect_error(predict(mod, new_counts), "'exposure'")
 	expect_error(predict(mod, new_counts, exposure = 1 : 2), "each of the 3 rows")

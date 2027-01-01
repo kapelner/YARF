@@ -60,7 +60,7 @@ What else the line does in the model:
   \item \code{predict(type = "quantiles")}, \code{predict(type = "mdi_plus")}, \code{\link{predict_if}}, and \code{\link{YARF_importance}}, \code{\link{YARF_select}}, \code{\link{cov_importance_test}} and \code{\link{YARF_convergence}} with the
     errors of predictions are about the forest before the correction, and say so in a warning. So are single trees, as in \code{\link{YARF_predict_all_trees}} and \code{\link{YARF_all_oob_results_matrix}}.
   \item With \code{monotone}, the corrected predictions are monotone too, as the line does not fall. \code{honest = TRUE} works too, but the line is fitted to responses that the trees saw, so only the forest is honest, not the line.
-  \item With \code{oob_gap}, also if it comes from \code{blocks}, an observation is judged by a line without all that are within the gap.
+  \item With \code{oob_gap}, an observation is judged by a line without all that are within the gap.
   \item Observations count by their \code{weights}, and those without a response do not count.
   \item A custom \code{aggregation_script} works if it returns one number. \code{\link{YARF_set_aggregation_method}} needs a model without a line, as the line is that of one aggregation.
   \item \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}} and \code{\link{YARF_mixed}} are more than a forest, and cannot be corrected. \code{\link{YARF_local_linear}} takes the responses themselves and not the predictions, so the line plays no

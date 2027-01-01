@@ -81,9 +81,8 @@ void counts_check(const Arguments& of_zero, const Arguments& of_counts, bool zer
   }
   refuse_if_given(of_counts, {"bootstrap_indices", "other_indices"}, "is not supported for two forests, as the second one only has the counts above zero. You can give it in 'zero'.");
   for (const Arguments* arguments : {&of_zero, &of_counts}) {
-    const std::string in_time = time_argument(arguments->all());
-    if (!in_time.empty()) {
-      refuse("'", in_time, "' is not supported for two forests, as the observations of the second one, those with a count above zero, do not follow each other in time. It works for a single forest, and 'clusters' made of blocks for both: see the "
+    if (has_gap(arguments->all())) {
+      refuse("An 'oob_gap' is not supported for two forests, as the observations of the second one, those with a count above zero, do not follow each other in time. It works for a single forest, and 'clusters' made of blocks for both: see the "
              "section on time series in the help on YARF().");
     }
   }

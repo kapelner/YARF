@@ -191,7 +191,7 @@ test_that("custom functions in C++", {
 test_that("what makes no sense is an error, with the reason", {
 	impossible = list(y = 1, Xy = 1, data = 1, replace = TRUE, sample_fraction = 0.5, n_max_per_tree = 5, strata = 1, sample_sizes = 1, weights = 1, class_weights = 1, honest = TRUE, other_indices = 1, poisson_bootstrap = TRUE, split_rule = "extratrees",
 		split_vals_script = "x", monotone = 1, factors = "ordered", always_try = 1, feature_penalty = 0.1, redraw_constant = TRUE, min_leaf_size = 2, use_missing_data = FALSE, replace_missing_data_with_x_j_bar = TRUE, missing_direction_script = "x",
-		calculate_oob_error = TRUE, wait = FALSE, fit_until_convergence = TRUE, aggregation_script = "x", node_assign_script = "x", leaf_predict_script = "x", oob_cost_calculation_script = "x", interaction_constraints = 1, tolerance = 1, blocks = 5, oob_gap = 5, times = 1)
+		calculate_oob_error = TRUE, wait = FALSE, fit_until_convergence = TRUE, aggregation_script = "x", node_assign_script = "x", leaf_predict_script = "x", oob_cost_calculation_script = "x", interaction_constraints = 1, tolerance = 1, oob_gap = 5, times = 1)
 	for (name in names(impossible)) expect_error(do.call(isolate, impossible[name]), paste0("does not take '", name, "'"))
 	expect_error(isolate(num_tree = 5, sample_sise = 3), "sample_sise")
 	expect_error(quiet(YARF_isolation(X_iso, 5, 20, 4, 1, FALSE, 3)), "need their names")

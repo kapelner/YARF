@@ -108,7 +108,7 @@ Ordinal forests (Hornung, 2020) search for the scores, by many small forests. Th
 \section{The out-of-bag errors}{
 
 The cuts are chosen with the out-of-bag predictions, so the same predictions would make them look better than they are. Therefore the observations are divided into \code{folds} parts, and \code{y_oob} has for each part the classes from cuts that were chosen without it. \code{measures_oob} comes from these classes, and
-\code{measures_oob_uncorrected} shows how much better it looks without this care. Whole \code{clusters} or \code{blocks} are out of bag, and in the same part. With \code{"median"} and \code{"middle"} nothing is chosen, so nothing has to be corrected.
+\code{measures_oob_uncorrected} shows how much better it looks without this care. Whole \code{clusters} are out of bag, and in the same part. With \code{"median"} and \code{"middle"} nothing is chosen, so nothing has to be corrected.
 For responses that are pure noise, the mean out-of-bag kappa is not above 0, while the uncorrected one is.
 
 With a \code{prepare_tree_script} that makes trees learn from each other, no error is honest, as a tree without an observation can know its response from the others.

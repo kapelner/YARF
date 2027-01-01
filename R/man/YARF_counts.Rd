@@ -42,7 +42,7 @@ YARF_counts(
 
 \item{...}{For \code{YARF_counts}: other arguments of \code{\link{YARF}} for both forests, such as \code{num_trees}, \code{nodesize}, \code{weights}, \code{clusters} or \code{honest}. The second forest gets what belongs to its observations. \code{class_weights} belong into \code{zero}, where they
 change the trees but not the meaning of the probabilities. \code{monotone} holds for the predicted mean, too: up to rounding, it rises if the probability of zero falls and the counts above zero rise. With an exposure it is only possible for a single forest, or in \code{zero}. Errors: \code{Xy},
-\code{wait = FALSE}, \code{use_missing_data = FALSE}, and with two forests \code{bootstrap_indices} and \code{other_indices}, except in \code{zero}, and \code{blocks} and \code{oob_gap}. For the methods: nothing else is known, and an error.}
+\code{wait = FALSE}, \code{use_missing_data = FALSE}, and with two forests \code{bootstrap_indices} and \code{other_indices}, except in \code{zero}, and \code{oob_gap}. For the methods: nothing else is known, and an error.}
 
 \item{object, x}{A model from \code{YARF_counts}}
 

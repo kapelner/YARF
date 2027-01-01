@@ -4,6 +4,9 @@
 #
 #   Rscript honesty.R [repetitions, 20]
 suppressPackageStartupMessages(library(YARF))
+# private functions of the version that has YARF_aggregate_subtrees(), see README.md. Newer versions do not have them
+node_ids = utils::getFromNamespace("cpp_forest_node_ids", "YARF")
+tree_nodes = utils::getFromNamespace("cpp_tree_nodes", "YARF")
 reps = as.integer(c(commandArgs(trailingOnly = TRUE), 20)[1])
 invisible(utils::capture.output(set_YARF_num_cores(1)))
 friedman = function(X) 10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 + 10 * X[, 4] + 5 * X[, 5]
@@ -17,11 +20,11 @@ one = function(case, n, rep){
 	mod = YARF(X, y, num_trees = 100, seed = rep, verbose = FALSE)
 	averaged = YARF_aggregate_subtrees(mod, 1000)
 	pointer = YARF:::forest_pointer(mod)
-	leaves = YARF:::cpp_forest_node_ids(pointer, mod$model_matrix_training_data, TRUE, 1L) # -1: not out of bag
+	leaves = node_ids(pointer, mod$model_matrix_training_data, TRUE, 1L) # -1: not out of bag
 	sums = counts = rep(0, n)
 	before = 0
 	for (t in 1 : 100){
-		ids = YARF:::cpp_tree_nodes(pointer, t - 1L)$id # in the order of `values`
+		ids = tree_nodes(pointer, t - 1L)$id # in the order of `values`
 		out = which(leaves[, t] >= 0)
 		sums[out] = sums[out] + averaged$values[before + match(leaves[out, t], ids)]
 		counts[out] = counts[out] + 1
