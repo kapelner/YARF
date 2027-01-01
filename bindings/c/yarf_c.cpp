@@ -17,6 +17,7 @@ using yarf::api::BoostedModel;
 using yarf::api::Caller;
 using yarf::api::MixedModel;
 using yarf::api::Model;
+using yarf::api::LocalLinearModel;
 using yarf::api::OffsetModel;
 using yarf::api::Value;
 
@@ -39,6 +40,9 @@ struct yarf_boosted {
 };
 struct yarf_offset {
   OffsetModel model;
+};
+struct yarf_local_linear {
+  LocalLinearModel model;
 };
 struct yarf_mixed {
   MixedModel model;
@@ -803,6 +807,22 @@ yarf_status yarf_offset_results(const yarf_offset* model, yarf_value** out) {
 }
 yarf_status yarf_offset_summary(const yarf_offset* model, yarf_value** out) { return ask(model, out, &OffsetModel::summary); }
 yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out) {
+  return to_model(out, [&] { return LocalLinearModel::fit(need(forest, "forest").model, arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_local_linear_assemble(const yarf_model* forest, const yarf_value* results, yarf_local_linear** out) {
+  return to_model(out, [&] { return LocalLinearModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_local_linear_free(yarf_local_linear* model) { delete model; }
+yarf_status yarf_local_linear_predict(const yarf_local_linear* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &LocalLinearModel::predict); }
+yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out) { return ask(model, out, &LocalLinearModel::summary); }
+yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
 }
 

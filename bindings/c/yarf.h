@@ -331,6 +331,17 @@ YARF_API yarf_status yarf_offset_results(const yarf_offset* model, yarf_value** 
 YARF_API yarf_status yarf_offset_summary(const yarf_offset* model, yarf_value** out);
 YARF_API yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out);
 
+/* YARF_local_linear(): a ridge regression at each new observation, with the weights of a forest. Options: features, stepwise, penalty */
+typedef struct yarf_local_linear yarf_local_linear;
+YARF_API yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out);
+YARF_API yarf_status yarf_local_linear_assemble(const yarf_model* forest, const yarf_value* results, yarf_local_linear** out);
+YARF_API void yarf_local_linear_free(yarf_local_linear* model);
+/* new_data, type, interval, level */
+YARF_API yarf_status yarf_local_linear_predict(const yarf_local_linear* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value** out);
+YARF_API yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out);
+
 /* YARF_mixed(): clusters, random, sample_clusters, min_iterations, max_iterations, em_tolerance, em_steps, num_folds, and the arguments of YARF() */
 typedef struct yarf_mixed yarf_mixed;
 YARF_API yarf_status yarf_mixed_fit(const yarf_options* options, const yarf_caller* caller, yarf_mixed** out);

@@ -40,6 +40,22 @@ class OffsetModel {
   Results results_ = Value::list();
 };
 
+// YARF_local_linear(): a ridge regression at each new observation, with the weights that a forest gives to the training data
+class LocalLinearModel {
+ public:
+  // features, stepwise, penalty. The forest must be a regression that is complete
+  static LocalLinearModel fit(const Model& forest, const Arguments& arguments, const Caller& caller);
+  Value predict(const Arguments& arguments, const Caller& caller) const;  // new_data, type, interval, level
+  const Results& results() const { return results_; }                     // the components of the model in R, but for the forest
+  std::string summary() const;
+  const Model& forest() const { return forest_; }
+  static LocalLinearModel assemble(Model forest, Results results);
+
+ private:
+  Model forest_;
+  Results results_ = Value::list();
+};
+
 // YARF_mixed(): a forest, and random effects of clusters
 class MixedModel {
  public:
