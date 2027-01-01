@@ -34,7 +34,9 @@ ls test-*.R | sed 's/^test-//; s/\.R$//' | grep -E -- "$filter" > "$work/files"
 xargs -P "${YARF_TEST_CORES:-4}" -I{} sh -c 'begin=$(date +%s); mkdir -p "$custom/{}"; Rscript -e "options(warn = 1, YARF.cache.dir = \"$custom/{}\"); testthat::test_file(\"test-{}.R\", package = \"YARF\", load_package = \"installed\", reporter = \"check\", stop_on_failure = TRUE)" > "$work/{}.log" 2>&1 || echo {} >> "$work/failed"; echo $(($(date +%s) - begin)) > "$work/{}.seconds"' < "$work/files"
 for file in $(cat "$work/files"); do
   printf '%s (%s s): ' "$file" "$(cat "$work/$file.seconds")"
-  grep -E '^\[ FAIL' "$work/$file.log" | tail -1 || echo "no result"
+  result="$(grep -oE '\[ FAIL .*' "$work/$file.log" | tail -1)"  # can follow a message without a line break
+  echo "${result:-no result}"
+  [ -n "$result" ] || grep -qx "$file" "$work/failed" 2> /dev/null || echo "$file" >> "$work/failed"
 done
 if [ -s "$work/failed" ]; then
   for file in $(cat "$work/failed"); do echo "--- $file"; tail -60 "$work/$file.log"; done
