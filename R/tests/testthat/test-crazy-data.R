@@ -49,3 +49,12 @@ test_that("a factor with nothing but missing values can be in a model for rules 
 		expect_equal(of_f$importance, 0)
 	}
 })
+
+test_that("a column with both infinities and missing values is imputed, not left out", {
+	X = data.frame(a = replace(X_reg$a, 1 : 6, c(Inf, -Inf, NA, Inf, NA, -Inf)), b = X_reg$b, c = rep(c(-Inf, Inf, NA), n / 3))
+	mod = fit(X, y_reg, replace_missing_data_with_x_j_bar = TRUE)
+	expect_named(mod$X, c("a", "b", "c"))
+	expect_equal(mod$X$a[1 : 6], c(Inf, -Inf, mean(X_reg$a[-(1 : 6)]), Inf, mean(X_reg$a[-(1 : 6)]), -Inf))
+	expect_identical(mod$X$c, rep(c(-Inf, Inf, 0), n / 3))
+	expect_false(anyNA(predict(mod, X)))
+})

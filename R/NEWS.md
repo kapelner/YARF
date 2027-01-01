@@ -205,6 +205,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `y` must be finite. With one infinite response, all predictions were missing, without a warning.
 * Responses that are too large or too close to each other for squared errors (from about 1e152, or below about 1e-145) are an error that says what to do. Such forests had few splits or none,
   without a warning. The split rules "absolute", "rank" and "poisson" have no such limits.
+* `replace_missing_data_with_x_j_bar = TRUE` left out columns with missing values and both `-Inf` and `Inf`, without a warning. Now the mean of the finite numbers is imputed.
 * `YARF_rules()` and `YARF_select()` work if a factor has nothing but missing values. `YARF_select()` rejects it.
 * `YARFROC()` ignored `n_max_per_tree` without a word. It is an error now, which names `use_prop_data`.
 * `n_max_per_tree` with `bootstrap_indices` is an error, no longer ignored with a warning: the samples are given, so their size cannot be too. The new arguments for drawing samples, such as `poisson_bootstrap`, do the same.

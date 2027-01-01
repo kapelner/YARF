@@ -426,7 +426,7 @@
 #' @param use_missing_data					Use the "missingness incorporated in attributes" strategy to fit data with missingness (see below). The 
 #' 											default is \code{TRUE}. With \code{FALSE}, missing values are an error, unless they are replaced.
 #' @param replace_missing_data_with_x_j_bar Replace missing values before fitting: numbers by the mean of their column in the training data, and factors
-#' 											by their most frequent level. Characters are left as they are. Columns without any value are left out. Default is \code{FALSE}.
+#' 											by their most frequent level. Characters are left as they are. In a column with both \code{-Inf} and \code{Inf}, which has no mean, it is that of the finite numbers, or 0 without any. Columns without any value are left out. Default is \code{FALSE}.
 #' @param no_missing_data_split_rule  What rule should be used for missing data seen in testing for nodes that did not 
 #'                                      see missing data in training? Choices: \code{"RANDOM"} and \code{"CONDITIONAL_ON_QUANTILE"}.
 #'                                      \code{"RANDOM"} will assign a split rule for missing data at such nodes purely arbitrarily

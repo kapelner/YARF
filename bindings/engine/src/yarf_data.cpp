@@ -4,6 +4,8 @@
 #include "yarf_data.h"
 #include "yarf_math.h"
 
+#include <algorithm>
+#include <iterator>
 #include <unordered_map>
 
 namespace yarf {
@@ -27,6 +29,17 @@ void check_column(const DataColumn& column, int n) {
 
 // level: from 0 here
 std::string dummy_name(const DataColumn& column, std::size_t level) { return column.name + "_" + column.levels[level]; }
+
+// The mean; with both -Inf and Inf, which have none, that of the finite numbers, or 0 if there are none. MISSING only if there are no values
+double mean_for_missing(const std::vector<double>& values) {
+  const double mean = mean_of(values);
+  if (!is_missing(mean) || std::all_of(values.begin(), values.end(), is_missing)) {
+    return mean;
+  }
+  std::vector<double> finite;
+  std::copy_if(values.begin(), values.end(), std::back_inserter(finite), [](double value) { return std::isfinite(value); });
+  return finite.empty() ? 0 : mean_of(finite);
+}
 
 // 1, 2, ...; the first one of several. MISSING if there are no values. Only for a factor
 double most_frequent_level(const DataColumn& column) {
@@ -55,7 +68,7 @@ std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::v
     }
     DataColumn column = data[j];
     if (std::any_of(column.values.begin(), column.values.end(), is_missing)) {
-      const double value = column.is_factor ? most_frequent_level(reference[j]) : mean_of(reference[j].values);
+      const double value = column.is_factor ? most_frequent_level(reference[j]) : mean_for_missing(reference[j].values);
       if (is_missing(value)) {
         continue;
       }

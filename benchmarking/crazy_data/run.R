@@ -166,6 +166,11 @@ run_case = function(case, record){
 	mod = NULL
 	try_call("fit", function() mod <<- fit())
 	if (is.null(mod)) return(invisible())
+	#only columns without any value may be left out, if missing values are imputed
+	try_call("columns", function(){
+		known_columns = names(X)[!vapply(X, function(x) all(is.na(x)), logical(1))]
+		must(all(known_columns %in% names(mod$X)), "the model has left out ", sum(!(known_columns %in% names(mod$X))), " columns that have values")
+	})
 
 	response = function(m, data = X) predict(m, data)
 	values = function(m, data = X) if (classes) predict(m, data, type = "prob") else predict(m, data)
