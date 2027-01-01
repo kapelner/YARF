@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """R must stay a thin layer over the C++ interface in bindings/cpp, so that no rule has to be written again in the other languages. Fails if a function in R/R makes an error, a warning or a text, or calculates,
 and is not in ALLOWED, which says why it may. If the rule is for every language, put it into bindings/cpp. If it is about what only R has, add the function here, with the reason.
-Also fails if another file than rcpp_proximity.cpp looks behind the interface."""
+Also fails if another file than rcpp_proximity.cpp looks behind the interface, or if a script uses a private function that R/R does not have: nobody runs most of them before they are needed."""
 import pathlib
 import re
 import sys
@@ -43,5 +43,14 @@ for name in sorted(set(ALLOWED) - used):
 for file in sorted((root / "R/src").glob("rcpp_*")):
     if file.name != "rcpp_proximity.cpp" and re.search(r'#include "yarf_(api_|(?!models|plots|value)\w+\.h"(?!pp))', file.read_text(encoding="utf-8").replace('#include "yarf_forest.h"', "")):
         problems.append(f"R/src/{file.name} looks behind the C++ interface")
+defined = {"YARF_globals"}  # which .onLoad() makes
+for file in (root / "R/R").glob("*.R"):
+    defined |= set(re.findall(r"^`?([\w.]+)`? (?:=|<-) ", file.read_text(encoding="utf-8"), re.M))
+for folder in ("scripts", "benchmarking", "R/tests", "R/vignettes"):
+    for file in sorted(p for p in (root / folder).rglob("*") if p.suffix in (".R", ".Rmd", ".sh")):
+        for number, line in enumerate(file.read_text(encoding="utf-8").split("\n"), 1):
+            for name in re.findall(r"YARF:::([\w.]+)", line):
+                if name not in defined:
+                    problems.append(f"{file.relative_to(root)}:{number}: there is no function {name}() in R/R")
 print("\n".join(problems) or "check_r_is_thin: ok")
 sys.exit(1 if problems else 0)

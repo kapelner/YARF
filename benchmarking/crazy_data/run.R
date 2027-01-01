@@ -28,6 +28,8 @@ options_from = function(args){
 
 # ---- the cases ----
 
+is_random = function(case) grepl("^random-[0-9]+$", case)
+
 core_cases = function(){
 	both = c("numbers", "two_classes")
 	c(
@@ -38,15 +40,15 @@ core_cases = function(){
 	)
 }
 
-#the same data and settings for the same name, whatever ran before
-seed_of = function(case) sum(utf8ToInt(case) * (31 ^ (seq_len(nchar(case)) %% 5))) %% 2^31
+#the same data and settings for the same name, whatever ran before. The number of a random case is its seed: a sum over the characters, as for the others, is the same for most cases of two runs
+seed_of = function(case) if (is_random(case)) as.integer(sub("random-", "", case, fixed = TRUE)) else sum(utf8ToInt(case) * (31 ^ (seq_len(nchar(case)) %% 5))) %% 2^31
 
 make_case = function(case){
 	set.seed(seed_of(case), kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 	parts = strsplit(case, ":", fixed = TRUE)[[1]]
 	if (parts[1] == "X") return(c(generated(parts[2], parts[3], as.integer(parts[4])), list(settings = list())))
 	if (parts[1] == "real") return(c(from_real(parts[2]), list(settings = list())))
-	if (!grepl("^random-[0-9]+$", case)) stop("There is no case \"", case, "\".")
+	if (!is_random(case)) stop("There is no case \"", case, "\".")
 	data = if (runif(1) < 0.3) from_real(sample(real_names, 1)) else {
 		generated(sample(names(shapes_of_X), sample(1 : 2, 1)), sample(names(shapes_of_y), 1), sample(c(4, 10, 30, 80, 150), 1))
 	}
@@ -432,7 +434,7 @@ if (sys.nframe() == 0){
 	opt = options_from(commandArgs(TRUE))
 	cases = if (!is.null(opt$case)) strsplit(opt$case, ",", fixed = TRUE)[[1]] else c(
 		if (opt$kind %in% c("core", "both")) core_cases(),
-		if (opt$kind %in% c("random", "both")) paste0("random-", as.integer(opt$seed) - 1L + seq_len(as.integer(opt$random)))
+		if (opt$kind %in% c("random", "both")) sprintf("random-%d", as.integer(opt$seed) - 1L + seq_len(as.integer(opt$random)))
 	)
 	shard = as.integer(strsplit(opt$shard, "/", fixed = TRUE)[[1]])
 	cases = cases[seq_along(cases) %% shard[2] == shard[1] %% shard[2]]

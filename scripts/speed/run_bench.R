@@ -38,6 +38,9 @@ workloads$wine <- c(last_is_y(real$wine.white), num_trees = 40)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
 load(file.path(dirname(normalizePath(script)), "..", "..", "benchmarking", "Data", "german_credit.RData"), real)
 workloads$german <- list(X = as.data.frame(real$german_credit$X), y = factor(real$german_credit$y), num_trees = 200)
+# one of the two commits may be from before the C++ interface
+of_yarf <- asNamespace("YARF")
+wait_for <- if (exists("engine", of_yarf, inherits = FALSE)) function(fit) of_yarf$engine("wait", fit) else function(fit) of_yarf$cpp_forest_wait(of_yarf$forest_pointer(fit))
 timings <- NULL
 for (rep in seq_len(as.integer(opts$reps))) {
 	for (name in names(workloads)) {
@@ -52,7 +55,7 @@ for (rep in seq_len(as.integer(opts$reps))) {
 				} else {
 					YARF(w$X, w$y, num_trees = w$num_trees, bootstrap_indices = bootstrap, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 				}))
-				if (converge) YARF:::cpp_forest_wait(YARF:::forest_pointer(fit))
+				if (converge) wait_for(fit)
 			})[["elapsed"]],
 			predict = system.time(for (k in 1:3) predict(fit, w$X))[["elapsed"]]
 		)

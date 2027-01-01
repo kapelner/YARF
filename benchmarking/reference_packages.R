@@ -2,7 +2,7 @@
 # chance and the choices described in the help explain.
 #
 # Usage: Rscript benchmarking/reference_packages.R [probabilities ...] [--reps 20]
-# Needs the packages YARF, ranger and randomForest. A part is run if it is named, or if none is.
+# Needs the packages YARF, installed from this checkout, ranger and randomForest, and a compiler for the part prediction_errors, which was tried on Linux only. A part is run if it is named, or if none is.
 args = commandArgs(trailingOnly = TRUE)
 at = match("--reps", args)
 reps = if (is.na(at)) 20 else as.integer(args[at + 1])
@@ -135,6 +135,10 @@ if (wanted("settings")){
 
 if (wanted("prediction_errors")){
 	cat("\nStandard errors of predictions, compared with ranger for the same samples and the same trees\n")
+	#the package only does this for its own forests, so this calls the engine in it. Its headers must be of the same version
+	here = dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])))
+	Sys.setenv(PKG_CPPFLAGS = paste0("-I", shQuote(c(file.path(here, "..", "bindings", "engine", "src"), system.file("include", package = "YARF"))), collapse = " "), PKG_LIBS = shQuote(getLoadedDLLs()[["YARF"]][["path"]]))
+	Rcpp::sourceCpp(file.path(here, "standard_errors.cpp"))
 	#ranger never calibrates 20 rows or fewer, and tells so in a warning
 	se_of_ranger = function(rf, X, method, calibrate){
 		parts = split(seq_len(nrow(X)), if (calibrate) rep(1, nrow(X)) else (seq_len(nrow(X)) - 1) %/% 20)
@@ -172,7 +176,7 @@ if (wanted("prediction_errors")){
 			} else {
 				#any trees: the engine gets the predictions and samples of ranger
 				mine = function(se_method = "infjack", se_calibrate = FALSE){
-					se = as.vector(YARF:::cpp_standard_errors_of_predictions(trees, samples, n, any(N > 1), if (se_method == "jack") 1L else 0L, se_calibrate, r, 4L)$values)
+					se = as.vector(standard_errors_of(trees, samples, n, any(N > 1), se_method == "jack", se_calibrate, r))
 					replace(se, is.nan(se), NA)
 				}
 				name = "engine"

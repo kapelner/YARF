@@ -34,9 +34,9 @@ compare_once = function(name, rep){
 	build = function(...){
 		seconds = system.time({
 			utils::capture.output(mod <- suppressWarnings(YARF(data$X, data$y, seed = rep, verbose = FALSE, ...)))
-			YARF:::cpp_forest_wait(YARF:::forest_pointer(mod))
+			YARF:::engine("wait", mod)
 		})[["elapsed"]]
-		status = YARF:::cpp_forest_status(YARF:::forest_pointer(mod))
+		status = YARF:::engine("status", mod)
 		list(error = error(mod), trees = status$num_trees_completed, seconds = seconds, converged = status$converged, tolerance = mod$tolerance)
 	}
 	converged = build(fit_until_convergence = TRUE)
