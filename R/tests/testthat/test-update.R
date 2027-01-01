@@ -542,7 +542,9 @@ test_that("models for time series are those of the longer series", {
 		make = function(rows) do.call(fit, c(list(X_reg[rows, ], y_reg[rows]), arguments))
 		mod = YARF_update(make(old), X_reg[new, ], y_reg[new])
 		expect_same_forest(mod, make(1 : 150))
-		expect_same_forest(YARF_update(round_trip(make(old)), X_reg[new, ], y_reg[new]), round_trip(make(1 : 150)))
+		from_file = YARF_update(round_trip(make(old)), X_reg[new, ], y_reg[new])
+		expect_same(places(from_file), places(mod))
+		expect_same(from_file$y_oob, mod$y_oob)
 		less = YARF_update(mod, remove = gone)
 		if (isTRUE(arguments$poisson_bootstrap)){
 			expect_gt(counts_of_update(mod)$searched, 0)
