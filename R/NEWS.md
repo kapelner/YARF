@@ -27,6 +27,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `seed` fixes the whole forest. The default bootstrap samples came from R's `sample()`, so two models with the same `seed` differed unless
   `set.seed()` was called too. They now come from the seeds of the trees. **Results of all models without `bootstrap_indices` change.**
 * Models saved by 1.x hold Java objects and cannot be read. Please build them again.
+* `saveRDS()` files of models that a development version of 2.0.0 saved with `serialize = TRUE` cannot be read any more. Write them with `YARF_export()` there; those files can be read.
 * The component `java_YARF` of a model is gone; `forest` holds the C++ forest.
 * `prediction_nodes()` and `compute_raw_proximity_info()` return nodes as `YARFNode` lists, not as references to Java objects:
   `node$cost` instead of `node$cost()`. See `?prediction_nodes`.
@@ -50,6 +51,10 @@ constant nodes below. Only then were the random numbers and the regression split
   package's license or are not stated.
 
 ## New features
+
+* All checks of arguments, defaults, messages and printed texts are in a C++ interface (`bindings/cpp`), which R uses, and which a C interface (`bindings/c`) gives to other languages. R's functions, arguments and results are the same, but
+  some errors about arguments of the wrong type have other words. The packages checkmate, readr and stringr are not needed any more.
+* `model_fit_test()` without a `model_fit` can have factors in `X`. Missing values are an error that says so.
 
 * `monotone = c(age = 1, distance = -1)`: predictions only rise, or only fall, in these columns. This holds for every tree, the forest, class probabilities and votes, also after pruning and shrinking.
 * `interaction_constraints = list(c("age", "income"), c("age", "region"))`: only columns of the same group are split below one another. A column in no group only meets itself.
@@ -104,8 +109,9 @@ constant nodes below. Only then were the random numbers and the regression split
 * `predict(type = "quantiles", quantiles = c(0.1, 0.5, 0.9))` gives quantiles of the response of a regression, by quantile regression forests (Meinshausen, 2006): those of the training responses, with the weights that make the prediction of the forest.
   Two of them make a prediction interval that is wide where the responses vary much. Before, this needed an `aggregation_script`. See `benchmarking/quantile_forests`.
 * `honest = TRUE`, for `YARF()`, `YARFBAG()` and `YARFCART()`, builds honest trees (Wager and Athey, 2018): one half of the sample of a tree chooses its splits and the other one estimates its leaves. Samples are drawn without replacement, by default half of the observations. Leaves
-  without estimating observations are removed. Everything that reads the leaves uses the estimating half: probabilities, quantiles, SHAP values, importance, proximities, shrinkage. All custom functions work, and those for leaves are honest without a change. It is for questions about the true mean, not for better
+  without estimating observations are removed. Nodes are split until `nodesize` even if the responses that choose the splits are all equal there, as the others can differ. Everything that reads the leaves uses the estimating half: probabilities, quantiles, SHAP values, importance, proximities, shrinkage. All custom functions work, and those for leaves are honest without a change. It is for questions about the true mean, not for better
   predictions, which get worse on most data: see `benchmarking/honest`. Ordinary forests are the same as before.
+* Honest forests with `monotone` columns are monotone for certain. Before, a tree could break the rule if the half that estimates its leaves contradicted the half that chose its splits, as with much noise.
 * `YARF_rules()` replaces a forest by a short list of rules that is nearly the same for other samples of the data: SIRUS (Bénard et al., 2021). `predict()` predicts with them.
 * `plot()` draws the importance of the variables as bars, with their standard errors.
 * `illustrate_trees(color_by = "prediction")` colors the nodes, and `branch_width` makes branches as wide as their share of the observations. The nodes are then boxes that do not overlap, with the names of the classes.

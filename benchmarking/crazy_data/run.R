@@ -231,7 +231,7 @@ run_case = function(case, record){
 	})
 	#the leaves of honest trees may have no observation in the half that estimates them
 	if (is.null(settings$honest)) try_call("nodes", function() for (t in seq_len(mod$num_trees)){
-		sizes = YARF:::cpp_tree_nodes(YARF:::forest_pointer(mod), t - 1L)$size
+		sizes = YARF:::engine("tree_nodes", mod, list(tree = t))$size
 		must(all(sizes > 0), "a tree has ", sum(sizes == 0), " nodes without observations")
 	})
 	try_call("print, summary, plot", function(){
@@ -328,8 +328,8 @@ run_case = function(case, record){
 	}
 
 	# --- what matters ---
-	for (type in YARF:::cpp_importance_types()) try_call(paste("importance", type), function(){
-		table = (if (YARF:::cpp_importance_permutes(type)) YARF_importance(mod, type = type, seed = 1) else YARF_importance(mod, type = type))$table
+	for (type in c("permutation", "conditional", "sobol", "impurity", "impurity_oob", "mdi_plus")) try_call(paste("importance", type), function(){
+		table = (if (type %in% c("permutation", "conditional")) YARF_importance(mod, type = type, seed = 1) else YARF_importance(mod, type = type))$table
 		must(nrow(table) == ncol(mod$X), "the table has ", nrow(table), " rows for ", ncol(mod$X), " columns")
 		must(!any(is.infinite(table$importance)) || size > 1e150, "an importance is infinite")
 	})

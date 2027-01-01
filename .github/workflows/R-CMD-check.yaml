@@ -82,7 +82,6 @@ jobs:
             any::rcmdcheck
             ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/Rcpp' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/RcppEigen' || '' }}
-            ${{ matrix.config.variant == 'devdeps' && 'github::mllg/checkmate' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::tidyverse/ggplot2' || '' }}
           needs: check
 

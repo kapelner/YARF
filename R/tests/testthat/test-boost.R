@@ -7,7 +7,7 @@ y_boost = round(5 * X_boost$a + 3 * (X_boost$f == "v") + round(rnorm(n_boost, sd
 w_boost = rep(c(1, 2, 0.5), n_boost / 3)
 new_boost = rbind(X_boost[1 : 10, ], data.frame(a = c(0, 1), b = 0.5, f = c("u", "w")))
 boost = function(X = X_boost, y = y_boost, ..., num_trees = 30, seed = 1) quiet(YARF_boost_once(X, y, ..., num_trees = num_trees, seed = seed, verbose = FALSE))
-samples_of = function(mod) if (is.null(mod$bootstrap_indices)) YARF:::drawn_samples(mod) else mod$bootstrap_indices
+samples_of = function(mod) mod$bootstrap_indices
 #the definition: fit both forests again with the same samples without a part of the data, of which nothing else is known
 expect_left_out = function(mod, ..., second = list(...)){
 	first = mod$forests$first
@@ -139,7 +139,7 @@ test_that("custom functions work in each forest, which sees its own responses", 
 	expect_left_out(mod, second = list(node_assign_script = max_of_residuals))
 	second = mod$forests$second
 	expect_equal(second$y, y_boost - mod$forests$first$y_oob)
-	ids = YARF:::cpp_forest_node_ids(second$forest$pointer, second$model_matrix_training_data, FALSE, 1L)
+	ids = cpp_forest_node_ids(second$forest$pointer, second$model_matrix_training_data, FALSE, 1L)
 	in_tree = samples_of(second)
 	expected = sapply(1 : 30, function(t) sapply(1 : n_boost, function(i) max(second$y[intersect(in_tree[[t]], which(ids[, t] == ids[i, t]))])))
 	expect_equal(YARF_predict_all_trees(second, X_boost), expected)
@@ -272,6 +272,6 @@ test_that("what makes no sense is an error", {
 	#functions for forests do not take it
 	of_forests = Filter(function(name) identical(names(formals(getExportedValue("YARF", name)))[1], "yarf_mod"), getNamespaceExports("YARF"))
 	expect_gt(length(of_forests), 20)
-	for (name in setdiff(of_forests, "YARF_serialize")) expect_error(getExportedValue("YARF", name)(mod), "Must inherit from class .YARF.", info = name)
+	for (name in setdiff(of_forests, "YARF_serialize")) expect_error(getExportedValue("YARF", name)(mod), "no model of YARF()", fixed = TRUE, info = name)
 	expect_error(YARF_merge(mod, mod))
 })

@@ -28,10 +28,10 @@ test_that("a small generalized random forest", {
 	mod = fit_grf(1)
 	p = predict(mod, X_miss)
 	
-	ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
+	ids = cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
 	expected = t(sapply(1 : n, function(i){
 		alpha = rowMeans(sapply(1 : 25, function(t){
-			others = YARF:::cpp_node_other_indices(mod$forest$pointer, t - 1L, ids[i, t])
+			others = cpp_node_other_indices(mod$forest$pointer, t - 1L, ids[i, t])
 			expect_gte(length(others), 8)
 			tabulate(others, n) / length(others)
 		}))
@@ -67,8 +67,8 @@ test_that("boosting with splits of your own, small trees and a rule to stop", {
 		split_direction_script = "bool goesRight(const VectorXd& x, const CustomSplit& split) { return x[0] + x[1] > split.values[0]; }",
 		convergence_script = "bool hasConverged(const VectorXd& oob_costs, Forest& yarf) { return oob_costs.size() >= 40; }"))
 	mod = build(1)
-	YARF:::cpp_forest_wait(mod$forest$pointer)
-	status = YARF:::cpp_forest_status(mod$forest$pointer)
+	cpp_forest_wait(mod$forest$pointer)
+	status = cpp_forest_status(mod$forest$pointer)
 	expect_true(status$converged)
 	expect_identical(status$num_trees_completed, 40L)
 	expect_lt(mean((predict(mod, X_reg) - y_reg)^2), 0.2 * var(y_reg))
@@ -106,7 +106,7 @@ test_that("an error in any of the functions is an R error with the name of the a
 		args = c(list(X_miss, y_reg), stats::setNames(list(boom(functions[[arg]])), arg), more[[arg]])
 		expect_error(with_cores(4, {
 			mod = do.call(fit, args)
-			YARF:::cpp_forest_wait(mod$forest$pointer) #a model that is fitted until convergence
+			cpp_forest_wait(mod$forest$pointer) #a model that is fitted until convergence
 		}), paste0(arg, ": boom"), info = arg)
 	}
 })

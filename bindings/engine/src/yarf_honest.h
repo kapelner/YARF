@@ -11,6 +11,7 @@ namespace yarf {
 // 1. The sample of a tree, drawn without replacement, is divided at random into two halves: honest_halves(). Tree::bootstrap_indices is the one that chooses the splits (J in the first paper, J1 in the
 //    second) and Tree::other_indices the one that estimates (I and J2). An observation in either is not out of bag.
 // 2. build_tree() grows the tree. What a custom function sees then is as in any tree with other_indices: node_ys() etc. are the observations that choose, other_ys() etc. those that estimate.
+//    A node is split until nodesize even if no split has a gain, as the observations that estimate can differ where those that choose do not: cut_off_lowest() in yarf_builder.cpp.
 // 3. estimate_leaves() removes the leaves that have too few of the latter, puts them into the nodes in place of the others, and computes the costs and predictions from them.
 // So after 3, everything that looks at the nodes of a tree finds the observations that estimate it, and nothing in the nodes comes from the others but the splits and what custom functions have noted in
 // Node::other_info: Node::own_indices, indices(), nodeSize(), node_ys(), weights() and Query::weights(), which are the forest weights alpha of the second paper (equation 3). other_ys() etc. and

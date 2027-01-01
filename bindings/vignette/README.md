@@ -34,7 +34,7 @@ In the second vignette, each part has a situation of its own, in which the defau
 each. Give the default its best settings (`tuned()`), and first look whether an argument does the same as the function. If the numbers do not show a gain, the text must say so. The part
 `together` makes the table of all results at the end.
 
-`check`, which `scripts/check_all.sh` and CI run, fails if a made file does not fit the master, if the vignette leaves out a function that the package exports or an argument for custom
+`check`, which `scripts/check_all.sh` and CI run, fails if a made file does not fit the master, if the vignette leaves out a function that the package exports, an argument of `YARF()` or an argument for custom
 functions, or if an example does not define the same functions in both C++ and JavaScript. It does not run the code or compare numbers. The numbers in the prose are not
 checked: read them again after a change of the engine or of an example.
 

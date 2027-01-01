@@ -9,9 +9,9 @@
 on:
   push:
     branches: [master, main]
-    paths: ['bindings/engine/**', 'R/src/**', 'R/configure', 'R/tests/**', 'cpp_tests/**', 'scripts/sanitizer_valgrind_check.sh', '.github/workflows/cpp-checks.yaml']
+    paths: ['bindings/**', 'R/src/**', 'R/configure', 'R/tests/**', 'cpp_tests/**', 'scripts/sanitizer_valgrind_check.sh', '.github/workflows/cpp-checks.yaml']
   pull_request:
-    paths: ['bindings/engine/**', 'R/src/**', 'R/configure', 'R/tests/**', 'cpp_tests/**', 'scripts/sanitizer_valgrind_check.sh', '.github/workflows/cpp-checks.yaml']
+    paths: ['bindings/**', 'R/src/**', 'R/configure', 'R/tests/**', 'cpp_tests/**', 'scripts/sanitizer_valgrind_check.sh', '.github/workflows/cpp-checks.yaml']
   workflow_dispatch:
 
 name: cpp-checks

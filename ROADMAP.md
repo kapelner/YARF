@@ -138,7 +138,6 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 
 | Part | Today | What 3.0 needs | Size |
 |---|---|---|---|
-| **An interface for other languages** | The engine in `bindings/engine` is free of R | A stable C interface that all packages share, with one set of argument checks, defaults and error messages | L |
 | **The 13 packages** | – | All features of the R package under the names that are usual in each language, installed from its usual package manager, with binaries for each system | 13 x M |
 | **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
 | **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
@@ -148,13 +147,12 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 
 #### The same results everywhere
 
-The engine does this for all languages, once: see [FINISHED](#finished). A package only checks arguments and converts data: it draws no random numbers but a seed where none is given, does no arithmetic on
+The engine does this for all languages, once: see [FINISHED](#finished). A package only converts values, and the interfaces in `bindings/cpp` and `bindings/c` check the arguments: it draws no random numbers but a seed where none is given, does no arithmetic on
 results and sets no compiler flags that change numbers. What is left:
 
 | Part | Today | What 3.0 needs | Size |
 |---|---|---|---|
 | **Mathematical functions** | The engine itself uses only `sqrt`, which is the same everywhere. But custom functions, in JavaScript too, get `log`, `exp` and `pow` from the system, and these differ in the last digit | One implementation in the engine, such as [CORE-MATH](https://core-math.gitlabpages.inria.fr), which JavaScript uses for `Math.log()` etc., and which `YARF.h` offers to custom functions in C++. Functions that call the system's instead are the one exception | M |
-| **Statistics that R still does** | `na.omit()` if missing data is turned off, and the `lm()` of `model_fit_test()` | Both in the engine, or left out in the other languages | S |
 | **Compiling custom functions** | R calls `sourceCpp()`, though the engine's toolchain can call a compiler itself. The numbers are the same | R uses the engine's toolchain too, unless the code needs Rcpp's attributes | S |
 | **Proof for every language** | The checksums of `cpp_tests/reference_checksums.txt` are compared for the engine alone, in CI on Linux, macOS and Windows | Each package gives the same checksums on each system | M |
 
@@ -179,6 +177,7 @@ has an example of each.
 
 | Part | How | What it allows |
 |---|---|---|
+| **Interfaces for other languages** | `bindings/cpp/yarf.hpp`, and `bindings/c/yarf.h` for languages that can only call C | One set of argument checks, defaults, messages and texts for all languages. R uses the C++ interface, so its tests test what the others get. Options are set by name |
 | **Leaf prediction** | `leaf_predict_script` | Linear models in leaves, local smoothing |
 | **Leaf output** | `node_assign_script` returns several numbers; `output_names` | Class probabilities, full distributions, survival curves, multiple outcomes |
 | **Aggregation** | `aggregation_script` with a `Query` | Weighting trees or neighbors by `x`, as in generalized random forests |
@@ -213,7 +212,7 @@ has an example of each.
 | **Better proximities** [36] | `YARF_proximity(type = "gap")`, and the usual ones | RF-GAP weights by who is in and out of bag, so that a proximity-weighted average gives exactly the out-of-bag prediction |
 | **Outliers and maps from proximities** [21] | `YARF_outliers()`, `YARF_map()` | An observation that is far from all others of its class is an outlier. Multidimensional scaling of the proximities draws the observations as a map |
 | **Class probabilities** [39] | `predict(type = "prob")`; `YARF_update_with_oob_results(probabilities = TRUE)` for log and Brier scores out of bag | The mean of the class frequencies in the leaves, weighted by the observations, not only the class with most votes. As good as those of ranger, see `benchmarking/reference_packages.R`. Trees should not be too deep for them |
-| **Honest estimation** [51] | `honest = TRUE` | One half of the sample of each tree chooses the splits, the other one estimates the leaves, drawn without replacement as in the theory. Leaves without estimating observations are removed, as in grf. Whatever reads the leaves uses the estimating half, and custom functions work as they are. No bias from outliers, but errors of predictions are 14% (regressions) and 23% (classifications) larger than by default, and two standard errors around the prediction still miss the true mean too often: it was in 89% of them for a smooth function of two features, and in 35 to 40% for one of five. The same as grf. See `benchmarking/honest` |
+| **Honest estimation** [51] | `honest = TRUE` | One half of the sample of each tree chooses the splits, the other one estimates the leaves, drawn without replacement as in the theory. Leaves without estimating observations are removed, and nodes without a gain are split until `nodesize`, as in grf. Whatever reads the leaves uses the estimating half, and custom functions work as they are. No bias from outliers, but errors of predictions are 14% (regressions) and 18% (classifications) larger than by default, and two standard errors around the prediction still miss the true mean too often: it was in 89% of them for a smooth function of two features, and in 35 to 40% for one of five. The same as grf. See `benchmarking/honest` |
 | **Standard errors of the mean** [48, 49, 50] | `predict(se = TRUE)`, for regressions and for class probabilities | Infinitesimal jackknife: how much the prediction would differ with other training data, from the forest itself. Not an interval for a new response. With the correction for a finite number of trees, a warning if there are too few, and `NA` instead of a negative variance. Samples with and without replacement, of any size, clusters and honest trees are covered; settings that the theory does not cover are errors. Needs at least as many trees as observations, better five times as many. In simulations about right without replacement, and about 20% too small with bootstrap samples: see `benchmarking/calibration` |
 | **Standard errors as in ranger** [48, 104, 105] | `se_method = "jack"`, `se_calibrate = TRUE` | The jackknife after bootstrap, for regressions, and an empirical Bayes calibration of the infinitesimal jackknife, with which the standard error of a row depends on the other rows. From the papers, not from the code of ranger. For the same trees and samples, those without the calibration are equal up to rounding, but the jackknife is also corrected for samples that do not have n observations; those with it are close, see `benchmarking/reference_packages.R` |
 | **Out-of-bag prediction intervals** [42, 43] | `predict(interval = "oob", level = 0.95)`, for regressions | The prediction plus quantiles of the signed out-of-bag errors, with weights, clusters and custom aggregations. In simulations and on real data, intervals of level 0.9 had 88 to 90.5% of new responses in them, see `benchmarking/oob_intervals`. But this holds on average only: they have the same width everywhere, so where the noise is large they had 80%, and where it is small nearly 100%. The theorems are for many observations, and those of [43] for absolute errors. The same as a direct calculation; the package rfinterval was not there to compare with |

@@ -64,76 +64,16 @@ YARFROC = function(X, y,
 		plot = TRUE, 
 		verbose = TRUE, 
 		...){
-	
-	assertDataFrame(X)
-	assertFactor(y)
-	assertCharacter(x_axis)
-	assertCharacter(y_axis)
-	assertNumber(use_prop_data, lower = .Machine$double.xmin, upper = 1)
-	assertNumeric(minimum_class_proportion, lower = 0, upper = 1)
-	assertNumeric(desired_interval, lower = 0, upper = 1)
-	assertNumeric(tolerance, lower = .Machine$double.xmin)
-	assertLogical(y_axis_fine_resolution)
-	assertLogical(plot)
-	assertLogical(verbose)
-	
-	x_axis = tolower(x_axis)
-	y_axis = tolower(y_axis)
-	
-	  #all the error checking
-	  if (x_axis == y_axis){
-		stop("\"x_axis\" and \"y_axis\" must be different.")
-	  }
-	  if (!(x_axis %in% c("tpr","fnr","fpr","tnr","ppv","fdr","fomr","npv"))){
-		stop("\"x_axis\" must be a legal metric.")
-	  }
-	  if (!(y_axis %in% c("tpr","fnr","fpr","tnr","ppv","fdr","fomr","npv"))){
-		stop("\"y_axis\" must be a legal metric.")
-		}
-	  if (identical(c(x_axis, y_axis), c("tpr", "fnr")) || 
-	  identical(c(x_axis, y_axis), c("fnr", "tpr")) ||
-	  identical(c(x_axis, y_axis), c("fpr", "tnr")) ||
-	  identical(c(x_axis, y_axis), c("tnr", "fpr")) ||
-	  identical(c(x_axis, y_axis), c("fomr", "npv")) ||
-	  identical(c(x_axis, y_axis), c("npv", "fomr")) ||
-	  identical(c(x_axis, y_axis), c("ppv", "fdr")) ||
-	  identical(c(x_axis, y_axis), c("fdr", "ppv"))
-	  ){
-	    stop("Trivial plot since y = 1 - x by definition.")
-	  }
-	
-	y_levels = levels(y)
-	num_y_levels = length(y_levels)
-	if (num_y_levels != 2){
-		stop("Your response must be a factor with two levels.")
-	}
-	
-	if ("n_max_per_tree" %in% ...names()){
-		stop("YARFROC() draws the samples of the trees itself: 'use_prop_data' sets their size, not 'n_max_per_tree'.")
-	}
-	given = intersect(...names(), c("bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", if (isTRUE(list(...)$poisson_bootstrap)) "poisson_bootstrap"))
-	if (length(given) > 0){
-		stop("YARFROC() draws the samples of the trees itself: '", given[1], "' cannot be given.")
-	}
-	
-	if ("max_seconds" %in% ...names()){
-		stop("YARFROC() compares forests with equally many trees, so 'max_seconds' cannot be given.")
-	}
-	
-	#the engine fits this model for each proportion of the first class
-	yarf_mod = prepare_YARF(X, y, verbose = FALSE, ...)
-	as_results = function(points) stats::setNames(as.data.frame(points), c(x_axis, y_axis, "p_pos"))
-	on_step = function(points){
-		results = as_results(points)
+	as_results = function(points) as_table(points)
+	on_step = function(what, found){
 		if (verbose){
-			print(results)
+			print(as_results(found$points))
 		}
 		if (plot){
-			print(curve_picture(results))
+			print(curve_picture(as_results(found$points)))
 		}
 	}
-	as_results(cpp_roc_search(forest_pointer(yarf_mod), x_axis, y_axis, use_prop_data, minimum_class_proportion, desired_interval, tolerance, 
-		y_axis_fine_resolution, yarf_mod$forest$settings$seed, on_step, as.integer(get("YARF_NUM_CORES", YARF_globals))))
+	as_results(engine_function("roc", c(given(c("plot", "verbose")), verbose = FALSE), on_step))
 }
 
 #' Area under a ROC-like curve
@@ -159,14 +99,8 @@ YARFROC = function(X, y,
 #' @author Adam Kapelner
 #' @export
 calcAUC = function(roc_results, plot = TRUE){
-	assertDataFrame(roc_results, min.cols = 2)
-	assertLogical(plot)
-	
-	#a rate is undefined if it is of no observations, e.g. "ppv" if none are predicted positive
-	roc_results = roc_results[stats::complete.cases(roc_results[, 1 : 2]), 1 : 2]
 	if (plot){
 		print(curve_picture(roc_results, shade = TRUE))
 	}
-	#do an approximate numerical integration
-	cpp_simpson_auc(roc_results[[1]], roc_results[[2]])
+	engine_function("area_under_curve", list(x = roc_results[[1]], y = roc_results[[2]]))
 }

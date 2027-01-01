@@ -31,70 +31,16 @@
 #' @author Adam Kapelner
 #' @export
 prediction_nodes = function(yarf_mod, X = NULL, oob_only = TRUE){
-	assertClass(yarf_mod, "YARF")
-	assertDataFrame(X, null.ok = TRUE)
-	assertLogical(oob_only)
-
-	nodes = list()	
-	#if the user just wants nodes oob for the training data's prediction nodes
-	if (is.null(X) && oob_only){
-		nodes_matrix = get_nodes_matrix(yarf_mod$X, yarf_mod, only_oob = TRUE)
-		for (i in 1 : nrow(nodes_matrix)){
-			oob_nodes = list()
-			for (t in 1 : yarf_mod$num_trees){
-				if (!is.null(nodes_matrix[i, t][[1]])){
-					oob_nodes[[t]] = nodes_matrix[i, t][[1]]
-				}
-			}
-			nodes[[i]] = oob_nodes
-		}
-	} else { #otherwise give them all nodes for all trees
-		
-		if (!is.data.frame(X)){		
-			X = data.frame(X)
-			setNames(X, names(yarf_mod$X))
-		}
-		X = features_from_formula(X, yarf_mod)
-		if (!yarf_mod$use_missing_data){
-			nrow_before = nrow(X)
-			X = na.omit(X)
-			if (nrow_before > nrow(X)){
-				cat(nrow_before - nrow(X), "rows omitted due to missing data. Try using the missing data feature when building YARF to be able to predict on all observations.\n")
-			}
-		}
-		
-		if (nrow(X) == 0){
-			stop("No rows to predict.\n")
-		}
-		
-		#now process and make dummies if necessary
-
-		nodes_matrix = get_nodes_matrix(X, yarf_mod)
-		
-		for (i in 1 : nrow(nodes_matrix)){
-			nodes[[i]] = as.list(nodes_matrix[i, ])
-		}
-	}
-	
-	nodes
-}
-
-##private: a matrix of lists with the leaf of every row of X (rows) in every tree (columns), NULL for trees not completed and, if
-##`only_oob`, where the row is not out of bag
-get_nodes_matrix = function(X, yarf_mod, only_oob = FALSE){	
-	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))	
-	X = pre_process_new_data(X, yarf_mod)
-	ids = cpp_forest_node_ids(forest_pointer(yarf_mod), X, only_oob, num_cores)
+	only_oob = is.null(X) && oob_only
+	ids = leaves_of(yarf_mod, X, only_oob)
 	nodes = matrix(list(), nrow(ids), ncol(ids))
-	for (t in 1 : ncol(ids)){
-		known = which(ids[, t] >= 0)
-		if (length(known) == 0){
-			next
-		}
+	for (t in seq_len(ncol(ids))){
+		known = which(!is.na(ids[, t]))
 		leaves = unique(ids[known, t])
-		nodes[known, t] = cpp_yarf_nodes(forest_pointer(yarf_mod), yarf_mod$forest, t - 1L, leaves)[match(ids[known, t], leaves)]
+		if (length(known) > 0) nodes[known, t] = cpp_yarf_nodes(forest_pointer(yarf_mod), yarf_mod$forest, t - 1L, leaves)[match(ids[known, t], leaves)]
 	}
-	nodes
+	#out of bag, the lists end with the last tree that has the observation
+	lapply(seq_len(nrow(nodes)), function(i) as.list(nodes[i, seq_len(if (only_oob) max(0, which(!is.na(ids[i, ]))) else ncol(ids))]))
 }
 
 #' @export
@@ -103,10 +49,11 @@ get_nodes_matrix = function(X, yarf_mod, only_oob = FALSE){
 		forest = attr(x, "forest")
 		id = .subset2(x, "id")
 		t = .subset2(x, "tree")
+		of_tree = function(what, ...) cpp_of_model(what, forest$pointer, NULL, list(tree = t, ...), caller_for(list()))
 		if (name == "indices"){
-			return(cpp_node_indices(forest$pointer, t - 1L, id))
+			return(of_tree("node_rows", node = id)$rows)
 		}
-		table = cpp_tree_nodes(forest$pointer, t - 1L)
+		table = of_tree("tree_nodes")
 		other = table[[name]][match(id, table$id)]
 		return(if (is.na(other)) NULL else cpp_yarf_nodes(forest$pointer, forest, t - 1L, other)[[1]])
 	}
@@ -160,54 +107,11 @@ print.YARFNode = function(x, ...){
 #' @author Adam Kapelner
 #' @export
 compute_raw_proximity_info = function(yarf_mod, X1 = NULL, X2 = NULL, oob_only_1 = TRUE, oob_only_2 = TRUE, verbose = TRUE){
-	assertClass(yarf_mod, "YARF")
-	assertDataFrame(X1, null.ok = TRUE)
-	assertDataFrame(X2, null.ok = TRUE)
-	assertLogical(oob_only_1)
-	assertLogical(oob_only_2)
-	assertLogical(verbose)
-	
-	#the leaves of the observations: a row for each and a column for each tree, NA for the trees to leave out
-	leaves = function(X, oob_only, name){
-		if (is.null(X)){
-			X = yarf_mod$X
-		} else {
-			oob_only = FALSE
-			X = features_from_formula(X, yarf_mod)
-			if (!yarf_mod$use_missing_data){
-				nrow_before = nrow(X)
-				X = na.omit(X)
-				if (nrow_before > nrow(X)){
-					cat(nrow_before - nrow(X), " rows omitted in ", name, " due to missing data. Try using the missing data feature when building YARF to be able to predict on all observations.\n", sep = "")
-				}
-			}
-			if (nrow(X) == 0){
-				stop("No rows to return proximity information in ", name, ".\n")
-			}
-		}
-		ids = cpp_forest_node_ids(forest_pointer(yarf_mod), pre_process_new_data(X, yarf_mod), oob_only, as.integer(get("YARF_NUM_CORES", YARF_globals)))
-		ids[ids < 0] = NA #trees that are not completed or whose sample has the row
-		list(X = X, ids = ids)
-	}
-	first = leaves(X1, oob_only_1, "X1")
-	second = leaves(X2, oob_only_2, "X2")
-	X1 = first$X
-	X2 = second$X
-	
-	#check to see if X1 and X2 are the same and if so, only create a diagonal matrix (for efficiency)
-	X1_X2_identical = TRUE
-	if (nrow(X1) != nrow(X2) || ncol(X1) != ncol(X2)){
-		X1_X2_identical = FALSE
-	} else {
-		for (i in 1 : nrow(X1)){
-			if (!identical(X1[i, ], X2[i, ])){
-				X1_X2_identical = FALSE
-				break
-			}
-		}
-	}
-	
-	cpp_forest_pairs(forest_pointer(yarf_mod), yarf_mod$forest, first$ids, second$ids, X1_X2_identical, verbose)
+	first = leaves_of(yarf_mod, X1, is.null(X1) && oob_only_1)
+	second = leaves_of(yarf_mod, X2, is.null(X2) && oob_only_2)
+	#only the pairs below the diagonal if both are the same
+	columns_in = function(X) as.list(if (is.null(X)) yarf_mod$X else features_from_formula(X, yarf_mod))
+	cpp_forest_pairs(forest_pointer(yarf_mod), yarf_mod$forest, first, second, identical(columns_in(X1), columns_in(X2)), verbose)
 }
 
 #' Proximity of observations, averaged over the trees
@@ -233,28 +137,8 @@ compute_raw_proximity_info = function(yarf_mod, X1 = NULL, X2 = NULL, oob_only_1
 #'
 #' @author Adam Kapelner
 #' @export
-tree_average_proximity_info = function(raw){
-	assertList(raw)
-	
-	cpp_average_pairs(raw, c(
-		"same_node",
-		"node1_depth", 
-		"node2_depth", 
-		"shared_node_depth",
-		"node1_depth_diff", 
-		"node2_depth_diff", 
-		"node1_size",
-		"node2_size",
-		"shared_node_size",
-		"node1_cost", 
-		"node2_cost", 
-		"shared_node_cost",
-		"node1_parent_cost", 
-		"node2_parent_cost", 
-		"shared_node_parent_cost"
-	))
-}
-
+tree_average_proximity_info = function(raw) cpp_average_pairs(raw, c("same_node", "node1_depth", "node2_depth", "shared_node_depth", "node1_depth_diff", "node2_depth_diff", "node1_size", "node2_size", "shared_node_size",
+	"node1_cost", "node2_cost", "shared_node_cost", "node1_parent_cost", "node2_parent_cost", "shared_node_parent_cost"))
 
 #' The ways of observations through the trees
 #'
@@ -283,24 +167,10 @@ tree_average_proximity_info = function(raw){
 #' @author Matt Olson
 #' @export
 proximity_info = function(yarf_mod, X, prox_single_node_calc_script = NULL){
-	assertClass(yarf_mod, "YARF")
-	assertDataFrame(X, null.ok = TRUE)
-	assertCharacter(prox_single_node_calc_script, null.ok = TRUE)
-    
 	if (!is.null(prox_single_node_calc_script)){
-		set_custom_functions(yarf_mod, list(prox_single_node = prox_single_node_calc_script))
+		set_custom_functions(yarf_mod, list(prox_single_node_calc_script = prox_single_node_calc_script))
 	}
-
-    # preprocess inputs
-	if (is.null(X)){
-		X = yarf_mod$X
-	}
-		
-    X = pre_process_new_data(X, yarf_mod)
-
-    # calculate node path info for each input matrix
-	num_cores = get("YARF_NUM_CORES", YARF_globals)
-    cpp_forest_proximity(forest_pointer(yarf_mod), X, as.integer(num_cores))
+	stats::setNames(engine("paths", yarf_mod, list(new_data = if (!is.null(X)) features_from_formula(X, yarf_mod))), c("path", "vals"))
 }
 
 #' The common beginning of two strings
@@ -317,17 +187,4 @@ proximity_info = function(yarf_mod, X, prox_single_node_calc_script = NULL){
 #'
 #' @author Adam Kapelner
 #' @export
-shared_initial_substring = function(s1, s2){
-	assertCharacter(s1)
-	assertCharacter(s2)
-	
-	for (i in 1 : nchar(s1)){
-		if (identical(substr(s1, 1, i), substr(s2, 1, i))){
-			next
-		} else {
-			i = i - 1
-			break
-		}		
-	}
-	substr(s1, 1, i)
-}
+shared_initial_substring = function(s1, s2) engine_function("shared_beginning", list(first = s1, second = s2))

@@ -40,7 +40,7 @@ test_that("code in a model file is compiled only if asked for", {
 	mod = fit(X_reg, y_reg, oob_cost_calculation_script = "double oobCost(double y_hat, double y) { return std::abs(y_hat - y) + offset(); }",
 		shared_scripts = "double offset() { return 1; }")
 	mod = YARF_set_aggregation_method(mod, "double aggregateYhatsIntoOneYhat(const VectorXd& y_hats, const Forest& yarf) { return median(y_hats); }")
-	expect_error(round_trip(mod), "oob_cost_calculation_script.*aggregation_script.*custom_functions = TRUE")
+	expect_error(round_trip(mod), "aggregation_script.*oob_cost_calculation_script.*custom_functions = TRUE")
 	back = round_trip(mod, custom_functions = TRUE)
 	expect_identical(predict(back, X_reg), predict(mod, X_reg))
 	expect_identical(back$y_oob_costs, quiet(YARF_update_with_oob_results(mod, mod$oob_cost_calculation_script))$y_oob_costs)

@@ -16,7 +16,7 @@
 #' predict(fit, iris[c(1, 51, 101), 1:4])
 #'
 #' @keywords internal
-#' @import      stats graphics readr stringr checkmate ggplot2 gridExtra
+#' @import      stats graphics ggplot2 gridExtra
 #' @importFrom  utils packageVersion
 #' @importFrom  Rcpp sourceCpp
 #' @importFrom  RcppEigen RcppEigen.package.skeleton

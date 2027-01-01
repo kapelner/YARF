@@ -1,7 +1,9 @@
-// compute_raw_proximity_info() and tree_average_proximity_info(): the pairs of observations. This file uses R.
+// compute_raw_proximity_info(), tree_average_proximity_info() and the class YARFNode, which only R has: its objects share memory. Other languages have Model::proximity() and Model::tree_nodes(), so this is not in the C++
+// interface, and is the only file for R that looks at the nodes of the engine itself.
 #include "yarf_forest.h"
 
-#include "rcpp_convert.h"
+#include "rcpp_interface.h"
+#include "yarf_api_internal.hpp"
 
 #include <Rcpp.h>
 
@@ -12,6 +14,16 @@ using yarf::ForestModel;
 using yarf::Node;
 
 namespace {
+
+ForestModel& forest_behind(SEXP pointer) { return *yarf_r::model_of(pointer).core().forest; }
+
+Rcpp::CharacterVector names_of_levels(const yarf::TrainingData& data, int feature, const yarf::LevelSet& levels) {
+  Rcpp::CharacterVector names;
+  for (int level : levels.levels()) {
+    names.push_back(Rcpp::String(data.levels.at(static_cast<std::size_t>(feature)).at(static_cast<std::size_t>(level) - 1), CE_UTF8));
+  }
+  return names;
+}
 
 // an R character vector that lives as long as the caller protects it
 template <std::size_t N>
@@ -63,7 +75,7 @@ class NodeMaker {
       add(Rcpp::NumericVector(node.custom_split->values.begin(), node.custom_split->values.end()));
     }
     if (levels) {
-      add(yarf_r::names_of_levels(*node.tree->data, node.split_attribute, node.left_levels));
+      add(names_of_levels(*node.tree->data, node.split_attribute, node.left_levels));
     }
     Rf_setAttrib(object, R_NamesSymbol, custom ? names_of_custom_ : levels ? names_of_levels_ : names_);
     Rf_setAttrib(object, R_ClassSymbol, class_);
@@ -173,7 +185,7 @@ constexpr const char* PairInfo::NAMES[];
 // a list with a YARFNode for each of these ids of nodes of tree t (from 0). forest: the environment of the model, which the nodes keep
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_yarf_nodes(SEXP forest_pointer, SEXP forest, int t, Rcpp::IntegerVector ids) {
-  const std::vector<std::unique_ptr<Node>>& nodes = yarf_r::forest_of(forest_pointer).tree(t).nodes;
+  const std::vector<std::unique_ptr<Node>>& nodes = forest_behind(forest_pointer).tree(t).nodes;
   const NodeMaker maker(forest);
   Rcpp::List result(ids.size());
   for (R_xlen_t i = 0; i < ids.size(); i++) {
@@ -191,7 +203,7 @@ Rcpp::List cpp_yarf_nodes(SEXP forest_pointer, SEXP forest, int t, Rcpp::Integer
 // [[Rcpp::export(rng = false)]]
 Rcpp::List cpp_forest_pairs(SEXP forest_pointer, SEXP forest, Rcpp::IntegerMatrix ids1, Rcpp::IntegerMatrix ids2,
                             bool below_diagonal, bool verbose) {
-  ForestModel& model = yarf_r::forest_of(forest_pointer);
+  ForestModel& model = forest_behind(forest_pointer);
   const int n1 = ids1.nrow(), n2 = ids2.nrow(), num_trees = model.num_trees();
   if (ids1.ncol() != num_trees || ids2.ncol() != num_trees) {
     Rcpp::stop("there must be a column for every tree");

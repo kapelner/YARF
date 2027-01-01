@@ -48,19 +48,6 @@ test_that("the rare one of two classes is predicted if its probability is at lea
 	expect_identical(some$y_oob, mod$y_oob[11 : 60])
 })
 
-test_that("ties go to the smallest share and then to the first class", {
-	classes = function(p, shares) YARF:::cpp_classes_above_shares(matrix(p, ncol = length(shares), byrow = TRUE), shares)
-	expect_identical(classes(c(0.9, 0.1, 0.91, 0.09, NA, NA), c(0.9, 0.1)), c(2, 1, NaN))
-	expect_identical(classes(c(0.1, 0.9), c(0.1, 0.9)), 1)
-	expect_identical(classes(c(0.5, 0.5), c(0.5, 0.5)), 1)
-	#7 / 25 and 0.28 are not always the same number after rounding
-	expect_identical(classes(c(1 - 7 / 25, sum(rep(0.07, 4))), c(0.72, 0.28)), 2)
-	expect_identical(classes(c(0.5, 0.3, 0.2, 0.4, 0.3, 0.3), c(0.5, 0.3, 0.2)), c(3, 3))
-	#a class without observations is never predicted
-	expect_identical(classes(c(0.5, 0.1, 0.4), c(0.6, 0, 0.4)), 3)
-	expect_error(YARF:::cpp_classes_above_shares(matrix(1 : 3 / 6, 1), c(0.5, 0.5)), "share for each class")
-})
-
 test_that("more classes: the largest ratio of probability and share", {
 	mod = YARF_threshold(fit(X_rare, y_more, num_trees = 60))
 	expect_threshold(mod, shares_in(y_more))
@@ -72,7 +59,7 @@ test_that("more classes: the largest ratio of probability and share", {
 })
 
 test_that("the shares are those that the probabilities refer to", {
-	shares = function(...) YARF:::threshold_shares(YARF_threshold(fit(X_rare, y_rare, ...)))
+	shares = function(...) threshold_shares(YARF_threshold(fit(X_rare, y_rare, ...)))
 	data = unname(shares_in(y_rare))
 	weighted = unname(shares_in(y_rare, w_rare))
 	expect_equal(shares(), data)
@@ -113,7 +100,7 @@ test_that("weights, clusters, class weights, missing values and other samples ag
 	unknown = y_rare
 	unknown[1 : 5] = NA
 	mod = YARF_threshold(fit(X, unknown, num_trees = 30, allow_missingness_in_y = TRUE))
-	expect_equal(YARF:::threshold_shares(mod), as.vector(table(unknown) / 495))
+	expect_equal(threshold_shares(mod), as.vector(table(unknown) / 495))
 	expect_threshold(mod, shares_in(unknown[-(1 : 5)]))
 })
 
@@ -129,7 +116,7 @@ test_that("corrected probabilities are compared with the shares in the data", {
 	first = calibrate(YARF_threshold(balanced))
 	expect_identical(first$y_oob, YARF_threshold(calibrate(balanced))$y_oob)
 	expect_identical(predict(first, new_rare), predict(YARF_threshold(calibrate(balanced)), new_rare))
-	expect_identical(YARF:::threshold_shares(YARF_calibrate(first, "none")), c(0.5, 0.5))
+	expect_identical(threshold_shares(YARF_calibrate(first, "none")), c(0.5, 0.5))
 	mod = YARF_threshold(calibrate(fit(X_rare, y_rare, num_trees = 60, sample_sizes = c(50, 50, 200), strata = strata)))
 	expect_error(YARF_calibrate(mod, "none"), "strata that are not the classes")
 })
@@ -236,11 +223,11 @@ test_that("the pictures show the classes by the threshold", {
 	mod = suppressWarnings(YARF_calibrate(YARF_threshold(fit(X_rare, y_rare, num_trees = 40))))
 	grDevices::pdf(NULL)
 	on.exit(grDevices::dev.off())
-	drawn = YARF:::cpp_confusion_picture(YARF:::forest_pointer(mod), mod$y_levels, NULL, YARF:::threshold_shares(mod), YARF:::threshold_calibration(mod), 1L)
+	drawn = picture_tables("plot_diagnostics", mod)
 	expect_equal(drawn$cells$count, as.vector(t(as.matrix(mod$confusion_matrix)[1 : 2, 1 : 2])))
 	expect_silent(plot(mod))
 	cells = plot_boundaries(mod, c("a", "b"), num_cells = 15, num_points = 0)$data
-	tables = YARF:::cpp_boundaries(YARF:::forest_pointer(mod), YARF:::columns_with_values(mod, mod$X), 1L, 2L, 15L, numeric(), integer(), mod$y_levels, YARF:::calibration_of(mod), YARF:::threshold_shares(mod), 0L, 1L)
+	tables = picture_tables("plot_boundaries", mod, covariates = 1 : 2, num_cells = 15, num_points = 0)
 	at = data.frame(a = tables$cells$x, b = tables$cells$y, f = names(which.max(table(X_rare$f))))
 	expect_identical(tables$cells$class, as.integer(predict(mod, at)))
 	p = prob(mod, at)[cbind(seq_len(nrow(at)), tables$cells$class)]
