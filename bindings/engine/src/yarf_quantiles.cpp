@@ -13,7 +13,7 @@ const double QUANTILE_TOLERANCE = 1e-12;
 
 }  // namespace
 
-std::vector<double> ForestModel::quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll) {
+std::vector<double> ForestModel::quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll, bool only_oob) {
   const TrainingData& data = forest_.data;
   if (!data.is_a_regression) {
     throw std::invalid_argument("only a regression has quantiles");
@@ -37,7 +37,7 @@ std::vector<double> ForestModel::quantiles(const double* X, int n_star, const st
   std::sort(ascending.begin(), ascending.end(), [&](std::size_t a, std::size_t b) { return alphas[a] < alphas[b]; });
 
   std::vector<double> result(alphas.size() * static_cast<std::size_t>(n_star), MISSING);
-  visit_leaves(X, n_star, false, num_threads, poll, [&]() -> LeavesVisitor {
+  visit_leaves(X, n_star, only_oob, num_threads, poll, [&]() -> LeavesVisitor {
     return [&, distribution = SparseSums(responses.size())](int i, const std::vector<LeafOfRow>& leaves) mutable {
       int num_used = 0;  // trees that know a response in the leaf
       for (const LeafOfRow& leaf : leaves) {

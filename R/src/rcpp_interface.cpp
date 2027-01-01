@@ -336,9 +336,9 @@ Rcpp::List cpp_import_model(Rcpp::RawVector bytes, Rcpp::List arguments, Rcpp::L
   return Rcpp::List::create(Rcpp::_["model"] = yarf_r::pointer_to(std::move(model)), Rcpp::_["for_r"] = for_r);
 }
 
-// Functions that fit several forests, and those that need no model
+// Functions that fit several forests, and those that need no model. models: those it is made from, and for each its corrections, as in cpp_of_model()
 // [[Rcpp::export(rng = false)]]
-SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rcpp::List caller) {
+SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List corrections, Rcpp::List arguments, Rcpp::List caller) {
   using namespace yarf::api;
   Arguments a = yarf_r::arguments_from(arguments);
   const Caller c = yarf_r::caller_from(caller);
@@ -347,7 +347,7 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     a.remove("results");
     return found;
   };
-  const auto model = [&models](int i) { return yarf_r::model_of(models[i]); };
+  const auto model = [&](int i) { return yarf_r::corrected(models[i], corrections[i]); };
   const auto with = [](std::initializer_list<Model> fitted, const Results& found) {
     Rcpp::List pointers;
     for (const Model& m : fitted) {
@@ -363,12 +363,24 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const OffsetModel fitted = OffsetModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
   }
+  if (what == "ordinal") {
+    const OrdinalModel fitted = OrdinalModel::fit(a, c);
+    return with({fitted.forest()}, fitted.results());
+  }
   if (what == "local_linear") {
     return yarf_r::value_to(LocalLinearModel::fit(model(0), a, c).results());
+  }
+  if (what == "isolation") {
+    const IsolationModel fitted = IsolationModel::fit(a, c);
+    return with({fitted.forest()}, fitted.results());
   }
   if (what == "mixed") {
     const MixedModel fitted = MixedModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
+  }
+  if (what == "counts") {
+    const CountsModel fitted = CountsModel::fit(a, c);
+    return fitted.zero() ? with({fitted.zero(), fitted.counts()}, fitted.results()) : with({fitted.counts()}, fitted.results());
   }
   if (what == "tune") {
     const Tuned tuned = tune(a, c);
@@ -384,15 +396,30 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const OffsetModel offset = OffsetModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_offset" ? offset.predict(a, c) : Value::text(offset.summary()));
   }
+  if (what == "predict_ordinal" || what == "summary_ordinal") {
+    const Value found = results();
+    const OrdinalModel ordinal = OrdinalModel::assemble(model(0), found);
+    return yarf_r::value_to(what == "predict_ordinal" ? ordinal.predict(a, c) : Value::text(ordinal.summary()));
+  }
   if (what == "predict_local_linear" || what == "summary_local_linear") {
     const Value found = results();
     const LocalLinearModel local = LocalLinearModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_local_linear" ? local.predict(a, c) : Value::text(local.summary()));
   }
+  if (what == "predict_isolation" || what == "summary_isolation") {
+    const Value found = results();
+    const IsolationModel isolation = IsolationModel::assemble(model(0), found);
+    return yarf_r::value_to(what == "predict_isolation" ? isolation.predict(a, c) : Value::text(isolation.summary(a)));
+  }
   if (what == "predict_mixed" || what == "summary_mixed") {
     const Value found = results();
     const MixedModel mixed = MixedModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_mixed" ? mixed.predict(a, c) : Value::text(mixed.summary()));
+  }
+  if (what == "predict_counts" || what == "summary_counts") {
+    const Value found = results();
+    const CountsModel counts = CountsModel::assemble(models.size() == 2 ? model(0) : Model(), model(static_cast<int>(models.size()) - 1), found);
+    return yarf_r::value_to(what == "predict_counts" ? counts.predict(a, c) : Value::text(counts.summary()));
   }
   if (what == "roc") {
     return yarf_r::value_to(roc(a, c));

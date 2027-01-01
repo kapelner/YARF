@@ -1,6 +1,7 @@
 // Prediction intervals from the out-of-bag errors: see yarf_oob_intervals.h
 #include "yarf_forest.h"
 
+#include "yarf_line.h"
 #include "yarf_math.h"
 #include "yarf_oob_intervals.h"
 
@@ -57,7 +58,7 @@ OobErrorQuantiles quantiles_of_errors(const std::vector<double>& y, const std::v
   return result;
 }
 
-std::vector<double> predictions_for_errors(ForestModel& model, const std::string& what, int num_threads, const Poll& poll) {
+std::vector<double> predictions_for_errors(ForestModel& model, const std::string& what, int num_threads, const Poll& poll, bool line) {
   if (!model.data().is_a_regression) {
     throw std::invalid_argument(what + " are for regressions only");
   }
@@ -69,22 +70,23 @@ std::vector<double> predictions_for_errors(ForestModel& model, const std::string
   if (num_outputs > 1) {
     throw std::invalid_argument(what + " need one prediction for each observation, but the model predicts " + std::to_string(num_outputs) + " numbers");
   }
-  return y_hat;
+  return line ? on_lines_without(model, y_hat, num_outputs) : y_hat;
 }
 
-OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll) {
+OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll, bool line) {
   if (!(level > 0 && level < 1)) {
     throw std::invalid_argument("the level of the intervals must be between 0 and 1");
   }
-  const std::vector<double> y_hat = predictions_for_errors(model, "intervals from out-of-bag errors", num_threads, poll);
+  const std::vector<double> y_hat = predictions_for_errors(model, "intervals from out-of-bag errors", num_threads, poll, line);
   const TrainingData& data = model.data();
   return quantiles_of_errors(std::vector<double>(data.y.data(), data.y.data() + data.n), y_hat, data.weights, model.settings().clusters, level);
 }
 
-OobIntervals oob_intervals(ForestModel& model, const double* X, int n_star, double level, int num_threads, const Poll& poll) {
+OobIntervals oob_intervals(ForestModel& model, const double* X, int n_star, double level, int num_threads, const Poll& poll, const Calibration& calibration) {
   OobIntervals result;
-  result.errors = oob_error_quantiles(model, level, num_threads, poll);  // first, as it knows which models have none
+  result.errors = oob_error_quantiles(model, level, num_threads, poll, calibration.method == CalibrationMethod::LINE);  // first, as it knows which models have none
   result.values = model.predict(X, n_star, num_threads, poll);
+  put_on_line(calibration, result.values);
   const std::size_t num = static_cast<std::size_t>(n_star);
   result.values.resize(3 * num);
   for (std::size_t i = 0; i < num; i++) {

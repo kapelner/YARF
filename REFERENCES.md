@@ -13,6 +13,15 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
   — the split criteria, `YARFCART()`, `prune_YARF_model()`
 
+## Bias of regressions
+
+- Chen, L., Withana Gamage, P. and Ryan, J. (2022). Debias random forest regression predictors. *Journal of Statistical Research* 56(2), 115-131.
+  [doi:10.3329/jsr.v56i2.67466](https://doi.org/10.3329/jsr.v56i2.67466)
+  — `YARF_calibrate(method = "line")`, compared with other corrections
+- Zhang, G. and Lu, Y. (2012). Bias-corrected random forests in regression. *Journal of Applied Statistics* 39(1), 151-160.
+  [doi:10.1080/02664763.2011.578621](https://doi.org/10.1080/02664763.2011.578621)
+  — other corrections, by smooth curves and second forests
+
 ## Boosting
 
 - Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502.
@@ -42,7 +51,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — the theory for samples of time series, which is cited but was not accessible for YARF
 - Goehry, B., Yan, H., Goude, Y., Massart, P. and Poggi, J.-M. (2023). Random forests for time series. *REVSTAT-Statistical Journal* 21(2), 283-302.
   [Preprint of the journal](https://www.ine.pt/revstat/pdf/Randomforestsfortimeseries.pdf)
-  — `blocks` and `circular_blocks` (section 2.1)
+  — `clusters` made of blocks with an `oob_gap` in `YARF()`, and why there is no argument for samples of blocks (section 2.1)
 
 ## Updates
 
@@ -62,6 +71,20 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Wang, S., Shen, Z., Qiao, X., Zhang, T. and Zhang, M. (2025). DynFrs: an efficient framework for machine unlearning in random forest. *ICLR*.
   [arXiv:2410.01588](https://arxiv.org/abs/2410.01588)
   — exact insertion and deletion in forests of extremely randomized trees, as `YARF_update()` does it for the usual ones
+
+## Counts
+
+- Mathlouthi, W., Larocque, D. and Fredette, M. (2019). Random forests for homogeneous and non-homogeneous Poisson processes with excess zeros. *Statistical Methods in Medical Research* 29(8), 2217-2237.
+  [doi:10.1177/0962280219888741](https://doi.org/10.1177/0962280219888741)
+  — `YARF_counts()`, from the working paper [G-2015-77](https://www.gerad.ca/papers/G-2015-77.pdf)
+
+## Outliers without a response
+
+- Liu, F. T., Ting, K. M. and Zhou, Z.-H. (2008). Isolation forest. *Eighth IEEE International Conference on Data Mining*, 413-422.
+  [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
+  — `YARF_isolation()`
+- Quinlan, J. R. (1993). *C4.5: Programs for machine learning*. Morgan Kaufmann.
+  — an observation with a missing value goes on on both sides of a split, in `YARF_isolation()`
 
 ## Missing values
 
@@ -107,6 +130,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232.
   [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
   — the example of boosting with `prepare_tree_script`
+- Gnecco, N., Terefe, E. M. and Engelke, S. (2024). Extremal random forests. *Journal of the American Statistical Association* 119(548), 3059-3072.
+  [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522), [arXiv:2201.12865](https://arxiv.org/abs/2201.12865)
+  — `predict(type = "extreme")` (algorithm 1 with the penalty of equation 3.9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999.
   [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
   — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`
@@ -157,6 +183,21 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science.
   [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
   — `YARF_offset()`, with a ridge regression instead of the lasso
+
+## Ordered classes
+
+- Cohen, J. (1968). Weighted kappa: nominal scale agreement with provision for scaled disagreement or partial credit. *Psychological Bulletin* 70(4), 213-220. [doi:10.1037/h0026256](https://doi.org/10.1037/h0026256)
+  — a measure that `YARF_ordinal()` can choose cuts for
+- Dinkelbach, W. (1967). On nonlinear fractional programming. *Management Science* 13(7), 492-498. [doi:10.1287/mnsc.13.7.492](https://doi.org/10.1287/mnsc.13.7.492)
+  — how the cuts with the best kappa are found exactly
+- Epstein, E. S. (1969). A scoring system for probability forecasts of ranked categories. *Journal of Applied Meteorology* 8(6), 985-987.
+  [doi:10.1175/1520-0450(1969)008<0985:ASSFPF>2.0.CO;2](https://doi.org/10.1175/1520-0450%281969%29008%3C0985%3AASSFPF%3E2.0.CO%3B2)
+  — the ranked probability score
+- Hornung, R. (2020). Ordinal forests. *Journal of Classification* 37, 4-17. [doi:10.1007/s00357-018-9302-x](https://doi.org/10.1007/s00357-018-9302-x)
+  — the forest for scores of the classes, and the mean of Youden's indices: `YARF_ordinal()`. Its search for scores was tried, after the [technical report](https://epub.ub.uni-muenchen.de/41183) of 2017, and left out
+- Janitza, S., Tutz, G. and Boulesteix, A.-L. (2016). Random forest for ordinal responses: prediction and variable selection. *Computational Statistics & Data Analysis* 96, 57-73.
+  [doi:10.1016/j.csda.2015.10.005](https://doi.org/10.1016/j.csda.2015.10.005)
+  — regression trees for the scores 1, 2, 3, ..., and the measures
 
 ## Importance, tests, proximity and ROC curves
 
@@ -238,7 +279,7 @@ The comments of the C++ code also cite Breiman (2001), Breiman et al. (1984), Lo
   [doi:10.1145/3230636](https://doi.org/10.1145/3230636)
   — random integers, in `YARF.h`
 - Liaw, A. and Wiener, M. (2002). Classification and regression by randomForest. *R News* 2(3), 18-22.
-  — the default settings, in `yarf_options.h`
+  — the default settings, in `yarf_options.h`, and the line of `YARF_calibrate()`, in `yarf_line.h` (its `corr.bias = TRUE`)
 - NIST (2015). Secure hash standard. FIPS 180-4.
   [doi:10.6028/NIST.FIPS.180-4](https://doi.org/10.6028/NIST.FIPS.180-4)
   — the hash under which compiled custom functions are kept, in `yarf_toolchain.h`

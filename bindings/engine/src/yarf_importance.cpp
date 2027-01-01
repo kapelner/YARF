@@ -1,12 +1,12 @@
 // The importance of features: see yarf_importance.h
 #include "yarf_forest.h"
 
-#include "yarf_blocks.h"
 #include "yarf_honest.h"
 #include "yarf_importance.h"
 #include "yarf_linear.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
+#include "yarf_oob_gap.h"
 #include "yarf_options.h"
 
 #include <numeric>
@@ -1776,8 +1776,8 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
   if (settings_.sample_size <= 0 || (any_other && !settings_.honest && hooks().prepare_tree == nullptr)) {
     throw std::invalid_argument("the samples or other indices of the trees were given, so no forest can be built on a part of the observations");
   }
-  if (settings_.block_length > 0 || settings_.oob_gap > 0) {
-    throw std::invalid_argument("'blocks' and 'oob_gap' are for observations that follow each other, so no forest can be built on a part of them. With 'clusters' made of blocks, and no 'oob_gap', it can: see the section on time series in ?YARF");
+  if (settings_.oob_gap > 0) {
+    throw std::invalid_argument("an 'oob_gap' is for observations that follow each other, so no forest can be built on a part of them. Without the gap it can: see the section on time series in the help on YARF()");
   }
   const TrainingData& all = forest_.data;
   TrainingData data;

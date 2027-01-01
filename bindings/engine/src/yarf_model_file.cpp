@@ -155,10 +155,8 @@ std::vector<unsigned char> write_model(const ModelFile& model) {
   if (model.settings.honest) {  // all other files are as they were before there were honest trees, and versions of YARF that do not know them refuse this one
     out.put<std::uint8_t>(1);
   }
-  if (model.settings.block_length > 0 || model.settings.oob_gap > 0) {  // the same for these
+  if (model.settings.oob_gap > 0) {  // the same
     out.put<std::uint8_t>(2);
-    out.put<std::int32_t>(model.settings.block_length);
-    out.put<std::uint8_t>(model.settings.circular_blocks ? 1 : 0);
     out.put<std::int32_t>(model.settings.oob_gap);
   }
   out.put<std::uint64_t>(fnv1a(out.bytes.data(), out.bytes.size()));
@@ -251,8 +249,8 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
       in.damaged("there is not one weight for each class");
     }
     const std::int32_t method = in.get<std::int32_t>();
-    if (method < 0 || method > static_cast<std::int32_t>(CalibrationMethod::ISOTONIC)) {
-      in.damaged("there is no such correction of the probabilities");
+    if (method < 0 || method > static_cast<std::int32_t>(CalibrationMethod::LINE)) {
+      in.damaged("there is no such correction of the predictions or probabilities");
     }
     model.calibration.method = static_cast<CalibrationMethod>(method);
     for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
@@ -309,11 +307,9 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
       model.settings.honest = true;
       continue;
     }
-    model.settings.block_length = in.get<std::int32_t>();
-    model.settings.circular_blocks = in.get<std::uint8_t>() != 0;
     model.settings.oob_gap = in.get<std::int32_t>();
-    if (model.settings.block_length < 0 || model.settings.oob_gap < 0 || static_cast<std::size_t>(model.settings.block_length) > n || static_cast<std::size_t>(model.settings.oob_gap) > n) {
-      in.damaged("the blocks or the gap do not fit the data");
+    if (model.settings.oob_gap < 1 || static_cast<std::size_t>(model.settings.oob_gap) >= n) {
+      in.damaged("the gap does not fit the data");
     }
   }
   return model;

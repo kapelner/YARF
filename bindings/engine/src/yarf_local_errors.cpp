@@ -50,11 +50,11 @@ std::vector<ErrorsOfLeaves> errors_of_leaves(ForestModel& model, const std::vect
 
 }  // namespace
 
-LocalErrors local_errors(ForestModel& model, const double* X, int n_star, const std::vector<double>& probabilities, int num_threads, const Poll& poll) {
+LocalErrors local_errors(ForestModel& model, const double* X, int n_star, const std::vector<double>& probabilities, int num_threads, const Poll& poll, bool line) {
   if (std::any_of(probabilities.begin(), probabilities.end(), [](double probability) { return !(probability > 0 && probability <= 1); })) {
     throw std::invalid_argument("the probabilities must be above 0 and at most 1");
   }
-  const std::vector<double> y_hat = predictions_for_errors(model, "local errors", num_threads, poll);
+  const std::vector<double> y_hat = predictions_for_errors(model, "local errors", num_threads, poll, line);
   const TrainingData& data = model.data();
   const std::vector<int>& clusters = model.settings().clusters;
   LocalErrors result;

@@ -4,7 +4,10 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <limits>
 #include <set>
 
 using namespace yarf::api;
@@ -86,6 +89,36 @@ TEST_CASE("copies share the trees but not the corrections") {
   CHECK(&plain.core() == &corrected.core());
 }
 
+TEST_CASE("the line of a regression belongs to a copy, and to the trees that it was fitted to") {
+  std::string warned;
+  Caller caller;
+  caller.warn = [&warned](const std::string& text) { warned += text; };
+  const Model plain = Model::fit(arguments_for(), caller);
+  const Model corrected = plain.calibrate(Arguments(), caller);
+  const std::vector<double> line = corrected.corrections().at("calibration").at("line").numbers();
+  REQUIRE(line.size() == 2);
+  const std::vector<double> before = plain.predict(with(table()), caller).numbers(), after = corrected.predict(with(table()), caller).numbers();
+  for (std::size_t i = 0; i < before.size(); i++) {
+    CHECK(after[i] == line[0] + line[1] * before[i]);
+  }
+  CHECK_FALSE(plain.corrections().has("calibration"));
+  CHECK(corrected.oob_results(Arguments(), caller).at("rmse_oob") != plain.oob_results(Arguments(), caller).at("rmse_oob"));
+  CHECK_THROWS_WITH(plain.calibrate(Arguments().set("method", "logistic"), caller), Catch::Matchers::ContainsSubstring("regression"));
+  CHECK_THROWS_WITH(corrected.predict(with(table()).set("interval", "conformal"), caller), Catch::Matchers::ContainsSubstring("conformal"));
+
+  // as a language does it that keeps the corrections
+  Model again = plain;
+  again.set_corrections(corrected.corrections());
+  CHECK(again.predict(with(table()), caller).numbers() == after);
+  const std::vector<unsigned char> bytes = corrected.export_bytes();
+  CHECK(Model::import_bytes(bytes.data(), bytes.size(), Arguments(), caller).predict(with(table()), caller).numbers() == after);
+
+  const Results shrunk = corrected.shrink(Arguments().set("lambda", 50), caller);
+  CHECK_THROWS_WITH(corrected.predict(with(table()), caller), Catch::Matchers::ContainsSubstring("changed after"));
+  again.set_corrections(shrunk.at("corrections"));
+  CHECK(again.predict(with(table()), caller).numbers() != after);
+}
+
 TEST_CASE("missing levels are replaced by the most frequent one, also of ordered factors") {
   Value X = table();
   std::vector<double> codes(N, 2);
@@ -149,6 +182,50 @@ TEST_CASE("matrices that lack the names a text needs are errors, not crashes") {
   const std::vector<double> numbers = results.at("confusion_matrix").numbers();
   results.set("confusion_matrix", Value::numbers_of(numbers).set_dim({3, 3}));
   CHECK_THROWS_AS(model.summary(results), std::invalid_argument);
+}
+
+TEST_CASE("extreme quantiles come with their tails") {
+  const Model model = Model::fit(arguments_for().set("nodesize", 30), Caller());
+  int warnings = 0;
+  Caller caller;
+  caller.warn = [&](const std::string&) { warnings++; };
+  const Results found = model.predict(with(table()).set("type", "extreme").set("extreme_penalty", std::numeric_limits<double>::infinity()), caller);
+  CHECK(warnings == 1);  // for few responses
+  CHECK(found.at("values").dim() == std::vector<int>{N, 3});
+  CHECK(found.at("values").names_along(1) == std::vector<std::string>{"99%", "99.5%", "99.9%"});
+  CHECK(found.at("tail").names_along(1) == std::vector<std::string>{"threshold", "scale", "shape", "excesses"});
+  CHECK(found.at("tail").numbers()[2 * N] == found.at("of_all").numbers()[1]);  // the shape of all
+  CHECK_THROWS_WITH(model.predict(with(table()).set("type", "extreme").set("quantiles", 0.5), caller), Catch::Matchers::ContainsSubstring("from 'extreme_from' = 0.8"));
+  CHECK_THROWS_WITH(model.predict(with(table()).set("extreme_from", 0.9), caller), Catch::Matchers::ContainsSubstring("no effect"));
+  CHECK(warnings == 1);
+}
+
+TEST_CASE("an isolation forest finds what is unlike the rest, and takes only what has a meaning without a response") {
+  Value X = table();
+  std::vector<double> a = X.at("a").numbers();
+  a[7] = 50;
+  a[20] = std::nan("");
+  X.set("a", Value::numbers_of(a));
+  Arguments arguments = {{"X", X}, {"num_trees", Value::whole(100)}, {"seed", Value::number(1)}, {"verbose", Value::flag(false)}};
+  const IsolationModel model = IsolationModel::fit(arguments, Caller());
+  const auto highest = [](const Value& scores) { return std::max_element(scores.numbers().begin(), scores.numbers().end()) - scores.numbers().begin(); };
+  CHECK(model.results().at("X") == X);
+  CHECK_FALSE(std::isnan(model.forest().data().at("a").numbers()[20]));  // it was filled in
+  const Value found = model.predict(with(X), Caller());
+  CHECK(highest(found) == 7);  // out of bag, nobody knows how far outside it is
+  CHECK(IsolationModel::assemble(model.forest(), model.results()).predict(with(X), Caller()) == found);
+  CHECK_THAT(model.summary(), Catch::Matchers::ContainsSubstring("The highest:\n row"));
+  // a language that counts from 1 sees another number for the same row
+  const auto first = highest(model.results().at("score_oob"));
+  CHECK_THAT(model.summary(Arguments().set("num", 1)), Catch::Matchers::ContainsSubstring(" " + std::to_string(first) + " 0."));
+  Arguments from_1 = Arguments().set("num", 1);
+  from_1.first_index = 1;
+  CHECK_THAT(model.summary(from_1), Catch::Matchers::ContainsSubstring(" " + std::to_string(first + 1) + " 0."));
+  for (const char* name : {"y", "honest", "oob_gap", "tolerance"}) {
+    Arguments wrong = arguments;
+    CHECK_THROWS_WITH(IsolationModel::fit(wrong.set(name, 1), Caller()), Catch::Matchers::ContainsSubstring(std::string("does not take '") + name + "'"));
+  }
+  CHECK_THROWS_WITH(IsolationModel::fit(arguments.set("nodesize", 1), Caller()), Catch::Matchers::ContainsSubstring("at least 2"));
 }
 
 TEST_CASE("the texts and tests that languages share") {
@@ -289,4 +366,96 @@ TEST_CASE("two nodes of a tree have a beginning of their way in common") {
   CHECK(both.at("node2_depth_diff").as_number() == 1);
   CHECK_FALSE(both.at("same_node").as_flag());
   CHECK_THROWS_AS(model.compare_nodes(Arguments().set("tree", 0).set("node1", 0).set("node2", 99999)), std::invalid_argument);
+}
+
+TEST_CASE("two forests for counts, or a single one") {
+  const std::vector<double> b = table().at("b").numbers();
+  std::vector<double> y, exposure;
+  for (int i = 0; i < N; i++) {
+    y.push_back(b[static_cast<std::size_t>(i)] < 4 ? 0 : 1 + i % 3);
+    exposure.push_back(1 + i % 2);
+  }
+  const Arguments arguments = arguments_for().set("y", Value::numbers_of(y));
+  const CountsModel two = CountsModel::fit(arguments, Caller());
+  CHECK(two.zero().describe().at("num_trees").as_number() == 25);
+  CHECK(two.counts().responses().size() == static_cast<std::size_t>(std::count_if(y.begin(), y.end(), [](double count) { return count > 0; })));
+  CHECK_THAT(two.summary(), Catch::Matchers::ContainsSubstring("counts above zero"));
+  Caller three;
+  three.num_threads = 3;
+  CHECK(CountsModel::fit(arguments, three).results() == two.results());
+  CHECK(CountsModel::assemble(two.zero(), two.counts(), two.results()).predict(with(table()), Caller()) == two.predict(with(table()), Caller()));
+  // the forest for the counts above zero by itself
+  Value X = Value::list();
+  std::vector<double> above;
+  for (std::size_t j = 0; j < 3; j++) {
+    std::vector<double> column;
+    for (std::size_t i = 0; i < y.size(); i++) {
+      if (y[i] > 0) {
+        column.push_back(table().items()[j].numbers()[i]);
+      }
+    }
+    X.add(table().names()[j], j == 2 ? Value::factor(column, {"u", "v", "w"}) : Value::numbers_of(column));
+  }
+  std::copy_if(y.begin(), y.end(), std::back_inserter(above), [](double count) { return count > 0; });
+  const Model alone = Model::fit(arguments_for().set("X", X).set("y", Value::numbers_of(above)).set("seed", 4).set("split_rule", "poisson"), Caller());
+  CHECK(alone.predict(with(table()), Caller()) == two.counts().predict(with(table()), Caller()));
+
+  Arguments single = arguments;
+  single.set("exposure", Value::numbers_of(exposure)).set("zero_forest", false);
+  const CountsModel one = CountsModel::fit(single, Caller());
+  CHECK_FALSE(one.zero());
+  const std::vector<double> rates = one.counts().predict(with(table()), Caller()).numbers(), means = one.predict(with(table()).set("exposure", 3), Caller()).numbers();
+  for (std::size_t i = 0; i < rates.size(); i++) {
+    CHECK(means[i] == 3 * rates[i]);
+  }
+  CHECK_THROWS_WITH(one.predict(with(table()), Caller()), Catch::Matchers::ContainsSubstring("'exposure'"));
+  CHECK_THROWS_WITH(one.predict(with(table()).set("se", true), Caller()), Catch::Matchers::ContainsSubstring("no standard errors"));
+  CHECK_THROWS_WITH(CountsModel::fit(Arguments(arguments).set("zero", Value::list().add("mtri", Value::whole(1))), Caller()), Catch::Matchers::ContainsSubstring("'mtri'"));
+}
+
+TEST_CASE("ordered classes: what is kept of a model is all that predictions need") {
+  Value y = arguments_for().all().at("y");
+  std::vector<double> codes;
+  for (double value : y.numbers()) {
+    codes.push_back((value > -1) + (value > 2));
+  }
+  const auto fit_to = [&](bool ordered, const char* classes) { return OrdinalModel::fit(arguments_for().set("y", Value::factor(codes, {"low", "middle", "high"}, ordered)).set("classes", classes), Caller()); };
+  CHECK_THROWS_WITH(fit_to(false, "cuts"), Catch::Matchers::ContainsSubstring("ordered factor"));
+  CHECK_THROWS_WITH(fit_to(true, "votes"), Catch::Matchers::ContainsSubstring("'classes'"));
+  for (const char* classes : {"cuts", "middle", "median"}) {
+    const OrdinalModel model = fit_to(true, classes), again = OrdinalModel::assemble(model.forest(), model.results());
+    CHECK(model.results().at("measures_oob").numbers()[0] > 0.5);
+    CHECK(model.summary() == again.summary());
+    for (const char* type : {"response", "prob", "cumulative", "score"}) {
+      CHECK(model.predict(with(table()).set("type", type), Caller()) == again.predict(with(table()).set("type", type), Caller()));
+    }
+    const Value cumulative = model.predict(with(table()).set("type", "cumulative"), Caller());
+    REQUIRE(cumulative.dim() == std::vector<int>{N, 3});
+    CHECK(cumulative.numbers().back() == 1);
+  }
+}
+
+TEST_CASE("a gap in time changes only what is out of bag") {
+  std::vector<double> blocks, times;
+  for (int i = 0; i < N; i++) {
+    blocks.push_back(i / 10);
+    times.push_back(i);
+  }
+  const auto fitted = [&](const Value& gap) { return Model::fit(arguments_for().set("num_trees", 200).set("clusters", Value::numbers_of(blocks)).set("oob_gap", gap), Caller()); };
+  const Model none = fitted(Value()), zero = fitted(Value::whole(0)), gap = fitted(Value::whole(9));
+  CHECK(none.oob_results(Arguments(), Caller()).at("y_oob") == zero.oob_results(Arguments(), Caller()).at("y_oob"));
+  CHECK(none.oob_results(Arguments(), Caller()).at("y_oob") != gap.oob_results(Arguments(), Caller()).at("y_oob"));
+  CHECK(none.predict(with(table()), Caller()) == gap.predict(with(table()), Caller()));
+  // without blocks there is hardly anything out of bag, and a warning says so
+  int warnings = 0;
+  Caller caller;
+  caller.warn = [&](const std::string&) { warnings++; };
+  Model::fit(arguments_for().set("oob_gap", 9), caller).oob_results(Arguments(), caller);
+  CHECK(warnings == 1);
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("times", Value::numbers_of(times)), Caller()), Catch::Matchers::ContainsSubstring("no effect"));
+  CHECK_NOTHROW(Model::fit(arguments_for().set("times", Value::numbers_of(times)).set("oob_gap", 1), Caller()));
+  std::swap(times[3], times[7]);
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("times", Value::numbers_of(times)).set("oob_gap", 1), Caller()), Catch::Matchers::ContainsSubstring("not in the order"));
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("oob_gap", N - 1), Caller()), Catch::Matchers::ContainsSubstring("could be out of bag"));
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("blocks", 5), Caller()), Catch::Matchers::ContainsSubstring("'blocks'"));  // no longer an argument
 }
