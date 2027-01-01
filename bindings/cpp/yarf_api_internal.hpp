@@ -163,6 +163,7 @@ int num_rows(const Value& table);
 Value value_of(const DataColumn& column);
 void drop_unused_levels(DataColumn& column);
 Value table_of(const std::vector<DataColumn>& columns);
+Value only_rows(const Value& values, const std::vector<char>& kept);  // some rows of a table or a column. One with another number of rows stays as it is, for fit() to refuse it
 // the training data back from the matrix that the trees see
 std::vector<DataColumn> columns_with_values(const Core& core);
 

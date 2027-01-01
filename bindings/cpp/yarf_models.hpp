@@ -1,4 +1,4 @@
-// What is made of several forests: boosting, a linear part, random effects, the search for settings, ROC curves. As in yarf.hpp, arguments and results have the names of the R package.
+// What is made of several forests: boosting, a linear part, random effects, counts with many zeros, the search for settings, ROC curves. As in yarf.hpp, arguments and results have the names of the R package.
 #ifndef YARF_MODELS_HPP
 #define YARF_MODELS_HPP
 
@@ -68,6 +68,23 @@ class MixedModel {
 
  private:
   Model forest_;
+  Results results_ = Value::list();
+};
+
+// YARF_counts(): a forest for zero or not, and one for the counts above zero; or a single one for counts, with the Poisson deviance
+class CountsModel {
+ public:
+  // exposure, zero_forest, zero and counts (lists of arguments that differ for one of the two forests), and the arguments of YARF()
+  static CountsModel fit(const Arguments& arguments, const Caller& caller);
+  Value predict(const Arguments& arguments, const Caller& caller) const;  // new_data, type, exposure
+  const Results& results() const { return results_; }                     // the components of the model in R, but for the forests
+  std::string summary() const;
+  const Model& zero() const { return zero_; }      // no model if there is a single forest
+  const Model& counts() const { return counts_; }  // the forest for the counts above zero, or the single one
+  static CountsModel assemble(Model zero, Model counts, Results results);
+
+ private:
+  Model zero_, counts_;
   Results results_ = Value::list();
 };
 

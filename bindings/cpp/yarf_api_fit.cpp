@@ -90,6 +90,37 @@ Value table_of(const std::vector<DataColumn>& columns) {
   return table;
 }
 
+Value only_rows(const Value& values, const std::vector<char>& kept) {
+  if (values.is_list()) {
+    Value table = Value::list();
+    for (std::size_t j = 0; j < values.size(); j++) {
+      table.add(values.names()[j], only_rows(values.items()[j], kept));
+    }
+    return table;
+  }
+  if (values.size() != kept.size()) {
+    return values;  // fit() refuses it
+  }
+  if (values.is_text()) {
+    std::vector<std::string> texts;
+    for (std::size_t i = 0; i < kept.size(); i++) {
+      if (kept[i] != 0) {
+        texts.push_back(values.texts()[i]);
+      }
+    }
+    return Value::texts_of(texts);
+  }
+  Value some = values;
+  some.set_names({}).set_dim({});
+  some.numbers().clear();
+  for (std::size_t i = 0; i < kept.size(); i++) {
+    if (kept[i] != 0) {
+      some.numbers().push_back(values.numbers()[i]);
+    }
+  }
+  return some;
+}
+
 void drop_unused_levels(DataColumn& column) {
   if (column.levels.empty()) {
     return;

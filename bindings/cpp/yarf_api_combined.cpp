@@ -237,36 +237,6 @@ DataColumn comb_groups(const Value& values, const std::string& name) {
   return column;
 }
 
-Value comb_rows_of(const Value& values, const std::vector<char>& kept) {
-  if (values.is_list()) {
-    Value table = Value::list();
-    for (std::size_t j = 0; j < values.size(); j++) {
-      table.add(values.names()[j], comb_rows_of(values.items()[j], kept));
-    }
-    return table;
-  }
-  if (values.size() != kept.size()) {
-    return values;  // fit() refuses it
-  }
-  if (values.is_text()) {
-    std::vector<std::string> texts;
-    for (std::size_t i = 0; i < kept.size(); i++) {
-      if (kept[i] != 0) {
-        texts.push_back(values.texts()[i]);
-      }
-    }
-    return Value::texts_of(texts);
-  }
-  Value some = values;
-  some.numbers().clear();
-  for (std::size_t i = 0; i < kept.size(); i++) {
-    if (kept[i] != 0) {
-      some.numbers().push_back(values.numbers()[i]);
-    }
-  }
-  return some;
-}
-
 // --- boosting ---
 
 // YARF() with these arguments, when all its trees are there
@@ -1092,7 +1062,7 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
   }
   for (const char* name : {"X", "y", "strata", "Xother"}) {
     if (!all_kept && arguments.has(name)) {
-      of_forest.set(name, comb_rows_of(*arguments.find(name), kept));
+      of_forest.set(name, only_rows(*arguments.find(name), kept));
     }
   }
   of_forest.set("y", Value::numbers_of(of_forest.find("y")->numbers()));

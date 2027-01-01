@@ -426,6 +426,29 @@ round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "e
 #> [1,] 1.54    -7.78   0.12
 #> [2,] 1.32    -1.75  -0.04
 #> [3,] 2.32    -3.99   0.19
+## Counts with many zeros
+offers = function(h) ifelse(runif(nrow(h)) < ifelse(h$photos < 12, 0.7, 0.2), 0, rpois(nrow(h), 6 * pace(h) * h$weeks))
+number = offers(homes)
+two = YARF_counts(X, number, exposure = homes$weeks, num_trees = 300, nodesize = 30, seed = 1, verbose = FALSE)
+two
+#> YARF v2.0.0 two forests for counts with many zeros
+#> training data n = 1000 and p = 9, with 423 zeros (42.3%) and exposures
+#> 300 trees for zero or not, and 300 trees for the 577 counts above zero
+#> Out-of-bag errors:
+#>   Poisson deviance: 2.465 (28.9% explained) 
+#>   log score: 1.669 
+#>   RMSE: 2.561 
+#>   MAE: 1.814
+one = YARF_counts(X, number, exposure = homes$weeks, zero_forest = FALSE, num_trees = 600, nodesize = 30, seed = 1, verbose = FALSE)
+c(two = two$log_score_oob, one = one$log_score_oob)
+#>    two    one 
+#> 1.6691 2.1645
+
+home = data.frame(X[1, setdiff(names(X), "photos")], photos = c(5, 25))
+round(cbind(mean = predict(two, home, exposure = 10), zero = predict(two, home, exposure = 10, type = "zero")), 2)
+#>      mean zero
+#> [1,] 0.98 0.66
+#> [2,] 1.89 0.30
 ## Missing values
 colSums(is.na(X))
 #>     size    rooms    built distance   energy   garden   photos   staged     area 

@@ -370,6 +370,10 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const MixedModel fitted = MixedModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
   }
+  if (what == "counts") {
+    const CountsModel fitted = CountsModel::fit(a, c);
+    return fitted.zero() ? with({fitted.zero(), fitted.counts()}, fitted.results()) : with({fitted.counts()}, fitted.results());
+  }
   if (what == "tune") {
     const Tuned tuned = tune(a, c);
     return with({tuned.model}, tuned.results);
@@ -393,6 +397,11 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const Value found = results();
     const MixedModel mixed = MixedModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_mixed" ? mixed.predict(a, c) : Value::text(mixed.summary()));
+  }
+  if (what == "predict_counts" || what == "summary_counts") {
+    const Value found = results();
+    const CountsModel counts = CountsModel::assemble(models.size() == 2 ? model(0) : Model(), model(static_cast<int>(models.size()) - 1), found);
+    return yarf_r::value_to(what == "predict_counts" ? counts.predict(a, c) : Value::text(counts.summary()));
   }
   if (what == "roc") {
     return yarf_r::value_to(roc(a, c));

@@ -363,6 +363,19 @@ YARF_API yarf_status yarf_mixed_results(const yarf_mixed* model, yarf_value** ou
 YARF_API yarf_status yarf_mixed_summary(const yarf_mixed* model, yarf_value** out);
 YARF_API yarf_status yarf_mixed_forest(const yarf_mixed* model, yarf_model** out);
 
+/* YARF_counts(): exposure, zero_forest, zero and counts (lists of arguments that differ for one of the two forests), and the arguments of YARF() */
+typedef struct yarf_counts yarf_counts;
+YARF_API yarf_status yarf_counts_fit(const yarf_options* options, const yarf_caller* caller, yarf_counts** out);
+/* zero: NULL for a model with a single forest */
+YARF_API yarf_status yarf_counts_assemble(const yarf_model* zero, const yarf_model* counts, const yarf_value* results, yarf_counts** out);
+YARF_API void yarf_counts_free(yarf_counts* model);
+/* new_data, type, exposure */
+YARF_API yarf_status yarf_counts_predict(const yarf_counts* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_counts_results(const yarf_counts* model, yarf_value** out);
+YARF_API yarf_status yarf_counts_summary(const yarf_counts* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_counts_zero_forest(const yarf_counts* model, yarf_model** out); /* an error if there is a single forest */
+YARF_API yarf_status yarf_counts_forest(const yarf_counts* model, yarf_model** out); /* for the counts above zero, or the single one */
+
 /* The arguments of YARF_tune() and YARF(). model: the best forest. results: best, results (a table), error, corrected_error, error_type. Either may be NULL if it is not wanted */
 YARF_API yarf_status yarf_tune(const yarf_options* options, const yarf_caller* caller, yarf_model** model, yarf_value** results);
 YARF_API yarf_status yarf_summary_of_tuning(const yarf_value* results, int32_t num_rows, yarf_value** out); /* one text */

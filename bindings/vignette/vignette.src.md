@@ -568,6 +568,27 @@ round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "e
 
 The penalty is the one with the lowest out-of-bag error, and one of the candidates is infinite, which leaves the forest as it is. Here the gain is small, and smaller than the correction for the choice of the penalty, so it may be none; `YARF_offset()` did far better, as a square meter is worth about the same everywhere. The slopes are different for each home, as they are for those around it. Far outside of the data, the line goes on as it does with `YARF_offset()`, and can be as wrong.
 
+## Counts with many zeros
+<!-- part counts -->
+
+<!-- only r -->
+How many offers does a home get? Many get none, and some get several. A Poisson distribution, the usual one for counts, has too few zeros for this. `YARF_counts()` fits two forests: one for zero or not, and one for the counts above zero (Mathlouthi et al., 2019). The `exposure` is the time in which was counted: a home that was offered for longer gets more offers.
+
+```{r counts}
+offers = function(h) ifelse(runif(nrow(h)) < ifelse(h$photos < 12, 0.7, 0.2), 0, rpois(nrow(h), 6 * pace(h) * h$weeks))
+number = offers(homes)
+two = YARF_counts(X, number, exposure = homes$weeks, num_trees = 300, nodesize = 30, seed = 1, verbose = FALSE)
+two
+one = YARF_counts(X, number, exposure = homes$weeks, zero_forest = FALSE, num_trees = 600, nodesize = 30, seed = 1, verbose = FALSE)
+c(two = two$log_score_oob, one = one$log_score_oob)
+
+home = data.frame(X[1, setdiff(names(X), "photos")], photos = c(5, 25))
+round(cbind(mean = predict(two, home, exposure = 10), zero = predict(two, home, exposure = 10, type = "zero")), 2)
+```
+
+The Poisson deviance judges the predicted mean, and the log score the probability of every count, zero included. Lower is better. In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/counts), two forests gave much better probabilities where there were too many zeros, and worse ones where there were not. The mean was predicted nearly as well by a single forest. So compare the log scores, as above. A single forest with an `exposure` is also the way to model rates without many zeros.
+<!-- end only -->
+
 ## Missing values
 <!-- part missing -->
 
@@ -1729,6 +1750,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
+- Mathlouthi, W., Larocque, D. and Fredette, M. (2019). Random forests for homogeneous and non-homogeneous Poisson processes with excess zeros. *Statistical Methods in Medical Research* 29(8), 2217-2237. [doi:10.1177/0962280219888741](https://doi.org/10.1177/0962280219888741)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
 - Oza, N. C. and Russell, S. (2001). Online bagging and boosting. *Proceedings of the Eighth International Workshop on Artificial Intelligence and Statistics*, PMLR R3, 229-236. [proceedings.mlr.press](https://proceedings.mlr.press/r3/oza01a.html)
