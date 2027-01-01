@@ -1,6 +1,6 @@
 # What do honest trees cost, and what do they buy? Fits ordinary and honest forests to the same data.
 #
-#   Rscript compare.R --design accuracy --reps 20 --cores 3 --out accuracy.csv [--data "Friedman;sonar"] [--shard 1/4]
+#   Rscript compare.R --design accuracy --reps 20 --cores 3 --out accuracy.csv [--data "Friedman;sonar"] [--methods "honest;grf"] [--shard 1/4]
 #   Rscript compare.R --design truth --reps 50 --cores 3 --out truth.csv [--data "smooth;outliers"] [--shard 1/4]
 #
 # accuracy: the error for test data of all data sets of ../data_sets.R. truth: simulations whose true mean (or probability) is known at fixed points, with growing n: how far is the forest from it, and how often is it within
@@ -34,7 +34,7 @@ forests = if (design == "accuracy") list(
 	half = yarf(replace = FALSE, sample_fraction = 0.5),                                 # as many observations for each tree as `honest`
 	honest = yarf(honest = TRUE),                                                        # half of the data, of which one half chooses the splits
 	honest_80 = yarf(honest = TRUE, sample_fraction = 0.8),
-	honest_mtry = yarf_with_grf_mtry(honest = TRUE, nodesize = 5),                       # with the other defaults of grf
+	honest_mtry = yarf_with_grf_mtry(honest = TRUE, nodesize = 6),                       # with the other defaults of grf, whose min.node.size = 5 is the largest node that is not split. It gets the same columns, too
 	grf = grf_forest(),
 	grf_keep = grf_forest(honesty.prune.leaves = FALSE)                                  # a tree whose leaf is empty does not count, instead of removing empty leaves
 ) else list(
@@ -42,10 +42,12 @@ forests = if (design == "accuracy") list(
 	half = yarf(replace = FALSE, sample_fraction = 0.5),
 	honest = yarf(honest = TRUE),
 	half_mtry = yarf_with_grf_mtry(replace = FALSE, sample_fraction = 0.5),              # all features are tried here, as there are at most 10. Otherwise forests with few features have a large bias, honest or not
-	honest_mtry = yarf_with_grf_mtry(honest = TRUE),
+	honest_mtry = yarf_with_grf_mtry(honest = TRUE, nodesize = 6),                       # the same as min.node.size = 5
 	grf = grf_forest()
 )
 if (!has_grf) forests = forests[!grepl("^grf", names(forests))]
+methods = strsplit(arg("methods", paste(names(forests), collapse = ";")), ";", fixed = TRUE)[[1]]
+stopifnot(methods %in% names(forests))
 
 # --- simulations with a known mean ---
 uniform = function(n, p) as.data.frame(matrix(runif(n * p), n))
@@ -68,7 +70,7 @@ points_of = function(name){
 	X
 }
 
-as_numbers = function(train, test){ # the same 0/1 columns for both, as grf needs numbers
+as_numbers = function(train, test){ # the same 0/1 columns for training and test data, as grf needs numbers
 	if (all(vapply(train, is.numeric, NA))) return(list(train = as.matrix(train), test = as.matrix(test)))
 	both = rbind(train, test)
 	both[] = lapply(both, function(x) if (is.character(x)) factor(x) else x)
@@ -86,12 +88,14 @@ fit_accuracy = function(name, method, rep){
 	set.seed(1e6 + 1000 * rep + number_of_data(name)) # the same data as in ../settings
 	data = draw(name)
 	classes = is.factor(data$y)
-	if (is_grf <- grepl("^grf", method)){
+	is_grf = grepl("^grf", method)
+	if (as_grf <- is_grf || method == "honest_mtry"){
 		numbers = as_numbers(data$X, data$X_test)
+		if (!is_grf) numbers = lapply(numbers, function(X) stats::setNames(as.data.frame(X), make.names(colnames(X), unique = TRUE)))
 		data$X = numbers$train
 		data$X_test = numbers$test
 	}
-	p = if (is_grf) ncol(data$X) else ncol(YARF:::pre_process_data(data$X, FALSE)$data) # with a column for each level of a factor
+	p = if (as_grf) ncol(data$X) else ncol(YARF:::pre_process_data(data$X, FALSE)$data) # with a column for each level of a factor
 	fit = timed(function() forests[[method]](data$X, data$y, 500, rep, p))
 	y = data$y_test
 	P = timed(function() if (!classes) predict(fit$result, data$X_test) else predict(fit$result, data$X_test, type = "prob"))
@@ -139,7 +143,7 @@ chosen = strsplit(arg("data", paste(names_of_data, collapse = ";")), ";", fixed 
 stopifnot(chosen %in% names_of_data)
 invisible(utils::capture.output(set_YARF_num_cores(1)))
 shard = as.integer(strsplit(arg("shard", "1/1"), "/", fixed = TRUE)[[1]]) #of the repetitions
-jobs = expand.grid(method = names(forests), data = chosen, n = if (design == "truth") sizes else NA, rep = Filter(function(rep) rep %% shard[2] == shard[1] %% shard[2], seq_len(reps)), stringsAsFactors = FALSE)
+jobs = expand.grid(method = methods, data = chosen, n = if (design == "truth") sizes else NA, rep = Filter(function(rep) rep %% shard[2] == shard[1] %% shard[2], seq_len(reps)), stringsAsFactors = FALSE)
 # f(i) for each i, each in a new process. mclapply() makes none for one core. This process must never do any matrix algebra, not even in draw(): some libraries for it start threads,
 # and in a copy of a process that has them they hang.
 apart = function(is, f, cores){

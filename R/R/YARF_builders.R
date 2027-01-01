@@ -37,6 +37,11 @@
 #' }
 #' Every tree divides its sample anew, so each observation takes part in both in some trees.
 #'
+#' \emph{Splits without a gain.} If the choosing observations of a node all have the same response, or no split lowers their cost, an ordinary tree has a leaf there. But the estimating observations can still differ, and a leaf that is wider than \code{nodesize} asks for adds bias. So
+#' an honest tree goes on until a node has fewer than \code{nodesize} choosing observations, within \code{max_depth}, \code{max_leaves} and \code{min_leaf_size}, as grf does. It cuts off the lowest values of the first of the \code{mtry} features that varies: as few as there are, but at least 5\% of the
+#' observations. A missing value counts as the lowest one. This matters for classes and for responses that are often equal, such as counts, and it makes trees larger there. A custom cost function or \code{choose_split_script} decides itself whether a node is split. See
+#' \code{\link{YARF_importance}} and \code{\link{query_variable_counts}} for what these splits count.
+#'
 #' \emph{Leaves without estimating observations} are removed: the sibling takes the place of the node above, as if that had not been split. The package grf does the same. This looks only at the features of
 #' these observations, not at their responses, so the tree stays honest. \code{min_leaf_size} counts in both halves: no split leaves fewer choosing observations on a side, and leaves with fewer estimating ones are removed too. The paper asks for the latter;
 #' the default is 1.
@@ -57,11 +62,11 @@
 #' a chance for every feature to be split on in every node. YARF gives the first. The second is up to you, with \code{sample_fraction}. For the third, it only has \code{min_leaf_size}, a number and not a share (grf has \code{alpha}). For the fourth, \code{mtry} below the number of features gives every feature
 #' a chance to be tried, but one that never lowers the cost most is never split on.
 #'
-#' \emph{When to use them.} \bold{Not for the best predictions}: on 21 data sets, honest forests had errors that were 14\% larger for regressions and 23\% for classifications than those of the default forest, since each tree has a quarter of the data for the splits and a quarter for the leaves.
+#' \emph{When to use them.} \bold{Not for the best predictions}: on 21 data sets, honest forests had errors that were 14\% larger for regressions and 18\% for classifications than those of the default forest, since each tree has a quarter of the data for the splits and a quarter for the leaves.
 #' They were better only where there is hardly any signal. Use them if the true mean itself is the question, above all with outliers or much noise. In a simulation where 5\% of the responses are outliers and no feature matters, ordinary forests predicted that outliers are common in some places, and more data did not help, while honest forests had nearly no bias and,
 #' with 2,400 observations, a tenth of the error. Give \code{mtry = "all"} if there are up to 20 features or so, as the defaults of \code{\link{YARF}} try few of them and so have a large bias, honest or not.
 #'
-#' \emph{They do not make the prediction plus and minus two standard errors a confidence interval for the true mean by themselves.} The bias from leaves that are too wide remains, and it is larger than in ordinary trees. For a smooth function of two among five features, such intervals had the true mean in them in 76\% of the cases with 150 observations and in 89\% with 2,400
+#' \emph{They do not make the prediction plus and minus two standard errors a confidence interval for the true mean by themselves.} The bias from leaves that are too wide remains, and it is larger than in ordinary trees. For a smooth function of two among five features, such intervals had the true mean in them in 75\% of the cases with 150 observations and in 89\% with 2,400
 #' (with \code{mtry = "all"}), but for one of five among ten features in only 35 to 40\% at any size. The package grf did as well. All of this is in \code{benchmarking/honest} in the repository.
 #'
 #' @section Building in the background:

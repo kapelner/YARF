@@ -595,6 +595,7 @@ small = tree(X, y, seed = 1, max_leaves = 5)
 draw = function(title, ...) illustrate_trees(small, trees = 1, title = title, font_family = "sans", length_in_px_per_half_split = 45, ...)
 draw("scores_default")
 draw("scores_custom", print_at_split_node_script = for_the_reader, print_at_leaf_script = for_the_reader)
+# The same functions in other forests
 # All comparisons together
 knitr::kable(scoreboard, row.names = FALSE, align = "llrrrr", col.names = c("Function", "Measure", "Default", "Custom", "Change", "Custom better"))
 |Function                  |Measure                             |  Default|  Custom|    Change| Custom better|

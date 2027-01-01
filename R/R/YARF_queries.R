@@ -1,7 +1,7 @@
 #' How often the variables are used in splits
 #'
 #' Counts say how much the forest uses a variable, not how much the variable improves the predictions. Variables with many different values offer more splits, so they are
-#' used more often even if they do not matter (Strobl et al., 2007). \code{\link{cov_importance_test}} tests whether a variable matters.
+#' used more often even if they do not matter (Strobl et al., 2007). Honest trees also split without a gain (see \code{\link{YARF}}), on any feature, and these splits count too. \code{\link{cov_importance_test}} tests whether a variable matters.
 #'
 #' @param yarf_mod 	The YARF model object
 #' @param type 		Either \code{"splits"}, the default, which counts the splits on each variable in the whole forest,
