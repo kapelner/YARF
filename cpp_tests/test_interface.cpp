@@ -4,7 +4,9 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <set>
 
 using namespace yarf::api;
@@ -288,4 +290,49 @@ TEST_CASE("two nodes of a tree have a beginning of their way in common") {
   CHECK(both.at("node2_depth_diff").as_number() == 1);
   CHECK_FALSE(both.at("same_node").as_flag());
   CHECK_THROWS_AS(model.compare_nodes(Arguments().set("tree", 0).set("node1", 0).set("node2", 99999)), std::invalid_argument);
+}
+
+TEST_CASE("two forests for counts, or a single one") {
+  const std::vector<double> b = table().at("b").numbers();
+  std::vector<double> y, exposure;
+  for (int i = 0; i < N; i++) {
+    y.push_back(b[static_cast<std::size_t>(i)] < 4 ? 0 : 1 + i % 3);
+    exposure.push_back(1 + i % 2);
+  }
+  const Arguments arguments = arguments_for().set("y", Value::numbers_of(y));
+  const CountsModel two = CountsModel::fit(arguments, Caller());
+  CHECK(two.zero().describe().at("num_trees").as_number() == 25);
+  CHECK(two.counts().responses().size() == static_cast<std::size_t>(std::count_if(y.begin(), y.end(), [](double count) { return count > 0; })));
+  CHECK_THAT(two.summary(), Catch::Matchers::ContainsSubstring("counts above zero"));
+  Caller three;
+  three.num_threads = 3;
+  CHECK(CountsModel::fit(arguments, three).results() == two.results());
+  CHECK(CountsModel::assemble(two.zero(), two.counts(), two.results()).predict(with(table()), Caller()) == two.predict(with(table()), Caller()));
+  // the forest for the counts above zero by itself
+  Value X = Value::list();
+  std::vector<double> above;
+  for (std::size_t j = 0; j < 3; j++) {
+    std::vector<double> column;
+    for (std::size_t i = 0; i < y.size(); i++) {
+      if (y[i] > 0) {
+        column.push_back(table().items()[j].numbers()[i]);
+      }
+    }
+    X.add(table().names()[j], j == 2 ? Value::factor(column, {"u", "v", "w"}) : Value::numbers_of(column));
+  }
+  std::copy_if(y.begin(), y.end(), std::back_inserter(above), [](double count) { return count > 0; });
+  const Model alone = Model::fit(arguments_for().set("X", X).set("y", Value::numbers_of(above)).set("seed", 4).set("split_rule", "poisson"), Caller());
+  CHECK(alone.predict(with(table()), Caller()) == two.counts().predict(with(table()), Caller()));
+
+  Arguments single = arguments;
+  single.set("exposure", Value::numbers_of(exposure)).set("zero_forest", false);
+  const CountsModel one = CountsModel::fit(single, Caller());
+  CHECK_FALSE(one.zero());
+  const std::vector<double> rates = one.counts().predict(with(table()), Caller()).numbers(), means = one.predict(with(table()).set("exposure", 3), Caller()).numbers();
+  for (std::size_t i = 0; i < rates.size(); i++) {
+    CHECK(means[i] == 3 * rates[i]);
+  }
+  CHECK_THROWS_WITH(one.predict(with(table()), Caller()), Catch::Matchers::ContainsSubstring("'exposure'"));
+  CHECK_THROWS_WITH(one.predict(with(table()).set("se", true), Caller()), Catch::Matchers::ContainsSubstring("no standard errors"));
+  CHECK_THROWS_WITH(CountsModel::fit(Arguments(arguments).set("zero", Value::list().add("mtri", Value::whole(1))), Caller()), Catch::Matchers::ContainsSubstring("'mtri'"));
 }

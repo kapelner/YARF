@@ -63,6 +63,12 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [arXiv:2410.01588](https://arxiv.org/abs/2410.01588)
   — exact insertion and deletion in forests of extremely randomized trees, as `YARF_update()` does it for the usual ones
 
+## Counts
+
+- Mathlouthi, W., Larocque, D. and Fredette, M. (2019). Random forests for homogeneous and non-homogeneous Poisson processes with excess zeros. *Statistical Methods in Medical Research* 29(8), 2217-2237.
+  [doi:10.1177/0962280219888741](https://doi.org/10.1177/0962280219888741)
+  — `YARF_counts()`, from the working paper [G-2015-77](https://www.gerad.ca/papers/G-2015-77.pdf)
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.

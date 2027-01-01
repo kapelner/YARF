@@ -46,6 +46,7 @@ reference:
   - plot.YARF_tune
   - YARF_mixed
   - print.YARF_mixed
+  - YARF_counts
   - YARFROC
   - YARF_custom_functions
   - YARF_components

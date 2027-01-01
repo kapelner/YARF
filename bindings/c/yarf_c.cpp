@@ -14,6 +14,7 @@
 
 using yarf::api::Arguments;
 using yarf::api::BoostedModel;
+using yarf::api::CountsModel;
 using yarf::api::Caller;
 using yarf::api::MixedModel;
 using yarf::api::Model;
@@ -46,6 +47,9 @@ struct yarf_local_linear {
 };
 struct yarf_mixed {
   MixedModel model;
+};
+struct yarf_counts {
+  CountsModel model;
 };
 
 namespace {
@@ -850,6 +854,29 @@ yarf_status yarf_mixed_results(const yarf_mixed* model, yarf_value** out) {
 yarf_status yarf_mixed_summary(const yarf_mixed* model, yarf_value** out) { return ask(model, out, &MixedModel::summary); }
 yarf_status yarf_mixed_forest(const yarf_mixed* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_counts_fit(const yarf_options* options, const yarf_caller* caller, yarf_counts** out) {
+  return to_model(out, [&] { return CountsModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_counts_assemble(const yarf_model* zero, const yarf_model* counts, const yarf_value* results, yarf_counts** out) {
+  return to_model(out, [&] { return CountsModel::assemble(zero == nullptr ? Model() : zero->model, need(counts, "counts").model, *from_c(&need(results, "results"))); });
+}
+void yarf_counts_free(yarf_counts* model) { delete model; }
+yarf_status yarf_counts_predict(const yarf_counts* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CountsModel::predict); }
+yarf_status yarf_counts_results(const yarf_counts* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_counts_summary(const yarf_counts* model, yarf_value** out) { return ask(model, out, &CountsModel::summary); }
+yarf_status yarf_counts_zero_forest(const yarf_counts* model, yarf_model** out) {
+  return to_model(out, [&] {
+    const Model zero = need(model, "model").model.zero();
+    zero.core();  // or an error
+    return zero;
+  });
+}
+yarf_status yarf_counts_forest(const yarf_counts* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.counts(); });
 }
 
 yarf_status yarf_tune(const yarf_options* options, const yarf_caller* caller, yarf_model** model, yarf_value** results) {

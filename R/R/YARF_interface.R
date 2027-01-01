@@ -52,6 +52,8 @@ with_factors = function(arguments){
 			arguments[[name]] = factor(arguments[[name]])
 		} else if (is.list(arguments[[name]]) && inherits(arguments[[name]], c("YARF_importance", "YARF_rules"))){
 			arguments[[name]] = unclass(arguments[[name]])
+		} else if (name %in% c("zero", "counts") && is.list(arguments[[name]])){ #arguments for one of two forests
+			arguments[[name]] = with_factors(arguments[[name]])
 		}
 	}
 	arguments
@@ -72,7 +74,7 @@ caller_for = function(arguments, on_step = NULL, has_code = has_scripts(argument
 }
 ##private: is there a custom function that may have to be compiled? The settings of the compiler take longer to read than a small forest takes to grow
 has_scripts = function(arguments) any(vapply(names(arguments), function(name)
-	if (grepl("_scripts?$", name)) is.character(arguments[[name]]) && any(nzchar(arguments[[name]])) else name == "second" && has_scripts(arguments[[name]]), logical(1)))
+	if (grepl("_scripts?$", name)) is.character(arguments[[name]]) && any(nzchar(arguments[[name]])) else name %in% c("second", "zero", "counts") && has_scripts(arguments[[name]]), logical(1)))
 ##private: tables as data frames, also those in lists
 table_names = c("table", "tried", "conditions", "penalties", "history", "points", "squares", "lines", "corners", "bars", "parts", "cells", "bins", "medians", "nodes", "panels", "marks", "items", "scores")
 as_tables = function(x, names = table_names){
@@ -238,7 +240,7 @@ of_combined = function(what, model, arguments = list()){
 	if (!is.null(arguments$new_data)){
 		arguments$new_data = features_from_formula(arguments$new_data, forests[[1]])
 	}
-	arguments$results = unclass(model)[setdiff(names(model), c("forest", "forests"))]
+	arguments$results = unclass(model)[setdiff(names(model), c("forest", "forests", "formula", "formula_predictors"))]
 	engine_function(what, arguments, models = forests)
 }
 ##private: this copy of the model with the corrections that calibrate() or threshold() give it
