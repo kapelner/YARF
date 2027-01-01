@@ -97,6 +97,9 @@ reference:
   - proximity_info
   - YARF_proximity
   - YARF_outliers
+  - YARF_isolation
+  - predict.YARF_isolation
+  - print.YARF_isolation
   - YARF_map
   - get_tree_num_nodes_leaves_max_depths
 

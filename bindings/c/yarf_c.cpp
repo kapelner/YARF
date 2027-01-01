@@ -16,6 +16,7 @@ using yarf::api::Arguments;
 using yarf::api::BoostedModel;
 using yarf::api::CountsModel;
 using yarf::api::Caller;
+using yarf::api::IsolationModel;
 using yarf::api::MixedModel;
 using yarf::api::Model;
 using yarf::api::LocalLinearModel;
@@ -44,6 +45,9 @@ struct yarf_offset {
 };
 struct yarf_local_linear {
   LocalLinearModel model;
+};
+struct yarf_isolation {
+  IsolationModel model;
 };
 struct yarf_mixed {
   MixedModel model;
@@ -837,6 +841,24 @@ yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value
 }
 yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out) { return ask(model, out, &LocalLinearModel::summary); }
 yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_isolation_fit(const yarf_options* options, const yarf_caller* caller, yarf_isolation** out) {
+  return to_model(out, [&] { return IsolationModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_isolation_assemble(const yarf_model* forest, const yarf_value* results, yarf_isolation** out) {
+  return to_model(out, [&] { return IsolationModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_isolation_free(yarf_isolation* model) { delete model; }
+yarf_status yarf_isolation_predict(const yarf_isolation* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &IsolationModel::predict); }
+yarf_status yarf_isolation_results(const yarf_isolation* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_isolation_summary(const yarf_isolation* model, const yarf_options* options, yarf_value** out) {
+  return to_value(out, [&] { return Value::text(need(model, "model").model.summary(arguments_of(options))); });
+}
+yarf_status yarf_isolation_forest(const yarf_isolation* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
 }
 

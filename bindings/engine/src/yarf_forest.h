@@ -417,6 +417,15 @@ struct LeafOfRow {
 // row: from 0; leaves: of the trees that count for it, in their order
 typedef std::function<void(int row, const std::vector<LeafOfRow>& leaves)> LeavesVisitor;
 
+// How few random splits separate rows from the others: see ForestModel::path_lengths()
+struct PathLengths {
+  // For each row the mean over the trees of the number of splits on its way, plus the mean depth c(k) that the k observations in its leaf would have below it, had the tree gone on (algorithm 3 in the paper). NaN without a tree
+  std::vector<double> means;
+  // 2^(-mean / c(size of the samples)), equation 2 there: between 0 and 1, near 1 for outliers, and 1/2 for a row whose way is as long as the average one. If the samples differ in size, the mean of c()
+  std::vector<double> scores;
+  std::vector<int> num_trees;  // that count for the row
+};
+
 // A forest with its data, settings, custom functions and threads.
 //
 // build() returns at once and worker threads build the trees; everything else is called by one thread, that of the caller. It may predict and ask for
@@ -544,10 +553,14 @@ class ForestModel {
   // responses (equations 4 and 5). With weights of the observations, it is its share of their weight, as the prediction then is a weighted average too. The alpha quantile is the smallest response, among those
   // with a weight above 0, for which it and those below it have at least the weight alpha: inf{y: F(y) >= alpha} (equations 1 and 6). So quantiles are always responses, and never cross. The responses are those of
   // the training data. A leaf without a known one does not count; NaN if there is no other. What the leaves and the forest predict plays no role. Throws std::invalid_argument without a completed tree.
-  std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll);
+  // only_oob: X are the training data, and for each row only the trees count for which it is out of bag.
+  std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll, bool only_oob = false);
   // Shows the leaves of each row of X in all completed trees, for what is made from the weights of the observations: see add_shares() in yarf_weights.h. only_oob: X are the training data, and for each row only
   // the trees for which it is out of bag. Each block of rows gets a visitor of its own, which can keep memory from row to row; several run at the same time. Throws std::invalid_argument without a completed tree.
   void visit_leaves(const double* X, int n_star, bool only_oob, int num_threads, const Poll& poll, const std::function<LeavesVisitor()>& new_visitor);
+  // Isolation forests (yarf_isolation.h): the lengths of the ways of these rows to their leaves, column-major as in predict(). only_oob: X are the training data, of which only the trees count that do not have the row in their
+  // samples. A row whose value is missing at a split goes on on both sides, which count by their shares of the sample. The responses play no role. Throws std::invalid_argument without a completed tree.
+  PathLengths path_lengths(const double* X, int n_star, bool only_oob, int num_threads, const Poll& poll) const;
   // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, from which these probabilities come
   std::vector<double> class_shares(int t, int num_classes) const;
   // The weight of a row in this tree, without that of its class, which does not count in probabilities

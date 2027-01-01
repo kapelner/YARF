@@ -321,7 +321,7 @@ test_that("what is not supported is an error", {
 	expect_error(predict(mod, newdata = X_reg), "new_data")
 	expect_error(predict(mod, X_reg, type = "shap"), "type")
 	#functions for forests would only see a part of the model
-	skip = c("YARF_custom_functions", "YARF_build_info", "YARF_import", "YARF_offset", "YARF_boost_once", "YARF_mixed", "YARF_counts", "YARF_rules", "YARF_select", "YARF_tune", "YARF", "js", "calcAUC", "set_YARF_num_cores", "shared_initial_substring", "YARFROC", "YARFCART", "YARFBAG", "model_fit_test", "tree_average_proximity_info", "YARF_merge")
+	skip = c("YARF_custom_functions", "YARF_build_info", "YARF_import", "YARF_offset", "YARF_boost_once", "YARF_mixed", "YARF_counts", "YARF_rules", "YARF_select", "YARF_tune", "YARF", "js", "calcAUC", "set_YARF_num_cores", "shared_initial_substring", "YARFROC", "YARFCART", "YARFBAG", "model_fit_test", "tree_average_proximity_info", "YARF_merge", "YARF_isolation")
 	for (name in setdiff(getNamespaceExports("YARF"), skip)){
 		f = get(name, envir = asNamespace("YARF"))
 		if (is.function(f)) expect_error(quiet(f(mod)), "no model of YARF()", fixed = TRUE, info = name)

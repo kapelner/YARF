@@ -78,6 +78,14 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1177/0962280219888741](https://doi.org/10.1177/0962280219888741)
   — `YARF_counts()`, from the working paper [G-2015-77](https://www.gerad.ca/papers/G-2015-77.pdf)
 
+## Outliers without a response
+
+- Liu, F. T., Ting, K. M. and Zhou, Z.-H. (2008). Isolation forest. *Eighth IEEE International Conference on Data Mining*, 413-422.
+  [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
+  — `YARF_isolation()`
+- Quinlan, J. R. (1993). *C4.5: Programs for machine learning*. Morgan Kaufmann.
+  — an observation with a missing value goes on on both sides of a split, in `YARF_isolation()`
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.
@@ -122,6 +130,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232.
   [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
   — the example of boosting with `prepare_tree_script`
+- Gnecco, N., Terefe, E. M. and Engelke, S. (2024). Extremal random forests. *Journal of the American Statistical Association* 119(548), 3059-3072.
+  [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522), [arXiv:2201.12865](https://arxiv.org/abs/2201.12865)
+  — `predict(type = "extreme")` (algorithm 1 with the penalty of equation 3.9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999.
   [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
   — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <set>
 
 using namespace yarf::api;
@@ -180,6 +181,50 @@ TEST_CASE("matrices that lack the names a text needs are errors, not crashes") {
   const std::vector<double> numbers = results.at("confusion_matrix").numbers();
   results.set("confusion_matrix", Value::numbers_of(numbers).set_dim({3, 3}));
   CHECK_THROWS_AS(model.summary(results), std::invalid_argument);
+}
+
+TEST_CASE("extreme quantiles come with their tails") {
+  const Model model = Model::fit(arguments_for().set("nodesize", 30), Caller());
+  int warnings = 0;
+  Caller caller;
+  caller.warn = [&](const std::string&) { warnings++; };
+  const Results found = model.predict(with(table()).set("type", "extreme").set("extreme_penalty", std::numeric_limits<double>::infinity()), caller);
+  CHECK(warnings == 1);  // for few responses
+  CHECK(found.at("values").dim() == std::vector<int>{N, 3});
+  CHECK(found.at("values").names_along(1) == std::vector<std::string>{"99%", "99.5%", "99.9%"});
+  CHECK(found.at("tail").names_along(1) == std::vector<std::string>{"threshold", "scale", "shape", "excesses"});
+  CHECK(found.at("tail").numbers()[2 * N] == found.at("of_all").numbers()[1]);  // the shape of all
+  CHECK_THROWS_WITH(model.predict(with(table()).set("type", "extreme").set("quantiles", 0.5), caller), Catch::Matchers::ContainsSubstring("from 'extreme_from' = 0.8"));
+  CHECK_THROWS_WITH(model.predict(with(table()).set("extreme_from", 0.9), caller), Catch::Matchers::ContainsSubstring("no effect"));
+  CHECK(warnings == 1);
+}
+
+TEST_CASE("an isolation forest finds what is unlike the rest, and takes only what has a meaning without a response") {
+  Value X = table();
+  std::vector<double> a = X.at("a").numbers();
+  a[7] = 50;
+  a[20] = std::nan("");
+  X.set("a", Value::numbers_of(a));
+  Arguments arguments = {{"X", X}, {"num_trees", Value::whole(100)}, {"seed", Value::number(1)}, {"verbose", Value::flag(false)}};
+  const IsolationModel model = IsolationModel::fit(arguments, Caller());
+  const auto highest = [](const Value& scores) { return std::max_element(scores.numbers().begin(), scores.numbers().end()) - scores.numbers().begin(); };
+  CHECK(model.results().at("X") == X);
+  CHECK_FALSE(std::isnan(model.forest().data().at("a").numbers()[20]));  // it was filled in
+  const Value found = model.predict(with(X), Caller());
+  CHECK(highest(found) == 7);  // out of bag, nobody knows how far outside it is
+  CHECK(IsolationModel::assemble(model.forest(), model.results()).predict(with(X), Caller()) == found);
+  CHECK_THAT(model.summary(), Catch::Matchers::ContainsSubstring("The highest:\n row"));
+  // a language that counts from 1 sees another number for the same row
+  const auto first = highest(model.results().at("score_oob"));
+  CHECK_THAT(model.summary(Arguments().set("num", 1)), Catch::Matchers::ContainsSubstring(" " + std::to_string(first) + " 0."));
+  Arguments from_1 = Arguments().set("num", 1);
+  from_1.first_index = 1;
+  CHECK_THAT(model.summary(from_1), Catch::Matchers::ContainsSubstring(" " + std::to_string(first + 1) + " 0."));
+  for (const char* name : {"y", "honest", "oob_gap", "tolerance"}) {
+    Arguments wrong = arguments;
+    CHECK_THROWS_WITH(IsolationModel::fit(wrong.set(name, 1), Caller()), Catch::Matchers::ContainsSubstring(std::string("does not take '") + name + "'"));
+  }
+  CHECK_THROWS_WITH(IsolationModel::fit(arguments.set("nodesize", 1), Caller()), Catch::Matchers::ContainsSubstring("at least 2"));
 }
 
 TEST_CASE("the texts and tests that languages share") {

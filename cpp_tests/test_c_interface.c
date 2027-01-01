@@ -233,6 +233,44 @@ static void test_classification(void) {
   yarf_model_free(model);
 }
 
+/* a[5] and color[7] are missing */
+static void test_isolation(void) {
+  yarf_options *options = yarf_options_new(), *for_new = yarf_options_new(), *for_summary = yarf_options_new();
+  yarf_isolation *model = NULL, *again = NULL;
+  yarf_model* forest = NULL;
+  yarf_value *results = NULL, *scores = NULL, *same = NULL, *text = NULL;
+  OK(yarf_give_value(options, "X", table()));
+  OK(yarf_set_whole(options, "num_trees", 50));
+  OK(yarf_set_number(options, "seed", 1));
+  OK(yarf_set_flag(options, "verbose", 0));
+  OK(yarf_isolation_fit(options, NULL, &model));
+  OK(yarf_isolation_results(model, &results));
+  CHECK(yarf_value_size(yarf_value_find(results, "score_oob")) == N && yarf_value_numbers(yarf_value_find(results, "sample_size"))[0] == N / 2);
+  OK(yarf_give_value(for_new, "new_data", table()));
+  OK(yarf_isolation_predict(model, for_new, NULL, &scores));
+  CHECK(yarf_value_size(scores) == N && yarf_value_numbers(scores)[5] > 0 && yarf_value_numbers(scores)[5] < 1);
+  OK(yarf_isolation_forest(model, &forest));
+  OK(yarf_isolation_assemble(forest, results, &again));
+  OK(yarf_isolation_predict(again, for_new, NULL, &same));
+  CHECK(yarf_value_equal(scores, same) == 1);
+  OK(yarf_set_whole(for_summary, "num", 2));
+  OK(yarf_isolation_summary(again, for_summary, &text));
+  CHECK(text != NULL && strstr(yarf_value_text(text, 0), "isolation forest") != NULL);
+  yarf_isolation_free(again);
+  yarf_isolation_free(model);
+  model = NULL;
+  OK(yarf_set_flag(options, "honest", 1));
+  CHECK(yarf_isolation_fit(options, NULL, &model) == YARF_INVALID && model == NULL && strstr(yarf_last_error(), "honest") != NULL);
+  yarf_value_free(results);
+  yarf_value_free(scores);
+  yarf_value_free(same);
+  yarf_value_free(text);
+  yarf_model_free(forest);
+  yarf_options_free(options);
+  yarf_options_free(for_new);
+  yarf_options_free(for_summary);
+}
+
 static void test_errors(void) {
   yarf_options* options = fit_options();
   yarf_model* model = (yarf_model*)options; /* must become NULL */
@@ -419,6 +457,7 @@ static void test_null(void) {
   yarf_offset_free(NULL);
   yarf_mixed_free(NULL);
   yarf_counts_free(NULL);
+  yarf_isolation_free(NULL);
   yarf_bytes_free(NULL);
   yarf_stop_request(NULL);
   yarf_stop_reset(NULL);
@@ -455,6 +494,7 @@ int main(void) {
   test_options();
   test_regression();
   test_classification();
+  test_isolation();
   test_errors();
   test_files();
   test_counts();

@@ -834,6 +834,18 @@ head(map$points, 3)
 #> [1,]   -0.089127   -0.045285
 #> [2,]   -0.083813   -0.042256
 #> [3,]    0.015995    0.091939
+## Homes that are unlike all others
+records = X
+wrong = c(100, 300, 500, 700, 900)
+records$size[wrong] = 10 * records$size[wrong]    # one digit too many
+fit = YARF_isolation(records, seed = 1, verbose = FALSE)
+rank(-fit$score_oob)[wrong]                       # the places of the five: 1 stands out most
+#> [1] 29  2 48  8 23
+numbers = records[, c("size", "rooms", "built", "distance", "photos")]
+rank(-mahalanobis(numbers, colMeans(numbers), cov(numbers)))[wrong]  # the same for a simple distance
+#> [1] 5 1 4 3 2
+round(predict(fit, new[1:3, ]), 2)                # new homes: near 1 is an outlier, usual is 0.5 or less
+#> [1] 0.45 0.48 0.46
 ## Saving, copying and reproducing
 fit = YARF(X, homes$price, num_trees = 100, seed = 1, verbose = FALSE)
 file = tempfile(fileext = ".yarf")

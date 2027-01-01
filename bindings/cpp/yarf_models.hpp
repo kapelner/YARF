@@ -1,4 +1,4 @@
-// What is made of several forests: boosting, a linear part, random effects, counts with many zeros, the search for settings, ROC curves. As in yarf.hpp, arguments and results have the names of the R package.
+// What is made of several forests: boosting, a linear part, random effects, counts with many zeros, outliers, the search for settings, ROC curves. As in yarf.hpp, arguments and results have the names of the R package.
 #ifndef YARF_MODELS_HPP
 #define YARF_MODELS_HPP
 
@@ -50,6 +50,21 @@ class LocalLinearModel {
   std::string summary() const;
   const Model& forest() const { return forest_; }
   static LocalLinearModel assemble(Model forest, Results results);
+
+ private:
+  Model forest_;
+  Results results_ = Value::list();
+};
+
+// YARF_isolation(): outliers without a response, by how few random splits separate them from the others
+class IsolationModel {
+ public:
+  static IsolationModel fit(const Arguments& arguments, const Caller& caller);  // X, num_trees, sample_size, max_depth, seed, verbose, and those arguments of YARF() that have a meaning without a response
+  Value predict(const Arguments& arguments, const Caller& caller) const;        // new_data, type
+  const Results& results() const { return results_; }                           // the components of the model in R, but for the forest
+  std::string summary(const Arguments& arguments = Arguments()) const;          // num: how many of the highest scores
+  const Model& forest() const { return forest_; }                               // its response is random, so its predictions and errors mean nothing
+  static IsolationModel assemble(Model forest, Results results);
 
  private:
   Model forest_;
