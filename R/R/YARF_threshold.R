@@ -79,8 +79,5 @@
 #'
 #' @author Adam Kapelner
 #' @export
-YARF_threshold = function(yarf_mod, threshold = "prevalence"){
-	corrected = corrected_by("threshold", yarf_mod, list(threshold = threshold))
-	YARF_update_with_oob_results(corrected, corrected$oob_cost_calculation_script, probabilities = !is.null(yarf_mod$prob_oob))
-}
+YARF_threshold = function(yarf_mod, threshold = "prevalence") corrected_by("threshold", yarf_mod, list(threshold = threshold, probabilities = !is.null(yarf_mod$prob_oob)))
 

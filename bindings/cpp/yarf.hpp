@@ -27,6 +27,7 @@ struct Caller {
   int num_threads = 1;
   std::function<void()> poll;                              // about every 0.1 seconds: throws if the user has interrupted
   std::function<void(const std::string& text)> print;      // text for the user, with its line ends. Only with the argument verbose, where there is one
+  std::function<void(const std::string& text)> note;       // what is no warning but should not be between the printed results. Empty: print
   std::function<void(const std::string& text)> warn;       // a warning, once the arguments are known to be right
   std::function<void(const std::string& what, const Results& results)> on_step;  // what is known so far, of functions that take long
   std::function<double()> draw_seed;                       // a whole number from 0 to 2^31 - 1, if no seed is given. Empty: from the system
@@ -66,11 +67,14 @@ class Model {
 
   // --- while it is built ---
   Results status() const;                                   // building, num_trees_completed, stopped, converged, out_of_time, pruned_by_hand, completion_time, error, gap, num_trees_needed
-  Results progress() const;                                 // the same in words (`text`), and the time that is left
+  Results progress(const Arguments& arguments, const Caller& caller) const;  // console_message: print it in words (`text`). And the time that is left
   void wait(const Caller& caller) const;                    // throws what went wrong
   void stop() const;
   void track_oob_costs(bool on) const;
-  Results convergence(const Arguments& arguments) const;    // trail_pts. The errors after each tree, and the curves to draw
+  Results convergence(const Arguments& arguments, const Caller& caller) const;  // trail_pts. The errors after each tree, and the curves to draw
+  // What users expect to know of a model once they have it: num_trees_completed, and the out-of-bag results if they are wanted. To be called after every function that returns a model or changes its trees, and after
+  // wait(). calculate_oob_error: instead of what the model was fitted with. probabilities: of the classes too; by default after calibrate(), and if they were there before
+  Results finish(const Arguments& arguments, const Caller& caller) const;
 
   // --- what is in it ---
   Results describe() const;                                 // the arguments as they are used, and what is known of the data. Not the data themselves
@@ -94,6 +98,9 @@ class Model {
   // --- out of bag ---
   Results oob_results(const Arguments& arguments, const Caller& caller) const;  // indices, probabilities, oob_cost_calculation_script
   Results validation_rows(const Arguments& arguments) const;                    // validation_proportion. validation, test, and the titles of their results
+  // The out-of-bag results of the rows for validation, printed, and of the others for the test. The second needs the n_validation that the first returned, and test_data_revealed if it was called before
+  Results validation_results(const Arguments& arguments, const Caller& caller) const;  // validation_proportion, probabilities
+  Results test_results(const Arguments& arguments, const Caller& caller) const;        // n_validation, probabilities, test_data_revealed
   Model calibrate(const Arguments& arguments, const Caller& caller) const;      // method
   Model threshold(const Arguments& arguments, const Caller& caller) const;      // threshold
   Results corrections() const;                                                  // calibration and threshold, for set_corrections() of a model that was saved, and the shares of the threshold
@@ -123,6 +130,7 @@ class Model {
   Results tree_nodes(const Arguments& arguments) const;
   Results tree_samples(const Arguments& arguments) const;
   Results node_rows(const Arguments& arguments) const;
+  Results compare_nodes(const Arguments& arguments) const;  // tree, node1, node2: what both have in common, as compute_raw_proximity_info() in R
   Results paths(const Arguments& arguments, const Caller& caller) const;
 
   // --- files ---
@@ -153,6 +161,7 @@ std::string shared_beginning(const std::string& first, const std::string& second
 std::string summary_of_importance(const Results& results, const Arguments& arguments);
 std::string summary_of_interactions(const Results& results, const Arguments& arguments);
 std::string summary_of_selection(const Results& results, const Arguments& arguments);
+std::string summary_of_node(const Results& node);  // one row of Model::tree_nodes(), with `tree`
 std::string summary_of_rules(const Results& results, const Arguments& arguments);
 // for each custom function its argument and the name of the function in the code
 Results custom_functions();

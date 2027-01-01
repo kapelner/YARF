@@ -203,8 +203,9 @@ Caller caller_from(const Rcpp::List& from) {
   Caller caller;
   caller.num_threads = Rcpp::as<int>(from["num_cores"]);
   caller.poll = [] { Rcpp::checkUserInterrupt(); };
-  const Rcpp::Function print = from["print"], warn = from["warn"], draw_seed = from["draw_seed"], show = from["show"];
+  const Rcpp::Function print = from["print"], note = from["note"], warn = from["warn"], draw_seed = from["draw_seed"], show = from["show"];
   caller.print = [print](const std::string& text) { print(texts_to({text})); };
+  caller.note = [note](const std::string& text) { note(texts_to({text})); };
   caller.warn = [warn](const std::string& text) { warn(texts_to({text})); };
   caller.draw_seed = [draw_seed] { return Rcpp::as<double>(draw_seed()); };
   caller.show = [show](const std::string& text) { show(texts_to({text})); };
@@ -236,9 +237,9 @@ const std::map<std::string, OfModel>& functions_of_model() {
 #define YARF_FULL(name) {#name, [](const Model& m, const Arguments& a, const Caller& c) -> Value { return m.name(a, c); }}
 #define YARF_PLOT(name) {#name, [](const Model& m, const Arguments& a, const Caller& c) -> Value { return yarf::api::name(m, a, c); }}
   static const std::map<std::string, OfModel> functions = {
-      YARF_PLAIN(status), YARF_PLAIN(progress), YARF_PLAIN(describe), YARF_PLAIN(data), YARF_PLAIN(features), YARF_PLAIN(responses), YARF_PLAIN(other_indices), YARF_PLAIN(corrections), YARF_PLAIN(tree_sizes),
-      YARF_WITH_ARGUMENTS(convergence), YARF_WITH_ARGUMENTS(validation_rows), YARF_WITH_ARGUMENTS(variable_counts), YARF_WITH_ARGUMENTS(interaction_counts), YARF_WITH_ARGUMENTS(tree_nodes),
-      YARF_WITH_ARGUMENTS(tree_samples), YARF_WITH_ARGUMENTS(node_rows),
+      YARF_PLAIN(status), YARF_FULL(progress), YARF_FULL(finish), YARF_FULL(convergence), YARF_FULL(validation_results), YARF_FULL(test_results), YARF_PLAIN(describe), YARF_PLAIN(data), YARF_PLAIN(features), YARF_PLAIN(responses), YARF_PLAIN(other_indices), YARF_PLAIN(corrections), YARF_PLAIN(tree_sizes),
+      YARF_WITH_ARGUMENTS(validation_rows), YARF_WITH_ARGUMENTS(variable_counts), YARF_WITH_ARGUMENTS(interaction_counts), YARF_WITH_ARGUMENTS(tree_nodes),
+      YARF_WITH_ARGUMENTS(tree_samples), YARF_WITH_ARGUMENTS(node_rows), YARF_WITH_ARGUMENTS(compare_nodes),
       YARF_FULL(predict), YARF_FULL(predict_if), YARF_FULL(predict_all_trees), YARF_FULL(node_ids), YARF_FULL(oob_results), YARF_FULL(shrink), YARF_FULL(prune), YARF_FULL(importance), YARF_FULL(importance_test),
       YARF_FULL(interactions), YARF_FULL(prevalence), YARF_FULL(select), YARF_FULL(rules), YARF_FULL(proximity), YARF_FULL(outliers), YARF_FULL(map), YARF_FULL(paths),
       YARF_PLOT(plot_diagnostics), YARF_PLOT(plot_calibration), YARF_PLOT(plot_split_values), YARF_PLOT(plot_first_depths), YARF_PLOT(plot_boundaries), YARF_PLOT(plot_importance_matrix), YARF_PLOT(plot_interactions),
@@ -362,6 +363,9 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const OffsetModel fitted = OffsetModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
   }
+  if (what == "local_linear") {
+    return yarf_r::value_to(LocalLinearModel::fit(model(0), a, c).results());
+  }
   if (what == "mixed") {
     const MixedModel fitted = MixedModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
@@ -379,6 +383,11 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const Value found = results();
     const OffsetModel offset = OffsetModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_offset" ? offset.predict(a, c) : Value::text(offset.summary()));
+  }
+  if (what == "predict_local_linear" || what == "summary_local_linear") {
+    const Value found = results();
+    const LocalLinearModel local = LocalLinearModel::assemble(model(0), found);
+    return yarf_r::value_to(what == "predict_local_linear" ? local.predict(a, c) : Value::text(local.summary()));
   }
   if (what == "predict_mixed" || what == "summary_mixed") {
     const Value found = results();
@@ -413,6 +422,9 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
   if (summaries.count(what) > 0) {
     const Value found = results();
     return yarf_r::value_to(Value::text(summaries.at(what)(found, a)));
+  }
+  if (what == "summary_of_node") {
+    return yarf_r::value_to(Value::text(summary_of_node(results())));
   }
   if (what == "model_fit_test") {
     return yarf_r::value_to(model_fit_test(a, c));

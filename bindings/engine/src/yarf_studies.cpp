@@ -1,6 +1,7 @@
 // Permutation tests, ROC curves and interactions: see yarf_studies.h
 #include "yarf_forest.h"
 
+#include "yarf_blocks.h"
 #include "yarf_importance.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
@@ -790,7 +791,7 @@ class FairTrees {
     for (std::size_t c = 0; sizes_differ_ && c < grid.size(); c++) {
       const int size = size_of(grid[c]);
       const Settings& how = model.settings();
-      if (!how.replace || !how.clusters.empty() || !how.strata.empty() || how.stratify_by_class) {
+      if (!how.replace || !how.clusters.empty() || !how.strata.empty() || how.stratify_by_class || how.block_length > 0 || how.oob_gap > 0) {
         throw std::invalid_argument("tune: only the size of bootstrap samples of single rows can be compared with others");
       }
       if (size <= 0) {
@@ -847,10 +848,11 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
     result.candidates.push_back(candidate);
   }
   const FairTrees fair_trees(model, options.grid);
-  // all rows, and two random halves, which divide no cluster: otherwise rows like those that chose would judge
+  // all rows, and two random halves, which divide no cluster or block: otherwise rows like those that chose would judge
   std::vector<std::vector<int>> parts(3);
-  const std::vector<int> order = validation_order(n, options.seed, model.settings().clusters);
-  const int half = validation_size(order, model.settings().clusters, n / 2);
+  const std::vector<int> clusters = dependent_groups(model.settings(), n);
+  const std::vector<int> order = validation_order(n, options.seed, clusters);
+  const int half = validation_size(order, clusters, n / 2);
   parts[0] = order;
   parts[1].assign(order.begin(), order.begin() + half);
   parts[2].assign(order.begin() + half, order.end());
@@ -919,7 +921,6 @@ Tuning tune(const ForestModel& model, const TuneOptions& options, int num_thread
       }
     }
     double standard_error = num > 1 ? std::sqrt(around_mean / sum_weights / (num - 1)) : 0;
-    const std::vector<int>& clusters = model.settings().clusters;
     if (!clusters.empty()) {  // rows of a cluster are not independent, but their sums are
       std::vector<double> of_cluster(num_groups(clusters), 0);
       std::vector<char> counts(of_cluster.size(), 0);

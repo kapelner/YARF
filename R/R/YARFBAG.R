@@ -12,6 +12,7 @@
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
 #' @inheritSection YARF Honest trees
+#' @inheritSection YARF Time series
 #' @inheritSection YARF Formulas
 #' @inheritSection YARF Building in the background
 #'
@@ -56,6 +57,10 @@ YARFBAG = function(
 		strata = NULL,
 		sample_sizes = NULL,
 		clusters = NULL,
+		blocks = NULL, #for observations in the order of time: samples of blocks of so many that follow each other
+		circular_blocks = FALSE,
+		oob_gap = if (is.null(blocks)) 0 else blocks - 1,
+		times = NULL,
 		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
 		honest = FALSE, #one half of the sample of a tree chooses the splits, the other one estimates the leaves

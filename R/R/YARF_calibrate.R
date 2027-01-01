@@ -42,10 +42,7 @@
 #'
 #' @author Adam Kapelner
 #' @export
-YARF_calibrate = function(yarf_mod, method = "logistic"){
-	corrected = corrected_by("calibrate", yarf_mod, given())
-	YARF_update_with_oob_results(corrected, corrected$oob_cost_calculation_script, probabilities = TRUE)
-}
+YARF_calibrate = function(yarf_mod, method = "logistic") corrected_by("calibrate", yarf_mod, given())
 
 #' Plot class probabilities against what happened
 #'
