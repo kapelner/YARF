@@ -191,6 +191,32 @@ errors = YARF_convergence(until_good, time_delay_in_seconds = 0.5)   # plots the
 #> within 0.1 min.
 YARF_progress(until_good, console_message = FALSE)$gap <= 0.001
 #> [1] TRUE
+truth = ifelse(homes$size < 80, 40, 5)
+built_in = YARF_causal(features, homes$price, homes$staged, propensity = 0.5, seed = 1, verbose = FALSE)
+c(by_hand = sqrt(mean((effect - truth)^2)), YARF_causal = sqrt(mean((built_in$effects_oob - truth)^2)))
+#>     by_hand YARF_causal 
+#>     10.9646      9.0242
+## Curves instead of numbers: how long until it is sold?
+mean(homes$sold)                                  # the others are censored
+#> [1] 0.612
+arguments = list(X = X, y = homes$weeks, Xother = homes["sold"], num_trees = 100, mtry = 4, nodesize = 80,
+  output_names = c("4 weeks", "13 weeks", "26 weeks"), seed = 1, verbose = FALSE)
+in_cpp = do.call(YARF, c(arguments, cost_both_children_calc_script = "time_to_sell.cpp",
+  choose_split_script = "time_to_sell.cpp", node_assign_script = "time_to_sell.cpp"))
+three = X[c(1, 1, 1), ]                           # one home in three places
+three$area[] = c("center", "suburb", "suburb")
+three$distance = c(0.5, 0.5, 6)
+cbind(three[, c("area", "distance")], round(predict(in_cpp, three), 2))
+#>       area distance 4 weeks 13 weeks 26 weeks
+#> 1   center      0.5    0.54     0.12     0.03
+#> 1.1 suburb      0.5    0.76     0.46     0.18
+#> 1.2 suburb      6.0    0.88     0.67     0.47
+round(exp(-pace(three) %o% c(4, 13, 26)), 2)      # the truth
+#>      [,1] [,2] [,3]
+#> [1,] 0.55 0.14 0.02
+#> [2,] 0.80 0.48 0.24
+#> [3,] 0.91 0.73 0.53
+
 library(ggplot2)
 ggplot(as.data.frame(errors), aes(num_trees, oob_cost_by_iteration)) +
   geom_line(color = "#2a78d6") + theme_minimal() + labs(x = "trees", y = "1 - R^2, out of bag")
@@ -688,6 +714,36 @@ prices = function(...) rmse(YARF(X, homes$price, num_trees = 500, mtry = "all", 
 c(usual = prices(), honest = prices(honest = TRUE))
 #>  usual honest 
 #> 39.108 47.084
+## What does staging add to the price?
+features = subset(X, select = -staged)
+effects = YARF_causal(features, homes$price, homes$staged, propensity = 0.5, seed = 1, verbose = FALSE)
+effects
+#> Causal forest: the effect of a treatment on a response, for each observation
+#> training data n = 1000 with 8 columns, and 2000 honest trees
+#> treatment: 1 (498) against 0 (502)
+#> propensities from 0.5 to 0.5
+#> Effects of the observations, out of bag: lowest -0.832, quartiles 6, 9.64 and 25.5, highest 37.1
+#> Average effect: 14.48, standard error 2.77, 95% confidence interval 9.049 to 19.9
+#> Whether the effects really differ: YARF_heterogeneity()
+YARF_heterogeneity(effects, c("size", "rooms", "distance"))
+#> Do the effects differ between observations? z = 3.02, p = 0.00128 (one-sided)
+#>   They do: where forests predicted larger effects, they were larger.
+#> Best linear description of the effects (n = 1000):
+#>   feature     estimate         se          z          p
+#>   (average)       14.5       2.78        5.2      2e-07
+#>   size          -0.244      0.233      -1.05       0.29
+#>   rooms           1.66       2.81       0.59       0.55
+#>   distance       -2.72       1.47      -1.85      0.064
+small = effects$effects_oob[homes$size < 80]
+c(under_80_square_meters = mean(small), larger = mean(effects$effects_oob[homes$size >= 80]))
+#> under_80_square_meters                 larger 
+#>                27.0663                 7.2239
+predict(effects, new[1:3, ], se = TRUE)
+#> $fit
+#> [1] 5.8517 3.9813 7.0351
+#> 
+#> $se.fit
+#> [1] 4.8693 4.4231 4.7634
 ## Understanding a forest
 ### Which variables does it use?
 fit = YARF(X, homes$price, num_trees = 200, seed = 1, verbose = FALSE)

@@ -64,6 +64,10 @@ TreePredictions tree_predictions(ForestModel& model, const std::vector<int>& tre
 StandardErrors standard_errors(const Resampling& resampling, const TreePredictions& predictions, int num_rows, int num_outputs, const StandardErrorOptions& options, std::int64_t seed, int num_threads,
                                const Poll& poll);
 
+// The same for any other statistic of a forest for a regression that is a mean over its trees, such as the effects of a causal forest. predictions(trees): that of these trees, which are all completed ones
+StandardErrors standard_errors_of(ForestModel& model, int n_star, int num_outputs, const StandardErrorOptions& options, int num_threads, const Poll& poll,
+                                  const std::function<TreePredictions(const std::vector<int>& trees)>& predictions);
+
 // The random half of the trees that the calibration compares with all of them: for each tree, is it in it? num_trees / 2 of them, rounded down
 std::vector<char> half_of_trees(int num_trees, std::int64_t seed);
 

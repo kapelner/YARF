@@ -17,6 +17,26 @@
 namespace yarf {
 namespace api {
 
+// what standard errors need to be told of. negative_is_0: what is shown for variances that are estimated to be negative
+void warn_of_standard_errors(const Core& core, const StandardErrors& errors, int num_rows, bool negative_is_0, const Caller& caller) {
+  const char* const units = core.units();
+  if (errors.num_negative > 0) {
+    warn(caller, concat("The variances of ", errors.num_negative, " of ", num_rows, " rows are estimated to be negative, so their standard errors are ", negative_is_0 ? "0" : "NA", ". There is too much noise with ",
+                        errors.num_trees, " trees for ", errors.num_units, " ", units, ": more trees are needed, see YARF_add_trees()."));
+  } else if (errors.num_trees < errors.num_units) {
+    warn(caller, concat("There are ", errors.num_trees, " trees for ", errors.num_units, " ", units, ". The standard errors need at least about as many trees as ", units,
+                        ", or they are mostly noise: see YARF_add_trees()."));
+  }
+  if (errors.num_incomplete > 0) {
+    warn(caller, concat("There are no standard errors for ", errors.num_incomplete, " of ", num_rows, " rows, as not all trees predict them: some have no known response in the leaf."));
+  }
+  if (errors.calibration == CalibrationResult::TOO_FEW_ROWS) {
+    warn(caller, "The standard errors are not calibrated, as that needs more than 20 rows for which the trees do not all predict the same.");
+  } else if (errors.calibration == CalibrationResult::FAILED) {
+    warn(caller, "The standard errors are not calibrated, as the distribution of the variances could not be estimated.");
+  }
+}
+
 // --- corrections ---
 
 namespace {
@@ -461,22 +481,7 @@ std::vector<double> predict_standard_errors(const Core& core, const PredictRows&
   options.method = method == "jack" ? StandardErrorMethod::JACKKNIFE_AFTER_BOOTSTRAP : StandardErrorMethod::INFINITESIMAL_JACKKNIFE;
   options.calibrate = calibrate;
   StandardErrors errors = standard_errors(*core.forest, rows.x.data(), rows.n, num_classes, options, caller.num_threads, poll_of(caller));
-  const char* const units = core.units();
-  if (errors.num_negative > 0) {
-    warn(caller, concat("The variances of ", errors.num_negative, " of ", rows.n, " rows are estimated to be negative, so their standard errors are ", method == "jack" ? "0" : "NA", ". There is too much noise with ",
-                        errors.num_trees, " trees for ", errors.num_units, " ", units, ": more trees are needed, see YARF_add_trees()."));
-  } else if (errors.num_trees < errors.num_units) {
-    warn(caller, concat("There are ", errors.num_trees, " trees for ", errors.num_units, " ", units, ". The standard errors need at least about as many trees as ", units,
-                        ", or they are mostly noise: see YARF_add_trees()."));
-  }
-  if (errors.num_incomplete > 0) {
-    warn(caller, concat("There are no standard errors for ", errors.num_incomplete, " of ", rows.n, " rows, as not all trees predict them: some have no known response in the leaf."));
-  }
-  if (errors.calibration == CalibrationResult::TOO_FEW_ROWS) {
-    warn(caller, "The standard errors are not calibrated, as that needs more than 20 rows for which the trees do not all predict the same.");
-  } else if (errors.calibration == CalibrationResult::FAILED) {
-    warn(caller, "The standard errors are not calibrated, as the distribution of the variances could not be estimated.");
-  }
+  warn_of_standard_errors(core, errors, rows.n, method == "jack", caller);
   return std::move(errors.values);
 }
 

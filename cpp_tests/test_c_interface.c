@@ -479,6 +479,48 @@ static void test_ordinal(void) {
   yarf_ordinal_free(again);
 }
 
+static void test_causal(void) {
+  double treatment[N], response[N];
+  yarf_options *options = fit_options(), *ask = yarf_options_new();
+  yarf_causal *model = NULL, *again = NULL;
+  yarf_model* forest = NULL;
+  yarf_value *results = NULL, *v = NULL, *other = NULL;
+  int i;
+  for (i = 0; i < N; i++) {
+    treatment[i] = uniform() < 0.5 ? 1 : 0;
+    response[i] = b[i] + 2 * treatment[i] + 0.1 * uniform();
+  }
+  CHECK(yarf_causal_fit(options, NULL, &model) == YARF_INVALID && model == NULL); /* without y and the treatment */
+  OK(yarf_set_numbers(options, "y", response, N));
+  OK(yarf_set_numbers(options, "treatment", treatment, N));
+  OK(yarf_causal_fit(options, NULL, &model));
+  OK(yarf_causal_average_effect(model, ask, NULL, &v));
+  CHECK(fabs(yarf_value_numbers(yarf_value_find(v, "estimate"))[0] - 2) < 0.3);
+  yarf_value_free(v);
+  OK(yarf_causal_heterogeneity(model, ask, NULL, &v));
+  CHECK(yarf_value_numbers(yarf_value_find(v, "p_value"))[0] >= 0);
+  yarf_value_free(v);
+  OK(yarf_causal_summary(model, &v));
+  CHECK(strstr(yarf_value_text(v, 0), "Causal forest") != NULL);
+  yarf_value_free(v);
+  OK(yarf_give_value(ask, "new_data", table()));
+  OK(yarf_causal_predict(model, ask, NULL, &v));
+  CHECK(yarf_value_size(v) == N);
+  OK(yarf_causal_results(model, &results));
+  OK(yarf_causal_forest(model, &forest));
+  OK(yarf_causal_assemble(forest, results, &again));
+  OK(yarf_causal_predict(again, ask, NULL, &other));
+  CHECK(yarf_value_equal(v, other) == 1);
+  yarf_value_free(v);
+  yarf_value_free(other);
+  yarf_value_free(results);
+  yarf_model_free(forest);
+  yarf_causal_free(again);
+  yarf_causal_free(model);
+  yarf_options_free(ask);
+  yarf_options_free(options);
+}
+
 static void test_null(void) {
   yarf_value* v = NULL;
   yarf_model* model = NULL;
@@ -494,6 +536,7 @@ static void test_null(void) {
   yarf_boosted_free(NULL);
   yarf_offset_free(NULL);
   yarf_ordinal_free(NULL);
+  yarf_causal_free(NULL);
   yarf_mixed_free(NULL);
   yarf_counts_free(NULL);
   yarf_isolation_free(NULL);
@@ -539,6 +582,7 @@ int main(void) {
   test_counts();
   test_caller();
   test_ordinal();
+  test_causal();
   test_null();
   printf(failures == 0 ? "ok\n" : "%d checks failed\n", failures);
   return failures == 0 ? 0 : 1;
