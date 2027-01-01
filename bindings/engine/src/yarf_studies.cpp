@@ -289,9 +289,6 @@ Selection select_features(ForestModel& model, const SelectOptions& options, int 
         throw std::invalid_argument("select_features: a feature can be in one group only");
       }
     }
-    if (group.empty()) {
-      throw std::invalid_argument("select_features: a group is empty");
-    }
   }
   if (options.max_rounds < 1 || !(options.alpha > 0 && options.alpha < 1)) {
     throw std::invalid_argument("select_features: there must be a round, and the level must be between 0 and 1");
@@ -310,7 +307,13 @@ Selection select_features(ForestModel& model, const SelectOptions& options, int 
   result.rounds.assign(G, 0);
   std::vector<std::vector<double>> values(G);
   const std::vector<std::int64_t> seeds = tree_seeds(options.seed ^ 0x53484144574F5753LL, 2 * options.max_rounds);  // a constant of its own
-  int num_tentative = static_cast<int>(G);
+  for (std::size_t g = 0; g < G; g++) {
+    if (groups[g].empty()) {  // such as a factor with nothing but missing values: it cannot matter
+      result.decisions[g] = Selection::REJECTED;
+      values[g].push_back(0);
+    }
+  }
+  int num_tentative = static_cast<int>(std::count(result.decisions.begin(), result.decisions.end(), Selection::TENTATIVE));
   for (int round = 0; round < options.max_rounds && num_tentative > 0; round++) {
     std::vector<int> taking_part;
     for (std::size_t g = 0; g < G; g++) {

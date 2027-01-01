@@ -31,13 +31,13 @@ Imports:
     gridExtra,
     rlang,
     Rcpp,
-    RcppEigen,
+    RcppEigen (>= 0.5.0.1.1),
     stats,
     tools,
     utils
 LinkingTo:
     Rcpp,
-    RcppEigen
+    RcppEigen (>= 0.5.0.1.1)
 Suggests:
     glmnet,
     knitr,

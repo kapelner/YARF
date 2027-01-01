@@ -90,12 +90,13 @@ formula_to_options = function(yarf_mod){
 	if (is.null(yarf_mod$formula_predictors)){
 		return(NULL)
 	}
-	as_text = function(code) paste(deparse(code, width.cutoff = 500L, backtick = TRUE, control = c("keepNA", "keepInteger", "niceNames", "showAttributes", "digits17")), collapse = "\n")
+	as_text = function(code, numbers) paste(deparse(code, width.cutoff = 500L, backtick = TRUE, control = c("keepNA", "keepInteger", "niceNames", "showAttributes", numbers)), collapse = "\n")
 	encode = function(texts) vapply(enc2utf8(texts), utils::URLencode, character(1), reserved = TRUE, USE.NAMES = FALSE)
 	list(
-		formula = encode(as_text(yarf_mod$formula)),
+		formula = encode(as_text(yarf_mod$formula, "digits17")),
 		formula_names = encode(yarf_mod$formula_predictors$names),
-		formula_calls = encode(vapply(yarf_mod$formula_predictors$calls, as_text, character(1))),
+		#what poly() and the like have learned must be the same numbers again. R without long doubles does not read all decimal numbers exactly
+		formula_calls = encode(vapply(yarf_mod$formula_predictors$calls, as_text, character(1), "hexNumeric")),
 		formula_variables = encode(yarf_mod$formula_predictors$variables)
 	)
 }

@@ -106,6 +106,18 @@ TEST_CASE("the mean of infinite values is infinite") {
   check_values(imputed[0].values, {1, INF, INF});
 }
 
+TEST_CASE("a column with both infinities has no mean, but is imputed") {
+  const double INF = std::numeric_limits<double>::infinity();
+  const auto one = [](const std::vector<double>& values) {
+    const std::vector<DataColumn> data = {number("a", values)};
+    const auto imputed = yarf::impute(data, data);
+    REQUIRE(imputed.size() == 1);
+    return imputed[0].values;
+  };
+  check_values(one({1, -INF, MISSING, INF, 4}), {1, -INF, 2.5, INF, 4});  // the mean of the others
+  check_values(one({INF, MISSING, -INF, INF}), {INF, 0, -INF, INF});
+}
+
 TEST_CASE("the features are grouped by the columns they come from") {
   CHECK(yarf::feature_groups({0, 2, 1, 1}, 4) == std::vector<std::vector<int>>{{0}, {2, 3}, {1}, {}});
 }

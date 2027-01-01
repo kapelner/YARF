@@ -38,7 +38,7 @@ struct NewData {
   std::vector<std::string> ignored;  // columns and dummies that the training data do not have
 };
 
-// Missing numbers become the mean of the column in `reference`, missing levels its most frequent level (the first one of
+// Missing numbers become the mean of the column in `reference` (of its finite numbers if it has both -Inf and Inf, or 0 if there are none), missing levels its most frequent level (the first one of
 // several). Columns with a missing value are left out if they have no value there. std::invalid_argument unless both have the same number of
 // columns with the same types and levels.
 std::vector<DataColumn> impute(const std::vector<DataColumn>& data, const std::vector<DataColumn>& reference);

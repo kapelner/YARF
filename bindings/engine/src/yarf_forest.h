@@ -729,6 +729,7 @@ class ForestModel {
 
   Hooks hooks() const;  // a copy
   void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
+  void check_responses(const Hooks& hooks) const;   // the same for responses that are not finite, or whose squared errors are not
   void check_constraints(const Hooks& hooks) const;  // the same for monotone features, groups of features and penalties
   void run_worker(const Hooks& hooks);    // what each thread does. Throws nothing.
   std::vector<std::uint32_t> updated_oob_leaves(int t, const TakenOver& taken_over);  // from those of the old forest

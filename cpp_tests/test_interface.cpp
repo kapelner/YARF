@@ -166,7 +166,8 @@ TEST_CASE("samples for more trees than there are are kept for those that are add
 TEST_CASE("the user can interrupt, and warnings come once") {
   Caller caller;
   caller.poll = [] { throw std::runtime_error("stopped by the user"); };
-  CHECK_THROWS_WITH(Model::fit(arguments_for().set("num_trees", 5000), caller), "stopped by the user");
+  // so many that they take longer than the 0.1 seconds until the first poll, also on fast computers
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("num_trees", 100000), caller), "stopped by the user");
   int warnings = 0;
   Caller warned;
   warned.warn = [&](const std::string&) { warnings++; };
