@@ -125,6 +125,7 @@ as_calibration = function(calibration){
 		return(NULL)
 	}
 	calibration$scores = as.data.frame(calibration$scores)
+	rownames(calibration$scores) = c("before", "after") #which the engine loses when it gets them back
 	calibration
 }
 ##private: the pointer to the model. If it comes from a file of saveRDS(), its forest is put into memory again.

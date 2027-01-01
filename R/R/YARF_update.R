@@ -85,7 +85,9 @@ YARF_update = function(yarf_mod, X_new = NULL, y_new = NULL, remove = NULL, weig
 	arguments = given()
 	if (is.data.frame(X_new) && nrow(X_new) > 0){
 		if (is.null(y_new)) arguments$y_new = response_from_formula(X_new, yarf_mod)
-		arguments$X_new = with_old_texts(as.data.frame(features_from_formula(X_new, yarf_mod)), yarf_mod$X)
+		arguments$X_new = as.data.frame(features_from_formula(X_new, yarf_mod))
+		for (name in intersect(names(arguments$X_new), names(yarf_mod$X))) arguments$X_new[[name]] = texts_like(arguments$X_new[[name]], yarf_mod$X[[name]])
+		if (!is.null(yarf_mod$y_levels)) arguments["y_new"] = list(texts_like(arguments$y_new, factor(yarf_mod$y_levels, levels = yarf_mod$y_levels)))
 	}
 	for (name in intersect(c("X_new", "Xother_new"), names(arguments))) if (is.data.frame(arguments[[name]]) && nrow(arguments[[name]]) == 0) arguments[name] = list(NULL)
 	pointer = engine_model("update", arguments, list(yarf_mod))
@@ -108,12 +110,13 @@ check_is_a_forest = function(yarf_mod){
 	forest_pointer(yarf_mod) #or an error
 }
 
-##private: new data in which characters are factors with the levels of the old and the new ones, in the order that R gives them. The engine does not know which factors were characters
-with_old_texts = function(X_new, X){
-	for (name in intersect(names(X_new), names(X)[vapply(X, is.character, logical(1))])){
-		if (is.character(X_new[[name]]) || is.factor(X_new[[name]])) X_new[[name]] = factor(X_new[[name]], levels = levels(factor(c(X[[name]], as.character(X_new[[name]])))))
+##private: characters as factors, with the levels of the model and the new ones in the order that R gives them: sorted if the column of the model has characters too, which the engine does not know, and otherwise the new ones last
+texts_like = function(new, old){
+	if (!is.character(new) && !(is.character(old) && is.factor(new))){
+		return(new)
 	}
-	X_new
+	new = as.character(new)
+	factor(new, levels = if (is.factor(old)) union(levels(old), sort(unique(new))) else levels(factor(c(old, new))))
 }
 
 ##private: the response of a model from a formula in new data

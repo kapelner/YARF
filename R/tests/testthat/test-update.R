@@ -423,7 +423,8 @@ test_that("stream_max_memory_cache limits what is kept, not what comes out", {
 	old_version = make(1 : 100)
 	old_version$stream_max_memory_cache = NULL
 	expect_identical(YARF_update(old_version, remove = 1)$stream_max_memory_cache, 2)
-	for (wrong in list(-1, NA, "2", c(1, 2), NULL)) expect_error(fit(X_reg, y_reg, stream_max_memory_cache = wrong), "stream_max_memory_cache")
+	expect_equal(fit(X_reg, y_reg, stream_max_memory_cache = NULL)$stream_max_memory_cache, 2) #as for all arguments, NULL is the default
+	for (wrong in list(-1, NA, "2", c(1, 2))) expect_error(fit(X_reg, y_reg, stream_max_memory_cache = wrong), "stream_max_memory_cache")
 	expect_error(YARF_update(full, remove = 1, stream_max_memory_cache = -1), "stream_max_memory_cache")
 })
 
@@ -448,7 +449,7 @@ test_that("all others are built again", {
 
 #the parts of a model that do not depend on the samples, for an update that took observations out
 expect_same_data = function(a, b){
-	expect_same(a$X, b$X)
+	expect_same(a$X, structure(b$X, row.names = seq_len(nrow(b$X))))
 	for (name in c("y", "y_levels", "n", "p", "model_matrix_training_data", "training_data_features", "predictors_which_are_factors", "validation_test_indices", "seed", "mtry", "nodesize", "factors")) expect_same(a[[name]], b[[name]], info = name)
 	expect_setequal(setdiff(names(a), "row_numbers"), names(b))
 	expect_identical(a$forest$settings, b$forest$settings)

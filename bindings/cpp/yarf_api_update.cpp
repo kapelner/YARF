@@ -55,7 +55,7 @@ DataColumn with_new_values(const DataColumn& old, const std::vector<int>& kept, 
     }
     column.values.push_back(is_missing(code) ? MISSING : code_of(level));
   }
-  if (!old.is_factor && !unknown.empty() && !(given.is_factor() && column.levels == added.levels)) {
+  if (!old.is_factor && !unknown.empty() && !(given.is_ordered() && column.levels == added.levels)) {
     refuse("'", argument, "' has levels that the model does not know (", joined(std::vector<std::string>(unknown.begin(), unknown.end())),
            "), and their place in the order is not known. Make it an ordered factor with all levels.");
   }
@@ -353,8 +353,8 @@ Model Model::update(const Arguments& arguments, const Caller& caller) const {
   if (!changed.row_numbers.empty()) {
     updated.used.set("row_numbers", value_of_row_numbers(changed.row_numbers));
   }
-  updated.pruning = core.pruning;
-  updated.shrinkage = core.shrinkage;
+  updated.pruning = settings.trim_alpha > 0 ? core.pruning : Value();
+  updated.shrinkage = settings.shrink_lambda > 0 ? core.shrinkage : Value();
   const Corrections& ours = ModelAccess::corrections(*this);
   Corrections corrections;
   corrections.threshold = threshold_for(ours.threshold, updated.y_levels);
