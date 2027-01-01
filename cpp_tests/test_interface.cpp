@@ -165,3 +165,54 @@ TEST_CASE("the texts and tests that languages share") {
   CHECK(test.at("permutation_samples_of_error").size() == 9);
   CHECK(Model::fit_tree(arguments_for().set("num_trees", Value()), Caller()).describe().at("num_trees").as_number() == 1);
 }
+
+TEST_CASE("what users expect to know of a model once they have it") {
+  const Model model = Model::fit(arguments_for(true), Caller());
+  const Results known = model.finish(Arguments(), Caller());
+  CHECK(known.has("y_oob"));
+  CHECK_FALSE(known.has("prob_oob"));
+  CHECK(known.at("num_trees_completed").as_number() == 25);
+  CHECK(model.calibrate(Arguments(), Caller()).finish(Arguments(), Caller()).has("prob_oob"));
+  const Model without = Model::fit(arguments_for().set("calculate_oob_error", false), Caller());
+  CHECK_FALSE(without.finish(Arguments(), Caller()).has("y_oob"));
+  CHECK(without.finish(Arguments().set("calculate_oob_error", true), Caller()).has("y_oob"));
+  CHECK(without.add_trees(Arguments().set("num_trees", 2), Caller()).finish(Arguments(), Caller()).has("y_oob"));
+  // it tells what it does only if the fit did
+  std::string printed;
+  Caller caller;
+  caller.print = [&](const std::string& text) { printed += text; };
+  Model::fit(arguments_for().set("verbose", true), caller).finish(Arguments(), caller);
+  CHECK_THAT(printed, Catch::Matchers::ContainsSubstring("Calculating OOB error...done."));
+}
+
+TEST_CASE("the test data come after the validation, and are revealed once") {
+  const Model model = Model::fit(arguments_for(), Caller());
+  CHECK_THROWS_WITH(model.test_results(Arguments(), Caller()), Catch::Matchers::ContainsSubstring("You must first run"));
+  std::string printed;
+  int warnings = 0;
+  Caller caller;
+  caller.print = [&](const std::string& text) { printed += text; };
+  caller.warn = [&](const std::string&) { warnings++; };
+  const Results validation = model.validation_results(Arguments().set("validation_proportion", 0.75), caller);
+  CHECK(validation.at("n_validation").as_number() == 90);
+  CHECK(validation.at("y_oob").size() == 90);
+  CHECK_THAT(printed, Catch::Matchers::ContainsSubstring("Validation Results (75% of the data)"));
+  Arguments of_test = Arguments().set("n_validation", validation.at("n_validation"));
+  CHECK(model.test_results(of_test, caller).at("y_oob").size() == 30);
+  CHECK(warnings == 0);
+  model.test_results(of_test.set("test_data_revealed", true), caller);
+  CHECK(warnings == 1);
+}
+
+TEST_CASE("two nodes of a tree have a beginning of their way in common") {
+  const Model model = Model::fit(arguments_for(), Caller());
+  const Results nodes = model.tree_nodes(Arguments().set("tree", 0));
+  const std::vector<double>&left = nodes.at("left").numbers(), &right = nodes.at("right").numbers();
+  const Results both = model.compare_nodes(Arguments().set("tree", 0).set("node1", left[0]).set("node2", right[0]));
+  CHECK(both.at("shared_node").as_number() == nodes.at("id").numbers()[0]);
+  CHECK(both.at("shared_node_location").as_text().empty());
+  CHECK(both.at("node1_location").as_text() == "L");
+  CHECK(both.at("node2_depth_diff").as_number() == 1);
+  CHECK_FALSE(both.at("same_node").as_flag());
+  CHECK_THROWS_AS(model.compare_nodes(Arguments().set("tree", 0).set("node1", 0).set("node2", 99999)), std::invalid_argument);
+}

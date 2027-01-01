@@ -90,7 +90,7 @@ const std::vector<std::string>& file_components() {  // of Core::used
   return names;
 }
 bool file_option_is_ours(const std::string& name) {
-  static const std::set<std::string> others = {"t0", "balanced_classes", "calibration_scores", "threshold", "validation_test_indices"};
+  static const std::set<std::string> others = {"t0", "has_oob_results", "has_oob_probabilities", "balanced_classes", "calibration_scores", "threshold", "validation_test_indices"};
   const std::vector<std::string>& names = file_components();
   return others.count(name) > 0 || std::find(names.begin(), names.end(), name) != names.end();
 }
@@ -156,6 +156,7 @@ std::shared_ptr<Core> file_core_like(const Core& from) {
   core->started = seconds_since_1970();
   core->pruning = from.pruning;
   core->shrinkage = from.shrinkage;
+  core->used.set("calculate_oob_error", Value::flag(true));
   return core;
 }
 
@@ -248,6 +249,9 @@ std::vector<std::string> file_differences(const Model& a, const Model& b) {
   part("no_missing_data_split_rule", s.missing_by_quantile == t.missing_by_quantile);
   part("samples", s.replace == t.replace && s.poisson_bootstrap == t.poisson_bootstrap && s.stratify_by_class == t.stratify_by_class && s.strata == t.strata && s.stratum_sizes == t.stratum_sizes &&
                       s.sample_size == t.sample_size);
+  part("blocks", s.block_length == t.block_length);
+  part("circular_blocks", s.circular_blocks == t.circular_blocks);
+  part("oob_gap", s.oob_gap == t.oob_gap);
   part("other_indices", x.other_indices.empty() == y.other_indices.empty());
   part("custom functions", scripts_of(x) == scripts_of(y));
   part("shared_scripts", x.shared_scripts == y.shared_scripts);
@@ -316,13 +320,16 @@ std::vector<unsigned char> Model::export_bytes(const std::map<std::string, std::
     }
   }
   option("t0", Value::number(core.started));
+  if (for_language.count("has_oob_results") == 0) {
+    option("has_oob_results", core.used.at("calculate_oob_error"));
+  }
   const Value& class_weights = core.used.at("class_weights");
   option("balanced_classes", Value::flag(class_weights.is_text()));
   if (!corrections.calibration_method.empty()) {
     option("calibration_scores", Value::numbers_of(file_all_numbers(corrections.scores)));
   }
   option("threshold", corrections.threshold);
-  std::vector<int> order = validation_order(data.n, core.seed, core.forest->settings().clusters);
+  std::vector<int> order = validation_order(data.n, core.seed, groups_that_stay(core));
   for (int& row : order) {
     row++;  // from 1 in the file, as R has written them from the beginning
   }
@@ -478,6 +485,9 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   used.add("sample_sizes", sample_sizes);
   used.add("clusters", file.clusters.empty() ? Value() : value_of(file.clusters[0]));
   used.add("poisson_bootstrap", Value::flag(settings.poisson_bootstrap));
+  used.add("blocks", file.settings.block_length > 0 ? Value::whole(file.settings.block_length) : Value());
+  used.add("circular_blocks", Value::flag(file.settings.circular_blocks));
+  used.add("oob_gap", Value::whole(file.settings.oob_gap));
   used.add("honest", Value::flag(settings.honest));
   used.add("mtry", option("mtry"));
   used.add("nodesize", option("nodesize"));
@@ -546,6 +556,7 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   used.add("serialize", Value::flag(flag("serialize", false)));
   used.add("seed", option("seed"));
   used.add("wait", Value::flag(flag("wait", true)));
+  used.add("calculate_oob_error", Value::flag(flag("has_oob_results", false)));
   used.add("verbose", Value::flag(flag("verbose", true)));
   used.add("debug_log", Value::flag(flag("debug_log", false)));
   used.add("fit_until_convergence", Value::flag(settings.stop_at_convergence));
@@ -574,6 +585,7 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
     threshold.set_names(file.y_levels);
   }
   corrections.threshold = threshold;
+  corrections.probabilities = flag("has_oob_probabilities", false);
   return ModelAccess::make(core, corrections);
 }
 
@@ -726,6 +738,7 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
                            "replace_missing_data_with_x_j_bar", "no_missing_data_split_rule", "fit_until_convergence", "tolerance", "seed"}) {
     all.set(name, core.used.at(name));
   }
+  all.set("oob_gap", settings.oob_gap);
   all.set("num_trees", Value::whole(num_trees));  // the copy has as many trees as the model, however long they take
   if (draw) {
     const bool sizes = core.used.has("sample_sizes");
@@ -739,6 +752,8 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
     all.set("strata", core.used.at("strata"));
     all.set("sample_sizes", core.used.at("sample_sizes"));
     all.set("poisson_bootstrap", settings.poisson_bootstrap);
+    all.set("blocks", core.used.at("blocks"));
+    all.set("circular_blocks", settings.circular_blocks);
   } else {
     Value samples = Value::list();
     for (const std::vector<int>& sample : file_all_samples(core)) {
@@ -783,6 +798,8 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
     // the copy got the samples as numbers and does not know that they were drawn whatever the class, so it gets the shares in the data as numbers too
     corrections.threshold = Value::numbers_of(shares_of(of_copy, corrections, true)).set_names(of_copy.y_levels);
   }
+  corrections.waited = true;
+  of_copy.used.set("calculate_oob_error", Value::flag(true));
   return ModelAccess::make(ModelAccess::share(copy), corrections);
 }
 

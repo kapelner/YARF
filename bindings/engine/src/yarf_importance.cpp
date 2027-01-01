@@ -1,6 +1,7 @@
 // The importance of features: see yarf_importance.h
 #include "yarf_forest.h"
 
+#include "yarf_blocks.h"
 #include "yarf_honest.h"
 #include "yarf_importance.h"
 #include "yarf_linear.h"
@@ -983,7 +984,7 @@ struct RegressionOfTree {
 
 // With all observations, but for an honest tree without those that chose its splits
 RegressionOfTree regression_of(const Tree& tree, const Node& root, const TrainingData& data, const Settings& settings, const Hooks& hooks) {
-  const std::vector<int>& clusters = settings.clusters;
+  const std::vector<int> clusters = dependent_groups(settings, data.n);
   std::vector<char> chose(static_cast<std::size_t>(data.n), 0);
   if (settings.honest) {
     std::for_each(tree.bootstrap_indices.begin(), tree.bootstrap_indices.end(), [&chose](int row) { chose[row] = 1; });
@@ -1588,6 +1589,9 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
   const bool any_other = std::any_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return !tree->other_indices.empty(); });
   if (settings_.sample_size <= 0 || (any_other && !settings_.honest && hooks().prepare_tree == nullptr)) {
     throw std::invalid_argument("the samples or other indices of the trees were given, so no forest can be built on a part of the observations");
+  }
+  if (settings_.block_length > 0 || settings_.oob_gap > 0) {
+    throw std::invalid_argument("'blocks' and 'oob_gap' are for observations that follow each other, so no forest can be built on a part of them. With 'clusters' made of blocks, and no 'oob_gap', it can: see the section on time series in ?YARF");
   }
   const TrainingData& all = forest_.data;
   TrainingData data;

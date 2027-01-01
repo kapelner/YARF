@@ -94,7 +94,10 @@ Results Model::status() const {
       .add("num_trees_needed", Value::whole(convergence.num_trees_needed == 0 ? MISSING : convergence.num_trees_needed));
 }
 
-Results Model::progress() const {
+Results Model::progress(const Arguments& arguments, const Caller& caller) const {
+  const Reader read(arguments, "YARF_progress()");
+  const bool tell = read.flag("console_message", false);
+  read.finish();
   const Core& core = this->core();
   const Results status = this->status();
   const double completed = status.at("num_trees_completed").as_number(), gap = status.at("gap").as_number(), needed = status.at("num_trees_needed").as_number();
@@ -145,7 +148,13 @@ Results Model::progress() const {
     result.add("gap", Value::number(gap)).add("num_trees_needed", Value::whole(needed));
   }
   const std::string& error = status.at("error").as_text();
-  result.add("text", Value::text(text)).add("warning", error.empty() ? Value() : Value::text("The construction of this model failed: " + error));
+  if (!error.empty()) {
+    warn(caller, "The construction of this model failed: " + error);
+  }
+  if (tell) {
+    print(caller, text);
+  }
+  result.add("text", Value::text(text));
   return result;
 }
 
@@ -159,7 +168,7 @@ void Model::stop() const { core().forest->stop_building(); }
 
 void Model::track_oob_costs(bool on) const { core().forest->track_oob_costs(on); }
 
-Results Model::convergence(const Arguments& arguments) const {
+Results Model::convergence(const Arguments& arguments, const Caller& caller) const {
   const Core& core = this->core();
   const Reader read(arguments, "YARF_convergence()");
   const int trail = read.count("trail_pts", 50, 0);
@@ -181,7 +190,12 @@ Results Model::convergence(const Arguments& arguments) const {
                              .add("x", Value::text(curve.labels.x))
                              .add("y", Value::text(curve.labels.y)));
   }
-  result.add("warning", corrections_->threshold.is_none() ? Value() : Value::text("The error after each tree is that of the votes of the trees, without the threshold of YARF_threshold()."));
+  if (num_costs == 0 && !core.forest->is_building()) {
+    print(caller, "There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n");
+  }
+  if (!corrections_->threshold.is_none()) {
+    warn(caller, "The error after each tree is that of the votes of the trees, without the threshold of YARF_threshold().");
+  }
   return result;
 }
 
@@ -215,7 +229,7 @@ Results Model::describe() const {
       .add("p", Value::whole(forest.p()))
       .add("training_data_features", Value::texts_of(feature_names()))
       .add("predictors_which_are_factors", Value::texts_of(factors))
-      .add("validation_test_indices", Value::array(Value::Kind::INDEX, validation_order(forest.n(), core.seed, settings.clusters)))
+      .add("validation_test_indices", Value::array(Value::Kind::INDEX, validation_order(forest.n(), core.seed, groups_that_stay(core))))
       .add("mtry_used", Value::whole(settings.mtry))
       .add("nodesize_used", Value::whole(settings.nodesize))
       .add("class_weights_used", forest.data().class_weights.empty() ? Value() : Value::numbers_of(forest.data().class_weights))
@@ -331,8 +345,8 @@ Results Model::oob_results(const Arguments& arguments, const Caller& caller) con
         .add("y_oob_costs", Value::numbers_of(std::vector<double>(num_rows, MISSING)))
         .add("y_oob_total_cost", Value::number(MISSING))
         .add("y_oob_average_cost", Value::number(MISSING))
-        .add("y_oob_median_cost", Value::number(MISSING))
-        .add("message", Value::text("The out-of-bag cost of predictions with several numbers is unknown. An 'oob_cost_calculation_script' can define it."));
+        .add("y_oob_median_cost", Value::number(MISSING));
+    note(caller, "The out-of-bag cost of predictions with several numbers is unknown. An 'oob_cost_calculation_script' can define it.");
   } else if (core.is_a_regression()) {
     result.add("y_oob", y_oob)
         .add("residuals", Value::numbers_of(oob.residuals))
@@ -378,6 +392,18 @@ Results Model::oob_results(const Arguments& arguments, const Caller& caller) con
   return result;
 }
 
+namespace {
+
+std::string forest_title_of_test(int n, int num_validation) { return concat("FINAL Test Results (", rounded(100.0 * (n - num_validation) / n, 1), "% of the data) for...\n"); }
+
+Results forest_part(const Model& model, const Value& rows, bool probabilities, const std::string& title, const Caller& caller) {
+  const Results results = model.oob_results(Arguments().set("indices", rows).set("probabilities", probabilities), caller);
+  print(caller, title + model.summary(results));
+  return results;
+}
+
+}  // namespace
+
 Results Model::validation_rows(const Arguments& arguments) const {
   const Core& core = this->core();
   const Reader read(arguments, "YARF_update_with_oob_validation_results()");
@@ -387,7 +413,7 @@ Results Model::validation_rows(const Arguments& arguments) const {
     refuse("'validation_proportion' must be above 0.");
   }
   const int n = core.forest->n();
-  const std::vector<int>& clusters = core.forest->settings().clusters;
+  const std::vector<int> clusters = groups_that_stay(core);
   const std::vector<int> order = validation_order(n, core.seed, clusters);
   const int num = validation_size(order, clusters, static_cast<int>(std::nearbyint(n * proportion)));
   return Value::list()
@@ -395,7 +421,57 @@ Results Model::validation_rows(const Arguments& arguments) const {
       .add("test", Value::array(Value::Kind::INDEX, std::vector<int>(order.begin() + num, order.end())))
       .add("n_validation", Value::whole(num))
       .add("title_of_validation", Value::text(concat("Validation Results (", rounded(100 * (clusters.empty() ? proportion : static_cast<double>(num) / n), 1), "% of the data) for...\n")))
-      .add("title_of_test", Value::text(concat("FINAL Test Results (", rounded(100.0 * (n - num) / n, 1), "% of the data) for...\n")));
+      .add("title_of_test", Value::text(forest_title_of_test(n, num)));
+}
+
+Results Model::validation_results(const Arguments& arguments, const Caller& caller) const {
+  const Reader read(arguments, "YARF_update_with_oob_validation_results()");
+  const bool probabilities = read.flag("probabilities", false);
+  read.also({"validation_proportion"});
+  read.finish();
+  Arguments of_rows = arguments;
+  of_rows.remove("probabilities");
+  const Results part = validation_rows(of_rows);
+  Results results = forest_part(*this, part.at("validation"), probabilities, part.at("title_of_validation").as_text(), caller);
+  // without this number there are no test results
+  return results.add("n_validation", part.at("n_validation"));
+}
+
+Results Model::test_results(const Arguments& arguments, const Caller& caller) const {
+  const Core& core = this->core();
+  const Reader read(arguments, "YARF_update_with_oob_test_results()");
+  const int n = core.forest->n(), num = read.count("n_validation", 0, 0, n);
+  const bool probabilities = read.flag("probabilities", corrections_->probabilities), again = read.flag("test_data_revealed", false);
+  read.finish();
+  if (!read.given("n_validation")) {
+    refuse("You must first run \"yarf_mod = YARF_update_with_oob_validation_results(yarf_mod, .)\" to establish a validation subset.");
+  }
+  if (again) {
+    warn(caller, "You have already peeked at the test data!!!");
+  }
+  const std::vector<int> order = validation_order(n, core.seed, groups_that_stay(core));
+  const Value rows = Value::array(Value::Kind::INDEX, std::vector<int>(order.begin() + num, order.end()));
+  Results results = forest_part(*this, rows, probabilities, forest_title_of_test(n, num), caller);
+  return results.add("test_data_revealed", Value::flag(true));
+}
+
+Results Model::finish(const Arguments& arguments, const Caller& caller) const {
+  const Core& core = this->core();
+  const Reader read(arguments, "finish()");
+  const bool wanted = read.flag("calculate_oob_error", core.used.at("calculate_oob_error").as_flag() && (corrections_->waited || core.used.at("wait").as_flag())), probabilities = read.flag("probabilities", corrections_->probabilities);
+  read.finish();
+  Results results = Value::list();
+  if (!wanted) {
+    return core.forest->is_building() ? results : results.add("num_trees_completed", Value::whole(core.forest->progress()));
+  }
+  if (corrections_->tell) {
+    print(caller, "Calculating OOB error...");
+  }
+  results = oob_results(Arguments().set("probabilities", probabilities), caller);
+  if (corrections_->tell) {
+    print(caller, "done.\n");
+  }
+  return results;
 }
 
 // --- changes of the trees ---
@@ -691,6 +767,58 @@ Results Model::tree_samples(const Arguments& arguments) const {
 }
 
 // node: an id of tree_nodes()
+ComparedNodes compare(const Node& first, const Node& second) {
+  ComparedNodes result;
+  const Node *up = &first, *other = &second;
+  // the deeper one goes up until they meet, at the root at the latest
+  while (up != other) {
+    (up->depth >= other->depth ? up : other) = up->depth >= other->depth ? up->parent : other->parent;
+  }
+  result.shared = up;
+  result.location1 = first.stringLocation();
+  result.location2 = second.stringLocation();
+  result.shared_location = up->parent == nullptr && !up->is_leaf ? "" : up->stringLocation();
+  result.depth_diff1 = static_cast<int>(result.location1.size()) - static_cast<int>(result.shared_location.size());
+  result.depth_diff2 = static_cast<int>(result.location2.size()) - static_cast<int>(result.shared_location.size());
+  return result;
+}
+
+Results Model::compare_nodes(const Arguments& arguments) const {
+  const Core& core = this->core();
+  const Reader read(arguments, "compare_nodes()");
+  const int t = forest_tree(core, read), ids[2] = {read.count("node1", -1, 0), read.count("node2", -1, 0)};
+  read.finish();
+  const Tree& tree = core.forest->tree(t);
+  for (int id : ids) {
+    if (id < 0 || id >= static_cast<int>(tree.nodes.size())) {
+      refuse("there is no such node");
+    }
+  }
+  const Node &a = *tree.nodes[static_cast<std::size_t>(ids[0])], &b = *tree.nodes[static_cast<std::size_t>(ids[1])];
+  const ComparedNodes both = compare(a, b);
+  const Node& shared = *both.shared;
+  return Value::list()
+      .add("node1_location", Value::text(both.location1))
+      .add("node2_location", Value::text(both.location2))
+      .add("same_node", Value::flag(&a == &b))
+      .add("node1_depth", Value::whole(a.depth))
+      .add("node2_depth", Value::whole(b.depth))
+      .add("node1_cost", Value::number(a.cost()))
+      .add("node2_cost", Value::number(b.cost()))
+      .add("node1_parent_cost", Value::number(a.parentCost()))
+      .add("node2_parent_cost", Value::number(b.parentCost()))
+      .add("node1_size", Value::whole(a.nodeSize()))
+      .add("node2_size", Value::whole(b.nodeSize()))
+      .add("shared_node_location", Value::text(both.shared_location))
+      .add("node1_depth_diff", Value::whole(both.depth_diff1))
+      .add("node2_depth_diff", Value::whole(both.depth_diff2))
+      .add("shared_node", Value::whole(shared.id))
+      .add("shared_node_depth", Value::whole(shared.depth))
+      .add("shared_node_cost", Value::number(shared.cost()))
+      .add("shared_node_parent_cost", Value::number(shared.parentCost()))
+      .add("shared_node_size", Value::whole(shared.nodeSize()));
+}
+
 Results Model::node_rows(const Arguments& arguments) const {
   const Core& core = this->core();
   const Reader read(arguments, "node_rows()");
@@ -818,6 +946,12 @@ std::string Model::summary(const Results& oob_results) const {
   if (forest.settings().honest) {
     text += "Honest trees: one half of the sample of each chooses its splits, the other one estimates its leaves.\n";
   }
+  if (forest.settings().block_length > 0) {
+    text += concat("The sample of each tree is made of ", forest.settings().circular_blocks ? "circular " : "", "blocks of ", forest.settings().block_length, " consecutive observations.\n");
+  }
+  if (forest.settings().oob_gap > 0) {
+    text += concat("Out of bag are observations with none of the sample among the ", forest.settings().oob_gap, " before and after them.\n");
+  }
   // fewer than num_trees, as told below
   text += concat(forest.converged() || forest.out_of_time() ? "" : concat(forest.num_trees(), " trees, "), "training data n = ", forest.n(), " and p = ", forest.p(), " \n");
   if (!corrections.threshold.is_none()) {
@@ -829,7 +963,7 @@ std::string Model::summary(const Results& oob_results) const {
     text += std::string("Predicts the class with the largest probability compared with ") + (corrections.threshold.is_numeric() ? "the shares that were given" : "its share") + ": " + joined(first) +
             (shares.size() > 10 ? ", ..." : "") + ".\n";
   }
-  const Results progress = this->progress();
+  const Results progress = this->progress(Arguments(), Caller());
   text += progress.at("done").as_flag() ? "Model construction completed within " + forest_cat(progress.at("time_elapsed_in_min").as_number(), 2) + " minutes.\n" : progress.at("text").as_text();
   if (!oob_results.has("y_oob")) {
     return text + "Run the 'YARF_update_with_oob_results' function to get out of sample\nperformance estimates using the out of bag predictions.\n";

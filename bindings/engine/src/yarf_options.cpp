@@ -1,6 +1,7 @@
 // Defaults, seeds and samples: see yarf_options.h
 #include "yarf_forest.h"
 
+#include "yarf_blocks.h"
 #include "yarf_math.h"
 #include "yarf_options.h"
 
@@ -192,7 +193,9 @@ std::vector<int> numbers_below(int n) {
 }  // namespace
 
 Sampler::Sampler(const TrainingData& data, const Settings& settings)
-    : n_(data.n), size_(settings.sample_size), replace_(settings.replace), poisson_(settings.poisson_bootstrap), whole_groups_(!settings.clusters.empty()) {
+    : n_(data.n), size_(settings.sample_size), replace_(settings.replace), poisson_(settings.poisson_bootstrap), whole_groups_(!settings.clusters.empty()),
+      block_length_(settings.block_length), circular_blocks_(settings.circular_blocks) {
+  check_blocks(settings, n_);
   const bool has_strata = settings.stratify_by_class || !settings.strata.empty();
   if (!settings.stratum_sizes.empty() && !has_strata) {
     throw std::invalid_argument("the sizes of the strata need strata");
@@ -251,6 +254,9 @@ Sampler::Sampler(const TrainingData& data, const Settings& settings)
 std::vector<int> Sampler::draw(std::int64_t tree_seed) const {
   if (poisson_) {
     return poisson_bootstrap_sample(n_, size_, tree_seed);
+  }
+  if (block_length_ > 0) {
+    return block_sample(n_, size_, block_length_, circular_blocks_, tree_seed);
   }
   if (groups_.empty() && replace_) {
     return bootstrap_sample(n_, size_, tree_seed);

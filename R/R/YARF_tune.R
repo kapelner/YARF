@@ -140,11 +140,9 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	from_formula = without_formula(given())
 	arguments = from_formula$arguments
 	tuned = engine_function("tune", arguments)
-	model = as_yarf(tuned$models[[1]], features_in(arguments), from_formula)
-	model$verbose = verbose
 	results = tuned$results
 	results$results = as_table(results$results)
-	structure(c(list(model = finish_model(model, TRUE)), results), class = "YARF_tune")
+	structure(c(list(model = as_yarf(tuned$models[[1]], features_in(arguments), from_formula)), results), class = "YARF_tune")
 }
 
 #' Print the result of tuning

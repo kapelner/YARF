@@ -92,13 +92,17 @@ struct Settings {
   std::vector<double> feature_penalties;
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
-  // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
+  // How they are drawn: see Sampler. All but `clusters` and `oob_gap` have no effect on the trees if the samples are given.
   bool replace = true;
   bool poisson_bootstrap = false;  // the samples that are drawn have this size only on average, see poisson_bootstrap_sample()
   std::vector<int> strata;         // for each row its stratum 0, 1, ...; empty: none
   bool stratify_by_class = false;  // the strata are the classes instead. A refit for other responses then has other samples.
   std::vector<int> stratum_sizes;  // how many rows of each stratum, or class 1, 2, ...; empty: their shares of sample_size
   std::vector<int> clusters;       // for each row its cluster 0, 1, ...; empty: none. The rows of a cluster are in or out of bag together.
+  // For rows in the order of time, see yarf_blocks.h. > 0: the samples are blocks of so many rows that follow each other
+  int block_length = 0;
+  bool circular_blocks = false;  // the first row follows the last one
+  int oob_gap = 0;               // a row is out of bag only if none of so many before and after it is used. Also if the samples are given
   // > 0: no tree is begun later than so many seconds after build(), but the first one always is. Trees that have begun are completed. If they were given up, slow trees,
   // which are the large ones, would be missing more often than others. So the forest has the first trees of its seeds, as many as there was time for.
   double max_seconds = 0;
@@ -294,6 +298,15 @@ struct Convergence {
   int num_trees_needed = 0;  // an estimate for the tolerance; 0: not known
 };
 
+// The observations in the leaf of a row in one tree, as often as they are in the sample that the leaf is estimated from
+struct LeafOfRow {
+  const int* rows = nullptr;
+  std::size_t num = 0;
+  const std::vector<double>* weights = nullptr;  // of all rows of the training data in this tree; nullptr: all count the same
+};
+// row: from 0; leaves: of the trees that count for it, in their order
+typedef std::function<void(int row, const std::vector<LeafOfRow>& leaves)> LeavesVisitor;
+
 // A forest with its data, settings, custom functions and threads.
 //
 // build() returns at once and worker threads build the trees; everything else is called by one thread, that of the caller. It may predict and ask for
@@ -411,6 +424,9 @@ class ForestModel {
   // with a weight above 0, for which it and those below it have at least the weight alpha: inf{y: F(y) >= alpha} (equations 1 and 6). So quantiles are always responses, and never cross. The responses are those of
   // the training data. A leaf without a known one does not count; NaN if there is no other. What the leaves and the forest predict plays no role. Throws std::invalid_argument without a completed tree.
   std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll);
+  // Shows the leaves of each row of X in all completed trees, for what is made from the weights of the observations: see add_shares() in yarf_weights.h. only_oob: X are the training data, and for each row only
+  // the trees for which it is out of bag. Each block of rows gets a visitor of its own, which can keep memory from row to row; several run at the same time. Throws std::invalid_argument without a completed tree.
+  void visit_leaves(const double* X, int n_star, bool only_oob, int num_threads, const Poll& poll, const std::function<LeavesVisitor()>& new_visitor);
   // Of each node of tree t, num_classes numbers: the shares of the classes in a leaf, from which these probabilities come
   std::vector<double> class_shares(int t, int num_classes) const;
   // The weight of a row in this tree, without that of its class, which does not count in probabilities

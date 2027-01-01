@@ -65,6 +65,8 @@ with changes against these quantiles:
 
 The quantiles were 17 and 15% better by the interval score on red wine and triazine, and 4 to 27% worse on the other five, most on Friedman, where the noise is the same everywhere.
 
+`interval = "local"`, from the errors of similar observations, was compared with all of these later: see `../local_errors`.
+
 ## Running it
 
 `.github/workflows/oob_intervals-benchmark.yaml` runs it by hand for any branch, tag or commit of the package that has these intervals. Or here, with R and YARF:

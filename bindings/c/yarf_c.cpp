@@ -17,6 +17,7 @@ using yarf::api::BoostedModel;
 using yarf::api::Caller;
 using yarf::api::MixedModel;
 using yarf::api::Model;
+using yarf::api::LocalLinearModel;
 using yarf::api::OffsetModel;
 using yarf::api::Value;
 
@@ -39,6 +40,9 @@ struct yarf_boosted {
 };
 struct yarf_offset {
   OffsetModel model;
+};
+struct yarf_local_linear {
+  LocalLinearModel model;
 };
 struct yarf_mixed {
   MixedModel model;
@@ -545,6 +549,9 @@ yarf_status yarf_caller_set_stop(yarf_caller* caller, const yarf_stop* stop) {
 yarf_status yarf_caller_set_print(yarf_caller* caller, yarf_text_function print, void* user) {
   return guarded([&] { need(caller, "caller").caller.print = text_function(print, user); });
 }
+yarf_status yarf_caller_set_note(yarf_caller* caller, yarf_text_function note, void* user) {
+  return guarded([&] { need(caller, "caller").caller.note = text_function(note, user); });
+}
 yarf_status yarf_caller_set_warn(yarf_caller* caller, yarf_text_function warn, void* user) {
   return guarded([&] { need(caller, "caller").caller.warn = text_function(warn, user); });
 }
@@ -631,7 +638,8 @@ yarf_status yarf_model_copy(const yarf_model* model, yarf_model** out) {
 void yarf_model_free(yarf_model* model) { delete model; }
 
 yarf_status yarf_model_status(const yarf_model* model, yarf_value** out) { return ask(model, out, &Model::status); }
-yarf_status yarf_model_progress(const yarf_model* model, yarf_value** out) { return ask(model, out, &Model::progress); }
+yarf_status yarf_model_progress(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::progress); }
+yarf_status yarf_model_finish(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::finish); }
 yarf_status yarf_model_wait(const yarf_model* model, const yarf_caller* caller) {
   return guarded([&] { need(model, "model").model.wait(caller_of(caller)); });
 }
@@ -641,7 +649,7 @@ yarf_status yarf_model_stop(const yarf_model* model) {
 yarf_status yarf_model_track_oob_costs(const yarf_model* model, int32_t on) {
   return guarded([&] { need(model, "model").model.track_oob_costs(on != 0); });
 }
-yarf_status yarf_model_convergence(const yarf_model* model, const yarf_options* options, yarf_value** out) { return ask(model, options, out, &Model::convergence); }
+yarf_status yarf_model_convergence(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::convergence); }
 
 yarf_status yarf_model_describe(const yarf_model* model, yarf_value** out) { return ask(model, out, &Model::describe); }
 yarf_status yarf_model_data(const yarf_model* model, yarf_value** out) { return ask(model, out, &Model::data); }
@@ -672,6 +680,8 @@ yarf_status yarf_model_new_features(const yarf_model* model, const yarf_value* n
 }
 
 yarf_status yarf_model_oob_results(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::oob_results); }
+yarf_status yarf_model_validation_results(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::validation_results); }
+yarf_status yarf_model_test_results(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::test_results); }
 yarf_status yarf_model_validation_rows(const yarf_model* model, const yarf_options* options, yarf_value** out) { return ask(model, options, out, &Model::validation_rows); }
 yarf_status yarf_model_calibrate(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.calibrate(arguments_of(options), caller_of(caller)); });
@@ -710,6 +720,7 @@ yarf_status yarf_model_predict_rules(const yarf_model* model, const yarf_value* 
 yarf_status yarf_model_tree_sizes(const yarf_model* model, yarf_value** out) { return ask(model, out, &Model::tree_sizes); }
 yarf_status yarf_model_tree_nodes(const yarf_model* model, const yarf_options* options, yarf_value** out) { return ask(model, options, out, &Model::tree_nodes); }
 yarf_status yarf_model_tree_samples(const yarf_model* model, const yarf_options* options, yarf_value** out) { return ask(model, options, out, &Model::tree_samples); }
+yarf_status yarf_model_compare_nodes(const yarf_model* model, const yarf_options* options, yarf_value** out) { return ask(model, options, out, &Model::compare_nodes); }
 yarf_status yarf_model_node_rows(const yarf_model* model, const yarf_options* options, yarf_value** out) { return ask(model, options, out, &Model::node_rows); }
 yarf_status yarf_model_paths(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &Model::paths); }
 
@@ -803,6 +814,22 @@ yarf_status yarf_offset_results(const yarf_offset* model, yarf_value** out) {
 }
 yarf_status yarf_offset_summary(const yarf_offset* model, yarf_value** out) { return ask(model, out, &OffsetModel::summary); }
 yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out) {
+  return to_model(out, [&] { return LocalLinearModel::fit(need(forest, "forest").model, arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_local_linear_assemble(const yarf_model* forest, const yarf_value* results, yarf_local_linear** out) {
+  return to_model(out, [&] { return LocalLinearModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_local_linear_free(yarf_local_linear* model) { delete model; }
+yarf_status yarf_local_linear_predict(const yarf_local_linear* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &LocalLinearModel::predict); }
+yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out) { return ask(model, out, &LocalLinearModel::summary); }
+yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
 }
 
@@ -913,6 +940,9 @@ yarf_status yarf_summary_of_interactions(const yarf_value* results, const yarf_o
 }
 yarf_status yarf_summary_of_selection(const yarf_value* results, const yarf_options* options, yarf_value** out) {
   return to_value(out, [&] { return Value::text(yarf::api::summary_of_selection(*from_c(&need(results, "results")), arguments_of(options))); });
+}
+yarf_status yarf_summary_of_node(const yarf_value* node, yarf_value** out) {
+  return to_value(out, [&] { return Value::text(yarf::api::summary_of_node(*from_c(&need(node, "node")))); });
 }
 yarf_status yarf_summary_of_rules(const yarf_value* results, const yarf_options* options, yarf_value** out) {
   return to_value(out, [&] { return Value::text(yarf::api::summary_of_rules(*from_c(&need(results, "results")), arguments_of(options))); });

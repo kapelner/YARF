@@ -136,19 +136,14 @@ class PairInfo {
   SEXP make_pair(int t, int id1, int id2) {
     yarf::Tree& tree = model_.tree(t);
     const Node &a = *tree.nodes.at(id1), &b = *tree.nodes.at(id2);
-    const Node *up = &a, *other = &b;
-    // the deeper one goes up until they meet, at the root at the latest
-    while (up != other) {
-      (up->depth >= other->depth ? up : other) = up->depth >= other->depth ? up->parent : other->parent;
-    }
-    const Node& shared = *up;
+    const yarf::api::ComparedNodes both = yarf::api::compare(a, b);
+    const Node& shared = *both.shared;
     Rcpp::Shield<SEXP> pair(Rf_allocVector(VECSXP, NUM));
     // the nodes first: from here on they are protected, and their locations can be used
     SET_VECTOR_ELT(pair, 0, node_object(t, a));
     SET_VECTOR_ELT(pair, 1, node_object(t, b));
     SET_VECTOR_ELT(pair, 16, node_object(t, shared));
     const auto location = [&](int of) { return VECTOR_ELT(VECTOR_ELT(pair, of), NodeMaker::LOCATION); };
-    const auto length = [](SEXP text) { return static_cast<int>(LENGTH(STRING_ELT(text, 0))); };
     int k = 2;
     const auto add = [&](SEXP value) { SET_VECTOR_ELT(pair, k++, value); };
     add(location(0));
@@ -162,11 +157,9 @@ class PairInfo {
     add(Rf_ScalarReal(b.parentCost()));
     add(Rf_ScalarInteger(a.nodeSize()));
     add(Rf_ScalarInteger(b.nodeSize()));
-    // the common beginning of both: empty for the root, unless the root is a leaf
-    add(shared.parent == nullptr && !shared.is_leaf ? Rf_mkString("") : location(16));
-    const int shared_length = length(VECTOR_ELT(pair, 13));
-    add(Rf_ScalarInteger(length(location(0)) - shared_length));
-    add(Rf_ScalarInteger(length(location(1)) - shared_length));
+    add(both.shared_location == both.location1 ? location(0) : Rf_mkString(both.shared_location.c_str()));
+    add(Rf_ScalarInteger(both.depth_diff1));
+    add(Rf_ScalarInteger(both.depth_diff2));
     k++;
     add(Rf_ScalarInteger(shared.depth));
     add(Rf_ScalarReal(shared.cost()));

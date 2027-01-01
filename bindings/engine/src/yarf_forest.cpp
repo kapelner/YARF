@@ -1,6 +1,7 @@
 // ForestModel: threads, rounds of trees, convergence, predictions, queries and saving. See yarf_forest.h.
 #include "yarf_forest.h"
 
+#include "yarf_blocks.h"
 #include "yarf_options.h"
 
 #include "yarf_bytes.h"
@@ -84,6 +85,7 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
   if (!settings_.clusters.empty()) {
     check_groups(settings_.clusters, forest_.data.n, "a cluster");
   }
+  check_blocks(settings_, forest_.data.n);
   if (!given) {
     sampler_.reset(new Sampler(forest_.data, settings_));
   }
@@ -242,6 +244,7 @@ void ForestModel::check_samples(Tree& tree) const {
   if (settings_.honest) {
     check_honest_halves(tree, settings_);
   }
+  leave_gap(tree.is_oob, settings_.oob_gap);
   const std::vector<int>& clusters = settings_.clusters;
   if (!clusters.empty()) {
     std::vector<char> used(num_groups(clusters), 0);
