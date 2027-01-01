@@ -47,6 +47,12 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
   * `conformal` and `oob`: level 90%. The interval score is the width plus 20 times the distance of the responses outside from the interval. A width or size only says something together with the coverage, so they have no verdict.
   * `mixed`: YARF without its folds for the errors of new data, as MixRF has nothing like them.
 
+### What the design cannot show
+
+* `sobol`, and most data sets of `interactions` and `select`, are easy: with a few repetitions both packages had the ranking or the true sets right every time. Then the other measures tell them apart: the distance from the true values, false sets, noise, time.
+* `penalty`: the common range of the curves ends where the first package cannot leave out more features. What RRF does below it is only in the table of the curves and the plot.
+* `rules`: YARF has weights for the rules of classes, and sirus their plain mean, as the paper. So the Brier score compares two things at once, and 1 - AUC less so.
+
 ### Changes after results were seen
 
 All on 2027-01-01, while the scripts were tested with single fits:
@@ -84,5 +90,9 @@ Rscript install.R --comparison "rules;oob"
 Rscript compare.R --comparison oob --reps 3 --cores 3 --out results --data "Friedman;triazine"
 Rscript summarize.R --out report results
 ```
+
+On GitHub, all comparisons should take 15 to 60 minutes of fits in each of 20 jobs, and 10 to 20 minutes for the installation. This is from the processor time of 2 repetitions on a busy computer on 2027-01-01, not from a run there.
+
+There are no results here yet: until now, each comparison has run with 2 repetitions only (`oob` with 6), to see that everything works. That is too few to say anything.
 
 A new comparison is a file in `comparisons/` and an entry in `packages.R`.
