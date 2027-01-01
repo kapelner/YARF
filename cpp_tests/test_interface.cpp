@@ -223,7 +223,7 @@ TEST_CASE("a gap in time changes only what is out of bag") {
     times.push_back(i);
   }
   const auto fitted = [&](const Value& gap) { return Model::fit(arguments_for().set("num_trees", 200).set("clusters", Value::numbers_of(blocks)).set("oob_gap", gap), Caller()); };
-  const Model none = fitted(Value()), zero = fitted(0), gap = fitted(9);
+  const Model none = fitted(Value()), zero = fitted(Value::whole(0)), gap = fitted(Value::whole(9));
   CHECK(none.oob_results(Arguments(), Caller()).at("y_oob") == zero.oob_results(Arguments(), Caller()).at("y_oob"));
   CHECK(none.oob_results(Arguments(), Caller()).at("y_oob") != gap.oob_results(Arguments(), Caller()).at("y_oob"));
   CHECK(none.predict(with(table()), Caller()) == gap.predict(with(table()), Caller()));
