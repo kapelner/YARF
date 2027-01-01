@@ -15,6 +15,7 @@
 #include "yarf_options.h"
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
+#include "yarf_linear.h"
 #include "yarf_local_linear.h"
 #include "yarf_offset.h"
 #include "yarf_oob_intervals.h"
@@ -680,4 +681,15 @@ TEST_CASE("local linear forests") {
     }
   }
   check("local linear forests", checksum);
+}
+
+TEST_CASE("the residuals of a linear regression") {
+  Checksum checksum;
+  const TrainingData data = reference_data();
+  std::vector<double> X(data.X.data(), data.X.data() + data.X.size());
+  for (double& x : X) {
+    x = is_missing(x) ? 0 : x;
+  }
+  checksum.add(least_squares_residuals(X, static_cast<std::size_t>(data.p), std::vector<double>(data.y.data(), data.y.data() + data.n)));
+  check("the residuals of a linear regression", checksum);
 }

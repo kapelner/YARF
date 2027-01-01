@@ -194,3 +194,18 @@ test_that("tests without a refit for each permutation: negative importances", {
 	clustered = fit(many, y_reg, clusters = rep(1 : 50, 3), strata = NULL)
 	expect_lt(quiet(cov_importance_test(clustered, "a", method = "negative"))$table$pval, 0.05)
 })
+
+test_that("a linear regression is tested by what a forest finds in its residuals", {
+	test = function(...) quiet(model_fit_test(..., num_permutation_samples = 19, plot = FALSE, num_trees = 30, seed = 1, verbose = FALSE))
+	set.seed(6)
+	linear = 2 * X_reg$a - X_reg$b + rnorm(n, sd = 0.3)
+	curved = linear + 4 * X_reg$a^2
+	expect_lte(test(X_reg, curved)$pval, 0.05)
+	expect_gt(test(X_reg, linear)$pval, 0.05)
+	#the same with the model given, but for the last digits of the residuals
+	expect_equal(test(X_reg, curved, model_fit = lm(curved ~ ., X_reg))$pval, test(X_reg, curved)$pval)
+	#nothing is left for the forest if the model knows the curve
+	expect_gt(test(X_reg, curved, model_fit = lm(curved ~ . + I(a^2), X_reg))$pval, test(X_reg, curved)$pval)
+	expect_error(test(X_miss, y_reg), "missing or infinite")
+	expect_length(test(data.frame(X_reg, f = factor(rep(c("u", "v", "w"), 50))), curved)$permutation_samples_of_error, 19)
+})
