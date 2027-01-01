@@ -1,9 +1,9 @@
 // Summaries of the out-of-bag predictions: see yarf_oob.h
 #include "yarf_forest.h"
 
-#include "yarf_blocks.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
+#include "yarf_oob_gap.h"
 
 namespace yarf {
 

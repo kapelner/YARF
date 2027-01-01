@@ -1,13 +1,13 @@
 // ForestModel: threads, rounds of trees, convergence, predictions, queries and saving. See yarf_forest.h.
 #include "yarf_forest.h"
 
-#include "yarf_blocks.h"
 #include "yarf_options.h"
 
 #include "yarf_bytes.h"
 #include "yarf_honest.h"
 #include "yarf_javascript.h"
 #include "yarf_leaves.h"
+#include "yarf_oob_gap.h"
 
 #include <array>
 #include <chrono>
@@ -85,7 +85,7 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
   if (!settings_.clusters.empty()) {
     check_groups(settings_.clusters, forest_.data.n, "a cluster");
   }
-  check_blocks(settings_, forest_.data.n);
+  check_oob_gap(settings_, forest_.data.n);
   if (!given) {
     sampler_.reset(new Sampler(forest_.data, settings_));
   }

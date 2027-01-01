@@ -2,8 +2,8 @@
 #include "yarf_forest.h"
 
 #include "yarf_api_internal.hpp"
-#include "yarf_blocks.h"
 #include "yarf_javascript.h"
+#include "yarf_oob_gap.h"
 #include "yarf_toolchain.h"
 
 #include <chrono>
@@ -342,7 +342,7 @@ void set_scripts(Core& core, const std::map<std::string, std::string>& scripts, 
 const std::vector<std::string>& fit_arguments() {
   static const std::vector<std::string> names = {
       "X", "y", "Xy", "Xother", "allow_missingness_in_y", "num_trees", "max_seconds", "bootstrap_indices", "n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap",
-      "blocks", "circular_blocks", "oob_gap", "times", "other_indices", "honest", "mtry", "nodesize", "mtry_script", "split_vals_script", "make_node_to_leaf_script", "cost_single_node_calc_script", "cost_both_children_calc_script", "node_assign_script",
+      "oob_gap", "times", "other_indices", "honest", "mtry", "nodesize", "mtry_script", "split_vals_script", "make_node_to_leaf_script", "cost_single_node_calc_script", "cost_both_children_calc_script", "node_assign_script",
       "after_node_birth_function_script", "leaf_predict_script", "output_names", "split_candidates_script", "split_direction_script", "choose_split_script", "split_priority_script", "max_leaves", "max_depth",
       "min_leaf_size", "factors", "split_rule", "num_random_splits", "monotone", "interaction_constraints", "feature_penalty", "weights", "class_weights", "feature_weights", "always_try", "redraw_constant",
       "prepare_tree_script", "trees_per_round", "convergence_script", "missing_direction_script", "aggregation_script", "shared_scripts", "use_missing_data", "replace_missing_data_with_x_j_bar",
@@ -622,54 +622,34 @@ std::vector<double> read_monotone(const Reader& read, const std::vector<DataColu
   return monotone;
 }
 
-// Checks and sets the arguments for observations in the order of time
-void read_blocks(const Reader& read, int n, bool replace, bool honest, bool poisson, Settings& settings) {
-  const bool given = read.given("blocks");
-  const int length = settings.block_length = read.count("blocks", 0);
-  settings.circular_blocks = read.flag("circular_blocks", false);
-  const int gap = settings.oob_gap = read.count("oob_gap", given ? length - 1 : 0, 0);
-  if (settings.circular_blocks && !given) {
-    refuse("'circular_blocks' has no effect without 'blocks'.");
+// Checks the arguments for observations in the order of time, and returns the gap
+int read_oob_gap(const Reader& read, int n) {
+  const int gap = read.count("oob_gap", 0, 0);
+  if (gap > 0 && gap >= n - 1) {
+    refuse("With an 'oob_gap' of ", gap, ", none of the ", n, " observations could be out of bag.");
   }
-  if ((given || gap > 0) && static_cast<double>(std::max(1, length)) + gap >= n) {
-    refuse("With 'blocks' of ", std::max(1, length), " and an 'oob_gap' of ", gap, ", none of the ", n, " observations could be out of bag. They must be less than ", n, " together.");
+  const Value* times = read.find("times");
+  if (times == nullptr) {
+    return gap;
   }
-  if (const Value* times = read.find("times")) {
-    if (!given && gap == 0) {
-      refuse("'times' only checks the order of the observations for 'blocks' and 'oob_gap', so it has no effect without them.");
-    }
-    if (!times->is_numeric() || times->size() != static_cast<std::size_t>(n) || std::any_of(times->numbers().begin(), times->numbers().end(), [](double x) { return is_missing(x); })) {
-      refuse("'times' must be numbers, dates or times, one for each of the ", n, " observations, none of them missing.");
-    }
-    bool same = false;
-    for (std::size_t i = 1; i < times->size(); i++) {
-      const double step = times->numbers()[i] - times->numbers()[i - 1];
-      if (step < 0) {
-        refuse("The observations are not in the order of 'times', as 'blocks' and 'oob_gap' need. Sort them: o = order(times); YARF(X[o, ], y[o], times = times[o], ...).");
-      }
-      same = same || step == 0;
-    }
-    if (same) {
-      refuse("Some 'times' are the same, as if there were several series. 'blocks' and 'oob_gap' are for one. For several, use 'clusters' made of blocks of each: see the section on time series in the help on YARF().");
-    }
+  if (gap == 0) {
+    refuse("'times' only checks the order of the observations for an 'oob_gap', so it has no effect without one.");
   }
-  if (!given) {
-    return;
+  if (!times->is_numeric() || times->size() != static_cast<std::size_t>(n) || std::any_of(times->numbers().begin(), times->numbers().end(), [](double x) { return is_missing(x); })) {
+    refuse("'times' must be numbers, dates or times, one for each of the ", n, " observations, none of them missing.");
   }
-  const char* const of_strata = "blocks can have observations of several strata. For several series, use 'clusters' made of blocks of each.";
-  const std::vector<std::tuple<const char*, bool, const char*>> others = {
-      {"bootstrap_indices", read.given("bootstrap_indices"), "'bootstrap_indices' gives the samples. 'oob_gap' alone can be used with them."},
-      {"honest = TRUE", honest, "the two halves of the sample of an honest tree would have neighbors in time. Use 'clusters' made of blocks: whole blocks are then in one half."},
-      {"replace = FALSE", !replace, "blocks are drawn with replacement, and even different ones can have observations in common. For samples in which none comes twice, use 'clusters' made of blocks."},
-      {"poisson_bootstrap", poisson, "a Poisson bootstrap draws each observation independently of the others."},
-      {"strata", read.given("strata"), of_strata},
-      {"sample_sizes", read.given("sample_sizes"), of_strata},
-      {"clusters", read.given("clusters"), "'clusters' says already which observations are drawn together. 'oob_gap' alone can be used with them."}};
-  for (const auto& other : others) {
-    if (std::get<1>(other)) {
-      refuse("'blocks' cannot be used together with '", std::get<0>(other), "': ", std::get<2>(other), " See the section on time series in the help on YARF().");
+  bool same = false;
+  for (std::size_t i = 1; i < times->size(); i++) {
+    const double step = times->numbers()[i] - times->numbers()[i - 1];
+    if (step < 0) {
+      refuse("The observations are not in the order of 'times', as an 'oob_gap' needs. Sort them: o = order(times); YARF(X[o, ], y[o], times = times[o], ...).");
     }
+    same = same || step == 0;
   }
+  if (same) {
+    refuse("Some 'times' are the same, as if there were several series. For these, see the section on time series in the help on YARF().");
+  }
+  return gap;
 }
 
 bool all_equal_to(const std::vector<double>& numbers, double x) {
@@ -845,7 +825,7 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   const double seed = read.given("seed") ? std::trunc(read.number("seed", 0)) : draw_seed(caller);
   core->seed = static_cast<std::int64_t>(seed);
   core->tree_seeds = tree_seeds(core->seed, num_trees);  // every tree has random numbers of its own
-  read_blocks(read, n, replace, honest, poisson, settings);
+  settings.oob_gap = read_oob_gap(read, n);
   const auto first_given = [&](const std::vector<std::pair<const char*, bool>>& candidates) {
     for (const auto& candidate : candidates) {
       if (candidate.second) {
@@ -1107,8 +1087,6 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   used.add("sample_sizes", sampling.sample_sizes);
   used.add("clusters", core->clusters.empty() ? Value() : value_of(core->clusters[0]));
   used.add("poisson_bootstrap", Value::flag(poisson));
-  used.add("blocks", none_if(settings.block_length == 0, Value::whole(settings.block_length)));
-  used.add("circular_blocks", Value::flag(settings.circular_blocks));
   used.add("oob_gap", Value::whole(settings.oob_gap));
   used.add("honest", Value::flag(honest));
   used.add("mtry", mtry_used);
@@ -1234,7 +1212,7 @@ Model Model::fit_tree(const Arguments& arguments, const Caller& caller) {
     all[i] = static_cast<double>(i) + arguments.first_index;
   }
   return fit(fit_with(arguments, "YARFCART()",
-                      {"num_trees", "max_seconds", "n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap", "blocks", "circular_blocks", "oob_gap", "times", "wait", "fit_until_convergence", "tolerance", "convergence_script",
+                      {"num_trees", "max_seconds", "n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap", "oob_gap", "times", "wait", "fit_until_convergence", "tolerance", "convergence_script",
                        "prepare_tree_script", "trees_per_round"},
                       {{"mtry", Value::text("all")}, {"num_trees", Value::whole(1)}, {"bootstrap_indices", Value::list().append(Value::numbers_of(all))}}),
              caller);
@@ -1252,22 +1230,14 @@ void check_output_names(const Core& core) {
 
 std::vector<int> groups_that_stay(const Core& core) { return dependent_groups(core.forest->settings(), core.forest->n()); }
 
-std::string time_argument(const Value& arguments) {
-  for (const char* name : {"blocks", "circular_blocks", "oob_gap", "times"}) {
-    const Value* value = arguments.find(name);
-    // false and 0 are as if they were not given
-    if (value != nullptr && !value->is_none() && !(value->size() == 1 && !value->numbers().empty() && value->numbers()[0] == 0)) {
-      return name;
-    }
-  }
-  return "";
+bool has_gap(const Value& arguments) {
+  const Value* value = arguments.find("oob_gap");
+  return value != nullptr && !value->is_none() && !(value->size() == 1 && !value->numbers().empty() && value->numbers()[0] == 0);
 }
 
-void refuse_in_time(const Core& core, const std::string& what) {
-  const Settings& settings = core.forest->settings();
-  if (settings.block_length > 0 || settings.oob_gap > 0) {
-    refuse(what, " need forests on parts of the observations, but 'blocks' and 'oob_gap' are for observations that follow each other. Use a model with 'clusters' made of blocks and without 'oob_gap': see the section on time series in the "
-           "help on YARF().");
+void refuse_gap(const Core& core, const std::string& what) {
+  if (core.forest->settings().oob_gap > 0) {
+    refuse(what, " need forests on parts of the observations, but an 'oob_gap' is for observations that follow each other. Use a model without it, which can have 'clusters' made of blocks: see the section on time series in the help on YARF().");
   }
 }
 

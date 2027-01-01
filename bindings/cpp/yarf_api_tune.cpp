@@ -114,7 +114,6 @@ Tuned tune(const Arguments& arguments, const Caller& caller) {
                                                                                            {"sample_fraction", "sample_sizes", changes},
                                                                                            {"sample_fraction", "clusters", changes},
                                                                                            {"sample_fraction", "other_indices", changes},
-                                                                                           {"sample_fraction", "blocks", changes},
                                                                                            {"sample_fraction", "oob_gap", changes}}) {
     if (tunes(forbidden[0]) && read.given(forbidden[1])) {
       refuse("'", forbidden[1], "' ", forbidden[2], ". So '", forbidden[0], "' cannot be tuned: leave it out of 'tune'.");
@@ -420,7 +419,7 @@ Results roc(const Arguments& arguments, const Caller& caller) {
   if (read.given("n_max_per_tree")) {
     refuse("YARFROC() draws the samples of the trees itself: 'use_prop_data' sets their size, not 'n_max_per_tree'.");
   }
-  for (const char* name : {"bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "blocks", "circular_blocks", "poisson_bootstrap"}) {
+  for (const char* name : {"bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap"}) {
     if (read.given(name) && (std::string(name) != "poisson_bootstrap" || read.flag(name, false))) {
       refuse("YARFROC() draws the samples of the trees itself: '", name, "' cannot be given.");
     }

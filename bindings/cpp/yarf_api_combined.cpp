@@ -488,10 +488,9 @@ void boost_check(const Arguments& for_both, const Value& second) {
   if (comb_is_false(for_both, "wait") || (wait != nullptr && wait->kind() == Value::Kind::FLAG && wait->size() == 1 && !wait->as_flag())) {
     refuse("'wait = FALSE' is not possible, as the second forest needs the first one to be complete.");
   }
-  const std::string in_time = time_argument(for_both.all()), in_time_of_second = time_argument(second);
-  if (!in_time.empty() || !in_time_of_second.empty()) {
-    refuse("The errors of a one-step boosted forest come from fits without a random part of the observations, whose neighbors in time would stay. So '", in_time.empty() ? in_time_of_second : in_time,
-           "' cannot be given. 'clusters' made of blocks can: see the section on time series in the help on YARF().");
+  if (has_gap(for_both.all()) || has_gap(second)) {
+    refuse("The errors of a one-step boosted forest come from fits without a random part of the observations, whose neighbors in time would stay. So an 'oob_gap' cannot be given. 'clusters' made of blocks can: see the section on time series in "
+           "the help on YARF().");
   }
   const Value* rule = second.find("split_rule");
   if (comb_is_text(rule != nullptr ? rule : for_both.find("split_rule"), "poisson")) {
@@ -1013,9 +1012,8 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
       {"allow_missingness_in_y", "observations without a response are always left out"},
       {"max_seconds", "each iteration needs a forest with the same number of trees"},
       {"wait", "every iteration waits for its forest"}};
-  const std::string in_time = time_argument(arguments.all());
-  if (!in_time.empty()) {
-    refuse("YARF_mixed() does not take '", in_time, "': its errors come from fits without a random part of the observations, whose neighbors in time would stay.");
+  if (has_gap(arguments.all())) {
+    refuse("YARF_mixed() does not take an 'oob_gap': its errors come from fits without a random part of the observations, whose neighbors in time would stay.");
   }
   for (const auto& reason : reasons) {
     if (arguments.has(reason.first) && (std::string(reason.first) != "wait" || comb_is_false(arguments, "wait"))) {
