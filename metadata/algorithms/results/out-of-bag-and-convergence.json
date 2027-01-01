@@ -1,0 +1,66 @@
+{
+ "problem": "out-of-bag-and-convergence",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "2df079a2ac17381e",
+ "now": "`oob_summary` and the functions it calls (yarf_oob.cpp) make one pass over the out-of-bag predictions after the fit. That is O(n·K) on top of `predict_out_of_bag`, and `oob_error` just picks a field. The per-tree path is in yarf_forest.cpp. `count_trees` adds each tree's out-of-bag predictions to running sums and vote counts and updates a Welford variance for each row, which is O(n_oob) per tree. `current_oob_cost` then goes over all n rows: O(n) per tree, O(nT) in total. A custom aggregation still needs O(n·T) per tree. Convergence works two ways. (a) A plain regression uses the closed form gap = mean-over-rows of the variance between trees / B / var(y), which is O(n) per check. (b) Classification, custom costs and custom aggregations use a Lopes (2019) bootstrap of trees with 50 replicates. Tree multiplicities are Poisson(1). Vote counts for each replicate are updated per tree, four at a time, and the gap is the root-mean-square deviation of the replicate out-of-bag errors, recomputed every 10% more trees: O(n·51·K) per check. Trees needed are extrapolated as num_seen·ratio² for the bootstrap and num_seen·ratio for the average. yarf_forest.h:404 documents the intent: for a plain average the gap is the expected error for new data; otherwise it is the gap of the out-of-bag error itself.",
+ "conclusion": "candidates_found",
+ "summary": "I found no faster exact algorithm for the per-tree out-of-bag cost. YARF is already O(n) per tree with running sums, like randomForest's cumulative err.rate. ranger's JSS paper says nothing about per-tree OOB error. optRF (GPL) refits whole forests several times, which costs far more. The 2026 plateau-search preprints are heuristics that compare OOB scores at three forest sizes. One cheaper idea: update only the ~37% of rows that are out of bag for the new tree instead of all n. That saves at most ~2% of fit time (the cost after each tree was 28 of 870 ms) and changes the rounding and the random tie-breaks, so I do not report it. The main candidate comes from the regression paper by Lopes, Wu & Lee (2020). It shows that a bootstrap of out-of-bag errors measures an ensemble of only about (1−1/n)^n·t ≈ 0.37·t trees, and it gives a correction. Leaving the correction out makes the estimate noticeably less accurate. YARF's classification, custom-cost and custom-aggregation stopping rule does not apply it. With the correction, those forests would need about 37% as many trees to meet the same tolerance on the error of the whole forest for new data. That is how the regression gap is already defined. It changes when forests stop, so it changes results, and it is a decision about what the tolerance means. A second, weaker point: the regression gap V/B is the expected excess MSE. Lopes, Wu & Lee target a quantile of MSE_t − MSE_∞, which also includes a random part that shrinks only as 1/√t. Nothing was timed here.",
+ "findings": [
+  {
+   "title": "Correct the out-of-bag bootstrap gap for the smaller effective number of trees (tau = (1-1/n)^n t), so that classification forests stop when the whole forest has converged",
+   "kind": "speed",
+   "what": "In update_convergence() and the bootstrap path (gap_of_resamples), each row's out-of-bag replicate error averages only about 0.37·num_seen trees. Lopes, Wu & Lee (2020) show that the out-of-bag bootstrap estimates the quantile at tau_n(t0) = (1-1/n)^n·t0 trees, not at t0. Their corrected extrapolation is q(t) = sqrt(tau_n(t0))·q(t0)/sqrt(t) for t ≥ tau_n(t0). In YARF the change would be: forest gap = gap_oob·sqrt(tau/num_seen), where tau is best taken as the actual mean oob_counts_ (this also covers subsampling without replacement, where the out-of-bag share is not e^-1), and num_trees_needed = tau·ratio². The gap would then mean the same for all forests: the gap of the error for new data, as it already does for a plain regression average. It costs O(1) per check.",
+   "claimed_gain": "No timings in the source. It measured accuracy: without the correction the out-of-bag quantile estimates were noticeably less accurate, and with it they were better than hold-out estimates. The data sets were Diamond (n=10,000), Housing (20,640), Music (1,059) and Protein (45,730), with B=50 and t0=500 extrapolated to t=2,000, against 1,000 randomForest runs of 2,000 trees each. For YARF: at the same tolerance, classification, custom-cost and custom-aggregation forests would stop at about (1-1/n)^n ≈ 37% of today's trees. The gap drops by a factor of about 0.61, and the bootstrap gap scales as 1/sqrt(t). This comes from the formula; it was not measured.",
+   "changes_results": "yes",
+   "license": "A method from a paper (arXiv, non-exclusive distribution licence); no code is ported",
+   "drawbacks": "It changes when forests stop, the forest for a seed, num_trees_needed, and the documented meaning of the gap at yarf_forest.h:404 (today it is the gap of the out-of-bag error). At the stop, the out-of-bag error and the cost history would have about 1.65 times the algorithmic standard deviation of the tolerance. Users who want the out-of-bag error itself converged would need a smaller tolerance or an option. The correction in the source is derived for regression under a CLT heuristic. Lopes (2019), the classification paper, uses the out-of-bag bootstrap without this correction and calls its accuracy 'generally quite accurate', so the size of the benefit for classes is not established by a measurement. Lopes (2019) also suggests 3·sigma ≤ epsilon, while YARF compares one sigma with the tolerance; that is a separate scaling choice.",
+   "confidence": "medium",
+   "sources": [
+    "https://arxiv.org/html/1908.01251v1",
+    "https://arxiv.org/abs/1908.01251",
+    "https://ar5iv.labs.arxiv.org/html/1907.08742",
+    "https://arxiv.org/abs/1907.08742"
+   ],
+   "same_as": "",
+   "id": "out-of-bag-and-convergence.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "The regression gap V/B is the expected excess MSE and leaves out the random part of MSE_t − MSE_∞, which shrinks as 1/sqrt(t)",
+   "kind": "correctness",
+   "what": "gap_of_average() returns the mean variance between trees divided by B, which is E over tree draws of MSE_B − MSE_∞. As an expectation this is exact, and it is cheap. Lopes, Wu & Lee (2020) target the (1−alpha) quantile of the random gap MSE_t − MSE_∞, conditional on the data. Besides the V/t term, this gap has a cross term, 2·E_x[(f_∞−y)(f_∞−T̄_t)]. That term has mean zero but a standard deviation of order 1/sqrt(t), so at large t it can exceed V/t. A stop rule based on V/B alone can then stop while the actual gap of this forest is still larger than the tolerance. The bootstrap of trees that YARF already uses for classification (running replicate sums, O(n_oob·51) per tree plus O(n·51) per check) would estimate this quantile for regression as well, with the out-of-bag correction of the first finding.",
+   "claimed_gain": "An accuracy claim, not a speed one: the source reports that its bootstrap quantile (out-of-bag, bias-corrected) tracked the ground-truth 90% quantile on four regression data sets with n = 1,059 to 45,730 and t = 500 to 2,000. The source made no comparison with the closed form V/t.",
+   "changes_results": "yes",
+   "license": "A method from a paper; no code",
+   "drawbacks": "Plain regressions until convergence would become slower: the engine audit measured 1.02 to 1.04 times a plain forest for regression against 1.12 to 1.15 with the bootstrap replicates for classes. The memory for the replicates would be needed for regressions too. It changes stopping and num_trees_needed, whose extrapolation would become quadratic in the ratio. The size of the cross term relative to V/t for real forests is not quantified in what I read.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/html/1908.01251v1"
+   ],
+   "same_as": "",
+   "id": "out-of-bag-and-convergence.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "Lopes estimating algorithmic variance randomized ensembles bootstrap out-of-bag number of trees",
+  "optRF R package optimal number of trees random forest stability",
+  "Measuring the algorithmic convergence of randomized ensembles regression setting Lopes Wu Lee",
+  "random forest number of trees convergence stopping rule arXiv 2024 2025 algorithmic variance out-of-bag"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/1907.08742",
+  "https://arxiv.org/abs/1908.01251",
+  "https://arxiv.org/pdf/1908.01251",
+  "https://arxiv.org/html/1908.01251v1",
+  "https://ar5iv.labs.arxiv.org/html/1907.08742",
+  "https://cran.rstudio.com/web/packages/optRF/refman/optRF.html",
+  "https://arxiv.org/abs/2606.03549",
+  "https://cran.r-project.org/web/packages/randomForest/randomForest.pdf",
+  "https://rdrr.io/cran/randomForest/man/randomForest.html",
+  "https://www.jstatsoft.org/article/view/v077i01"
+ ]
+}

@@ -1,0 +1,101 @@
+{
+ "problem": "permutation-importance",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "eeb2153de7591177",
+ "now": "permuted_losses: rows are processed in 256 fixed parts, 32 rows at a time. For each out-of-bag (row, tree) it walks the tree once and collects the groups split on along the path. Only for those groups (at most about depth D of them), and for each of the R permutations, it swaps in the donor's values and walks again from the root. A change is recorded only when the leaf value differs. Cost is O(n_oob · T · D · R · D) and does not depend on p; this is the short cut that Sobol-MDA's complexity argument also uses. Custom hooks fall back to all G groups × R × all trees of the row. projected_losses: implements Bénard et al.'s Algorithm 3. Each tree is walked once with its sample and OOB rows together. At the first split on a group, a projected cell is divided level by level by the splits that are not on that group. The paper puts this at O(M n log^3 n), independent of p. Trees are added in fixed blocks of 64. conditionally_permuted_losses: first builds a p×p Spearman (rank) correlation table to decide which features go with each group. RankCorrelations::largest(j,k) is called for every ordered pair (g, k), and each call recomputes the Pearson correlation of the ranks from scratch: two passes over n with 5 Neumaier sums and missing-value checks, so p²·n work with large constants. Then, per tree and per group the tree uses, it scans all nodes in level order (features_of allocates a vector for each node) and builds a permimp-like grid of cells over the OOB rows. It draws donors, stores donors[g] (R·n_oob ints) for every used group of the tree at the same time, and then walks each OOB row with on_way.assign(G) and a loop over all G groups.",
+ "conclusion": "candidates_found",
+ "summary": "YARF's plain permutation importance and its Sobol-MDA are already at the algorithmic state of the art. Permutation importance re-walks only the trees and rows whose path splits on the group, so its cost does not grow with p. Sobol-MDA follows Bénard et al.'s Algorithm 3, which the paper puts at O(M n log^3 n) with no dependence on p. The literature has nothing faster that gives the same results. What I found is mostly in the conditional importance code, as inefficiencies that can be fixed without changing a single bit of the results. (1) The Spearman correlation table is computed for every ordered pair and entirely from scratch: p²·n with five compensated sums per element. At p = 2,000 and n = 10⁴ to 10⁵ this likely dominates the whole call. Computing each pair once (it is symmetric) and precomputing each complete column's mean and sum of squares gives bit-identical results. (2) Per tree, the donors of all used groups are held at once. That is G_used·R·n_oob ints per thread, about 0.3 GB per thread at n = 100k, p = 2,000, R = 1, and 16 threads multiply it. On top of that, every (row, tree) pays an O(G) scan. Working group by group, or keeping a list of the groups on the path as permuted_losses does, fixes both with identical sums. (3) In permuted_losses, the re-walk after a swap starts from the root. It could instead follow the stored path and test only the splits on the group, skipping the walk when the donor goes the same way at every one of them (always the case when the donor has the same value, which is common with tied real data), and walk from the first divergence otherwise. That is exact. (4) TreeSweeper (AAAI-27, MIT) computes the exact expected permutation importance over all permutations. It removes Monte Carlo noise, but it is a different statistic, it was measured only on depth-6 boosted trees, and at YARF's deep trees its O(nTKD) cost grows roughly as n². I found nothing to reject, and the decision files contain nothing about importance. No speedups were timed here: (1) to (3) come from reading the code, and no source measured them.",
+ "findings": [
+  {
+   "title": "Conditional importance: compute the Spearman correlation table once per unordered pair, with column sums precomputed",
+   "kind": "speed",
+   "what": "RankCorrelations::largest(j,k) (yarf_importance.cpp:1316) is called for every group g and every feature k in conditionally_permuted_losses (lines 1390-1406), i.e. for all ordered pairs and also j==k. Each call runs correlation() (lines 1347-1368): one pass for the means and one pass with 3 Neumaier sums, with missing checks on every element. Cost is about p²·n·(about 5 serial compensated adds). Identical results: (a) correlation(a,b) == correlation(b,a) bit for bit (products commute, and sqrt(sa)*sqrt(sb) commutes), so compute p(p-1)/2 pairs once into a table, or cache them. (b) For columns without missing values, mean and sum of squares over the 'both present' rows are the same sequence of additions as over the whole column, so precompute them once per column. The pair loop then needs only the products sum. (c) Skip j==k. Together this is roughly 2× from symmetry and about 3-4× fewer operations per pair, with bit-identical values and therefore identical goes_with decisions. A GEMM or BLAS formulation would be much faster still, but it changes rounding near min_correlation, so it is a separate decision.",
+   "claimed_gain": "No source timed this; estimated from the code. About 2× from symmetry alone, and roughly 5-8× for data without missing values. At p = 2,000 and n = 10,000 the current table needs about 4·10^10 compensated element operations, and at n = 100,000 ten times more, so it can dominate the call whenever p is large.",
+   "changes_results": "no",
+   "license": "Own code; no external code needed",
+   "drawbacks": "A p×p table of doubles (32 MB at p = 2,000), or a cache keyed by pair. Factors split into levels have several rank columns per feature, which has to be handled. Columns with missing values still need per-pair means.",
+   "confidence": "high",
+   "sources": [
+    "bindings/engine/src/yarf_importance.cpp",
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC7362659/"
+   ],
+   "same_as": "",
+   "id": "permutation-importance.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Conditional importance: process one group at a time (memory) and stop scanning all G groups per row and tree",
+   "kind": "memory",
+   "what": "In conditionally_permuted_losses, for each tree, donors[g] of size R·n_oob is filled for every group the tree uses (lines 1432-1496) before any row is walked, so a thread holds G_used·R·n_oob ints. With deep trees most groups are used: n = 100,000 and p = 2,000 gives about 37k·2,000·4 B ≈ 0.3 GB per thread at R = 1, 16 threads ≈ 4.7 GB, and ×R beyond that. In addition, each (row, tree) does on_way.assign(G) and a loop over all G groups (lines 1523-1531). That is O(n_oob·T·G) work, comparable to or larger than the actual walks at p = 2,000. The cell-building scan also calls features_of(), which allocates a vector for each node for each used group. Identical fix: walk each OOB row once and store the list of groups on its path (O(n_oob·D)), then invert these lists to per-group row lists. Then for each used g, build its cells and donors and walk only its rows in ascending order, adding to rises[g] in the same order as now. The RNG is already re-seeded per g from seeds[t], so the donors stay the same. Alternatively keep the current order but use the last_seen/on_way list of permuted_losses. Then donors memory is R·n_oob per thread, and the per-row work is O(groups on path) instead of O(G).",
+   "claimed_gain": "No source measured this. Memory falls from G_used·R·n_oob to R·n_oob + n_oob·D ints per thread, about 100× less at p = 2,000. It also removes an O(G) term per (row, tree).",
+   "changes_results": "no",
+   "license": "Own code",
+   "drawbacks": "Some restructuring of the function. The root-to-leaf walk is stored per row (or done twice).",
+   "confidence": "high",
+   "sources": [
+    "bindings/engine/src/yarf_importance.cpp"
+   ],
+   "same_as": "",
+   "id": "permutation-importance.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Permutation importance: re-walk only from the first split on the group, and skip when the donor goes the same way at every such split",
+   "kind": "speed",
+   "what": "permuted_losses (lines 193-205) walks again from the root for each (group on path, permutation). The nodes above the first split on g are unchanged, and so is any stretch of the path where the donor's values go the same way. Exact alternative: record the path nodes (at most D) during the first walk. For a donor, check only the nodes on the path that split on g. If the donor goes the same way at all of them, the leaf is the same, so skip the walk (no Change is recorded now either). Otherwise continue walking from the first node where it goes the other way. An equal donor value is a special case that always skips. Real data are full of ties (engine_audit.md: 13 of 15 real data sets have no feature without ties), so many donor values equal the original for low-cardinality features. TreeSweeper's analysis rests on the same fact: only splits on the permuted feature matter.",
+   "claimed_gain": "No source measured this for OOB random forests; estimated from the code. It saves the prefix of each re-walk, and for ties and same-direction donors the whole walk. Plausibly 1.5-3× on the re-walks, and more for binary or coarse features.",
+   "changes_results": "no",
+   "license": "Own code",
+   "drawbacks": "Needs the path per (row, tree) (D entries) and a walk that can start at a node (flat_ nodes make that easy). The custom-split path (nodes.empty()) keeps the old walk. Gains depend on the data.",
+   "confidence": "medium",
+   "sources": [
+    "bindings/engine/src/yarf_importance.cpp",
+    "https://arxiv.org/html/2612.14985"
+   ],
+   "same_as": "",
+   "id": "permutation-importance.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "TreeSweeper: exact expected permutation importance over all permutations",
+   "kind": "speed",
+   "what": "Wettenstein, Nadel and Boker (arXiv 2612.14985, AAAI-27) compute EPFI, the average PFI over all n! permutations of a column, exactly. They sweep each feature's splits from left to right, giving O(nTKD) for all features together (K nodes per tree, D depth), instead of averaging R random permutations. This removes permutation noise. YARF would have to adapt it to OOB evaluation, where each row has its own set of trees, and to YARF's losses.",
+   "claimed_gain": "Measured on XGBoost with 100 trees of depth 6, one thread: YearMSD (300,000×90) 45 s vs 7.3 min for scikit-learn with 5 repeats; MiniBooNE (130,064×50) 18.7 s vs 91.4 s; Housing (20,640×8) 2.3 s vs 1.9 s (slower). Not measured on deep forests. With YARF's trees grown to small leaves, K ≈ n/5, so the cost grows roughly as n²·T·D and likely exceeds YARF's O(n·T·D²·R) at n ≥ a few thousand.",
+   "changes_results": "yes",
+   "license": "MIT (github.com/ron-wettenstein/TreeSweeper, as shown on the repository page); paper CC BY 4.0",
+   "drawbacks": "A different statistic (the expectation instead of R given permutations), so the results change. It was not designed for OOB or deep trees, and it would probably be slower at YARF's sizes. Python reference code only.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/2612.14985",
+    "https://arxiv.org/html/2612.14985",
+    "https://github.com/ron-wettenstein/TreeSweeper"
+   ],
+   "same_as": "",
+   "id": "permutation-importance.2027-01-01.4",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fastest algorithm permutation importance random forest out-of-bag efficient computation",
+  "Sobol-MDA projected random forest algorithm complexity sobolMDA ranger",
+  "permimp faster partial conditional permutation importance Debeer Strobl grid current tree",
+  "efficient conditional permutation importance random forest 2025 2026 arXiv fast"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2102.13347",
+  "https://arxiv.org/abs/2612.14985",
+  "https://arxiv.org/html/2512.13892v2",
+  "https://arxiv.org/html/2612.14985",
+  "https://github.com/ron-wettenstein/TreeSweeper",
+  "https://link.springer.com/10.1186/s12859-020-03622-2",
+  "https://ar5iv.labs.arxiv.org/html/2102.13347",
+  "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC7362659/",
+  "https://pmc.ncbi.nlm.nih.gov/articles/PMC7362659/",
+  "https://cloud.r-project.org/web/packages/permimp/index.html"
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "problem": "forest-update",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "6f65e6d2d7b2616f",
+ "now": "ForestModel::update_from() checks that the old forest can be reused: the same plain settings, no missing values in the old data, and the kept rows unchanged. can_update(t) also requires that the tree is finished, has the same seed and was not given. update() then calls update_tree(), whose grow_from() works through the new tree depth first, in the same order as grow(), so that nodes get the same ids. changes_of_sample() compares the old and new bootstrap counts of every row in O(n) and gives the root its list of rows that came, went or changed count. If a node has no such changes, copy_below() copies its whole old subtree and its leaf rows without looking at the data. If a node was a leaf before, it is grown from scratch. Any other node that changed is checked first with the split bounds it kept, if the node has at least 256 observations and at least 200 per change. change_blocks() widens those bounds using only the changed rows, and confirm() opens only the blocks that could hold a better split (the BOAT/CLOUDS approach). If the bounds can't confirm the old split, the node is searched exactly as build_tree() does. When the new split is on the same feature, pass_down() moves the cut and hands only the rows that switch side to the daughters (Utgoff's slewing). Otherwise both daughters are grown from scratch. Out-of-bag leaves are reused for copied subtrees. Node random numbers don't depend on earlier nodes (draws_by_node). The cost is about proportional to the nodes whose sample changed, and at worst build_tree() plus a few percent. The header already cites BOAT, CLOUDS, Jin and Agrawal, Utgoff, DaRE and DynFrs.",
+ "conclusion": "nothing_better_found",
+ "summary": "I found no faster method that gives the same forest, exactly and bit for bit. YARF already combines the known exact techniques: it copies subtrees whose sample didn't change, confirms old splits with block bounds in the style of BOAT and CLOUDS, and moves a cut Utgoff-style when the split stays on the same feature. Every newer method I found changes the forest compared with a standard exact-split random forest:\n- DynFrs (ICLR 2025) replaces the bootstrap with Occ(q) subsampling and uses extremely randomized trees with s random thresholds.\n- DaRE puts random splits in the upper levels, and its greedy nodes try only a random subset of thresholds.\n- HedgeCut is built on extremely randomized trees and keeps precomputed alternative subtrees.\n- Bressan et al. (AAAI 2023, ICML 2024) keep every split only within ε (or β) of the best Gini gain.\n- river's ARF uses Hoeffding trees with leveraging bagging.\n\nSo all of these would be changes_results = \"yes\", and several would also change the learning method itself. One idea that leaves results unchanged is DynFrs's lazy tag: rebuild a discarded subtree only when a query reaches it. It saves total work only if later queries touch few nodes. In YARF, out-of-bag results and predictions for many rows touch nearly every node, and the paper disabled lazy tags in its timed sequential comparison. So I found no evidence of a gain at YARF's sizes and don't report it as a finding. CRAN has no package that updates a Breiman forest exactly: aorsf refits, and randomUniformForest and Rforestry add trees. I found no 2026 papers on exact random forest updates.",
+ "findings": [],
+ "searches": [
+  "exact machine unlearning random forest 2025 2026 arXiv",
+  "HedgeCut machine unlearning extremely randomized trees Schelter SIGMOD 2021",
+  "exact incremental decision tree induction identical to batch tree insertion deletion 2024 2025",
+  "batch exact unlearning random forest retrain subtree identical to retraining bootstrap greedy splits 2025",
+  "Bressan Damay Sozio \"Fully-Dynamic Decision Trees\" arXiv",
+  "CRAN R package update random forest new data without refitting exact same trees"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2410.01588",
+  "https://arxiv.org/html/2410.01588",
+  "https://arxiv.org/abs/2009.05567",
+  "https://ojs.aaai.org/index.php/AAAI/article/download/25838/25610",
+  "https://riverml.xyz/latest/api/forest/ARFRegressor/",
+  "http://proceedings.mlr.press/v139/brophy21a/brophy21a.pdf",
+  "https://arxiv.org/abs/2212.00778",
+  "https://proceedings.mlr.press/v235/bressan24a.html"
+ ]
+}

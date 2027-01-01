@@ -1,0 +1,89 @@
+{
+ "problem": "quantiles-and-local-errors",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "18af407bfade9994",
+ "now": "ForestModel::quantiles (yarf_quantiles.cpp:16): the distinct responses are sorted once. For each new row, the shares of the T leaves (m observations each) are added into a dense SparseSums indexed by response rank: O(T m). SparseSums::sort then orders the ranks that were used. If fewer than n_distinct/16 were used it calls std::sort, O(u log u); otherwise it scans the dense array, O(n_distinct). One Neumaier-summed pass finds all K quantiles in ascending order, so they cannot cross. This is exact Meinshausen QRF, with per-tree shares of 1/leaf size.\n\nerrors_of_leaves (yarf_local_errors.cpp:24): a CSR list of the out-of-bag observations in each leaf, ordered by the rank of their error. O(n T) time and memory for the leaf ids.\n\nlocal_errors (yarf_local_errors.cpp:53): for each new row it counts how many trees put each OOB observation in the same leaf, O(T m_oob). It then always calls std::sort on the used ranks, O(u log u), and computes bias and MSE in one pass. It calls weighted_quantile once per probability. Each call sums the total again and scans again, O(K u). The weights are co-occurrence counts normalized over observations, which is the definition of Lu and Hardin (2021).",
+ "conclusion": "candidates_found",
+ "summary": "Both methods are exact and match their definitions: Meinshausen QRF weights, and the OOB co-occurrence weights of Lu and Hardin (JMLR 2021, arXiv 1912.07435). No correctness problem was found. No rejected decision in the metadata covers this problem.\n\nThe faster methods in the literature and software are all approximations:\n- quantile-forest (Apache-2.0) keeps one random sample per leaf by default (max_samples_leaf=1).\n- ranger and quantregForest (GPL) are described as doing the same by sampling.\n- DiNo/RanBu (arXiv 2510.23624) use different, smooth weights.\nAll of these change results, so none is proposed. Linear-time weighted selection would also change results: it sums the weights in another order, so the rounding differs at the tolerance boundary. The sources also say sorting usually beats it at moderate sizes.\n\nWhat is left are three small changes that give identical results and affect the per-row sort and scans:\n1. A radix sort of the used integer ranks, instead of std::sort.\n2. In local_errors, the dense-scan fallback that SparseSums already has.\n3. In local_errors, one pass for all probabilities.\n\nWith deep trees and T in the thousands, u can reach thousands per row, so the O(u log u) comparison sort may cost as much as gathering the weights. Nothing was timed, and no source measured these functions.",
+ "findings": [
+  {
+   "title": "Radix sort of the used ranks instead of std::sort (SparseSums::sort sparse branch and local_errors)",
+   "kind": "speed",
+   "what": "The `used` vectors hold distinct ints below n (response ranks, or places of errors). Sorting them with a 2-3 pass LSD radix sort (8 or 11 bit digits, number of passes chosen from n) in place of std::sort would give O(u) instead of O(u log u) with branch-free passes. Under ~64 keys, keep a comparison sort. YARF already has this pattern in sort_on_ranks (yarf_builder.cpp:427, RADIX_MIN = 64), which could be adapted for 32-bit keys. Sorting distinct integers has a unique result, so the order of the later Neumaier sums is unchanged.",
+   "claimed_gain": "eloj/radix-sorting says radix sort starts beating other algorithms after a few hundred keys, and gives about 7x over std::sort at 40 million 32-bit keys. A single preprint (DialSort, arXiv 2605.16667, search snippet only, not fetched) claims about 9.5x at 10^4 keys. Nobody measured this for QRF. For YARF, the share of time depends on how large u is compared with T·m; not timed.",
+   "changes_results": "no",
+   "license": "Method only. The reference implementation eloj/radix-sorting is MIT (from its fetched page). YARF's own sort_on_ranks can be reused.",
+   "drawbacks": "A buffer of size n per thread (SparseSums already has one of n doubles). There is no gain when u is small (<~100) or when the dense-scan branch is taken anyway.",
+   "confidence": "medium",
+   "sources": [
+    "https://www.github.com/eloj/radix-sorting",
+    "bindings/engine/src/yarf_weights.h",
+    "bindings/engine/src/yarf_builder.cpp"
+   ],
+   "same_as": "",
+   "id": "quantiles-and-local-errors.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "local_errors: use the dense-scan fallback of SparseSums when many errors are used",
+   "kind": "speed",
+   "what": "local_errors always calls std::sort(used) (yarf_local_errors.cpp:118). When u is a large share of num_errors, for example n = 1,000 and T = 1,000 so that nearly every OOB observation shares a leaf in some tree, scanning counts[0..num_errors) for nonzero entries gives the same ascending list in O(num_errors). SparseSums::sort already does this for quantiles when used >= size/16.",
+   "claimed_gain": "O(n_errors) instead of O(u log u) per row when u is a sizable share of n; no source measured it.",
+   "changes_results": "no",
+   "license": "Own code (MIT)",
+   "drawbacks": "None besides one branch.",
+   "confidence": "medium",
+   "sources": [
+    "bindings/engine/src/yarf_weights.h",
+    "bindings/engine/src/yarf_local_errors.cpp"
+   ],
+   "same_as": "",
+   "id": "quantiles-and-local-errors.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "local_errors: all probabilities in one ascending pass instead of K calls to weighted_quantile",
+   "kind": "speed",
+   "what": "For each row, weighted_quantile is called once per probability (yarf_local_errors.cpp:141-143). Each call sums the total again (already computed in `total`, in the same order, so the value is bit-identical) and scans the weighted list again. As in ForestModel::quantiles, sort the probabilities once and find all of them in one running Neumaier sum: the same sequence of partial sums and the same threshold test, so the results are identical.",
+   "claimed_gain": "About (K+1)u down to u additions per row. This matters only for many probabilities, such as an error CDF on a grid; with 2 probabilities it is minor. Not measured.",
+   "changes_results": "no",
+   "license": "Own code (MIT)",
+   "drawbacks": "Small gain in the usual case of two probabilities.",
+   "confidence": "high",
+   "sources": [
+    "bindings/engine/src/yarf_quantiles.cpp",
+    "bindings/engine/src/yarf_oob_intervals.cpp"
+   ],
+   "same_as": "",
+   "id": "quantiles-and-local-errors.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fast quantile regression forest prediction algorithm weighted quantile leaves",
+  "forestError R package Lu Hardin conditional prediction error distribution random forest",
+  "quantile-forest zillow scikit-learn compatible quantile regression forests JOSS",
+  "linear time weighted median selection algorithm faster than sorting benchmark small n",
+  "arXiv 2025 quantile regression forest efficient prediction memory leaf storage exact",
+  "radix sort 32-bit integers vs std::sort speedup benchmark thousands of elements"
+ ],
+ "fetched": [
+  "https://joss.theoj.org/papers/10.21105/joss.05976.pdf",
+  "https://arxiv.org/abs/1912.07435",
+  "https://github.com/zillow/quantile-forest",
+  "https://arxiv.org/pdf/1912.07435",
+  "https://arxiv.org/html/1912.07435",
+  "https://zillow.github.io/quantile-forest/user_guide/fit_predict.html",
+  "https://imbs-hl.github.io/ranger/reference/predict.ranger.html",
+  "https://arxiv.org/abs/2612.09941",
+  "https://www.github.com/eloj/radix-sorting",
+  "https://search.r-project.org/CRAN/packages/forestError/index.html",
+  "https://cran.r-project.org/web/packages/quantregForest/index.html",
+  "https://cran.r-project.org/web/packages/forestError/index.html",
+  "https://cran.r-project.org/web/packages/quantregForest/news/news.html"
+ ]
+}

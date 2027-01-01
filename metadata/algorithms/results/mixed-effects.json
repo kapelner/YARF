@@ -1,0 +1,104 @@
+{
+ "problem": "mixed-effects",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "4b0b5526ce576b8c",
+ "now": "fit_mixed runs fit_all once for all rows and once for each of num_folds (default 5) folds. Each fit_all refits a whole forest per iteration, with at least 6 and at most 50 iterations, so the minimum is 6 x 6 = 36 forests. This part dominates the time. After each forest, mixed_em does plain EM for ML (the steps of Hajjem et al. 2014): it reduces the residuals once to per-cluster sufficient statistics (Z'Z, Z'e, e'e, with compensated sums, O(n q^2)), then runs up to em_steps = 1000 steps. Each step costs O(C q^3) in step_of: a Cholesky of M = sI + L'Z'ZL, BLUPs, the conditional covariance and the exact deviance. The loop is serial and single-threaded. It stops when the deviance falls by at most tolerance/100 = 1e-5 per row in one step. It starts from the variances of the previous forest. deviance_of then runs one more O(C q^3) pass for the exact deviance. The EM is exact at its fixed point (ML) and deterministic. Plain EM is known to be very slow when a random-effect variance is small relative to the residual variance. In that case mixed_em can use all 1000 steps per forest. With C near 50,000 clusters that is roughly 5e7 q^3-sized cluster updates per forest, serial, which is no longer negligible next to a multithreaded forest.",
+ "conclusion": "candidates_found",
+ "summary": "The forests themselves take most of the time. The EM is O(C q^3) per step on sufficient statistics, the right complexity, and it is cheap unless it runs many steps. It runs many steps in a known case: random-effect variances that are small relative to the error variance. Meng and van Dyk (1998) call EM 'painfully slow' there and report working-parameter (PX-EM type) versions 'hundreds of times faster'. Three ways to cut the number of inner steps were found. (1) PX-EM / working-parameter EM, which costs the same per step and has the same ML fixed point. (2) Optimize the profiled deviance directly, as lme4 and GPBoost do. YARF already computes the exact deviance for any (L, s) in O(C q^3) from the cluster sums, so this fits its code. For a random intercept alone it is a one-dimensional search. (3) SQUAREM extrapolation of the existing EM map. All three change results in the last digits, since EM stops at a different point, so each is a decision of its own (changes_results = yes). No source measured timings at YARF's sizes. The claimed gains are in iterations or are qualitative. A possible accuracy issue, low confidence: stopping on a small per-step fall in deviance can stop slow EM well short of the ML point. Nothing in DECISIONS.md or the audits covers this problem, so nothing here was rejected before. No newer algorithmic work was found for the outer forest loop. The 2026 MERF extensions found change the model, not the algorithm.",
+ "findings": [
+  {
+   "title": "Working-parameter / parameter-expanded EM (PX-EM) for the variance steps",
+   "kind": "speed",
+   "what": "Replace the plain EM update of D and s in mixed_em with the working-parameter EM of Meng and van Dyk (1998), or PX-EM (Liu, Rubin and Wu 1998). After the E step, regress the residuals on Z b-hat per cluster with a q x q working parameter (shared across clusters), then rescale D by it. This moves the random-effect variance into a regression slope. The step still needs only the per-cluster sums that step_of already has (Z'Z, Z'e, the BLUPs and L M^-1 L'), so each step stays O(C q^3) plus one q x q solve. The fixed point is the same ML estimate. PX-EM is proven to converge no slower than EM.",
+   "claimed_gain": "Meng and van Dyk report the alternative EM-type implementations can be 'hundreds of times faster' than common EM when random-effect variances are small relative to the residual variance. The abstract gives no data sizes. The Harvard/Purdue PDFs that may have the tables could not be read as text. YARF would gain only when mixed_em runs many of its 1000 steps.",
+   "changes_results": "yes",
+   "license": "Method from papers (JRSS B 1998, DOI 10.1111/1467-9868.00140). No code is proposed for porting.",
+   "drawbacks": "Other iterates and another stopping point, so the variances, effects and following forests differ in the last digits or more. The PX-M step for q > 1 needs care to keep D positive semidefinite. Meng and van Dyk also describe an adaptive switch between the standard and the alternative scheme, because neither wins always.",
+   "confidence": "medium",
+   "sources": [
+    "https://ideas.repec.org/a/bla/jorssb/v60y1998i3p559-578.html"
+   ],
+   "same_as": "",
+   "id": "mixed-effects.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Optimize the profiled deviance directly (lme4 / GPBoost approach) in place of EM",
+   "kind": "speed",
+   "what": "YARF already evaluates the exact ML deviance for any (L, s) in O(C q^3) from the cluster sums (step_of / deviance_of). s can be profiled out in closed form, as in lme4, where the deviance is a function of the relative covariance factor theta only. theta can then be minimized with a derivative-free bounded optimizer (BOBYQA or Nelder-Mead, as in lme4) or with L-BFGS / Fisher scoring (GPBoost offers lbfgs, fisher_scoring, newton, nelder_mead, and lbfgs is its default for linear mixed models). For a random intercept alone (q = 1) this is a one-dimensional bounded search over theta >= 0, a few dozen deviance evaluations at most. It also handles a variance at 0 exactly, as a bound, where EM only creeps towards it.",
+   "claimed_gain": "No timing comparison with EM in the fetched pages. lme4 measured none and gives only the sleepstudy example (180 rows, 18 subjects). The gain is the number of O(C q^3) passes: a handful to a few dozen in place of up to 1000 EM steps when the variance is small.",
+   "changes_results": "yes",
+   "license": "Method only. lme4 is GPL, so nothing can be ported from it. GPBoost is Apache-2.0 (README fetched), so its code could be consulted, but a self-written optimizer is simpler and adds no dependency.",
+   "drawbacks": "Changes results. It needs an optimizer with bounds that is deterministic on every system. For q > 1 the parameters are q(q+1)/2 Cholesky entries, where derivative-free methods get slower and may need gradients. The convergence test of the outer loop (have_settled) would see other inner results.",
+   "confidence": "medium",
+   "sources": [
+    "https://arxiv.org/abs/1406.5823",
+    "https://ar5iv.labs.arxiv.org/html/1406.5823",
+    "https://gpboost.readthedocs.io/en/latest/Main_parameters.html",
+    "https://github.com/fabsig/GPBoost"
+   ],
+   "same_as": "",
+   "id": "mixed-effects.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "SQUAREM extrapolation of the existing EM map",
+   "kind": "speed",
+   "what": "Keep the EM step exactly as it is, as a map (D, s) -> (D', s'), and accelerate it with the squared iterative extrapolation of Varadhan and Roland (2008): two EM steps, one extrapolated step, then an optional stabilizing EM step. It needs no gradients, and the deviance that step_of already computes can serve to reject bad steps (backtracking to keep it monotone). This is the least invasive of the three changes.",
+   "claimed_gain": "The paper says the gain is large for slowly converging EM and 'especially huge for high-dimensional problems or when EM step is relatively time-consuming'. The abstract page showed no numbers or sizes. Nothing was measured for mixed models.",
+   "changes_results": "yes",
+   "license": "Method from the paper (arXiv 1810.11163, JSS 2020). The license of the R package was not seen on a fetched page, so no code is proposed for porting.",
+   "drawbacks": "Non-monotone without safeguards. Extrapolated D must be projected back to positive semidefinite. Gains are smaller here than for large EM problems, because the parameter is small (q(q+1)/2 + 1 numbers) and EM is slow mainly near the boundary, where PX-EM or direct optimization treat the cause.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/1810.11163"
+   ],
+   "same_as": "",
+   "id": "mixed-effects.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Stopping on a small per-step fall of the deviance can stop slow EM far from the ML point",
+   "kind": "correctness",
+   "what": "mixed_em stops when one EM step lowers the deviance by at most 1e-5 per row. Meng and van Dyk point out that EM is very slow when a random-effect variance is small relative to the residual variance. In that case the fall per step is small although the distance to the maximum is still large: with rate r near 1, the remaining gap is about the last fall times r / (1 - r). So the variances and the BLUPs passed to the next forest may differ from the ML estimate by more than the tolerance suggests, and the 6-iteration convergence rule of the outer loop may see a slow drift. Any of the three speed findings above would remove most of this gap. Alternatively, the stopping rule could estimate r from successive falls.",
+   "claimed_gain": "More accurate variances near the boundary. Not measured.",
+   "changes_results": "yes",
+   "license": "Not applicable (analysis of YARF code plus the cited paper).",
+   "drawbacks": "Not confirmed by running anything. The R documentation already warns that, with em_steps = 1, variances that go to 0 do so slowly. The default of 1000 steps may in practice get close enough.",
+   "confidence": "low",
+   "sources": [
+    "https://ideas.repec.org/a/bla/jorssb/v60y1998i3p559-578.html"
+   ],
+   "same_as": "",
+   "id": "mixed-effects.2027-01-01.4",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "parameter-expanded EM linear mixed model random effects covariance faster convergence Liu Rubin Wu",
+  "SQUAREM accelerating EM algorithm Varadhan Roland linear mixed model",
+  "GPBoost mixed effects random forest comparison MERF speed iterations arXiv",
+  "lme4 Bates Mächler Bolker Walker \"Fitting Linear Mixed-Effects Models Using lme4\" profiled deviance PLS",
+  "Meng van Dyk 1998 \"Fast EM-type implementations for mixed effects models\" Journal of the Royal Statistical Society B"
+ ],
+ "fetched": [
+  "https://www.ma.imperial.ac.uk/~dvandyk/Research/00-jcgs-mixed.mod.pdf",
+  "https://arxiv.org/abs/2611.24463",
+  "https://arxiv.org/abs/1406.5823",
+  "https://arxiv.org/abs/1810.11163",
+  "https://gsejournal.biomedcentral.com/counter/pdf/10.1186/1297-9686-40-1-3.pdf",
+  "https://link.springer.com/content/pdf/10.1186/1297-9686-40-1-3.pdf",
+  "https://www.ma.imperial.ac.uk/~dvandyk/Research/00-gse-pxem.pdf",
+  "https://arxiv.org/abs/2612.10780",
+  "https://www.stat.purdue.edu/~chuanhai/docs/DECME.pdf",
+  "https://gpboost.readthedocs.io/en/latest/Main_parameters.html",
+  "https://ideas.repec.org/a/bla/jorssb/v60y1998i3p559-578.html",
+  "https://github.com/fabsig/GPBoost",
+  "https://ar5iv.labs.arxiv.org/html/1406.5823"
+ ]
+}

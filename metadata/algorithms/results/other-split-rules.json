@@ -1,0 +1,78 @@
+{
+ "problem": "other-split-rules",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "306d51f9fb8d9eda",
+ "now": "For each feature in a node, YARF sweeps the sorted values once from each end (sum_from_both_ends). Poisson adds running sums of y and y log y, so a feature costs O(m). Entropy keeps a running n log n term for each class and adds up the K terms only between distinct values, so O(mK). ABSOLUTE keeps two heaps around the weighted median, so O(m log m) per feature. Without weights each insertion moves at most one entry between the heaps. With weights it can move more. RANK calls rank_in, a comparison std::sort of the node's rows by y, O(m log m), and then does a squared-error sweep on the ranks. rank_in runs twice for each node: in compute_cost when the node is born, and again in prepare() when its split is searched. cost_on_trial and other_cost recompute a cost exactly in O(m), and choose_candidate uses them only for the candidates within rounding of the lowest cost. weighted_median sorts (y, w) pairs, O(m log m), and is used for leaves and for ordering factor levels.",
+ "conclusion": "candidates_found",
+ "summary": "The sweeps for Poisson and entropy are already as fast as known methods allow (O(m) and O(mK)). The two-heap sweep for absolute errors has the same O(m log m) complexity as the new Fenwick-tree method in scikit-learn 1.8 (PR #32100). scikit-learn only measured that method against its old O(n²) code (about 30 s down to about 100 ms for one split at n = 100,000), so there is no evidence it beats YARF's heaps. ranger offers no absolute-error rule, and its Poisson rule is also a sum-based rule. Two findings concern the RANK rule. (1) A correctness problem: rank_in sorts with std::sort comparing only y, and the order of tied elements is not guaranteed. The total weight and the weight of each tie are then added in an order that depends on the standard library. With non-integer weights and tied responses, the ranks can differ in the last digit between systems, which breaks the promise of the same forest on every system. Breaking ties by row number fixes it. (2) A speed idea: rank_in sorts each node twice with a comparison sort. One sort could be reused, and the rest could use ranks of y computed once per tree plus the radix sort_on_ranks that YARF already uses for features. No source measured this. One lower-priority idea is a Fenwick tree for absolute errors, which only helps in the worst case with weights. I found nothing else better. scikit-learn's bug fix for sub-optimal absolute-error splits does not apply to YARF, because YARF's heap sweep gives the exact median cost at every threshold.",
+ "findings": [
+  {
+   "title": "Weighted RANK ranks depend on std::sort's unspecified order of ties",
+   "kind": "correctness",
+   "what": "rank_in (yarf_builder.cpp:988) sorts rows with the comparator y_[a] < y_[b] only. std::sort does not guarantee the relative order of equal elements, and libstdc++, libc++ and MSVC order them differently. With weights, the total (line 992) and the weight of each tie (line 999) are summed in that order, so the ranks (below + tied/2)/total can differ in the last bit between systems when weights are non-integer and responses tie. Other sorts in the engine break ties explicitly, for example places_of at line 3317 and yarf_conformal.cpp:101. Fix: compare (y_[a], a), or sum the weights in row order.",
+   "claimed_gain": "Bit-for-bit reproducibility across systems for the RANK rule with weights. No speed change.",
+   "changes_results": "yes",
+   "license": "Not applicable (a change to YARF's own code)",
+   "drawbacks": "Can change the last digit of ranks, and rarely a split, compared with what one platform produces now. It affects only the RANK rule with non-integer weights and tied responses. Without weights the sums are of 1.0 and exact.",
+   "confidence": "medium",
+   "sources": [
+    "https://cplusplus.com/reference/algorithm/sort/"
+   ],
+   "same_as": "",
+   "id": "other-split-rules.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "RANK rule: sort each node once, with a radix sort on ranks of y computed once per tree",
+   "kind": "speed",
+   "what": "For RANK, compute_cost (line 949) sorts the rows of each node by y when the node is born, and prepare (line 3456) sorts the same rows again when the node is split. The ranks from the first sort can be kept for the node. The sort itself can also run on integer ranks of y computed once per tree, with the existing sort_on_ranks radix sort, which engine_audit.md already adopted for features. That turns O(m log m) indirect comparisons into O(m).",
+   "claimed_gain": "No source measured this. It removes one of the two y sorts per node and makes the other O(m). The share of time saved depends on mtry, because each node also sorts mtry features.",
+   "changes_results": "no",
+   "license": "Not applicable (YARF's own method, already adopted for features)",
+   "drawbacks": "Needs memory for one more ranks vector per tree and care with ties. Results are identical only if ties are summed in a fixed order, which finding 1 provides.",
+   "confidence": "medium",
+   "sources": [
+    "https://cplusplus.com/reference/algorithm/sort/"
+   ],
+   "same_as": "",
+   "id": "other-split-rules.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Absolute errors: a Fenwick tree over the node's y ranks instead of two heaps (scikit-learn 1.8)",
+   "kind": "speed",
+   "what": "scikit-learn PR #32100 computes the absolute error at every threshold with a Fenwick tree over the ranks of the weighted targets. Each insertion and each weighted-median search takes O(log n), and the four prefix and suffix sums give each cost in O(1). The author first tried two heaps and dropped them because they can degrade to O(n² log n) in pathological cases. In YARF that can only happen with weights, and in practice only with extreme weight ratios.",
+   "claimed_gain": "scikit-learn measured only against its old O(n²) code: about 30 s down to about 100 ms for d = 2, n = 100,000, one split. There is no measurement against two heaps. The fast-mae-split README calls its Fenwick and segment-tree versions slower in practice than two heaps.",
+   "changes_results": "unknown",
+   "license": "I did not check the license on a fetched page (scikit-learn is usually BSD-3-Clause). The method from the PR description is free to use.",
+   "drawbacks": "No evidence of a speedup at YARF's sizes. It needs a sort of y per node, shared across features. Different summation order could change rounding, though choose_candidate recomputes the close candidates exactly.",
+   "confidence": "low",
+   "sources": [
+    "https://github.com/scikit-learn/scikit-learn/pull/32100",
+    "https://scikit-learn.org/stable/whats_new/v1.8.html",
+    "https://github.com/cakedev0/fast-mae-split"
+   ],
+   "same_as": "",
+   "id": "other-split-rules.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "scikit-learn absolute_error criterion decision tree faster O(n log n) changelog",
+  "fastest algorithm mean absolute error regression tree split all thresholds weighted median two heaps"
+ ],
+ "fetched": [
+  "https://github.com/cakedev0/fast-mae-split",
+  "https://arxiv.org/abs/2511.08470v1",
+  "https://github.com/scikit-learn/scikit-learn/pull/32100",
+  "https://en.cppreference.com/w/cpp/algorithm/sort",
+  "https://scikit-learn.org/stable/whats_new/v1.8.html",
+  "https://cplusplus.com/reference/algorithm/sort/",
+  "https://cran.r-project.org/web/packages/ranger/ranger.pdf",
+  "https://imbs-hl.github.io/ranger/reference/ranger.html"
+ ]
+}

@@ -1,0 +1,77 @@
+{
+ "problem": "prediction",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "3b27bd50eec96c8f",
+ "now": "ForestModel::locate (yarf_forest.cpp:1621) passes each tree to kernels().locate (yarf_kernels.cpp:174). Nodes are 16 bytes (FlatNode: split value, left, 2*attribute+missing bit). The two daughters sit next to each other (left, left+1), and the nodes are in the builder's order: depth first, left before right. Rows come in blocks of 256 (BLOCK), and for each block every tree is used in turn. locate takes 8 rows down the tree at once, one level per step, with no branches: next_node works out the next position with arithmetic, and a leaf points to itself. The group stops only when none of its 8 rows moved, so it takes as many steps as the deepest of the 8 leaves. The leftover rows go one by one (locate_one_by_one). Cost: O(depth) per row and tree, plus the wait for the deepest row of each group of 8. Level sets of factors take a scalar path instead. predict_rows collects each row's per-tree predictions in tree order and averages them with commons_mean (a two-pass corrected mean) or takes the mode. Together that is O(n* T depth) work with O(256 T) extra memory per block. Both rejected alternatives were measured: QuickScorer (trees have too many leaves) and AVX2 gathers (slower).",
+ "conclusion": "candidates_found",
+ "summary": "YARF already uses the main known CPU technique for batches of deep trees: several rows go down the tree at once, the next node is computed instead of branched to, and nodes are small. So no method of a different order was found. Two exact, small ideas remain. Neither changes any prediction, and neither was measured at YARF's setting (batches of 8 interleaved rows).\n\n(1) Put the nodes of each tree in memory by how often training rows visit them. The daughter pair stays next to each other, but the subtree of the larger daughter comes right after the pair. Forest Packing measured this on deep random forests (2048 trees, mean depth 17 to 25), but one observation at a time and against a breadth-first layout, not a depth-first one like YARF's.\n\n(2) When one of the 8 rows in a group reaches its leaf, start the next row in its place. This is the stream compaction of Ren et al. (CGO 2013), and it stops the group from waiting for its deepest row.\n\nChecked again and still not worth it:\n- RapidScorer, the QuickScorer variant for more leaves: the 3.5x over QuickScorer is for models with up to 400 leaves. Its per-row, per-tree cost still grows with the number of leaves, so the old rejection stands for trees with thousands of leaves.\n- Compiled trees (Treelite, lleaves, Treebeard): they need a code generator or LLVM/MLIR when the model is loaded, and they target shallow boosted trees. No source gave CPU numbers for deep random forests.\n- TreeWalker (arXiv, Oct 2026), which is new: it only helps groups of rows that share feature values, as in scenario analysis, not general predictions. Its results also match a reference only up to rounding from the order of the trees.\n- Forest Packing's bins across trees and PACSET: built for the latency of one observation and for reading models from disk. YARF's 8 rows in flight already give the parallel memory access that those bins give.\n\nThe forest is averaged in tree order, so any change there has to keep that order. That means there is no cheap exact win in adding up the trees.",
+ "findings": [
+  {
+   "title": "Lay out each tree's nodes by visit frequency: after the daughter pair, the subtree of the larger daughter first",
+   "kind": "speed",
+   "what": "In flatten(), the position of each daughter pair is free; only left and left+1 must be neighbours. So the nodes can be written in a depth-first order that always continues with the daughter that had more training observations (flat.sizes already holds the counts). The most frequent path from the root then lies in consecutive cache lines, instead of only the leftmost one as in today's depth-first, left-first order. This is Forest Packing's 'Stat' layout, which orders nodes by leaf cardinality. The FlatNode format and next_node stay as they are. predict_node_ids() and leaves_of() return positions, so a table from new positions to the old ids (or Node::id) is needed so that the results users see do not change.",
+   "claimed_gain": "Forest Packing (Browne et al., SDM 2019), 2048 fully grown trees on Allstate, Higgs and MNIST (mean traversal depth 25.5, 20.8 and 16.9; maximum 74, 65 and 50), one Xeon E7-4860V2 core, gcc -O3: the Stat layout was about 30 to 60% faster than a breadth-first array. The whole system was about 4x faster than breadth-first on Higgs and Allstate, and 2x on MNIST. It was measured on one observation at a time, and against breadth-first, not depth-first. The paper's own model rates depth-first at about 1.85x breadth-first, so the gain over YARF's current layout is probably much smaller. With 8 rows in flight and 256-row blocks, the top levels of a tree are in cache anyway, so only the deep levels could gain. Nothing was measured for batches.",
+   "changes_results": "no",
+   "license": "A method from a paper. No code is proposed. The paper says its code is under a permissive license but does not name it, so nothing would be ported.",
+   "drawbacks": "A second permutation at flatten() time. A table from positions to node ids is needed wherever positions are shown (node ids, passes, make_nodes) and when trees are written or read. The gain for batches with interleaving is unmeasured and may be small.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/1806.07300",
+    "https://ar5iv.labs.arxiv.org/html/1806.07300"
+   ],
+   "same_as": "",
+   "id": "prediction.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "When a row in the group of 8 reaches its leaf, start the next row in its place",
+   "kind": "speed",
+   "what": "locate() steps a group of 8 rows until all 8 are at leaves, so each group costs as many steps as its deepest leaf. In fully grown random forest trees, leaf depths vary widely: Forest Packing reports mean traversal depths of 17 to 25 and maxima of 50 to 74. Rows that have arrived keep running next_node on their leaf and add no memory parallelism. Instead, write a lane's leaf out as soon as it stops moving, and load the next unstarted row of the block into that lane. This is the stream compaction that Ren et al. used for SIMD traversal of random forests. It keeps 8 independent memory loads in flight until the block runs out, and it replaces the scalar tail too. The leaves found are the same.",
+   "claimed_gain": "Ren et al. (CGO 2013) report 17x on one core for random forests with their whole system (branch-free traversal, stream compaction, layouts, tiling) over 'optimized baselines'. The paper page names no baseline, and it is not broken down by technique. YARF already has the branch-free traversal and the interleaving, so only the compaction part is new, and no source measured it alone. Rough reasoning, not a measurement: the 8 rows wait for their deepest, which could add something like 10 to 30% more steps than the average depth. Idle lanes, though, hit cache.",
+   "changes_results": "no",
+   "license": "A method from a paper (CGO 2013, DOI 10.1109/CGO.2013.6494989). No code is proposed.",
+   "drawbacks": "A test in each lane for whether it finished, and a counter of rows, in the inner loop. The test is data-dependent (it can be written without a branch), so the gain may be eaten up. Only worth it if the trees are deep and their leaf depths uneven. It has to be timed under the rule of engine_audit.md.",
+   "confidence": "low",
+   "sources": [
+    "https://www.microsoft.com/en-us/research/publication/simd-parallelization-of-applications-that-traverse-irregular-data-structures/",
+    "https://ar5iv.labs.arxiv.org/html/1806.07300"
+   ],
+   "same_as": "",
+   "id": "prediction.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fastest random forest inference CPU deep trees traversal many leaves benchmark",
+  "RapidScorer large trees tree ensemble evaluation KDD 2018",
+  "Buschjäger tree framing random forest realization memory layout arXiv",
+  "Hakert Buschjäger \"decision trees\" cache-aware node layout inference arXiv probability swap",
+  "arXiv 2025 2026 decision tree ensemble inference CPU interleaved traversal prefetch random forest unbalanced deep trees",
+  "\"Forest Packing\" Browne Burns Vogelstein fast parallel decision forests SIAM SDM results batch",
+  "Yggdrasil decision forests inference engine random forest \"generic\" QuickScorer benchmark inference speed",
+  "Treelite GTIL lleaves compiled tree inference speedup deep random forest trees",
+  "Treebeard optimizing compiler decision tree inference arXiv interleaving tiling unbalanced trees speedup",
+  "interleaved decision tree traversal batch \"replace\" finished lanes next instance memory-level parallelism random forest prediction deep trees",
+  "Ren Agrawal Larus Mytkowicz Poutanen Schulte \"SIMD parallelization of applications that traverse irregular data structures\" random forest"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2610.03939",
+  "https://ls12-www.cs.tu-dortmund.de/daes/media/documents/publications/downloads/buschjaeger2018.pdf",
+  "https://arxiv.org/abs/1806.07300",
+  "https://arxiv.org/abs/2011.05383",
+  "https://arxiv.org/pdf/1806.07300v1",
+  "https://arxiv.org/html/2406.12531v1",
+  "https://ar5iv.labs.arxiv.org/html/1806.07300",
+  "https://ydf.readthedocs.io/en/latest/blog/2023/07/07/inference-engines/",
+  "https://api.crossref.org/works/10.1145%2F3219819.3219857",
+  "https://arpi.unipi.it/retrieve/e0d6c92f-69da-fcf8-e053-d805fe0aa794/qs-nectar.pdf",
+  "https://arxiv.org/pdf/2305.08680",
+  "https://ar5iv.labs.arxiv.org/html/2305.08680",
+  "https://www.cs.wm.edu/~bren/files/papers/CGO13.pdf",
+  "https://www.microsoft.com/en-us/research/publication/simd-parallelization-of-applications-that-traverse-irregular-data-structures/",
+  "https://research.utwente.nl/en/publications/efficient-realization-of-decision-trees-for-real-time-inference/"
+ ]
+}
