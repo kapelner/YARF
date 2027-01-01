@@ -74,3 +74,38 @@ TEST_CASE("equations with a positive definite matrix") {
   std::vector<double> any = {1, 1};
   CHECK_FALSE(solve_positive_definite(B, any));
 }
+
+TEST_CASE("the residuals of a linear regression are orthogonal to its columns, and columns that say nothing new do not matter") {
+  const std::size_t n = 40;
+  std::vector<double> X, y;
+  for (std::size_t i = 0; i < n; i++) {
+    X.push_back(std::sqrt(static_cast<double>(i)) * 1000);
+  }
+  for (std::size_t i = 0; i < n; i++) {
+    X.push_back(static_cast<double>(i * i % 17) - 5);
+    y.push_back(3 + X[i] / 500 - 2 * X[n + i] + (i % 2 == 0 ? 0.25 : -0.25));
+  }
+  const std::vector<double> residuals = least_squares_residuals(X, 2, y);
+  for (std::size_t j = 0; j < 3; j++) {
+    double product = 0;
+    for (std::size_t i = 0; i < n; i++) {
+      product += residuals[i] * (j == 0 ? 1 : X[(j - 1) * n + i]);
+    }
+    CHECK(std::abs(product) < 1e-9);
+  }
+  std::vector<double> more = X;
+  more.insert(more.end(), n, 7.0);  // a constant, and the sum of both columns
+  for (std::size_t i = 0; i < n; i++) {
+    more.push_back(X[i] + X[n + i]);
+  }
+  CHECK(least_squares_residuals(more, 4, y) == residuals);
+  double mean = 0, sum = 0;
+  for (double value : y) {
+    mean += value / static_cast<double>(n);
+  }
+  const std::vector<double> centered = least_squares_residuals({}, 0, y);
+  for (std::size_t i = 0; i < n; i++) {
+    sum += std::abs(centered[i] - (y[i] - mean));
+  }
+  CHECK(sum < 1e-10);
+}

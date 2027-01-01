@@ -200,4 +200,48 @@ bool solve_positive_definite(Square& A, std::vector<double>& b) {
   return true;
 }
 
+std::vector<double> least_squares_residuals(const std::vector<double>& X, std::size_t num_columns, std::vector<double> y) {
+  const std::size_t n = y.size();
+  std::vector<double> basis;  // orthonormal columns, the first for the intercept
+  const auto remove_direction = [n, &basis](std::size_t k, std::vector<double>& x) {
+    const double* q = basis.data() + k * n;
+    double product = 0;
+    for (std::size_t i = 0; i < n; i++) {
+      product += q[i] * x[i];
+    }
+    for (std::size_t i = 0; i < n; i++) {
+      x[i] -= product * q[i];
+    }
+  };
+  const auto length_of = [](const std::vector<double>& x) {
+    double sum = 0;
+    for (double value : x) {
+      sum += value * value;
+    }
+    return std::sqrt(sum);
+  };
+  for (std::size_t j = 0; j <= num_columns && n > 0; j++) {
+    std::vector<double> x(n, 1.0);
+    if (j > 0) {
+      std::copy(X.begin() + static_cast<std::ptrdiff_t>((j - 1) * n), X.begin() + static_cast<std::ptrdiff_t>(j * n), x.begin());
+    }
+    const double before = length_of(x);
+    for (int pass = 0; pass < 2; pass++) {
+      for (std::size_t k = 0; k < basis.size() / n; k++) {
+        remove_direction(k, x);
+      }
+    }
+    const double after = length_of(x);
+    if (!(after > 1e-7 * before)) {
+      continue;
+    }
+    for (double& value : x) {
+      value /= after;
+    }
+    basis.insert(basis.end(), x.begin(), x.end());
+    remove_direction(basis.size() / n - 1, y);
+  }
+  return y;
+}
+
 }  // namespace yarf

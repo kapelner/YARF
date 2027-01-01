@@ -4,9 +4,8 @@
 #include "yarf_api_internal.hpp"
 #include "yarf_api_tables.hpp"
 #include "yarf_javascript.h"
+#include "yarf_linear.h"
 #include "yarf_models.hpp"
-
-#include <Eigen/QR>
 
 #include <cmath>
 
@@ -143,7 +142,6 @@ Results model_fit_test(const Arguments& arguments, const Caller& caller) {
     refuse("model_fit_test() needs 'X', and 'y' with numbers.");
   }
   std::vector<double> residuals = y->numbers();
-  const Eigen::Index n = static_cast<Eigen::Index>(residuals.size());
   if (fitted != nullptr) {
     if (!fitted->is_numeric() || fitted->size() != residuals.size()) {
       refuse("The model must predict a number for each of the ", residuals.size(), " observations.");
@@ -152,16 +150,11 @@ Results model_fit_test(const Arguments& arguments, const Caller& caller) {
       residuals[i] -= fitted->numbers()[i];
     }
   } else {  // a linear regression on all features and an intercept, by least squares
-    const ModelMatrix matrix = model_matrix(columns_of(*X, "X"), static_cast<int>(n));
+    const ModelMatrix matrix = model_matrix(columns_of(*X, "X"), static_cast<int>(residuals.size()));
     if (std::any_of(matrix.x.begin(), matrix.x.end(), [](double x) { return !std::isfinite(x); }) || std::any_of(residuals.begin(), residuals.end(), [](double x) { return !std::isfinite(x); })) {
       refuse("A linear regression needs data without missing or infinite values. Leave these observations out, or give a model of your own.");
     }
-    MatrixXd columns(n, static_cast<Eigen::Index>(matrix.features.size()) + 1);
-    columns.col(0).setOnes();
-    columns.rightCols(columns.cols() - 1) = Eigen::Map<const MatrixXd>(matrix.x.data(), n, columns.cols() - 1);
-    const Eigen::Map<const VectorXd> response(y->numbers().data(), n);
-    const VectorXd coefficients = columns.colPivHouseholderQr().solve(response);
-    Eigen::Map<VectorXd>(residuals.data(), n) = response - columns * coefficients;
+    residuals = least_squares_residuals(matrix.x, matrix.features.size(), residuals);
   }
   of_forest.set("y", Value::numbers_of(residuals));
   const Model model = Model::fit(of_forest, caller);
