@@ -24,6 +24,10 @@ void symmetric_eigen(Square& A, std::vector<double>& d);
 // Solves A x = b for a symmetric, positive definite A, of which only the lower triangle is read and which is overwritten; b becomes x (Cholesky). False if A is not positive definite
 bool solve_positive_definite(Square& A, std::vector<double>& b);
 
+// y less what a linear regression on the num_columns columns of X (column-major, y.size() rows) and an intercept predicts, by least squares: the modified Gram-Schmidt process, where each column is made orthogonal to those
+// before it twice (Golub and Van Loan 2013, section 5.2.8). A column that is a linear combination of these, but for 1e-7 of its length as in lm() of R, adds nothing. All numbers must be finite.
+std::vector<double> least_squares_residuals(const std::vector<double>& X, std::size_t num_columns, std::vector<double> y);
+
 }  // namespace yarf
 
 #endif

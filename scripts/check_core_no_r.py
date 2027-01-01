@@ -21,6 +21,10 @@ for file in files:
     for number, line in enumerate(without_strings.split("\n"), 1):
         if uses_r.search(line):
             problems.append(f"{file.name}:{number}: the engine uses R: {line.strip()}")
+    # their last digits depend on the version of Eigen and on the instructions of the processor: yarf_linear.h has our own
+    for number, line in enumerate(without_strings.split("\n"), 1):
+        if re.search(r"<Eigen/(QR|Cholesky|SVD|LU|Eigenvalues|Dense)>|\b\w+Qr\(|\.(llt|ldlt|jacobiSvd|bdcSvd|partialPivLu|fullPivLu)\(|\.(inverse|determinant|eigenvalues)\(\)", line):
+            problems.append(f"{file.name}:{number}: no linear algebra by Eigen: {line.strip()}")
     first = re.search(r'#\s*include\s*[<"]([^>"]+)', code)
     if file.suffix == ".cpp" and file.name != "yarf_c.cpp" and (first is None or first.group(1) not in ("yarf_forest.h", "yarf_kernels.h")):
         problems.append(f"{file.name}: yarf_forest.h must be the first include")
