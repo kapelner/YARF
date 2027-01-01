@@ -44,6 +44,14 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [Preprint of the journal](https://www.ine.pt/revstat/pdf/Randomforestsfortimeseries.pdf)
   — `blocks` and `circular_blocks` (section 2.1)
 
+## Outliers without a response
+
+- Liu, F. T., Ting, K. M. and Zhou, Z.-H. (2008). Isolation forest. *Eighth IEEE International Conference on Data Mining*, 413-422.
+  [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
+  — `YARF_isolation()`
+- Quinlan, J. R. (1993). *C4.5: Programs for machine learning*. Morgan Kaufmann.
+  — an observation with a missing value goes on on both sides of a split, in `YARF_isolation()`
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.

@@ -8,6 +8,7 @@
 #include "yarf_conformal.h"
 #include "yarf_data.h"
 #include "yarf_importance.h"
+#include "yarf_isolation.h"
 #include "yarf_javascript.h"
 #include "yarf_local_errors.h"
 #include "yarf_math.h"
@@ -620,6 +621,31 @@ TEST_CASE("samples of blocks") {
     s.oob_gap = 11;
   };
   check_forest("samples of blocks", example);
+}
+
+TEST_CASE("an isolation forest") {
+  Example example;
+  example.num_trees = 100;
+  example.change_data = [](TrainingData& data) {
+    const std::vector<double> y = isolation_responses(data.n, 9);
+    std::copy(y.begin(), y.end(), data.y.data());
+  };
+  example.set = [](Settings& s) {
+    s.replace = false;
+    s.sample_size = 64;
+    s.nodesize = 2;
+    s.max_depth = 7;
+    s.split_rule = SplitRule::EXTRATREES;
+    s.redraw_constant = true;
+  };
+  const auto model = build(example, 3);
+  Checksum checksum;
+  for (bool only_oob : {true, false}) {
+    const PathLengths paths = model->path_lengths(model->data().X.data(), model->n(), only_oob, 3, no_poll);
+    checksum.add(paths.means).add(paths.scores).add(paths.num_trees);
+  }
+  checksum.add(average_path_lengths(1000)).add(isolation_donors({0, 1, 0, 1, 1}, 3, 9));
+  check("an isolation forest", checksum);
 }
 
 TEST_CASE("a ridge regression and a forest for its residuals") {

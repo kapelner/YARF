@@ -366,6 +366,10 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
   if (what == "local_linear") {
     return yarf_r::value_to(LocalLinearModel::fit(model(0), a, c).results());
   }
+  if (what == "isolation") {
+    const IsolationModel fitted = IsolationModel::fit(a, c);
+    return with({fitted.forest()}, fitted.results());
+  }
   if (what == "mixed") {
     const MixedModel fitted = MixedModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
@@ -388,6 +392,11 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const Value found = results();
     const LocalLinearModel local = LocalLinearModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_local_linear" ? local.predict(a, c) : Value::text(local.summary()));
+  }
+  if (what == "predict_isolation" || what == "summary_isolation") {
+    const Value found = results();
+    const IsolationModel isolation = IsolationModel::assemble(model(0), found);
+    return yarf_r::value_to(what == "predict_isolation" ? isolation.predict(a, c) : Value::text(isolation.summary(a)));
   }
   if (what == "predict_mixed" || what == "summary_mixed") {
     const Value found = results();

@@ -167,6 +167,34 @@ TEST_CASE("extreme quantiles come with their tails") {
   CHECK(warnings == 1);
 }
 
+TEST_CASE("an isolation forest finds what is unlike the rest, and takes only what has a meaning without a response") {
+  Value X = table();
+  std::vector<double> a = X.at("a").numbers();
+  a[7] = 50;
+  a[20] = std::nan("");
+  X.set("a", Value::numbers_of(a));
+  Arguments arguments = {{"X", X}, {"num_trees", Value::whole(100)}, {"seed", Value::number(1)}, {"verbose", Value::flag(false)}};
+  const IsolationModel model = IsolationModel::fit(arguments, Caller());
+  const auto highest = [](const Value& scores) { return std::max_element(scores.numbers().begin(), scores.numbers().end()) - scores.numbers().begin(); };
+  CHECK(model.results().at("X") == X);
+  CHECK_FALSE(std::isnan(model.forest().data().at("a").numbers()[20]));  // it was filled in
+  const Value found = model.predict(with(X), Caller());
+  CHECK(highest(found) == 7);  // out of bag, nobody knows how far outside it is
+  CHECK(IsolationModel::assemble(model.forest(), model.results()).predict(with(X), Caller()) == found);
+  CHECK_THAT(model.summary(), Catch::Matchers::ContainsSubstring("The highest:\n row"));
+  // a language that counts from 1 sees another number for the same row
+  const auto first = highest(model.results().at("score_oob"));
+  CHECK_THAT(model.summary(Arguments().set("num", 1)), Catch::Matchers::ContainsSubstring(" " + std::to_string(first) + " 0."));
+  Arguments from_1 = Arguments().set("num", 1);
+  from_1.first_index = 1;
+  CHECK_THAT(model.summary(from_1), Catch::Matchers::ContainsSubstring(" " + std::to_string(first + 1) + " 0."));
+  for (const char* name : {"y", "honest", "oob_gap", "tolerance"}) {
+    Arguments wrong = arguments;
+    CHECK_THROWS_WITH(IsolationModel::fit(wrong.set(name, 1), Caller()), Catch::Matchers::ContainsSubstring(std::string("does not take '") + name + "'"));
+  }
+  CHECK_THROWS_WITH(IsolationModel::fit(arguments.set("nodesize", 1), Caller()), Catch::Matchers::ContainsSubstring("at least 2"));
+}
+
 TEST_CASE("the texts and tests that languages share") {
   CHECK(shared_beginning("LRT", "LLT") == "L");
   CHECK(shared_beginning("", "L").empty());

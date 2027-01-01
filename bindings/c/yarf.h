@@ -351,6 +351,18 @@ YARF_API yarf_status yarf_local_linear_results(const yarf_local_linear* model, y
 YARF_API yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out); /* one text */
 YARF_API yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out);
 
+/* YARF_isolation(): outliers without a response. Options: X, num_trees, sample_size, max_depth, seed, verbose, and those of YARF() that have a meaning without a response */
+typedef struct yarf_isolation yarf_isolation;
+YARF_API yarf_status yarf_isolation_fit(const yarf_options* options, const yarf_caller* caller, yarf_isolation** out);
+YARF_API yarf_status yarf_isolation_assemble(const yarf_model* forest, const yarf_value* results, yarf_isolation** out);
+YARF_API void yarf_isolation_free(yarf_isolation* model);
+/* new_data, type */
+YARF_API yarf_status yarf_isolation_predict(const yarf_isolation* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_isolation_results(const yarf_isolation* model, yarf_value** out);
+/* num: how many of the highest scores. One text */
+YARF_API yarf_status yarf_isolation_summary(const yarf_isolation* model, const yarf_options* options, yarf_value** out);
+YARF_API yarf_status yarf_isolation_forest(const yarf_isolation* model, yarf_model** out); /* its predictions mean nothing */
+
 /* YARF_mixed(): clusters, random, sample_clusters, min_iterations, max_iterations, em_tolerance, em_steps, num_folds, and the arguments of YARF() */
 typedef struct yarf_mixed yarf_mixed;
 YARF_API yarf_status yarf_mixed_fit(const yarf_options* options, const yarf_caller* caller, yarf_mixed** out);

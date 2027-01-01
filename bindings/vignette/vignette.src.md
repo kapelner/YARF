@@ -1039,6 +1039,26 @@ head(map$points, 3)
 ```
 <!-- end only -->
 
+## Homes that are unlike all others
+<!-- part isolation -->
+
+Some records are wrong, and nobody has marked them. `YARF_isolation()` needs no response: its trees divide small samples of the homes at random, and a home that is soon alone is unlike the others (Liu et al., 2008). Let us spoil five homes, and look for them:
+
+<!-- only r -->
+```{r isolation}
+records = X
+wrong = c(100, 300, 500, 700, 900)
+records$size[wrong] = 10 * records$size[wrong]    # one digit too many
+fit = YARF_isolation(records, seed = 1, verbose = FALSE)
+rank(-fit$score_oob)[wrong]                       # the places of the five: 1 stands out most
+numbers = records[, c("size", "rooms", "built", "distance", "photos")]
+rank(-mahalanobis(numbers, colMeans(numbers), cov(numbers)))[wrong]  # the same for a simple distance
+round(predict(fit, new[1:3, ]), 2)                # new homes: near 1 is an outlier, usual is 0.5 or less
+```
+<!-- end only -->
+
+All five are among the 5% of the homes that stand out most. But here a simple distance does better: a random split looks at one of nine features, and only one of them is wrong. So compare the two. In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/isolation), neither was better on the whole. No score says how many homes are wrong: it puts them in an order, for somebody to look at.
+
 ## Saving, copying and reproducing
 <!-- part saving -->
 
@@ -1727,6 +1747,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13. [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
 - Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
+- Liu, F. T., Ting, K. M. and Zhou, Z.-H. (2008). Isolation forest. *Eighth IEEE International Conference on Data Mining*, 413-422. [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
