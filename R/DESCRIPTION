@@ -25,17 +25,14 @@ BugReports: https://github.com/kapelner/YARF/issues
 Depends:
     R (>= 4.0.0)
 Imports:
-    checkmate,
     ggplot2,
     graphics,
     grDevices,
     gridExtra,
-    readr,
     rlang,
     Rcpp,
     RcppEigen,
     stats,
-    stringr,
     tools,
     utils
 LinkingTo:

@@ -74,80 +74,19 @@
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = NULL, indices = NULL, probabilities = FALSE){
-	assertClass(yarf_mod, "YARF")
-	assertCharacter(oob_cost_calculation_script, null.ok = TRUE)
-	assertFlag(probabilities)
-	if (probabilities){
-		check_probabilities(yarf_mod)
+	oob = engine("oob_results", yarf_mod, list(oob_cost_calculation_script = if (is.null(oob_cost_calculation_script)) "" else oob_cost_calculation_script, indices = indices, probabilities = probabilities))
+	if (!is.null(oob$message)){
+		message(oob$message)
 	}
-
-	
-	if (!is.null(indices)){
-		assertSubset(indices, 1 : yarf_mod$n)
-	}
-	
-	oob_cost_calculation_script = read_custom_function(oob_cost_calculation_script, "oob_cost_calculation_script", "oobCost")
-	if (!is.null(oob_cost_calculation_script) && !identical(oob_cost_calculation_script, yarf_mod$forest$scripts$oob_cost)){
-		set_custom_functions(yarf_mod, list(oob_cost = oob_cost_calculation_script))
-	}
-	yarf_mod$oob_cost_calculation_script = oob_cost_calculation_script
-
-	custom_cost = !is.null(oob_cost_calculation_script)
-	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	oob = cpp_forest_oob_summary(forest_pointer(yarf_mod), yarf_mod$num_y_levels, indices, custom_cost, threshold_shares(yarf_mod), threshold_calibration(yarf_mod), num_cores)
-	yarf_mod$num_trees_completed = cpp_forest_status(forest_pointer(yarf_mod))$num_trees_completed
-	yarf_mod$num_oob_obs_missing = oob$num_missing
-	oob = lapply(oob, function(x) replace(x, is.nan(x), NA))
-	if (oob$num_outputs > 1){
-		oob$y_hat = name_outputs(yarf_mod, matrix(oob$y_hat, ncol = oob$num_outputs))
-	}
-	
-	if (custom_cost){
-		yarf_mod$y_oob = oob$y_hat
-		yarf_mod$y_oob_costs = oob$costs
-		yarf_mod$y_oob_total_cost = oob$total_cost
-		yarf_mod$y_oob_average_cost = oob$average_cost
-		yarf_mod$y_oob_median_cost = oob$median_cost
-	} else if (oob$num_outputs > 1){
-		yarf_mod$y_oob = oob$y_hat
-		yarf_mod$y_oob_costs = rep(NA_real_, nrow(oob$y_hat))
-		yarf_mod$y_oob_total_cost = yarf_mod$y_oob_average_cost = yarf_mod$y_oob_median_cost = NA_real_
-		message("The out-of-bag cost of predictions with several numbers is unknown. An 'oob_cost_calculation_script' can define it.")
-	} else if (yarf_mod$pred_type == "regression"){
-		yarf_mod$y_oob = oob$y_hat
-		yarf_mod$residuals = oob$residuals
-		yarf_mod$L1_err_oob = oob$l1
-		yarf_mod$L2_err_oob = oob$l2
-		yarf_mod$pseudo_rsq_oob = oob$pseudo_rsq
-		yarf_mod$rmse_oob = oob$rmse
-		yarf_mod$mae_oob = oob$mae
-	} else {		
-		yarf_mod$y_oob = factor(oob$y_hat, levels = seq_len(yarf_mod$num_y_levels), labels = yarf_mod$y_levels)
-		yarf_mod$misclassification_error = oob$misclassification
-		yarf_mod$classification_accuracy = 1 - oob$misclassification
-		#the counts, with the errors of each actual class on the right, those of each predicted class below and the overall error in the corner
-		confusion_matrix = as.data.frame(rbind(
-			cbind(matrix(oob$confusion, yarf_mod$num_y_levels), round(oob$model_errors, 3)),
-			round(c(oob$use_errors, oob$misclassification), 3)
-		))
-		rownames(confusion_matrix) = c(paste("actual", yarf_mod$y_levels), "use errors")
-		colnames(confusion_matrix) = c(paste("predicted", yarf_mod$y_levels), "model errors")
-		yarf_mod$confusion_matrix = confusion_matrix
+	if (!is.null(oob$confusion_matrix)){
+		oob$confusion_matrix = as.data.frame(oob$confusion_matrix)
 	}
 	#those from before may be of other observations
 	yarf_mod[c("prob_oob", "log_score_oob", "brier_score_oob", "num_zero_prob_oob")] = NULL
-	if (probabilities){
-		calibration = calibration_of(yarf_mod)
-		oob = oob_probabilities(yarf_mod, indices, if (is.null(calibration)) 0L else calibration$method)
-		yarf_mod$prob_oob = name_classes(yarf_mod, oob$probabilities)
-		yarf_mod$log_score_oob = if (is.nan(oob$log_score)) NA_real_ else oob$log_score
-		yarf_mod$brier_score_oob = if (is.nan(oob$brier_score)) NA_real_ else oob$brier_score
-		yarf_mod$num_zero_prob_oob = oob$num_impossible
-	}
-	if (yarf_mod$serialize){ #if they did it before, do it now too
+	for (name in setdiff(names(oob), "message")) yarf_mod[name] = list(oob[[name]])
+	if (isTRUE(yarf_mod$serialize)){ #if they did it before, do it now too
 		YARF_serialize(yarf_mod)
 	}
-	#send it back
 	yarf_mod
 }
 
@@ -176,16 +115,10 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_validation_results = function(yarf_mod, validation_proportion = 0.8, probabilities = FALSE){
-	assertClass(yarf_mod, "YARF")
-	assertNumeric(validation_proportion, lower = .Machine$double.xmin, upper = 1)
-	n = yarf_mod$n
-	n_validation = cpp_validation_size(yarf_mod$validation_test_indices, as.integer(.subset2(yarf_mod, "clusters")), as.integer(round(n * validation_proportion)))
-	validation_indices = yarf_mod$validation_test_indices[1 : n_validation]
-	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, validation_indices, probabilities)
-	cat("Validation Results (", round((if (is.null(.subset2(yarf_mod, "clusters"))) validation_proportion else n_validation / n) * 100, 1), "% of the data) for...\n", sep = "")
-	print(yarf_mod)
-	#it's critical to return n_validation so the test results function can be run
-	yarf_mod$n_validation = n_validation
+	part = engine("validation_rows", yarf_mod, list(validation_proportion = validation_proportion))
+	yarf_mod = show_part(yarf_mod, part$validation, probabilities, part$title_of_validation)
+	yarf_mod$validation_part = part #for the test results
+	yarf_mod$n_validation = length(part$validation)
 	yarf_mod
 }
 
@@ -208,25 +141,17 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_test_results = function(yarf_mod, probabilities = !is.null(yarf_mod$prob_oob)){
-	assertClass(yarf_mod, "YARF")
-	
-	n_validation = yarf_mod$n_validation
-	n = yarf_mod$n
-	if (is.null(n_validation)){
+	forest_pointer(yarf_mod) #or an error
+	if (is.null(yarf_mod$validation_part)){
 		stop("You must first run \"yarf_mod = YARF_update_with_oob_validation_results(yarf_mod, .)\" to establish a validation subset.")
 	}
 	if (!is.null(yarf_mod$test_data_revealed)){
 		warning("You have already peeked at the test data!!!")
 	}
-	test_indices = yarf_mod$validation_test_indices[(n_validation + 1) : n]
-	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, test_indices, probabilities)
-	cat("FINAL Test Results (", round((n - n_validation) / n * 100, 1), "% of the data) for...\n", sep = "")
-	print(yarf_mod)
+	yarf_mod = show_part(yarf_mod, yarf_mod$validation_part$test, probabilities, yarf_mod$validation_part$title_of_test)
 	yarf_mod$test_data_revealed = TRUE
 	yarf_mod
 }
-
-
 
 #' Out-of-bag predictions of every tree
 #'
@@ -247,11 +172,6 @@ YARF_update_with_oob_test_results = function(yarf_mod, probabilities = !is.null(
 #' @author Adam Kapelner
 #' @export
 YARF_all_oob_results_matrix = function(yarf_mod){
-	assertClass(yarf_mod, "YARF")
-	
-	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	oob_matrix = cpp_forest_predict_all_trees(forest_pointer(yarf_mod), yarf_mod$model_matrix_training_data, TRUE, num_cores)
-	oob_matrix[is.nan(oob_matrix)] = NA
-	if (length(dim(oob_matrix)) == 3) name_outputs(yarf_mod, oob_matrix) else oob_matrix
+	numbers_of_trees(engine("predict_all_trees", yarf_mod))
 }
 

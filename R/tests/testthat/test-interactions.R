@@ -26,8 +26,8 @@ test_that("the prevalence is the share of the paths, by hand", {
 	w = rep(c(1, 2, 0), 100)
 	y = factor(ifelse(y_and > 2, "yes", "no"))
 	mod = fit(X_and, y, num_trees = 5, weights = w)
-	M = YARF:::pre_process_new_data(X_and, mod)
-	feature = YARF:::cpp_feature_columns(YARF:::training_columns(mod))
+	M = pre_process_new_data(X_and, mod)
+	feature = feature_columns_of(mod)
 	paths = lapply(1 : 5, function(t){
 		tab = tree_table(mod, t)
 		lapply(1 : 300, function(i){
@@ -44,7 +44,7 @@ test_that("the prevalence is the share of the paths, by hand", {
 	for (class in 0 : 2){
 		counted = w * (class == 0 | as.integer(y) == class)
 		by_hand = sapply(sets, function(set) mean(sapply(paths, function(p) sum(counted * vapply(p, function(seen) all(set %in% seen), NA)) / sum(counted))))
-		expect_equal(YARF:::cpp_prevalence_on_paths(YARF:::forest_pointer(mod), lapply(sets, as.integer), class, 1L), by_hand)
+		expect_equal(YARF:::engine("prevalence", mod, c(list(sets = sets), if (class > 0) list(class = levels(y)[class]))), by_hand)
 	}
 })
 

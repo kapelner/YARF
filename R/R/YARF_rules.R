@@ -50,26 +50,9 @@
 #' @author Adam Kapelner
 #' @export
 YARF_rules = function(yarf_mod, depth = 2, num_quantiles = 10, num_trees = 1000, max_rules = 25, min_frequency = NULL, num_folds = 10, seed = NULL){
-	assertClass(yarf_mod, "YARF")
-	for (count in c("depth", "num_trees", "max_rules")) assertCount(get(count), positive = TRUE, .var.name = count)
-	assertInt(num_quantiles, lower = 2)
-	assertInt(num_folds, lower = 2)
-	assertNumber(min_frequency, lower = 0, upper = 1, null.ok = TRUE)
-	assertNumber(seed, finite = TRUE, null.ok = TRUE)
-	if (yarf_mod$pred_type == "classification" && yarf_mod$num_y_levels != 2){
-		stop("There are rules only for regressions and for classifications with two classes.")
-	}
-	if (isTRUE(yarf_mod$honest)){
-		stop("The rules are chosen and estimated from the same observations, so they are not honest. Extract them from a forest with honest = FALSE.")
-	}
-	if (!samples_are_drawn(yarf_mod) || !is.null(yarf_mod$other_indices)){
-		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw others.")
-	}
-	is_factor = vapply(training_columns(yarf_mod), function(column) !is.null(column$levels), NA)
-	result = cpp_extract_rules(forest_pointer(yarf_mod), as.integer(depth), as.integer(num_quantiles), as.integer(num_trees), as.integer(max_rules), if (is.null(min_frequency)) NaN else min_frequency, as.integer(num_folds),
-		is_factor[cpp_feature_columns(training_columns(yarf_mod))], if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed), as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	structure(list(rules = result$rules, constant = result$constant, min_frequency = result$min_frequency, penalty = result$penalty, tried = if (is.null(min_frequency)) result$tried, conditions = result$conditions,
-		yarf_mod = yarf_mod), class = "YARF_rules")
+	found = engine("rules", yarf_mod, given())
+	found$rules = as_table(found$rules)
+	structure(c(as_tables(found), list(yarf_mod = yarf_mod)), class = "YARF_rules")
 }
 
 #' Predict with a list of rules
@@ -85,23 +68,8 @@ YARF_rules = function(yarf_mod, depth = 2, num_quantiles = 10, num_trees = 1000,
 #' @author Adam Kapelner
 #' @export
 predict.YARF_rules = function(object, new_data = NULL, type = "response", ...){
-	assertChoice(type, c("response", "prob", "rules"))
 	mod = object$yarf_mod
-	is_class = mod$pred_type == "classification"
-	if (type == "prob" && !is_class){
-		stop("There are probabilities only for classifications.")
-	}
-	X = pre_process_new_data(if (is.null(new_data)) mod$X else new_data, mod)
-	result = cpp_predict_rules(object$rules, object$conditions, object$constant, X)
-	if (type == "rules"){
-		colnames(result$holds) = object$rules$rule
-		return(result$holds)
-	}
-	if (!is_class){
-		return(result$y_hat)
-	}
-	prob = pmin(1, pmax(0, result$y_hat))
-	if (type == "prob") prob else factor(mod$y_levels[1 + (prob >= 0.5)], levels = mod$y_levels)
+	engine("predict_rules", mod, list(rules = unclass(object)[setdiff(names(object), "yarf_mod")], new_data = features_from_formula(if (is.null(new_data)) mod$X else new_data, mod), type = type))
 }
 
 #' Print a list of rules
@@ -114,16 +82,4 @@ predict.YARF_rules = function(object, new_data = NULL, type = "response", ...){
 #'
 #' @author Adam Kapelner
 #' @export
-print.YARF_rules = function(x, digits = 3, ...){
-	number = function(values) format(signif(values, digits), trim = TRUE)
-	what = if (x$yarf_mod$pred_type == "classification") paste0("the probability of \"", x$yarf_mod$y_levels[2], "\"") else "the prediction"
-	cat(nrow(x$rules), if (nrow(x$rules) == 1) " rule" else " rules", ": ", what, " is ", number(x$constant), " plus the sum of weight * value\n", sep = "")
-	if (nrow(x$rules) > 0){
-		print(data.frame(weight = number(x$rules$weight), rule = format(paste("if", x$rules$rule)), then = number(x$rules$if_true), `else` = number(x$rules$if_false), frequency = number(x$rules$frequency), check.names = FALSE), row.names = FALSE)
-	}
-	if (!is.null(x$tried)){
-		chosen = x$tried[match(x$min_frequency, x$tried$min_frequency), ]
-		if (!anyNA(chosen)) cat("cross-validation: ", number(100 * chosen$unexplained), "% of the variance unexplained, stability ", number(chosen$stability), "\n", sep = "")
-	}
-	invisible(x)
-}
+print.YARF_rules = function(x, digits = 3, ...) show_summary("summary_of_rules", x, nrow(x$rules), digits)

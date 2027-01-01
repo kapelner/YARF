@@ -75,12 +75,12 @@ test_that("a script decides when there are enough trees", {
 		return oob_costs.size() >= 7;
 	}"
 	mod = fit(X_reg, y_reg, num_trees = 1000, fit_until_convergence = TRUE, convergence_script = script)
-	YARF:::cpp_forest_wait(mod$forest$pointer)
-	status = YARF:::cpp_forest_status(mod$forest$pointer)
+	cpp_forest_wait(mod$forest$pointer)
+	status = cpp_forest_status(mod$forest$pointer)
 	expect_true(status$converged)
 	expect_identical(status$num_trees_completed, 7L)
 	expect_false(anyNA(predict(mod, X_reg)))
 	copy = quiet(yarf_duplicate(mod))
-	expect_identical(YARF:::cpp_forest_status(copy$forest$pointer)$num_trees_completed, 7L)
+	expect_identical(cpp_forest_status(copy$forest$pointer)$num_trees_completed, 7L)
 	expect_error(fit(X_reg, y_reg, convergence_script = script), "convergence_script.*fit_until_convergence")
 })

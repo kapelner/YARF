@@ -138,7 +138,6 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 
 | Part | Today | What 3.0 needs | Size |
 |---|---|---|---|
-| **An interface for other languages** | The engine in `bindings/engine` is free of R | A stable C interface that all packages share, with one set of argument checks, defaults and error messages | L |
 | **The 13 packages** | – | All features of the R package under the names that are usual in each language, installed from its usual package manager, with binaries for each system | 13 x M |
 | **Custom functions** | C++ and JavaScript, given as text, so the engine needs nothing new | The same files work in every language. JavaScript works without a compiler on every system | S |
 | **Models** | `YARF_export()` writes a file that does not depend on R | Each language reads the files of all others, and predicts the same from them | S |
@@ -148,13 +147,12 @@ R is done. The other 13 are Python, Julia, JavaScript, Java, C#, Go, Rust, PHP, 
 
 #### The same results everywhere
 
-The engine does this for all languages, once: see [FINISHED](#finished). A package only checks arguments and converts data: it draws no random numbers but a seed where none is given, does no arithmetic on
+The engine does this for all languages, once: see [FINISHED](#finished). A package only converts values, and the interfaces in `bindings/cpp` and `bindings/c` check the arguments: it draws no random numbers but a seed where none is given, does no arithmetic on
 results and sets no compiler flags that change numbers. What is left:
 
 | Part | Today | What 3.0 needs | Size |
 |---|---|---|---|
 | **Mathematical functions** | The engine itself uses only `sqrt`, which is the same everywhere. But custom functions, in JavaScript too, get `log`, `exp` and `pow` from the system, and these differ in the last digit | One implementation in the engine, such as [CORE-MATH](https://core-math.gitlabpages.inria.fr), which JavaScript uses for `Math.log()` etc., and which `YARF.h` offers to custom functions in C++. Functions that call the system's instead are the one exception | M |
-| **Statistics that R still does** | `na.omit()` if missing data is turned off, and the `lm()` of `model_fit_test()` | Both in the engine, or left out in the other languages | S |
 | **Compiling custom functions** | R calls `sourceCpp()`, though the engine's toolchain can call a compiler itself. The numbers are the same | R uses the engine's toolchain too, unless the code needs Rcpp's attributes | S |
 | **Proof for every language** | The checksums of `cpp_tests/reference_checksums.txt` are compared for the engine alone, in CI on Linux, macOS and Windows | Each package gives the same checksums on each system | M |
 
@@ -179,6 +177,7 @@ has an example of each.
 
 | Part | How | What it allows |
 |---|---|---|
+| **Interfaces for other languages** | `bindings/cpp/yarf.hpp`, and `bindings/c/yarf.h` for languages that can only call C | One set of argument checks, defaults, messages and texts for all languages. R uses the C++ interface, so its tests test what the others get. Options are set by name |
 | **Leaf prediction** | `leaf_predict_script` | Linear models in leaves, local smoothing |
 | **Leaf output** | `node_assign_script` returns several numbers; `output_names` | Class probabilities, full distributions, survival curves, multiple outcomes |
 | **Aggregation** | `aggregation_script` with a `Query` | Weighting trees or neighbors by `x`, as in generalized random forests |

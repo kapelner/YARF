@@ -61,7 +61,7 @@ test_that("probabilities have standard errors with the names of the classes", {
 		expect_identical(found$fit, predict(mod, new, type = "prob"))
 		expect_identical(dimnames(found$se.fit), dimnames(found$fit))
 		N = counts(mod$bootstrap_indices, n)
-		ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), as.matrix(new), FALSE, 1L)
+		ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), as.matrix(new), FALSE, 1L)
 		for (class in levels(y_cls)){
 			shares = sapply(1 : 300, function(t) sapply(ids[, t], function(id) mean(y_cls[node_rows(mod, t, id)] == class)))
 			variances = direct_variances(shares, N, replace = replace)
@@ -166,19 +166,10 @@ test_that("forests that the theory does not cover are errors", {
 test_that("rows that a tree does not predict have none", {
 	y = replace(y_cls, 1 : 60, NA)
 	mod = fit(X_reg, y, num_trees = 200, allow_missingness_in_y = TRUE, calculate_oob_error = FALSE, nodesize = 1)
-	ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), as.matrix(X_reg), FALSE, 1L)
+	ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), as.matrix(X_reg), FALSE, 1L)
 	unknown = rowSums(sapply(1 : 200, function(t) sapply(ids[, t], function(id) all(is.na(y[node_rows(mod, t, id)]))))) > 0
 	expect_gt(sum(unknown), 0)
 	warnings = testthat::capture_warnings(se <- predict(mod, X_reg, type = "prob", se = TRUE)$se.fit)
 	expect_match(warnings, paste("no standard errors for", sum(unknown), "of 150"), all = FALSE)
 	expect_true(all(is.na(se[unknown, ])))
-})
-
-test_that("the engine's function for other predictions is the same", {
-	mod = fit(X_reg, y_reg, num_trees = 200)
-	for (calibrate in c(FALSE, TRUE)){
-		found = YARF:::cpp_standard_errors_of_predictions(YARF_predict_all_trees(mod, new), mod$bootstrap_indices, n, TRUE, 0L, calibrate, 1, 1L)
-		se = suppressWarnings(predict(mod, new, se = TRUE, se_calibrate = calibrate))$se.fit
-		expect_equal(replace(as.vector(found$values), is.nan(found$values), NA), se)
-	}
 })

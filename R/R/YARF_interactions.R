@@ -53,28 +53,7 @@
 #' @author Adam Kapelner
 #' @export
 YARF_interactions = function(yarf_mod, class = NULL, num_iterations = 3, num_bootstraps = 20, num_intersections = 500, depth = 5, seed = NULL){
-	assertClass(yarf_mod, "YARF")
-	for (count in c("num_iterations", "num_bootstraps", "num_intersections")) assertCount(get(count), positive = TRUE, .var.name = count)
-	assertInt(depth, lower = 1, upper = 20)
-	assertNumber(seed, finite = TRUE, null.ok = TRUE)
-	of_class = 0L
-	if (!is.null(class)){
-		if (yarf_mod$pred_type != "classification"){
-			stop("'class' is only for classifications.")
-		}
-		assertChoice(as.character(class), yarf_mod$y_levels, .var.name = "class")
-		of_class = match(as.character(class), yarf_mod$y_levels)
-	}
-	if (!samples_are_drawn(yarf_mod) || !is.null(yarf_mod$other_indices)){
-		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot build forests on other samples.")
-	}
-	result = cpp_stable_interactions(forest_pointer(yarf_mod), as.integer(num_iterations), as.integer(num_bootstraps), as.integer(num_intersections), as.integer(depth), of_class,
-		if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed), as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	features = lapply(result$features, function(set) names(yarf_mod$X)[set])
-	table = data.frame(name = vapply(features, paste, character(1), collapse = " x "), size = lengths(features), stability = result$stability, prevalence = result$prevalence,
-		by_chance = result$by_chance, stringsAsFactors = FALSE)
-	table$features = features
-	structure(list(table = table, losses = result$losses, weights = stats::setNames(result$weights, names(yarf_mod$X))), class = "YARF_interactions")
+	structure(as_tables(engine("interactions", yarf_mod, given())), class = "YARF_interactions")
 }
 
 #' Print stable interactions
@@ -88,13 +67,4 @@ YARF_interactions = function(yarf_mod, class = NULL, num_iterations = 3, num_boo
 #'
 #' @author Adam Kapelner
 #' @export
-print.YARF_interactions = function(x, num_rows = 20, digits = 3, ...){
-	cat(nrow(x$table), if (nrow(x$table) == 1) " set" else " sets", " of variables that share paths\n", sep = "")
-	if (nrow(x$table) > 0){
-		print(utils::head(x$table[, c("name", "stability", "prevalence", "by_chance")], num_rows), digits = digits, row.names = FALSE)
-	}
-	if (nrow(x$table) > num_rows){
-		cat("... and ", nrow(x$table) - num_rows, " more in $table\n", sep = "")
-	}
-	invisible(x)
-}
+print.YARF_interactions = function(x, num_rows = 20, digits = 3, ...) show_summary("summary_of_interactions", x, num_rows, digits)

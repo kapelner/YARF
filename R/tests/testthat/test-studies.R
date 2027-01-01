@@ -16,7 +16,7 @@ test_that("covariates are found by name and by number, and unknown ones are erro
 	expect_error(test_covariates(mod, c("a", "f_u")), "f_u")
 	#a factor is permuted as a whole: its last column in the matrix is number 5
 	expect_lt(test_covariates(mod, "f")$pval, 0.1)
-	expect_identical(YARF:::feature_columns(mod, c("f", "b")), c(2L, 3L, 4L, 5L))
+	expect_identical(which(feature_columns_of(mod) %in% match(c("f", "b"), names(mod$X))), c(2L, 3L, 4L, 5L))
 	expect_output(cov_importance_test(mod, 3, num_permutation_samples = 2, plot = FALSE), "covariate(s): f", fixed = TRUE)
 })
 
@@ -37,7 +37,7 @@ test_that("a duplicate has all settings of the model", {
 	mod = fit(X_study, y_study, num_trees = 40, tolerance = 0.5, fit_until_convergence = TRUE, no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE")
 	copy = quiet(yarf_duplicate(mod))
 	for (name in c("fit_until_convergence", "tolerance", "no_missing_data_split_rule")) expect_identical(copy[[name]], mod[[name]], info = name)
-	status = YARF:::cpp_forest_status(copy$forest$pointer)
+	status = cpp_forest_status(copy$forest$pointer)
 	expect_false(status$building)
 	expect_false(is.null(copy$y_oob))
 	skip_if_no_compiler()
@@ -139,7 +139,7 @@ test_that("the permutation test returns its histogram, which has all models and 
 		expect_equal(drawn[[2]]$xintercept, test$observed_error_estimate)
 	}
 	#equal and missing errors
-	picture = function(permuted, observed) YARF:::permutation_picture(YARF:::cpp_permutation_histogram(permuted, observed, 1, "a", FALSE, TRUE))
+	picture = function(permuted, observed) YARF:::permutation_picture(YARF:::for_drawing(YARF:::engine_function("plot_importance_test", list(results = list(permutation_samples_of_error = permuted, observed_error_estimate = observed, pval = 1, covariates = "a", error_kind = "regression")))))
 	expect_equal(sum(ggplot2::ggplot_build(picture(rep(0.2, 5), 0.2))$data[[1]]$ymax), 5)
 	expect_no_error(ggplot2::ggplot_build(picture(c(NaN, NaN), NaN)))
 })

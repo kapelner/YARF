@@ -21,7 +21,7 @@ error_picture = function(tables){
 
 ##private: two rates of a classification, with the points joined by lines from left to right. curve: a data frame that begins with both rates
 curve_picture = function(curve, shade = FALSE){
-	tables = cpp_rate_curve(curve[[1]], curve[[2]], names(curve)[1], names(curve)[2])
+	tables = for_drawing(engine_function("plot_rates", list(x = curve[[1]], y = curve[[2]], x_name = names(curve)[1], y_name = names(curve)[2])))
 	picture = picture_of(tables$points, tables) + aes(x = .data[["x"]], y = .data[["y"]])
 	if (nrow(tables$points) > 1){
 		if (shade){
@@ -31,7 +31,6 @@ curve_picture = function(curve, shade = FALSE){
 	}
 	picture + geom_point(color = "#257de0")
 }
-
 ##private: a histogram of the errors of the permuted models, with that of the original one as a line. tables: of cpp_permutation_histogram()
 permutation_picture = function(tables){
 	picture = picture_of(tables$bins, tables) + theme(plot.title.position = "plot")

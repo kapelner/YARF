@@ -18,6 +18,4 @@
 #'
 #' @author Adam Kapelner
 #' @export
-YARF_build_info = function(){
-	cpp_build_info()
-}
+YARF_build_info = function() engine_function("build_info")

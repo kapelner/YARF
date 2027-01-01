@@ -85,7 +85,7 @@ test_that("splits on a combination of features", {
 	title = file.path(tempdir(), "custom")
 	illustrate_trees(mixed, trees = 1, max_depth = 4, title = title, font_family = "sans")
 	expect_gt(file.size(paste0(title, "_01.png")), 1000)
-	expect_match(YARF:::cpp_tree_drawing(mod$forest$pointer, 0L, -1L, TRUE, 70, 80, 100, 4.2, 12)$nodes$label[1], "^a, b: custom \\(1\\.00, 1\\.00, 0\\.[45]")
+	expect_match(picture_tables("tree_picture", mod, tree = 1)$nodes$label[1], "^a, b: custom \\(1\\.00, 1\\.00, 0\\.[45]")
 	
 	#saving, copies and pruning
 	file = tempfile()
@@ -144,10 +144,10 @@ test_that("missing values go where the function sends them", {
 	set.seed(2)
 	others = lapply(1 : 20, function(t) sample(n, 60))
 	mod = only_custom(X_miss, y_reg, other_indices = others)
-	ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
+	ids = cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
 	for_nodes(mod, leaves = TRUE, function(node, idx, t){
 		expect_true(all(ids[idx, t] == node$id))
-		expect_setequal(YARF:::cpp_node_other_indices(mod$forest$pointer, t - 1L, node$id), intersect(which(ids[, t] == node$id), others[[t]]))
+		expect_setequal(cpp_node_other_indices(mod$forest$pointer, t - 1L, node$id), intersect(which(ids[, t] == node$id), others[[t]]))
 	})
 })
 

@@ -104,7 +104,7 @@ test_that("predictions add the random effects of known clusters only", {
 	expect_error(predict(mod, new), "random_effects = FALSE")
 	expect_error(predict(mod, new, "k1", random_effects = FALSE), "no effect")
 	expect_error(predict(mod, new, c("k1", "k2")), "4 rows")
-	expect_error(predict(mod, new, "k1", interval = "oob"), "knows only")
+	expect_error(predict(mod, new, "k1", interval = "oob"), "does not know the argument")
 	#a slope is only needed for known clusters
 	new$a[1] = NA
 	expect_error(predict(mod, new, "k1"), "missing")
@@ -254,7 +254,7 @@ test_that("what is not possible is an error", {
 	expect_error(mixed(data = X_mix), "formula")
 	expect_error(mixed(split_rule = "poisson"), "negative")
 	expect_error(mixed(num_tree = 3), "num_tree")
-	expect_error(YARF_mixed(X_mix, y_mix, cl_mix, NULL, FALSE, 6, 50, 0.001, 100, 5, 7), "must have names")
+	expect_error(YARF_mixed(X_mix, y_mix, cl_mix, NULL, FALSE, 6, 50, 0.001, 100, 5, 7), "need their names")
 	expect_error(mixed(num_folds = 2), "at least 3")
 	expect_error(mixed(min_iterations = 10, max_iterations = 9), "at most")
 	expect_error(mixed(bootstrap_indices = rep(list(1 : 50), 60), num_folds = 3), "num_folds = 0")

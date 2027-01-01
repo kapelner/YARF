@@ -5,7 +5,7 @@ test_that("max_seconds stops adding trees, and their number gives the same fores
 	again = fit(X_miss, y_reg, num_trees = k, weights = rep(1 : 3, 50))
 	expect_identical(mod$y_oob, again$y_oob)
 	expect_identical(predict(mod, X_miss), predict(again, X_miss))
-	expect_output(print(mod), paste("was over after", k, "of at most 1e+05 trees"), fixed = TRUE)
+	expect_output(print(mod), paste("was over after", k, "of at most 100000 trees"), fixed = TRUE)
 	expect_output(print(mod), paste("num_trees =", k), fixed = TRUE)
 	progress = YARF_progress(mod, console_message = FALSE)
 	expect_equal(progress$num_trees_completed, k)

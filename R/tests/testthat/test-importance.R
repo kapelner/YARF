@@ -50,7 +50,7 @@ test_that("the importance is that of predictions for permuted data", {
 		mod = fit(X_imp, y, weights = w, num_trees = 30)
 		samples = mod$bootstrap_indices
 		loss = function(data){
-			votes = YARF:::cpp_forest_predict_all_trees(YARF:::forest_pointer(mod), YARF:::pre_process_new_data(data, mod), FALSE, 1L)
+			votes = cpp_forest_predict_all_trees(YARF:::forest_pointer(mod), pre_process_new_data(data, mod), FALSE, 1L)
 			losses = sapply(1 : n, function(i){
 				of_row = votes[i, !vapply(samples, function(s) i %in% s, NA)]
 				if (is.factor(y)){
@@ -98,7 +98,7 @@ decrease_by_hand = function(mod, X, y, w = rep(1, length(y)), oob = TRUE, weight
 		descend = function(id, inside, rows){
 			node = tab[tab$id == id, ]
 			if (node$is_leaf || length(rows) == 0) return()
-			columns = YARF:::pre_process_new_data(X, mod)
+			columns = pre_process_new_data(X, mod)
 			x = columns[, node$split_attribute]
 			right = ifelse(is.na(x), node$send_missing_data_right, if (node$split_on_missing) !node$send_missing_data_right else x > node$split_value)
 			mean_in = function(rows) colSums(codes[rows, , drop = FALSE] * w[rows]) / sum(w[rows])
@@ -107,7 +107,7 @@ decrease_by_hand = function(mod, X, y, w = rep(1, length(y)), oob = TRUE, weight
 				if (length(own) > 0){
 					move = mean_in(inside[right[inside] == side]) - mean_in(inside)
 					gain = sum(w[own] * (sweep(codes[own, , drop = FALSE], 2, mean_in(rows)) %*% move))
-					name = names(X)[YARF:::cpp_feature_columns(YARF:::training_columns(mod))[node$split_attribute]]
+					name = names(X)[feature_columns_of(mod)[node$split_attribute]]
 					total[name] <<- total[name] + gain
 				}
 				descend(if (side) node$right else node$left, inside[right[inside] == side], own)
@@ -179,8 +179,8 @@ test_that("the decrease in impurity: groups, standard errors and what has no eff
 
 #The projected tree of Bénard, Da Veiga and Scornet (2022), algorithm 3, as it is written there: level by level, every row has the set of nodes that it is in, as splits on the feature send it to both sides
 projected_by_hand = function(mod, X, codes, w, name){
-	M = YARF:::pre_process_new_data(X, mod)
-	ignored = if (is.null(name)) integer() else which(YARF:::cpp_feature_columns(YARF:::training_columns(mod)) == match(name, names(X)))
+	M = pre_process_new_data(X, mod)
+	ignored = if (is.null(name)) integer() else which(feature_columns_of(mod) == match(name, names(X)))
 	sums = matrix(0, nrow(X), ncol(codes))
 	counts = numeric(nrow(X))
 	for (t in 1 : mod$num_trees){
@@ -247,8 +247,8 @@ test_that("a useless copy of a useful feature matters neither by the Sobol-MDA n
 
 #Strobl et al. (2008): in each tree, the splits on the features that go with `name` cut the whole space into a grid, and `name` is permuted within its cells. The mean over all permutations is that over all observations of the cell
 conditional_by_hand = function(mod, X, y, w, name, conditions, smallest){
-	M = YARF:::pre_process_new_data(X, mod)
-	feature = YARF:::cpp_feature_columns(YARF:::training_columns(mod))
+	M = pre_process_new_data(X, mod)
+	feature = feature_columns_of(mod)
 	own = which(feature == match(name, names(X)))
 	given = which(feature %in% match(conditions, names(X)))
 	loss = function(y_hat, i) if (is.factor(y)) y_hat != as.integer(y)[i] else (y_hat - y[i])^2
@@ -327,10 +327,10 @@ test_that("the forests for standard errors split factors in groups of levels too
 
 #the regressions of MDI+ (Agarwal et al., 2023) for tree t, with one for every observation, or cluster, that is left out. For new data also their columns there
 mdi_regression_by_hand = function(mod, t, X, y, w, clusters = seq_along(y), new = X){
-	matrix_of = function(X) YARF:::pre_process_new_data(X, mod)
+	matrix_of = function(X) pre_process_new_data(X, mod)
 	M = matrix_of(X)
 	M_new = matrix_of(new)
-	feature = YARF:::cpp_feature_columns(YARF:::training_columns(mod))
+	feature = feature_columns_of(mod)
 	used = w > 0
 	Y = (if (is.factor(y)) sapply(levels(y), function(level) as.numeric(y == level)) else cbind(y))[used, , drop = FALSE]
 	v = w[used] / mean(w[used])

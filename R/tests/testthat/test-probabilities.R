@@ -1,6 +1,6 @@
 #the mean over the trees of the shares of the classes in the leaves, slowly
 shares_by_hand = function(mod, data, weights = rep(1, mod$n), only = function(t, i) TRUE){
-	ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), YARF:::pre_process_new_data(data, mod), FALSE, 1L)
+	ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), pre_process_new_data(data, mod), FALSE, 1L)
 	t(sapply(1 : nrow(data), function(i){
 		of_trees = lapply(Filter(function(t) only(t, i), 1 : mod$num_trees), function(t){
 			rows = node_rows(mod, t, ids[i, t])

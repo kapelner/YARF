@@ -66,7 +66,7 @@ test_that("the classes that all trees predict are a matrix", {
 	expect_equal(dim(votes), c(4, 7))
 	expect_s3_class(votes, "factor")
 	expect_equal(levels(votes), levels(y_cls))
-	numbers = YARF:::cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data[1 : 4, ], FALSE, 1L)
+	numbers = cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data[1 : 4, ], FALSE, 1L)
 	expect_equal(matrix(as.character(votes), 4), matrix(levels(y_cls)[numbers], 4))
 	expect_equal(as.character(votes[2, ]), levels(y_cls)[numbers[2, ]])
 	expect_equal(dim(YARF_predict_all_trees(mod, X_reg[1, ])), c(1, 7))

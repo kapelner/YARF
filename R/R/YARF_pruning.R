@@ -64,39 +64,9 @@
 #' @author Adam Kapelner
 #' @export
 prune_YARF_model = function(yarf_mod, prune_if_script = NULL, trees_to_prune = NULL, prune = "script", alpha = seq(0, 3, 0.1)){
-	assertClass(yarf_mod, "YARF")
-	assertCharacter(prune_if_script, null.ok = TRUE)
-	assertChoice(prune, c("script", "alpha"))
+	found = engine("prune", yarf_mod, given())
 	if (prune == "alpha"){
-		if (!is.null(prune_if_script) || !is.null(trees_to_prune)){
-			stop("With prune = \"alpha\", all trees are pruned by an information criterion: 'prune_if_script' and 'trees_to_prune' cannot be given.")
-		}
-		return(invisible(choose_leaves(yarf_mod, "alpha", alpha)))
+		return(invisible(with_new_leaves(yarf_mod, "pruning", found)))
 	}
-	if (!missing(alpha)){
-		stop("'alpha' has no effect without prune = \"alpha\".")
-	}
-	if (is.null(prune_if_script)){
-		stop("'prune_if_script' is needed to prune")
-	}
-	set_custom_functions(yarf_mod, list(prune_if = prune_if_script))
-	
-	if (is.null(trees_to_prune)){
-		trees_to_prune = 1 : yarf_mod$num_trees
-	}
-	
-	#error check on trees_to_prune
-	if (length(setdiff(trees_to_prune, 1 : yarf_mod$num_trees)) > 0){
-		stop("\"trees_to_prune\" must be a subset of {1, 2, ..., num_trees}")
-	}
-	
-	cpp_forest_prune(forest_pointer(yarf_mod), as.integer(trees_to_prune) - 1L)
-	if (!is.null(yarf_mod$forest$bytes)){ #keep the saved form up to date
-		yarf_mod$forest$bytes = cpp_forest_serialize(forest_pointer(yarf_mod))
-	}
-	yarf_mod$forest$num_prunings = or_zero(yarf_mod$forest$num_prunings) + 1
-	if (!is.null(yarf_mod$calibration)){
-		yarf_mod = fit_calibration(yarf_mod)
-	}
-	invisible(yarf_mod)
+	invisible(save_again(with_corrections(yarf_mod, found$corrections)))
 }
