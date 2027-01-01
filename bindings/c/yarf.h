@@ -226,7 +226,7 @@ YARF_API yarf_status yarf_model_other_indices(const yarf_model* model, yarf_valu
 YARF_API yarf_status yarf_model_samples_are_drawn(const yarf_model* model, int32_t* out);
 
 /* Predictions. new_data: a table with the columns of X, in any order */
-/* new_data, type, se, se_method, se_calibrate, interval, level, quantiles */
+/* new_data, type, se, se_method, se_calibrate, interval, level, quantiles, extreme_from, extreme_penalty */
 YARF_API yarf_status yarf_model_predict(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
 /* new_data, predict_if_script, type */
 YARF_API yarf_status yarf_model_predict_if(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);

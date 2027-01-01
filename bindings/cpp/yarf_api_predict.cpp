@@ -3,6 +3,7 @@
 
 #include "yarf_api_internal.hpp"
 #include "yarf_conformal.h"
+#include "yarf_extremes.h"
 #include "yarf_importance.h"
 #include "yarf_oob.h"
 #include "yarf_local_errors.h"
@@ -283,7 +284,7 @@ void predict_check_standard_errors(const Core& core, const Corrections& correcti
   if (type == "local_error") {
     refuse("Biases and squared errors have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".");
   }
-  if (type == "quantiles") {
+  if (type == "quantiles" || type == "extreme") {
     refuse("Quantiles have no", only);
   }
   if (!core.is_a_regression()) {
@@ -324,7 +325,52 @@ void predict_check_quantiles(const Core& core, const std::vector<double>& quanti
   }
 }
 
+void predict_check_extremes(const std::vector<double>& quantiles, double from) {
+  if (from == 0 || from == 1) {
+    refuse("'extreme_from' must be above 0 and below 1.");
+  }
+  if (std::any_of(quantiles.begin(), quantiles.end(), [from](double q) { return q < from || q == 1; })) {
+    refuse("With type = \"extreme\", the 'quantiles' must be from 'extreme_from' = ", from, " to below 1. Take type = \"quantiles\" for the others; for very low ones, fit a forest to -y and change the sign of its extreme quantiles.");
+  }
+}
+
 // --- kinds of predictions ---
+
+// the names of the columns, as those of quantile() in R
+std::vector<std::string> predict_quantile_names(const std::vector<double>& quantiles) {
+  std::vector<std::string> names;
+  for (double q : quantiles) {
+    names.push_back(significant(100 * q, 7) + "%");
+  }
+  return names;
+}
+
+// values: a column for each quantile; tail: the generalized Pareto distribution of each row; of_all: that of all excesses together, and how many there are
+Value predict_extreme_quantiles(const Core& core, const PredictRows& rows, const std::vector<double>& quantiles, const ExtremeOptions& options, const Caller& caller) {
+  ExtremeQuantiles found = extreme_quantiles(*core.forest, rows.x.data(), rows.n, quantiles, options, caller.num_threads, poll_of(caller));
+  if (found.num_missing > 0) {
+    warn(caller, concat(found.num_missing, " observations have no out-of-bag quantile, mostly as they are in the samples of all trees. They do not count for the tails. More trees help: see YARF_add_trees()."));
+  }
+  if (found.num_excesses < 30) {
+    warn(caller, concat("Only ", found.num_excesses, " responses are above their quantile for ", options.from, ", which is not enough to tell how heavy the tail is. Extreme quantiles need more data, or a lower 'extreme_from'."));
+  }
+  const auto num_without = std::count(found.num_effective.begin(), found.num_effective.end(), 0);
+  if (num_without > 0) {
+    warn(caller, concat("There are no extreme quantiles for ", num_without, " of ", rows.n, " rows, as no response above its quantile for ", options.from, " shares a leaf with them. A larger 'nodesize' or more trees help."));
+  }
+  std::vector<double> tail = std::move(found.threshold);
+  for (const ParetoTail& of_row : found.tails) {
+    tail.push_back(of_row.scale);
+  }
+  for (const ParetoTail& of_row : found.tails) {
+    tail.push_back(of_row.shape);
+  }
+  tail.insert(tail.end(), found.num_effective.begin(), found.num_effective.end());
+  return Value::list()
+      .add("values", predict_matrix(std::move(found.values), rows.n, predict_quantile_names(quantiles)))
+      .add("tail", predict_matrix(std::move(tail), rows.n, {"threshold", "scale", "shape", "excesses"}))
+      .add("of_all", Value::numbers_of({found.of_all.scale, found.of_all.shape, static_cast<double>(found.num_excesses)}).set_names({"scale", "shape", "excesses"}));
+}
 
 std::vector<double> predict_standard_errors(const Core& core, const PredictRows& rows, int num_classes, const std::string& method, bool calibrate, const Caller& caller) {
   StandardErrorOptions options;
@@ -487,16 +533,19 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
   const Corrections& corrections = *corrections_;
   const Reader read(arguments, "predict() for a YARF model");
   const Value* new_data = read.find("new_data");
-  const std::string type = read.choice("type", "response", {"response", "prob", "shap", "mdi_plus", "quantiles", "local_error"});
+  const std::string type = read.choice("type", "response", {"response", "prob", "shap", "mdi_plus", "quantiles", "extreme", "local_error"});
   const bool se = read.flag("se", false);
   const std::string se_method = read.choice("se_method", "infjack", {"infjack", "jack"});
   const bool se_calibrate = read.flag("se_calibrate", false);
   const std::string interval = read.choice("interval", "none", {"none", "oob", "conformal", "local"});
   const double level = read.number("level", 0.95, 0, 1);
-  std::vector<double> quantiles = {0.1, 0.5, 0.9};
+  std::vector<double> quantiles = type == "extreme" ? std::vector<double>{0.99, 0.995, 0.999} : std::vector<double>{0.1, 0.5, 0.9};
   if (read.given("quantiles")) {
     quantiles = read.numbers("quantiles", 0, 1);
   }
+  ExtremeOptions extreme;
+  extreme.from = read.number("extreme_from", extreme.from, 0, 1);
+  extreme.penalty = read.number("extreme_penalty", extreme.penalty, 0, std::numeric_limits<double>::infinity(), false);
   read.finish();
   if (se) {
     predict_check_standard_errors(core, corrections, type, se_method, se_calibrate);
@@ -525,20 +574,24 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
   if (type == "local_error" && !core.is_a_regression()) {
     refuse("type = \"local_error\" is for regressions only: a class has no bias or squared error. type = \"prob\" tells how sure the forest is.");
   }
-  if (type == "quantiles") {
+  if (type == "extreme") {
+    predict_check_extremes(quantiles, extreme.from);
+  } else if (read.given("extreme_from") || read.given("extreme_penalty")) {
+    refuse("'extreme_from' and 'extreme_penalty' have no effect without type = \"extreme\".");
+  }
+  if (type == "quantiles" || type == "extreme") {
     predict_check_quantiles(core, quantiles, caller);
   } else if (read.given("quantiles")) {
-    refuse("'quantiles' has no effect without type = \"quantiles\".");
+    refuse("'quantiles' has no effect without type = \"quantiles\" or \"extreme\".");
   }
   const PredictRows rows = predict_prepare(core, new_data, caller);
   ForestModel& forest = *core.forest;
   const Poll poll = poll_of(caller);
   if (type == "quantiles") {
-    std::vector<std::string> names;
-    for (double q : quantiles) {
-      names.push_back(significant(100 * q, 7) + "%");
-    }
-    return predict_matrix(forest.quantiles(rows.x.data(), rows.n, quantiles, caller.num_threads, poll), rows.n, names);
+    return predict_matrix(forest.quantiles(rows.x.data(), rows.n, quantiles, caller.num_threads, poll), rows.n, predict_quantile_names(quantiles));
+  }
+  if (type == "extreme") {
+    return predict_extreme_quantiles(core, rows, quantiles, extreme, caller);
   }
   if (type == "shap" || type == "mdi_plus") {
     if (corrections.calibration.method != CalibrationMethod::NONE) {

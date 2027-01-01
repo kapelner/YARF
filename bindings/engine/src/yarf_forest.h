@@ -423,7 +423,8 @@ class ForestModel {
   // responses (equations 4 and 5). With weights of the observations, it is its share of their weight, as the prediction then is a weighted average too. The alpha quantile is the smallest response, among those
   // with a weight above 0, for which it and those below it have at least the weight alpha: inf{y: F(y) >= alpha} (equations 1 and 6). So quantiles are always responses, and never cross. The responses are those of
   // the training data. A leaf without a known one does not count; NaN if there is no other. What the leaves and the forest predict plays no role. Throws std::invalid_argument without a completed tree.
-  std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll);
+  // only_oob: X are the training data, and for each row only the trees count for which it is out of bag.
+  std::vector<double> quantiles(const double* X, int n_star, const std::vector<double>& alphas, int num_threads, const Poll& poll, bool only_oob = false);
   // Shows the leaves of each row of X in all completed trees, for what is made from the weights of the observations: see add_shares() in yarf_weights.h. only_oob: X are the training data, and for each row only
   // the trees for which it is out of bag. Each block of rows gets a visitor of its own, which can keep memory from row to row; several run at the same time. Throws std::invalid_argument without a completed tree.
   void visit_leaves(const double* X, int n_star, bool only_oob, int num_threads, const Poll& poll, const std::function<LeavesVisitor()>& new_visitor);

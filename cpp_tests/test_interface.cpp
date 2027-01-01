@@ -5,6 +5,7 @@
 #include "catch_amalgamated.hpp"
 
 #include <cmath>
+#include <limits>
 #include <set>
 
 using namespace yarf::api;
@@ -148,6 +149,22 @@ TEST_CASE("matrices that lack the names a text needs are errors, not crashes") {
   const std::vector<double> numbers = results.at("confusion_matrix").numbers();
   results.set("confusion_matrix", Value::numbers_of(numbers).set_dim({3, 3}));
   CHECK_THROWS_AS(model.summary(results), std::invalid_argument);
+}
+
+TEST_CASE("extreme quantiles come with their tails") {
+  const Model model = Model::fit(arguments_for().set("nodesize", 30), Caller());
+  int warnings = 0;
+  Caller caller;
+  caller.warn = [&](const std::string&) { warnings++; };
+  const Results found = model.predict(with(table()).set("type", "extreme").set("extreme_penalty", std::numeric_limits<double>::infinity()), caller);
+  CHECK(warnings == 1);  // for few responses
+  CHECK(found.at("values").dim() == std::vector<int>{N, 3});
+  CHECK(found.at("values").names_along(1) == std::vector<std::string>{"99%", "99.5%", "99.9%"});
+  CHECK(found.at("tail").names_along(1) == std::vector<std::string>{"threshold", "scale", "shape", "excesses"});
+  CHECK(found.at("tail").numbers()[2 * N] == found.at("of_all").numbers()[1]);  // the shape of all
+  CHECK_THROWS_WITH(model.predict(with(table()).set("type", "extreme").set("quantiles", 0.5), caller), Catch::Matchers::ContainsSubstring("from 'extreme_from' = 0.8"));
+  CHECK_THROWS_WITH(model.predict(with(table()).set("extreme_from", 0.9), caller), Catch::Matchers::ContainsSubstring("no effect"));
+  CHECK(warnings == 1);
 }
 
 TEST_CASE("the texts and tests that languages share") {

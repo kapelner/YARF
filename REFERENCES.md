@@ -88,6 +88,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232.
   [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
   — the example of boosting with `prepare_tree_script`
+- Gnecco, N., Terefe, E. M. and Engelke, S. (2024). Extremal random forests. *Journal of the American Statistical Association* 119(548), 3059-3072.
+  [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522), [arXiv:2201.12865](https://arxiv.org/abs/2201.12865)
+  — `predict(type = "extreme")` (algorithm 1 with the penalty of equation 3.9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999.
   [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
   — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`

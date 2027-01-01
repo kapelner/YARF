@@ -14,6 +14,7 @@
 #include "yarf_oob.h"
 #include "yarf_options.h"
 #include "yarf_calibration.h"
+#include "yarf_extremes.h"
 #include "yarf_forest_plots.h"
 #include "yarf_local_linear.h"
 #include "yarf_offset.h"
@@ -554,6 +555,18 @@ TEST_CASE("errors of similar observations") {
   const auto model = build(example, 3);
   const LocalErrors errors = local_errors(*model, model->data().X.data(), model->n(), {0.05, 0.5, 0.95}, 3, no_poll);
   check("errors of similar observations", Checksum().add(errors.quantiles).add(errors.bias).add(errors.mean_square));
+}
+
+TEST_CASE("extreme quantiles") {
+  Example example;
+  example.num_classes = 0;
+  const auto model = build(example, 3);
+  Checksum checksum;
+  for (double penalty : {0.0, 0.01, std::numeric_limits<double>::infinity()}) {
+    const ExtremeQuantiles found = extreme_quantiles(*model, model->data().X.data(), model->n(), {0.99, 0.999}, {0.8, penalty}, 3, no_poll);
+    checksum.add(found.values).add(found.threshold).add(found.num_effective).add(found.of_all.shape);
+  }
+  check("extreme quantiles", checksum);
 }
 
 TEST_CASE("conformal intervals and sets") {
