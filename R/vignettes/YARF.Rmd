@@ -370,6 +370,25 @@ merged$num_trees
 #> [1] 300
 ```
 
+## Homes that come and go
+
+Homes are sold all the time. `YARF_update()` adds them to the training data of a forest, takes others out with `remove`, or does both. The result is not an approximation: if homes are only added, it is the forest that `YARF()` would have built for all of them at once.
+
+```r
+known = setdiff(names(X), "energy")   # the only column with missing values
+fit = YARF(X[known], homes$price, poisson_bootstrap = TRUE, seed = 1, verbose = FALSE)
+later = YARF_update(fit, new[1:20, known], new_homes$price[1:20])   # 20 more were sold
+at_once = YARF(rbind(X, new[1:20, ])[known], c(homes$price, new_homes$price[1:20]), poisson_bootstrap = TRUE, seed = 1, verbose = FALSE)
+identical(later$y_oob, at_once$y_oob)
+#> [1] TRUE
+recent = YARF_update(later, remove = 1:20)   # and the 20 oldest are forgotten
+c(fit = fit$n, later = later$n, recent = recent$n)
+#>    fit  later recent 
+#>   1000   1020   1000
+```
+
+In general the forest is built again, which takes as long as before. But a regression with `poisson_bootstrap = TRUE`, without missing values and most special settings, as here, only changes its trees where the data have changed. For one new home in many thousands this takes a small part of the time; if more than about one in a hundred is new, little of it is saved. It works because the random numbers of a node then depend on where the node is and not on the nodes before it. This is `draws_by_node = TRUE`, the default with `poisson_bootstrap = TRUE`. To be faster the next time, the model keeps up to 2 gigabytes in memory. `stream_max_memory_cache` is this limit, in gigabytes, and changes only the time. Models of `YARF_boost_once()`, `YARF_offset()` and `YARF_mixed()` cannot be updated yet.
+
 ## Asynchronous Building
 
 A large forest can take minutes or hours. The engine builds it with threads of its own, so R need not wait for it. You can look at the first trees after a few seconds, stop when they are good enough, or do something else in the meantime. As far as we know, no other random forest package for R can do this. Of the packages in the [comparison](#comparison-with-other-packages) below, only H2O also builds forests in the background: from Python, on a server of its own.

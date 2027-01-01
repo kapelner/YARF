@@ -203,6 +203,17 @@ c(few = few$rmse_oob, more = more$rmse_oob, merged = merged$rmse_oob)
 #> 43.394 42.352 42.476
 merged$num_trees
 #> [1] 300
+## Homes that come and go
+known = setdiff(names(X), "energy")   # the only column with missing values
+fit = YARF(X[known], homes$price, poisson_bootstrap = TRUE, seed = 1, verbose = FALSE)
+later = YARF_update(fit, new[1:20, known], new_homes$price[1:20])   # 20 more were sold
+at_once = YARF(rbind(X, new[1:20, ])[known], c(homes$price, new_homes$price[1:20]), poisson_bootstrap = TRUE, seed = 1, verbose = FALSE)
+identical(later$y_oob, at_once$y_oob)
+#> [1] TRUE
+recent = YARF_update(later, remove = 1:20)   # and the 20 oldest are forgotten
+c(fit = fit$n, later = later$n, recent = recent$n)
+#>    fit  later recent 
+#>   1000   1020   1000
 ## Asynchronous Building
 | Function | What it does |
 |---|---|
