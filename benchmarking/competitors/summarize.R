@@ -68,8 +68,8 @@ p_of = function(mean, se, df, n){
 }
 # over the data sets, which are given: the mean of their means. The repetitions of different data sets are independent
 over_data = function(each){
-	tested = each[!is.na(each$se), ]
 	if (is.null(each) || nrow(each) == 0) return(NULL)
+	tested = each[!is.na(each$se), ]
 	complete = nrow(tested) == nrow(each)
 	error = if (complete) sqrt(sum(each$se^2)) / nrow(each) else NA
 	df = if (complete && error > 0) sum(each$se^2)^2 / sum(each$se^4 / (each$n - 1)) else Inf # Satterthwaite
@@ -100,7 +100,7 @@ differences = do.call(rbind, lapply(compared, function(name){
 		d = if (what == "time") data.frame(times[c("data", "repetition", "method")], value = times$seconds) else measures[measures$comparison == name & measures$measure == what, ]
 		if (is.null(d)) return(NULL)
 		each = paired(d, pair[1], pair[2], measure)
-		all = over_data(each)
+		all = over_data(each[!(each$data %in% s$aside), ])
 		if (is.null(all)) return(NULL)
 		ratio = if (what == "time") exp(mean(log(1 + each$mean / 100))) else NA
 		rbind(data.frame(comparison = name, yarf = pair[1], other = pair[2], measure = what, better = measure$better, data = "all", all, ratio = ratio),
@@ -154,6 +154,8 @@ if (!is.null(differences)){
 				digits = decimals[[scale]]
 				paste0(signed(mean, digits), in_units[[scale]], if (!is.na(low)) paste0(" (", signed(low, digits), " to ", signed(high, digits), ")"))
 			}, d$comparison, d$measure, d$mean, d$low, d$high), d$verdict, d$data_sets)), "")
+	aside = unlist(lapply(compared, function(name) if (length(specification[[name]]$aside)) paste0(name, ": ", paste(specification[[name]]$aside, collapse = ", "))))
+	if (length(aside)) add(paste0("Not in these means, but in the tables below, as the difference there is not one of the methods that are compared (see the README): ", paste(aside, collapse = "; "), "."), "")
 	d = differences[differences$data == "all" & differences$measure == "time", ]
 	if (nrow(d) > 0) add("Time of YARF over that of the other package, the geometric mean over the data sets (below 1: YARF is faster):", "", table_of(c("comparison", "YARF", "against", "time, x", "data sets"), cbind(d$comparison, d$yarf, d$other, number(d$ratio), d$data_sets)), "")
 }

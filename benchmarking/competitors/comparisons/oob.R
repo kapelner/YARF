@@ -22,6 +22,8 @@ comparison = list(
 			"heavy tails" = with_noise(function(X) 2 * stats::rt(nrow(X), 3))
 		)
 	),
+	# what is compared there is how the forests of YARF and ranger treat missing values, not the intervals
+	aside = "Friedman, 20% missing",
 	methods = list(
 		"YARF" = list(package = "YARF", fit = of_yarf),
 		"rfinterval" = list(package = "rfinterval", fit = function(d, rep) of_rfinterval(d, rep, params_ranger = list(num.threads = 1, seed = rep))),

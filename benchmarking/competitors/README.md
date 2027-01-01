@@ -55,7 +55,7 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
 
 ### Changes after results were seen
 
-All on 2027-01-01, while the scripts were tested with single fits:
+All on 2027-01-01, while the scripts were tested with a few repetitions:
 
 * `conformal`: the second variant of coverforest first had sets that were not random and without a penalty, to be like those of YARF. In the first three data sets, two had all classes in all sets, as `../conformal` had found for this score. That says nothing about the package, so its score is the default one.
 * `rules`: 20 repetitions instead of 30, and one cross-validation in both variants of sirus, because of the time.
@@ -63,6 +63,7 @@ All on 2027-01-01, while the scripts were tested with single fits:
 * `mixed`: MixRF with its defaults only for two of the six data sets, because of the time.
 * `penalty`: the number of features left by the largest penalty got a verdict, after YARF used 80 of 166 features of the musk data and RRF 4. The common range of the curves alone would have hidden this.
   RRF without a penalty is called with `flagReg = 0` instead of `coefReg = 1`, which is not the same forest: on 12 samples of the sonar data it had 19% errors instead of 14%.
+* `oob`: the data with 20% missing values are in the tables but not in the overview. There the intervals of rfinterval were 50% wider, only because the forest of ranger had an RMSE of 4.9 and that of YARF 3.2. This alone had made YARF "better" on average; on the other data, the two were the same with equal settings.
 
 ## The packages
 
