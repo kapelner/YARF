@@ -25,7 +25,7 @@
 #' @param yarf_mod 		The YARF model object, with the variables to choose from
 #' @param covariates 		The names or numbers of the columns of \code{X} to decide about. The others are in all forests, without a shadow. A list has a group in each element, whose columns are selected or rejected together; a column can be in one group only. The default, \code{NULL}, is for
 #'   all columns, each by itself. A factor is one variable.
-#' @param type 			The type of importance, as in \code{\link{YARF_importance}}. The default is \code{"permutation"}, as in the paper. \code{"impurity_oob"} is faster.
+#' @param type 			The type of importance, as in \code{\link{YARF_importance}}. The default is \code{"permutation"}, as in the paper. \code{"impurity_oob"} permutes nothing, and takes about as long.
 #' @param alpha 			The level of the tests. The default is 0.01.
 #' @param max_rounds 		The most rounds, each with a forest. The default is 100.
 #' @param seed 			A seed for other shadows and forests. The default, \code{NULL}, is for the seed of the model.

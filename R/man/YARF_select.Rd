@@ -20,7 +20,7 @@ YARF_select(
 \item{covariates}{The names or numbers of the columns of \code{X} to decide about. The others are in all forests, without a shadow. A list has a group in each element, whose columns are selected or rejected together; a column can be in one group only. The default, \code{NULL}, is for
 all columns, each by itself. A factor is one variable.}
 
-\item{type}{The type of importance, as in \code{\link{YARF_importance}}. The default is \code{"permutation"}, as in the paper. \code{"impurity_oob"} is faster.}
+\item{type}{The type of importance, as in \code{\link{YARF_importance}}. The default is \code{"permutation"}, as in the paper. \code{"impurity_oob"} permutes nothing, and takes about as long.}
 
 \item{alpha}{The level of the tests. The default is 0.01.}
 
