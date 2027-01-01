@@ -105,6 +105,14 @@ class Tests(unittest.TestCase):
         body, _ = self.collect({"one": self.saved(fetched=["https://arxiv.org/abs/9999.0001"])})
         self.assertIn("Not fetched by the agent", body)
 
+    def test_files_of_the_repository_are_sources(self):
+        own = "bindings/engine/src/yarf_shap.cpp"
+        body, _ = self.collect({"one": self.saved(findings=[dict(FINDING, sources=[own, own + ":120"])])})
+        self.assertNotIn("Not fetched", body)
+        for other in ("bindings/engine/src/yarf_none.cpp", "../secret", "/etc/passwd"):
+            body, _ = self.collect({"one": self.saved(findings=[dict(FINDING, sources=[other])])})
+            self.assertIn("Not fetched", body)
+
     def test_findings_keep_their_ids(self):
         self.collect({"one": self.saved()})
         first = audit.last_result("one", self.home)["findings"][0]
