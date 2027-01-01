@@ -2746,6 +2746,9 @@ class TreeBuilder {
     const bool touching = ranks_.has_touching_values(j);
     if (touching) {
       lowest = correct_touching(j, first_direction, m, num_missing);
+      if (!(lowest - tolerance_ < to_beat_)) {
+        return;  // perhaps there is no split at all, and all scores are infinite
+      }
     }
 
     if (lowest < lowest_ - 2 * tolerance_) {

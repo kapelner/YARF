@@ -467,7 +467,8 @@ std::unique_ptr<ForestModel> ForestModel::prepare_with_features(const std::vecto
   for (const std::vector<int>& group : groups) {
     std::string name;
     for (std::size_t g = 0; g < old.feature_groups.size(); g++) {
-      if (std::find(old.feature_groups[g].begin(), old.feature_groups[g].end(), from[group.at(0)]) != old.feature_groups[g].end() && g < old.feature_group_names.size()) {
+      // a column may have no features, such as a factor with nothing but missing values
+      if (!group.empty() && std::find(old.feature_groups[g].begin(), old.feature_groups[g].end(), from[group[0]]) != old.feature_groups[g].end() && g < old.feature_group_names.size()) {
         name = old.feature_group_names[g];
       }
     }
@@ -605,6 +606,7 @@ void ForestModel::build(int num_threads, int num_trees) {
     throw std::invalid_argument("an mtry_script chooses all features that are tried, so no others are drawn if these are constant");
   }
   check_split_rule(hooks_);
+  check_responses(hooks_);
   check_constraints(hooks_);
   if (!threads_.empty()) {
     if (is_building() || stop_ || limit_ >= forest_.num_trees) {
@@ -672,6 +674,41 @@ void ForestModel::check_split_rule(const Hooks& hooks) const {
   }
   if (settings_.split_rule == SplitRule::EXTRATREES && hooks.split_vals != nullptr) {
     throw std::invalid_argument("the split values are either random, as the split rule says, or those of a split_vals_script");
+  }
+}
+
+// Squared errors of very large or small responses are infinite or 0, so no split would be better than another
+void ForestModel::check_responses(const Hooks& hooks) const {
+  const TrainingData& d = forest_.data;
+  if (!d.is_a_regression) {
+    return;
+  }
+  double lowest = std::numeric_limits<double>::infinity(), highest = -lowest, largest_weight = 0, largest_product = 0;
+  for (int i = 0; i < d.n; i++) {
+    const double y = d.y[i];
+    if (is_missing(y)) {
+      continue;
+    }
+    if (std::isinf(y)) {
+      throw std::invalid_argument("the responses must be finite, but that of observation " + std::to_string(i + 1) + " is not");
+    }
+    const double weight = weight_of(d, i);
+    if (weight > 0) {
+      lowest = std::min(lowest, y);
+      highest = std::max(highest, y);
+      largest_weight = std::max(largest_weight, weight);
+      largest_product = std::max(largest_product, std::max(weight, 1.0) * std::abs(y));
+    }
+  }
+  if (has_own_cost(settings_.split_rule) || hooks.cost_single_node != nullptr || hooks.cost_both_children != nullptr || hooks.prepare_tree != nullptr || !(lowest < highest)) {
+    return;
+  }
+  const double sum = largest_product * std::max(d.n, settings_.sample_size), range = highest - lowest;
+  const bool too_large = !std::isfinite(sum * sum) || !std::isfinite(range * range * largest_weight * d.n);
+  if (too_large || range * range * std::min(largest_weight, 1.0) < 1e-290) {
+    throw std::invalid_argument(std::string("the responses are too ") + (too_large ? "large" : "close to each other") +
+                                " for squared errors, which the computer cannot tell from " + (too_large ? "infinity" : "0") + ". Please " + (too_large ? "divide" : "multiply") +
+                                " them by a number, such as 1e100, or take the split rule \"absolute\" or \"rank\"");
   }
 }
 

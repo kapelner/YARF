@@ -583,7 +583,7 @@ prepare_new_data = function(object, new_data){
 		warning("Prediction set column names did not match training set column names.\nAttempting to subset to training set columns.\n")
 		
 		tryCatch(
-			{new_data = new_data[, colnames(object$X)]},
+			{new_data = new_data[, colnames(object$X), drop = FALSE]},
 			error = function(e){
 				stop("one or more features in the training data are not found in the prediction set")
 			},

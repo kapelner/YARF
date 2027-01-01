@@ -199,6 +199,13 @@ constant nodes below. Only then were the random numbers and the regression split
 
 ## Bug fixes
 
+* A model with one feature can predict new data with more columns. It stopped with "argument is of length zero".
+* Regression trees no longer have leaves without observations, whose predictions were `NA`. They came from features with neighboring floating-point numbers, such as
+  identifiers above 2^53, if all split values of a feature in a node were rounded to the next value.
+* `y` must be finite. With one infinite response, all predictions were missing, without a warning.
+* Responses that are too large or too close to each other for squared errors (from about 1e152, or below about 1e-145) are an error that says what to do. Such forests had few splits or none,
+  without a warning. The split rules "absolute", "rank" and "poisson" have no such limits.
+* `YARF_rules()` and `YARF_select()` work if a factor has nothing but missing values. `YARF_select()` rejects it.
 * `YARFROC()` ignored `n_max_per_tree` without a word. It is an error now, which names `use_prop_data`.
 * `n_max_per_tree` with `bootstrap_indices` is an error, no longer ignored with a warning: the samples are given, so their size cannot be too. The new arguments for drawing samples, such as `poisson_bootstrap`, do the same.
 * The out-of-bag pseudo-R^2 compares the errors with the total sum of squares of the same observations, those with an out-of-bag prediction, not of all.

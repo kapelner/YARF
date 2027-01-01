@@ -279,6 +279,14 @@ run_case = function(case, record){
 		must(near(values(fit(X = X2), X2), values(mod), 0), "the predictions change if features are multiplied by 2")
 	})
 
+	#and so are responses times a power of 2. If their squares are too large or small, YARF must say so
+	if (!classes) try_call("scaled responses", function() for (k in c(-600, 500, 600)){
+		if (is.null(settings$split_rule) && is.null(settings$weights) && all(known == 0 | abs(known) > 1e-100 & abs(known) < 1e100)){
+			scaled = tryCatch(predict(fit(y = y * 2^k), X), error = function(e) if (grepl("too (large|close)", conditionMessage(e))) NULL else stop(e))
+			if (!is.null(scaled)) must(near(scaled / 2^k, values(mod), 1e-7), "the predictions change if responses are multiplied by 2^", k)
+		}
+	})
+
 	# --- more about predictions ---
 	try_call("SHAP", function(){
 		shap = predict(mod, X, type = "shap")
@@ -345,11 +353,7 @@ run_case = function(case, record){
 			p = predict(YARF_threshold(fit()), X)
 			must(identical(levels(p), levels(y)), "the classes with a threshold are not those of y")
 		})
-		if (nlevels(y) == 2) try_call("ROC", function(){
-			grDevices::pdf(NULL)
-			on.exit(grDevices::dev.off())
-			YARFROC(X, y, num_trees = 15, seed = 1, verbose = FALSE)
-		})
+		if (nlevels(y) == 2) try_call("ROC", function() YARFROC(X, y, num_trees = 15, seed = 1, verbose = FALSE, plot = FALSE))
 	} else {
 		try_call("shrink", function() if (!anyNA(y)) in_range(predict(YARF_shrink(fit()), X), "predictions of a shrunk forest"))
 		try_call("trim", function() if (!anyNA(y)) in_range(predict(prune_YARF_model(fit(), prune = "alpha"), X), "predictions of a trimmed forest"))
