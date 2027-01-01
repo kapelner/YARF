@@ -1,0 +1,399 @@
+/* The C interface (bindings/c/yarf.h) from C99, as a language would use it. Exit code 1 if a check fails. */
+#include "yarf.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+static int failures = 0;
+#define CHECK(condition)                                                                             \
+  do {                                                                                               \
+    if (!(condition)) {                                                                              \
+      printf("%s:%d: failed: %s\n    last error: %s\n", __FILE__, __LINE__, #condition, yarf_last_error()); \
+      failures++;                                                                                    \
+    }                                                                                                \
+  } while (0)
+#define OK(call) CHECK((call) == YARF_OK)
+
+enum { N = 120 };
+static double a[N], b[N], y[N];
+static int32_t color[N], label[N];
+static const char* const colors[] = {"blue", "gr\xc3\xbcn", "red"};
+static const char* const labels[] = {"no", "yes"};
+
+/* numbers that are the same everywhere */
+static double uniform(void) {
+  static uint32_t state = 1;
+  state = (uint32_t)(((uint64_t)state * 48271u) % 2147483647u);
+  return (double)state / 2147483647.0;
+}
+
+static void make_data(void) {
+  int i;
+  for (i = 0; i < N; i++) {
+    a[i] = uniform();
+    b[i] = uniform();
+    color[i] = i % 3;
+    y[i] = 3 * a[i] + (color[i] == 2 ? 1 : 0) + 0.2 * uniform();
+    label[i] = y[i] > 2 ? 1 : 0;
+  }
+  a[5] = NAN;
+  color[7] = -1;
+}
+
+static yarf_value* table(void) {
+  yarf_value* X = yarf_list_new();
+  OK(yarf_list_add_numbers(X, "a", a, N));
+  OK(yarf_list_add_numbers(X, "b", b, N));
+  OK(yarf_list_add_factor(X, "color", color, N, colors, 3, 0));
+  return X;
+}
+
+/* X and settings without y */
+static yarf_options* fit_options(void) {
+  yarf_options* options = yarf_options_new();
+  CHECK(options != NULL);
+  OK(yarf_give_value(options, "X", table()));
+  OK(yarf_set_whole(options, "num_trees", 30));
+  OK(yarf_set_number(options, "mtry", 2));
+  OK(yarf_set_number(options, "seed", 1));
+  OK(yarf_set_flag(options, "verbose", 0));
+  return options;
+}
+
+static yarf_model* regression(const yarf_caller* caller) {
+  yarf_options* options = fit_options();
+  yarf_model* model = NULL;
+  OK(yarf_set_numbers(options, "y", y, N));
+  OK(yarf_model_fit(options, caller, &model));
+  CHECK(model != NULL);
+  yarf_options_free(options);
+  return model;
+}
+
+static yarf_value* predictions(const yarf_model* model, const yarf_caller* caller) {
+  yarf_options* options = yarf_options_new();
+  yarf_value* result = NULL;
+  OK(yarf_give_value(options, "new_data", table()));
+  OK(yarf_model_predict(model, options, caller, &result));
+  yarf_options_free(options);
+  return result;
+}
+
+static void test_values(void) {
+  const double numbers[] = {1, 2, 3, 4, 5, 6};
+  const int32_t flags[] = {1, 0, -1}, rows[] = {0, 4}, dim[] = {2, 3}, wrong_dim[] = {2, 2}, codes[] = {1, -1, 0}, wrong_code[] = {3};
+  const char* const names[] = {"one", "two", "three"};
+  yarf_value *list = yarf_list_new(), *v = yarf_value_new_numbers(numbers, 6), *same;
+  OK(yarf_value_set_dim(v, dim, 2));
+  CHECK(yarf_value_set_dim(v, wrong_dim, 2) == YARF_INVALID);
+  CHECK(yarf_value_num_dims(v) == 2 && yarf_value_dim(v, 0) == 2 && yarf_value_dim(v, 1) == 3 && yarf_value_dim(v, 2) == -1);
+  CHECK(yarf_value_dim_name(v, 0, 0) == NULL);
+  CHECK(yarf_value_kind(v) == YARF_NUMBER && yarf_value_size(v) == 6 && yarf_value_numbers(v)[4] == 5);
+  CHECK(yarf_value_text(v, 0) == NULL);
+  same = yarf_value_copy(v);
+  CHECK(yarf_value_equal(v, same) == 1);
+  yarf_value_free(same);
+  OK(yarf_list_add(list, "matrix", v));
+  yarf_value_free(v);
+
+  v = yarf_value_new_flags(flags, 3);
+  CHECK(yarf_value_numbers(v)[0] == 1 && yarf_value_numbers(v)[1] == 0 && isnan(yarf_value_numbers(v)[2]));
+  CHECK(yarf_value_has_names(v) == 0 && strcmp(yarf_value_name(v, 0), "") == 0);
+  OK(yarf_value_set_names(v, names, 3));
+  CHECK(yarf_value_set_names(v, names, 2) == YARF_INVALID);
+  CHECK(yarf_value_has_names(v) == 1 && strcmp(yarf_value_name(v, 2), "three") == 0 && yarf_value_name(v, 3) == NULL);
+  OK(yarf_list_give(list, "flags", v));
+  OK(yarf_list_give(list, NULL, yarf_value_new_index(rows, 2)));
+  OK(yarf_list_add_texts(list, "texts", names, 3));
+  OK(yarf_list_add_factor(list, "factor", codes, 3, colors, 3, 1));
+  OK(yarf_list_give(list, "whole", yarf_value_new_whole(numbers, 1)));
+  OK(yarf_list_add(list, "nothing", NULL));
+
+  CHECK(yarf_value_kind(list) == YARF_LIST && yarf_value_size(list) == 7);
+  CHECK(yarf_value_numbers(list) == NULL);
+  CHECK(yarf_value_kind(yarf_value_item(list, 2)) == YARF_INDEX && strcmp(yarf_value_name(list, 2), "") == 0);
+  CHECK(strcmp(yarf_value_text(yarf_value_find(list, "texts"), 1), "two") == 0 && yarf_value_text(yarf_value_find(list, "texts"), 3) == NULL);
+  CHECK(yarf_value_kind(yarf_value_find(list, "whole")) == YARF_WHOLE);
+  CHECK(yarf_value_kind(yarf_value_find(list, "nothing")) == YARF_NONE);
+  CHECK(yarf_value_find(list, "no such name") == NULL && yarf_value_item(list, 7) == NULL);
+  {
+    const yarf_value* factor = yarf_value_find(list, "factor");
+    CHECK(yarf_value_num_levels(factor) == 3 && strcmp(yarf_value_level(factor, 1), "gr\xc3\xbcn") == 0 && yarf_value_level(factor, 3) == NULL);
+    CHECK(yarf_value_is_ordered(factor) == 1 && yarf_value_numbers(factor)[0] == 1 && isnan(yarf_value_numbers(factor)[1]));
+  }
+  CHECK(yarf_value_new_factor(wrong_code, 1, colors, 3, 0) == NULL);
+  CHECK(yarf_value_new_numbers(NULL, 2) == NULL);
+  v = yarf_value_new_numbers(NULL, 0);
+  CHECK(v != NULL && yarf_value_size(v) == 0);
+  CHECK(yarf_list_add_numbers(v, "x", numbers, 1) == YARF_INVALID); /* no list */
+  yarf_value_free(v);
+  v = yarf_value_new_none();
+  CHECK(yarf_value_kind(v) == YARF_NONE);
+  yarf_value_free(v);
+  yarf_value_free(list);
+}
+
+static void test_options(void) {
+  yarf_options *options = yarf_options_new(), *copy;
+  OK(yarf_set_number(options, "mtry", 3));
+  CHECK(yarf_is_set(options, "mtry") == 1 && yarf_is_set(options, "nodesize") == 0);
+  copy = yarf_options_copy(options);
+  OK(yarf_set_none(options, "mtry"));
+  CHECK(yarf_is_set(options, "mtry") == 0 && yarf_is_set(copy, "mtry") == 1);
+  OK(yarf_set_first_index(options, 1));
+  CHECK(yarf_set_first_index(options, 2) == YARF_INVALID);
+  yarf_options_free(options);
+  yarf_options_free(copy);
+}
+
+static void test_regression(void) {
+  yarf_model *model = regression(NULL), *copy = NULL;
+  yarf_value *y_hat = predictions(model, NULL), *oob = NULL, *status = NULL, *importance = NULL, *text = NULL, *described = NULL;
+  yarf_options* options = yarf_options_new();
+  double error = 0;
+  int i;
+  int32_t drawn = 0;
+  CHECK(yarf_value_size(y_hat) == N && yarf_value_numbers(y_hat) != NULL);
+  for (i = 0; i < N; i++) {
+    error += fabs(yarf_value_numbers(y_hat)[i] - y[i]) / N;
+  }
+  CHECK(error < 0.4);
+
+  OK(yarf_model_status(model, &status));
+  CHECK(yarf_value_numbers(yarf_value_find(status, "num_trees_completed"))[0] == 30);
+  CHECK(yarf_value_numbers(yarf_value_find(status, "building"))[0] == 0);
+  OK(yarf_model_samples_are_drawn(model, &drawn));
+  CHECK(drawn == 1);
+  OK(yarf_model_describe(model, &described));
+  CHECK(yarf_value_numbers(yarf_value_find(described, "num_trees"))[0] == 30);
+
+  OK(yarf_model_oob_results(model, NULL, NULL, &oob));
+  CHECK(yarf_value_find(oob, "pseudo_rsq_oob") != NULL && yarf_value_numbers(yarf_value_find(oob, "pseudo_rsq_oob"))[0] > 0.5);
+  OK(yarf_model_summary(model, oob, &text));
+  CHECK(yarf_value_kind(text) == YARF_TEXT && strstr(yarf_value_text(text, 0), "regression") != NULL);
+
+  OK(yarf_set_text(options, "type", "permutation"));
+  OK(yarf_model_importance(model, options, NULL, &importance));
+  CHECK(yarf_value_kind(importance) == YARF_LIST && yarf_value_size(importance) > 0);
+
+  OK(yarf_model_copy(model, &copy));
+  yarf_model_free(model); /* the copy keeps the trees */
+  {
+    yarf_value* again = predictions(copy, NULL);
+    CHECK(yarf_value_equal(y_hat, again) == 1);
+    yarf_value_free(again);
+  }
+  yarf_model_free(copy);
+  yarf_value_free(y_hat);
+  yarf_value_free(oob);
+  yarf_value_free(status);
+  yarf_value_free(importance);
+  yarf_value_free(text);
+  yarf_value_free(described);
+  yarf_options_free(options);
+}
+
+static void test_classification(void) {
+  yarf_options *options = fit_options(), *for_new = yarf_options_new();
+  yarf_model* model = NULL;
+  yarf_value *classes = NULL, *probabilities = NULL;
+  int i, right = 0;
+  OK(yarf_set_factor(options, "y", label, N, labels, 2, 0));
+  OK(yarf_model_fit(options, NULL, &model));
+  classes = predictions(model, NULL);
+  CHECK(yarf_value_kind(classes) == YARF_FACTOR && yarf_value_size(classes) == N && yarf_value_num_levels(classes) == 2);
+  for (i = 0; i < N && yarf_value_size(classes) == N; i++) {
+    right += yarf_value_numbers(classes)[i] == label[i];
+  }
+  CHECK(right > N * 9 / 10);
+  OK(yarf_give_value(for_new, "new_data", table()));
+  OK(yarf_set_text(for_new, "type", "prob"));
+  OK(yarf_model_predict(model, for_new, NULL, &probabilities));
+  CHECK(yarf_value_dim(probabilities, 0) == N && yarf_value_dim(probabilities, 1) == 2);
+  CHECK(yarf_value_dim_name(probabilities, 1, 1) != NULL && strcmp(yarf_value_dim_name(probabilities, 1, 1), "yes") == 0);
+  yarf_value_free(classes);
+  yarf_value_free(probabilities);
+  yarf_options_free(options);
+  yarf_options_free(for_new);
+  yarf_model_free(model);
+}
+
+static void test_errors(void) {
+  yarf_options* options = fit_options();
+  yarf_model* model = (yarf_model*)options; /* must become NULL */
+  OK(yarf_set_numbers(options, "y", y, N));
+  OK(yarf_set_number(options, "nodesise", 3));
+  CHECK(yarf_model_fit(options, NULL, &model) == YARF_INVALID);
+  CHECK(model == NULL && strstr(yarf_last_error(), "nodesise") != NULL);
+  OK(yarf_set_none(options, "nodesise")); /* a name that does not exist is an error whatever its value */
+  CHECK(yarf_model_fit(options, NULL, &model) == YARF_INVALID);
+  yarf_options_free(options);
+  options = fit_options();
+  OK(yarf_set_numbers(options, "y", y, N));
+  OK(yarf_set_text(options, "nodesize", "large"));
+  CHECK(yarf_model_fit(options, NULL, &model) == YARF_INVALID);
+  CHECK(strstr(yarf_last_error(), "nodesize") != NULL);
+  yarf_options_free(options);
+}
+
+static void test_files(void) {
+  const char* const path = "test_c_interface.yarf";
+  yarf_model *model = regression(NULL), *back = NULL, *from_file = NULL;
+  yarf_value *y_hat = predictions(model, NULL), *extra = yarf_list_new(), *extra_back = NULL, *again;
+  const char* const note[] = {"for C only"};
+  unsigned char* bytes = NULL;
+  size_t size = 0;
+  OK(yarf_list_add_texts(extra, "note", note, 1));
+  OK(yarf_model_export(model, extra, &bytes, &size));
+  CHECK(bytes != NULL && size > 0);
+  yarf_model_free(model);
+  OK(yarf_model_import(bytes, size, NULL, NULL, &back, &extra_back));
+  again = predictions(back, NULL);
+  CHECK(yarf_value_equal(y_hat, again) == 1);
+  CHECK(yarf_value_find(extra_back, "note") != NULL && strcmp(yarf_value_text(yarf_value_find(extra_back, "note"), 0), note[0]) == 0);
+  yarf_value_free(again);
+
+  OK(yarf_model_export_file(back, NULL, path));
+  OK(yarf_model_import_file(path, NULL, NULL, &from_file, NULL));
+  again = predictions(from_file, NULL);
+  CHECK(yarf_value_equal(y_hat, again) == 1);
+  remove(path);
+
+  yarf_model_free(from_file);
+  CHECK(yarf_model_import_file("no such file", NULL, NULL, &from_file, NULL) == YARF_FAILED && from_file == NULL);
+  if (size > 100) {
+    yarf_model* damaged = NULL;
+    bytes[size / 2] = (unsigned char)(bytes[size / 2] ^ 1);
+    CHECK(yarf_model_import(bytes, size, NULL, NULL, &damaged, NULL) != YARF_OK && damaged == NULL);
+    CHECK(yarf_model_import(bytes, 20, NULL, NULL, &damaged, NULL) != YARF_OK && damaged == NULL);
+  }
+  yarf_bytes_free(bytes);
+  yarf_value_free(again);
+  yarf_value_free(y_hat);
+  yarf_value_free(extra);
+  yarf_value_free(extra_back);
+  yarf_model_free(back);
+}
+
+static int stop_at_once(void* user) {
+  (*(int*)user)++;
+  return 1;
+}
+static int raise_flag(const char* text, void* user) {
+  (void)text;
+  yarf_stop_request((yarf_stop*)user);
+  return 0;
+}
+static int give_seed(double* seed, void* user) {
+  (*(int*)user)++;
+  *seed = 7;
+  return 0;
+}
+
+static void test_caller(void) {
+  yarf_caller* caller = yarf_caller_new();
+  yarf_stop* stop = yarf_stop_new();
+  yarf_options* options = fit_options();
+  yarf_model *model = NULL, *fitted;
+  yarf_value *many, *one;
+  int calls = 0;
+  OK(yarf_set_numbers(options, "y", y, N));
+  OK(yarf_caller_set_num_threads(caller, 2));
+  CHECK(yarf_caller_set_num_threads(caller, 0) == YARF_INVALID);
+  fitted = regression(caller);
+  many = predictions(fitted, caller);
+  one = predictions(fitted, NULL);
+  CHECK(yarf_value_equal(many, one) == 1);
+
+  /* a flag that is raised before the call */
+  OK(yarf_caller_set_stop(caller, stop));
+  yarf_stop_request(stop);
+  CHECK(yarf_model_fit(options, caller, &model) == YARF_INTERRUPTED && model == NULL);
+  CHECK(strcmp(yarf_last_error(), "interrupted") == 0);
+  yarf_stop_reset(stop);
+  /* and one that is raised while it runs, here by the function that gets the messages: there is work for many seconds */
+  OK(yarf_set_flag(options, "verbose", 1));
+  OK(yarf_set_number(options, "num_trees", 200000));
+  OK(yarf_caller_set_print(caller, raise_flag, stop));
+  CHECK(yarf_model_fit(options, caller, &model) == YARF_INTERRUPTED && model == NULL);
+  yarf_stop_reset(stop);
+  OK(yarf_caller_set_print(caller, NULL, NULL));
+  OK(yarf_set_number(options, "num_trees", 5));
+
+  OK(yarf_caller_set_poll(caller, stop_at_once, &calls));
+  CHECK(yarf_model_fit(options, caller, &model) == YARF_INTERRUPTED && calls > 0);
+  OK(yarf_caller_set_poll(caller, NULL, NULL));
+
+  calls = 0;
+  OK(yarf_set_none(options, "seed"));
+  OK(yarf_caller_set_draw_seed(caller, give_seed, &calls));
+  OK(yarf_model_fit(options, caller, &model));
+  CHECK(calls == 1);
+  yarf_model_free(model);
+
+  yarf_model_free(fitted);
+  yarf_value_free(many);
+  yarf_value_free(one);
+  yarf_options_free(options);
+  yarf_caller_free(caller);
+  yarf_stop_free(stop);
+}
+
+static void test_null(void) {
+  yarf_value* v = NULL;
+  yarf_model* model = NULL;
+  yarf_options* options = yarf_options_new();
+  size_t size = 0;
+  unsigned char* bytes = NULL;
+  double area = 0;
+  yarf_value_free(NULL);
+  yarf_options_free(NULL);
+  yarf_caller_free(NULL);
+  yarf_stop_free(NULL);
+  yarf_model_free(NULL);
+  yarf_boosted_free(NULL);
+  yarf_offset_free(NULL);
+  yarf_mixed_free(NULL);
+  yarf_bytes_free(NULL);
+  yarf_stop_request(NULL);
+  yarf_stop_reset(NULL);
+  CHECK(yarf_last_error() != NULL);
+  CHECK(yarf_value_kind(NULL) == YARF_NONE && yarf_value_size(NULL) == 0 && yarf_value_find(NULL, "x") == NULL && yarf_value_numbers(NULL) == NULL);
+  CHECK(yarf_set_number(NULL, "mtry", 1) == YARF_INVALID && yarf_set_number(options, NULL, 1) == YARF_INVALID && yarf_set_text(options, "type", NULL) == YARF_INVALID);
+  CHECK(yarf_set_numbers(options, "y", NULL, 3) == YARF_INVALID && yarf_give_value(options, "X", NULL) == YARF_INVALID);
+  CHECK(yarf_list_add(NULL, "x", NULL) == YARF_INVALID);
+  CHECK(yarf_model_fit(NULL, NULL, &model) == YARF_INVALID && model == NULL); /* no data */
+  CHECK(yarf_model_fit(options, NULL, NULL) == YARF_INVALID);
+  CHECK(yarf_model_predict(NULL, options, NULL, &v) == YARF_INVALID && v == NULL);
+  CHECK(strstr(yarf_last_error(), "model") != NULL);
+  CHECK(yarf_model_status(NULL, &v) == YARF_INVALID && yarf_model_wait(NULL, NULL) == YARF_INVALID && yarf_model_stop(NULL) == YARF_INVALID);
+  CHECK(yarf_model_merge(NULL, 2, NULL, &model) == YARF_INVALID);
+  CHECK(yarf_model_update(NULL, options, NULL, &model) == YARF_INVALID && model == NULL);
+  CHECK(yarf_model_export(NULL, NULL, &bytes, &size) == YARF_INVALID && bytes == NULL);
+  CHECK(yarf_model_import(NULL, 10, NULL, NULL, &model, NULL) == YARF_INVALID);
+  CHECK(yarf_boosted_predict(NULL, options, NULL, &v) == YARF_INVALID && yarf_offset_results(NULL, &v) == YARF_INVALID && yarf_mixed_forest(NULL, &model) == YARF_INVALID);
+  CHECK(yarf_plot_importance(NULL, options, &v) == YARF_INVALID && yarf_tree_html(NULL, options, NULL, &v) == YARF_INVALID);
+  CHECK(yarf_area_under_curve(NULL, &area) == YARF_INVALID);
+  CHECK(yarf_caller_set_num_threads(NULL, 1) == YARF_INVALID);
+  yarf_options_free(options);
+  OK(yarf_custom_functions(&v));
+  CHECK(yarf_value_find(yarf_value_find(v, "aggregation"), "arg") != NULL);
+  yarf_value_free(v);
+  OK(yarf_build_info(&v));
+  yarf_value_free(v);
+}
+
+int main(void) {
+  make_data();
+  test_values();
+  test_options();
+  test_regression();
+  test_classification();
+  test_errors();
+  test_files();
+  test_caller();
+  test_null();
+  printf(failures == 0 ? "ok\n" : "%d checks failed\n", failures);
+  return failures == 0 ? 0 : 1;
+}

@@ -9,7 +9,7 @@ expect_same_forest = function(a, b){
 	type = if (b$pred_type == "classification") "prob" else "response"
 	expect_same(predict(a, b$X[1 : 9, , drop = FALSE], type = type), predict(b, b$X[1 : 9, , drop = FALSE], type = type))
 }
-counts_of_update = function(mod) YARF:::cpp_forest_update_counts(YARF:::forest_pointer(mod))
+counts_of_update = function(mod) YARF:::engine("update_counts", mod)
 #copied trees have other numbers
 places = function(mod) lapply(all_trees(mod), function(tab) tab[setdiff(names(tab), c("id", "parent", "left", "right"))])
 old = 1 : 110
@@ -253,12 +253,8 @@ test_that("models that are more than a forest are refused, and so are their fore
 })
 
 test_that("these models can have Poisson bootstrap samples and random numbers by node", {
-	#the forests without a part of the data draw in the same way as those with all of them
 	boosted = quiet(YARF_boost_once(X_reg, y_reg, num_trees = 20, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE))
 	expect_true(boosted$forests$second$draws_by_node)
-	planned = YARF:::without_observations(list(poisson_bootstrap = TRUE), boosted$forests$first, 1 : 3)
-	expect_true(planned$draws_by_node)
-	expect_null(planned$poisson_bootstrap)
 	offset = quiet(YARF_offset(X_reg, y_reg, num_trees = 20, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE))
 	mixed = quiet(suppressWarnings(YARF_mixed(X_reg, y_reg, clusters = rep(1 : 30, 5), num_trees = 20, max_iterations = 3, min_iterations = 2, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE)))
 	for (mod in list(boosted$forests$first, boosted$forests$second, offset$forest, mixed$forest)){
@@ -335,10 +331,13 @@ test_that("observations keep their numbers, on which their places in Poisson boo
 	expect_null(YARF_update(fit(X_reg[old, ], y_reg[old], draws_by_node = TRUE), remove = 1)$row_numbers)
 })
 
-#the same call without the fast way
-refitted = function(...){
-	local_mocked_bindings(cpp_forest_update_from = function(...) FALSE, .package = "YARF")
-	YARF_update(...)
+#the same call, but the trees are built: a copy gets the samples of the model, as numbers that an observation keeps are not those of its row
+refitted = function(...) quiet(yarf_duplicate(YARF_update(...)))
+#all but how the samples came about
+expect_same_as_refitted = function(a, b){
+	expect_same(all_trees(a), all_trees(b))
+	for (name in c("X", "y", "model_matrix_training_data", "training_data_features", "bootstrap_indices", "y_oob", "rmse_oob", "mae_oob", "pseudo_rsq_oob", "num_oob_obs_missing", "seed", "mtry", "nodesize", "draws_by_node")) expect_same(a[[name]], b[[name]], info = name)
+	expect_same(predict(a, b$X[1 : 9, , drop = FALSE]), predict(b, b$X[1 : 9, , drop = FALSE]))
 }
 
 test_that("plain regressions with draws_by_node and poisson_bootstrap are updated tree by tree, with the same result", {
@@ -350,7 +349,6 @@ test_that("plain regressions with draws_by_node and poisson_bootstrap are update
 		make = function(rows) do.call(fit, c(list(X[rows, ], y[rows], poisson_bootstrap = TRUE, draws_by_node = TRUE), arguments))
 		mod = make(1 : 1000)
 		expect_equal(counts_of_update(mod)$nodes, 0)
-		by_refits = mod
 		at = 1000
 		for (step in 1 : 6){
 			num = c(1, 20, 0, 200, 1, 3)[step]
@@ -358,11 +356,10 @@ test_that("plain regressions with draws_by_node and poisson_bootstrap are update
 			rows = if (num > 0) at + 1 : num
 			update = function(from, by) with_cores(1 + step %% 3, if (num > 0) by(from, X[rows, ], y[rows], remove = gone) else by(from, remove = gone))
 			next_one = update(mod, YARF_update)
-			by_refits = update(by_refits, refitted)
+			by_refits = update(mod, refitted)
 			expect_gt(counts_of_update(next_one)$searched, 0)
 			expect_equal(counts_of_update(by_refits)$searched, 0)
-			expect_same_forest(next_one, by_refits)
-			expect_same(next_one$bootstrap_indices, by_refits$bootstrap_indices)
+			expect_same_as_refitted(next_one, by_refits)
 			mod = next_one
 			at = at + num
 		}
@@ -449,26 +446,12 @@ test_that("all others are built again", {
 	expect_same_forest(YARF_update(restored, X_reg[111, ], y_reg[111]), both(X_reg[1 : 111, ], y_reg[1 : 111]))
 })
 
-#the same call, but all is prepared again
-prepared_again = function(...){
-	local_mocked_bindings(prepare_quickly = function(...) NULL, .package = "YARF")
-	YARF_update(...)
-}
-#is only prepared as far as is needed?
-is_quick = function(...){
-	quick = FALSE
-	original = YARF:::prepare_quickly
-	local_mocked_bindings(prepare_quickly = function(...) { result = original(...); quick <<- !is.null(result); result }, .package = "YARF")
-	YARF_update(...)
-	quick
-}
-expect_same_model = function(a, b){
-	expect_same_forest(a, b)
-	expect_setequal(names(a), names(b))
-	expect_same(a$model_matrix_training_data, b$model_matrix_training_data)
-	expect_same(a$training_columns, b$training_columns)
-	expect_same(a$seed, b$seed)
-	expect_setequal(names(a$forest$settings), names(b$forest$settings))
+#the parts of a model that do not depend on the samples, for an update that took observations out
+expect_same_data = function(a, b){
+	expect_same(a$X, b$X)
+	for (name in c("y", "y_levels", "n", "p", "model_matrix_training_data", "training_data_features", "predictors_which_are_factors", "validation_test_indices", "seed", "mtry", "nodesize", "factors")) expect_same(a[[name]], b[[name]], info = name)
+	expect_setequal(setdiff(names(a), "row_numbers"), names(b))
+	expect_identical(a$forest$settings, b$forest$settings)
 }
 
 test_that("a model is prepared for other observations as if all were new, also with factors", {
@@ -482,14 +465,17 @@ test_that("a model is prepared for other observations as if all were new, also w
 	for (columns in list("a", c("a", "k", "b"), names(X))){
 		data = X[columns]
 		mod = make(first, data)
+		there = first
 		for (step in 1 : 5){
 			gone = list(NULL, 1, c(5, 8, 200), NULL, 1 : 40)[[step]]
 			rows = list(301, 302 : 310, NULL, 311 : 380, 381)[[step]]
 			arguments = list(mod, X_new = if (!is.null(rows)) data[rows, , drop = FALSE], y_new = y[rows], remove = gone)
 			if (is.null(rows)) arguments$y_new = NULL
-			expect_true(do.call(is_quick, arguments))
 			next_one = do.call(YARF_update, arguments)
-			expect_same_model(next_one, do.call(prepared_again, arguments))
+			expect_gt(counts_of_update(next_one)$nodes, 0)
+			there = c(setdiff(there, there[gone]), rows)
+			expect_same_data(next_one, make(there, data))
+			expect_same_as_refitted(next_one, do.call(refitted, arguments))
 			mod = next_one
 		}
 		expect_same_forest(YARF_update(make(first, data), data[301 : N, , drop = FALSE], y[301 : N]), make(1 : N, data))
@@ -499,8 +485,7 @@ test_that("a model is prepared for other observations as if all were new, also w
 	as_text = transform(X[301 : 305, ], f = as.character(f), o = as.character(o))
 	more_levels = transform(X[301 : 305, ], f = factor(as.character(f), levels = c("q", "y", "x", "z", "p")), s = factor(s))
 	for (new_rows in list(as_text, more_levels, droplevels(X[301 : 305, ])[rev(names(X))])){
-		expect_true(is_quick(mod, new_rows, y[301 : 305]))
-		expect_same_model(YARF_update(mod, new_rows, y[301 : 305]), prepared_again(mod, new_rows, y[301 : 305]))
+		expect_same_data(YARF_update(mod, new_rows, y[301 : 305]), make(1 : 305))
 		expect_same_forest(YARF_update(mod, new_rows, y[301 : 305]), make(1 : 305))
 	}
 	#after saving, loading and copying
@@ -511,7 +496,7 @@ test_that("a model is prepared for other observations as if all were new, also w
 	expect_same_forest(YARF_update(readRDS(file), X[301, ], y[301]), make(1 : 301))
 })
 
-test_that("levels that come or go change the columns, so that all is prepared again", {
+test_that("levels that come or go change the columns", {
 	set.seed(10)
 	X = data.frame(a = runif(203), f = c(rep(c("p", "q"), 100), "r", "p", "r"), stringsAsFactors = TRUE)
 	y = X$a + (X$f == "q") + rnorm(203, sd = 0.1)
@@ -519,33 +504,38 @@ test_that("levels that come or go change the columns, so that all is prepared ag
 	for (text in c(FALSE, TRUE)){
 		new_rows = function(rows) if (text) transform(X[rows, ], f = as.character(f)) else X[rows, ]
 		mod = make(1 : 200)
-		expect_false(is_quick(mod, new_rows(201), y[201])) #"r" is new
-		mod = YARF_update(mod, new_rows(201), y[201])
+		mod = YARF_update(mod, new_rows(201), y[201]) #"r" is new
 		expect_same_forest(mod, make(1 : 201))
-		expect_true(is_quick(mod, new_rows(202), y[202]))
 		mod = YARF_update(mod, new_rows(202), y[202])
 		expect_same_forest(mod, make(1 : 202))
-		expect_false(is_quick(mod, remove = 201)) #its only row goes
-		mod = YARF_update(mod, remove = 201)
-		expect_identical(mod$training_data_features, c("a", "f_p", "f_q"))
-		expect_same_model(mod, prepared_again(YARF_update(YARF_update(make(1 : 200), new_rows(201), y[201]), new_rows(202), y[202]), remove = 201))
-		again = YARF_update(mod, new_rows(203), y[203]) #and comes back
+		without = YARF_update(mod, remove = 201) #its only row goes
+		expect_identical(without$training_data_features, c("a", "f_p", "f_q"))
+		expect_same_data(without, make(c(1 : 200, 202)))
+		expect_same_as_refitted(without, refitted(mod, remove = 201))
+		again = YARF_update(without, new_rows(203), y[203]) #and comes back
 		expect_identical(again$training_data_features, c("a", "f_p", "f_q", "f_r"))
-		expect_same_model(again, prepared_again(mod, new_rows(203), y[203]))
+		expect_same_data(again, make(c(1 : 200, 202, 203)))
+		expect_same_as_refitted(again, refitted(without, new_rows(203), y[203]))
 		#one goes while another row brings it: the same levels
-		expect_true(is_quick(YARF_update(make(1 : 200), X[201, ], y[201]), new_rows(203), y[203], remove = 201))
+		same = YARF_update(YARF_update(make(1 : 200), X[201, ], y[201]), new_rows(203), y[203], remove = 201)
+		expect_gt(counts_of_update(same)$nodes, 0)
+		expect_same_data(same, make(c(1 : 200, 203)))
 	}
-	#what else needs all to be prepared
+	#characters are sorted, as in a new model
+	texts = function(rows) fit(data.frame(a = X$a, f = c("b", "d", "a")[1 + (1 : 203 > 150) + (1 : 203 > 180)], stringsAsFactors = FALSE)[rows, ], y[rows])
+	expect_same_forest(YARF_update(texts(1 : 160), texts(1 : 203)$X[161 : 203, ], y[161 : 203]), texts(1 : 203))
+	#what is wrong is not let through
 	both = function(...) fit(..., poisson_bootstrap = TRUE)
-	expect_false(is_quick(both(X_reg[old, ], y_reg[old], weights = rep(1, 110)), remove = 1))
-	expect_false(is_quick(both(X_split[old, ], y_reg[old], factors = "ordered"), remove = 1))
-	expect_false(is_quick(both(X_reg[old, ], y_cls[old]), remove = 1))
-	expect_false(is_quick(both(X_reg[old, ], y_reg[old], Xother = X_reg[old, ]), remove = 1))
-	expect_false(is_quick(fit(X_reg[old, ], y_reg[old]), remove = 1))
-	#and it does not let through what is wrong
 	mod = both(X_reg[old, ], y_reg[old])
 	expect_error(YARF_update(mod, X_reg[111, ], NA_real_), "missing data in your response")
 	expect_error(YARF_update(mod, transform(X_reg[111, ], a = "x"), 1), "values of class")
-	expect_same_model(YARF_update(mod, transform(X_reg[111, ], a = NA), 1), prepared_again(mod, transform(X_reg[111, ], a = NA), 1))
+	expect_same_as_refitted(YARF_update(mod, transform(X_reg[111, ], a = NA), 1), refitted(mod, transform(X_reg[111, ], a = NA), 1))
 	expect_error(YARF_update(both(X_reg[old, ], y_reg[old], nodesize = 100), remove = 1 : 20), "nodesize")
+})
+
+test_that("the size of the samples follows from the share that was tuned", {
+	tuned = function(rows) quiet(YARF_tune(X_reg[rows, ], y_reg[rows], tune = "sample_fraction", sample_fraction = c(0.3, 0.301), num_trees = 20, seed = 1, verbose = FALSE))$model
+	mod = tuned(old)
+	expect_true(mod$sample_fraction %in% c(0.3, 0.301))
+	expect_same(all_trees(YARF_update(mod, X_reg[new, ], y_reg[new])), all_trees(fit(X_reg, y_reg, sample_fraction = mod$sample_fraction)))
 })

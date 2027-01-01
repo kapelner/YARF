@@ -73,88 +73,8 @@
 #' @author Adam Kapelner
 #' @export
 cov_importance_test = function(yarf_mod, covariates = NULL, num_permutation_samples = 100, plot = method == "refit", seed = NULL, method = c("refit", "exchange", "negative")){
-	assertClass(yarf_mod, "YARF")
 	method = match.arg(method)
-	assertCount(num_permutation_samples, positive = TRUE)
-	assertFlag(plot)
-	assertNumber(seed, finite = TRUE, null.ok = TRUE)
-	if (plot && method != "refit"){
-		stop("There is a plot only for method = \"refit\".")
-	}
-	if (method == "negative" && !missing(num_permutation_samples)){
-		stop("'num_permutation_samples' has no effect with method = \"negative\", which permutes nothing.")
-	}
-	warn_of_votes(yarf_mod, "The error that is tested is")
-	features = if (is.null(covariates)) integer() else feature_columns(yarf_mod, covariates)
-	if (method != "refit"){
-		if (!samples_are_drawn(yarf_mod)){
-			stop("The 'bootstrap_indices' of this model were given or come from a file, so YARF cannot draw other samples: only method = \"refit\" is possible.")
-		}
-		return(fast_importance_test(yarf_mod, covariates, features, method, if (missing(num_permutation_samples)) 1000 else num_permutation_samples, if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed)))
-	}
-	if (!is.null(yarf_mod$clusters)){
-		warning("The observations are permuted as if they had no clusters, so the p-value can be too small.")
-	}
-	
-	covariate_names = if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else as.character(covariates)
-	cat(cpp_permutation_title(covariate_names), "\n")
-	
-	#the error in the true, unpermuted model is the yardstick for those of the permuted ones
-	custom_cost = !is.null(yarf_mod$oob_cost_calculation_script)
-	test = cpp_permutation_test(forest_pointer(yarf_mod), yarf_mod$num_y_levels, custom_cost, features, as.integer(num_permutation_samples), 
-		if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed), function(nsim) cat(if (nsim %% 50 == 0) ".\n" else "."), as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	cat("\n")
-	observed_error_estimate = test$observed
-	permutation_samples_of_error = test$permuted
-	pval = test$p_value
-	
-	result = list(
-		permutation_samples_of_error = permutation_samples_of_error, 
-		observed_error_estimate = observed_error_estimate, 
-		pval = pval
-	)
-	if (plot){
-		result$plot = permutation_picture(cpp_permutation_histogram(permutation_samples_of_error, observed_error_estimate, pval, covariate_names, custom_cost, yarf_mod$pred_type == "regression"))
-		print(result$plot)
-	}
-	cat("p_val = ", pval, "\n")
-	invisible(result)
-}
-
-##private: the tests that build two forests instead of one for each permutation
-fast_importance_test = function(yarf_mod, covariates, features, method, num_exchanges, seed){
-	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	if (method == "exchange"){
-		if (!is.null(yarf_mod$clusters)){
-			warning("The observations are permuted as if they had no clusters, so the p-value can be too small.")
-		}
-		test = cpp_tree_exchange_test(forest_pointer(yarf_mod), features, as.integer(num_exchanges), seed, num_cores)
-		cat("p_val = ", test$p_value, "\n")
-		return(invisible(list(permutation_samples_of_error = test$permuted, observed_error_estimate = test$observed, pval = test$p_value)))
-	}
-	test = cpp_negative_importances_test(forest_pointer(yarf_mod), seed, num_cores)
-	if (test$num_negative < 50){
-		warning("Only ", test$num_negative, " variables have a negative importance, so the p-values are coarse. This method is for many variables of which most do not matter.")
-	}
-	table = data.frame(name = names(yarf_mod$X), importance = test$importance, pval = test$p_value, stringsAsFactors = FALSE)
-	if (!is.null(covariates)){
-		table = table[if (is.numeric(covariates)) covariates else match(covariates, table$name), ]
-	}
-	table = table[order(table$pval, -table$importance), ]
-	rownames(table) = NULL
-	print(utils::head(table, 20), digits = 3)
-	if (nrow(table) > 20) cat("... and", nrow(table) - 20, "more\n")
-	invisible(list(table = table, num_negative = test$num_negative))
-}
-
-##private: the columns of the model matrix that come from these columns of X, given by name or number
-feature_columns = function(yarf_mod, covariates){
-	numbers = if (is.numeric(covariates)) covariates else match(covariates, names(yarf_mod$X))
-	unknown = is.na(numbers) | !(numbers %in% seq_along(yarf_mod$X))
-	if (any(unknown)){
-		stop("These covariates are not among the columns of X: ", paste(covariates[unknown], collapse = ", "), call. = FALSE)
-	}
-	which(cpp_feature_columns(training_columns(yarf_mod)) %in% numbers)
+	show_test(engine("importance_test", yarf_mod, given()), plot)
 }
 
 #' Test of the fit of any regression model
@@ -192,19 +112,10 @@ feature_columns = function(yarf_mod, covariates){
 #' @author Adam Kapelner
 #' @export
 model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100, plot = TRUE, ...){
-	assertDataFrame(X, null.ok = TRUE)
-	assertChoice(class(y), c("numeric", "integer"), null.ok = TRUE)
-	assertCount(num_permutation_samples, positive = TRUE)
-	assertLogical(plot)
-	
-	if (is.null(model_fit)){
-		model_fit = lm(y ~ as.matrix(X))
-	}
-	y_hat = predict(model_fit, X)
-	yarf_mod = YARF(X, y - y_hat, ...)
-	cov_importance_test(yarf_mod, num_permutation_samples = num_permutation_samples, plot = plot)	
+	arguments = given("model_fit")
+	if (!is.null(model_fit)) arguments$fitted = as.numeric(predict(model_fit, X))
+	show_test(engine_function("model_fit_test", arguments), plot)
 }
-
 
 #' Build a model again, with the same or other data
 #'
@@ -228,111 +139,9 @@ model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100,
 #'
 #' @author Adam Kapelner
 #' @export
-yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){	
-	assertClass(yarf_mod, "YARF")
-	
-	if (is.null(X)){
-		X = yarf_mod$X
-	}
-	if (is.null(y)){
-		y = yarf_mod$y
-	}
-	if (yarf_mod$pred_type == "classification" && !is.factor(y)){ #the model holds the numbers of the classes
-		y = factor(y, levels = 1 : yarf_mod$num_y_levels, labels = yarf_mod$y_levels)
-	}
-	num_trees = yarf_mod$num_trees
-	if (!is.null(yarf_mod$max_seconds)){
-		cpp_forest_wait(forest_pointer(yarf_mod))
-		status = cpp_forest_status(forest_pointer(yarf_mod))
-		num_trees = if (status$out_of_time) status$num_trees_completed else num_trees
-	}
-	#with the same seed the same samples are drawn again
-	draw = samples_are_drawn(yarf_mod) && !is.null(yarf_mod$seed) && nrow(X) == yarf_mod$n && is.null(yarf_mod$row_numbers)
-	copy = YARF(X = X, y = y,
-		Xother = yarf_mod$Xother,
-		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
-		num_trees = num_trees,
-		max_seconds = NULL, #the copy has as many trees as the model, however long they take
-		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
-		n_max_per_tree = if (draw && is.null(yarf_mod$sample_sizes) && is.null(yarf_mod$sample_fraction)) yarf_mod$forest$settings$sample_size,
-		replace = if (draw) sampling_of(yarf_mod)$replace else !isTRUE(yarf_mod$honest),
-		sample_fraction = if (draw && is.null(yarf_mod$sample_sizes)) yarf_mod$sample_fraction,
-		strata = if (draw) yarf_mod$strata,
-		sample_sizes = if (draw) yarf_mod$sample_sizes,
-		clusters = yarf_mod$clusters,
-		poisson_bootstrap = draw && isTRUE(yarf_mod$poisson_bootstrap),
-		other_indices = yarf_mod$other_indices,
-		honest = isTRUE(yarf_mod$honest),
-		mtry = yarf_mod$mtry,
-		nodesize = yarf_mod$nodesize,
-		mtry_script = yarf_mod$mtry_script,
-		split_vals_script = yarf_mod$split_vals_script,
-		make_node_to_leaf_script = yarf_mod$make_node_to_leaf_script,
-		cost_single_node_calc_script = yarf_mod$cost_single_node_calc_script,
-		cost_both_children_calc_script = yarf_mod$cost_both_children_calc_script,
-		node_assign_script = yarf_mod$node_assign_script,
-		after_node_birth_function_script = yarf_mod$after_node_birth_function_script,
-		oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script,
-		aggregation_script = yarf_mod$forest$scripts$aggregation,
-		choose_split_script = yarf_mod$choose_split_script,
-		missing_direction_script = yarf_mod$missing_direction_script,
-		split_priority_script = yarf_mod$split_priority_script,
-		convergence_script = yarf_mod$convergence_script,
-		max_leaves = yarf_mod$max_leaves,
-		max_depth = yarf_mod$max_depth,
-		min_leaf_size = yarf_mod$min_leaf_size,
-		factors = if (is.null(yarf_mod$factors)) "dummies" else yarf_mod$factors,
-		split_rule = yarf_mod$split_rule,
-		num_random_splits = yarf_mod$num_random_splits,
-		monotone = yarf_mod$monotone,
-		interaction_constraints = yarf_mod$interaction_constraints,
-		feature_penalty = yarf_mod$feature_penalty,
-		weights = yarf_mod$weights,
-		class_weights = yarf_mod$class_weights,
-		feature_weights = yarf_mod$feature_weights,
-		always_try = yarf_mod$always_try,
-		redraw_constant = isTRUE(yarf_mod$redraw_constant),
-		draws_by_node = isTRUE(yarf_mod$draws_by_node),
-		stream_max_memory_cache = cache_limit_of(yarf_mod),
-		leaf_predict_script = yarf_mod$leaf_predict_script,
-		output_names = yarf_mod$output_names,
-		split_direction_script = yarf_mod$split_direction_script,
-		split_candidates_script = yarf_mod$split_candidates_script,
-		prepare_tree_script = yarf_mod$prepare_tree_script,
-		trees_per_round = yarf_mod$trees_per_round,
-		shared_scripts = yarf_mod$shared_scripts, 
-		use_missing_data = yarf_mod$use_missing_data,
-		replace_missing_data_with_x_j_bar = yarf_mod$replace_missing_data_with_x_j_bar,
-		no_missing_data_split_rule = yarf_mod$no_missing_data_split_rule,
-		fit_until_convergence = yarf_mod$fit_until_convergence,
-		tolerance = yarf_mod$tolerance,
-		seed = yarf_mod$seed,
-		wait = TRUE, #we need to wait because it goes in serial
-		calculate_oob_error = FALSE, #below, when everything is set
-		serialize = FALSE, #we do not want to waste CPU time here since these are created internally by us
-		verbose = FALSE, #no way 
-		debug_log = FALSE #no way
-	)
-	if (draw){ #how the size of the samples was chosen, on which it depends for other observations: see YARF_update()
-		for (name in c("n_max_per_tree", "balanced_sample_sizes", "sample_fraction")) copy[name] = list(yarf_mod[[name]])
-	}
-	copy["formula"] = list(yarf_mod$formula)
+yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
+	pointer = engine_model("duplicate", list(X = X, y = y), list(yarf_mod))
+	copy = as_yarf(pointer, if (is.null(X)) yarf_mod$X else X, yarf_mod[c("formula", "formula_predictors")])
 	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
-	copy$part_of = yarf_mod$part_of
-	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
-	settings = yarf_mod$forest$settings
-	if (or_zero(settings$trim_alpha) > 0 || or_zero(settings$shrink_lambda) > 0){
-		change_leaves(copy, settings$trim_alpha, settings$shrink_lambda)
-		copy["pruning"] = list(yarf_mod$pruning)
-		copy["shrinkage"] = list(yarf_mod$shrinkage)
-	}
-	if (!is.null(yarf_mod$calibration)){
-		copy = fit_calibration(copy, yarf_mod$calibration$method)
-	}
-	copy["threshold"] = list(yarf_mod$threshold)
-	if (identical(yarf_mod$threshold, "prevalence") && !draw && samples_are_drawn(yarf_mod) && !sampling_of(yarf_mod)$by_class){
-		#the copy got the samples as numbers and does not know that they were drawn whatever the class, so it gets the shares in the data as numbers too
-		copy$threshold = stats::setNames(cpp_threshold_shares(forest_pointer(copy), copy$num_y_levels, numeric(), TRUE), copy$y_levels)
-	}
 	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
 }

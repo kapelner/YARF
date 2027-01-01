@@ -37,14 +37,14 @@ test_that("boosting is residuals and a sum", {
 	saveRDS(mod, file)
 	back = readRDS(file)
 	expect_identical(predict(back, X), predict(mod, X))
-	YARF:::set_custom_functions(mod, list(print_at_leaf = first_y))
+	YARF:::set_custom_functions(mod, list(print_at_leaf_script = first_y))
 	invisible(predict(back, X))
-	YARF:::set_custom_functions(back, list(print_at_leaf = first_y))
+	YARF:::set_custom_functions(back, list(print_at_leaf_script = first_y))
 	for (t in c(1, 30)){
 		tab = tree_table(mod, t)
-		texts = YARF:::cpp_tree_node_texts(mod$forest$pointer, t - 1L, tab$id)[tab$is_leaf]
+		texts = cpp_tree_node_texts(mod$forest$pointer, t - 1L, tab$id)[tab$is_leaf]
 		expect_equal(as.numeric(texts), tab$y_pred[tab$is_leaf], tolerance = 1e-4)
-		expect_identical(YARF:::cpp_tree_node_texts(back$forest$pointer, t - 1L, tree_table(back, t)$id)[tab$is_leaf], texts)
+		expect_identical(cpp_tree_node_texts(back$forest$pointer, t - 1L, tree_table(back, t)$id)[tab$is_leaf], texts)
 	}
 	expect_identical(predict(quiet(yarf_duplicate(mod)), X), predict(mod, X))
 	YARF_export(mod, file)
@@ -79,7 +79,7 @@ test_that("a tree may get other observations and weights", {
 	file = tempfile()
 	saveRDS(mod, file)
 	for (m in list(mod, readRDS(file))){
-		expect_identical(sapply(YARF:::cpp_forest_is_oob(YARF:::forest_pointer(m), 0L), isTRUE), 1 : n > 50)
+		expect_identical(sapply(cpp_forest_is_oob(YARF:::forest_pointer(m), 0L), isTRUE), 1 : n > 50)
 		expect_equal(is.na(m$y_oob), 1 : n <= 50)
 		oob = prediction_nodes(m)
 		expect_length(oob[[1]], 0)
@@ -99,8 +99,8 @@ test_that("a tree may get other observations and weights", {
 	
 	others = "void prepareTree(Tree& tree, Forest& yarf) { tree.other_indices = {0, 1, 2}; }"
 	mod = fit(X_reg, y_reg, prepare_tree_script = others)
-	expect_setequal(YARF:::cpp_node_other_indices(mod$forest$pointer, 3L, 0L), 1 : 3)
-	expect_false(any(YARF:::cpp_forest_is_oob(mod$forest$pointer, 3L)[1 : 3]))
+	expect_setequal(cpp_node_other_indices(mod$forest$pointer, 3L, 0L), 1 : 3)
+	expect_false(any(cpp_forest_is_oob(mod$forest$pointer, 3L)[1 : 3]))
 	
 	weights = "void prepareTree(Tree& tree, Forest& yarf) { for (int i = 0; i < yarf.data.n; i++) tree.weights.push_back(i % 3 + 1); }"
 	mod = fit(X_miss, y_reg, prepare_tree_script = weights, trees_per_round = 20)
@@ -148,8 +148,8 @@ test_that("a model built in rounds can be stopped at any time", {
 		Sys.sleep(0.5)
 		quiet(YARF_stop(mod))
 		begin = Sys.time()
-		while (YARF:::cpp_forest_status(mod$forest$pointer)$building && Sys.time() - begin < 5) Sys.sleep(0.01)
-		status = YARF:::cpp_forest_status(mod$forest$pointer)
+		while (cpp_forest_status(mod$forest$pointer)$building && Sys.time() - begin < 5) Sys.sleep(0.01)
+		status = cpp_forest_status(mod$forest$pointer)
 		expect_false(status$building)
 		expect_gt(status$num_trees_completed, 0)
 		p = predict(mod, X_reg)
@@ -161,6 +161,6 @@ test_that("a model built in rounds can be stopped at any time", {
 	#it can also converge
 	mod = with_cores(4, fit(X_reg, y_reg, num_trees = 1000, fit_until_convergence = TRUE, prepare_tree_script = residuals_script, aggregation_script = sum_script,
 		convergence_script = "bool hasConverged(const VectorXd& oob_costs, Forest& yarf) { return oob_costs.size() >= 20; }"))
-	YARF:::cpp_forest_wait(mod$forest$pointer)
-	expect_true(YARF:::cpp_forest_status(mod$forest$pointer)$converged)
+	cpp_forest_wait(mod$forest$pointer)
+	expect_true(cpp_forest_status(mod$forest$pointer)$converged)
 })

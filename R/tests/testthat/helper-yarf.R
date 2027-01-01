@@ -14,7 +14,7 @@ with_cores = function(num_cores, expr){
 	expr
 }
 fit = function(..., num_trees = 20, seed = 1) quiet(YARF(..., num_trees = num_trees, seed = seed, verbose = FALSE))
-tree_table = function(mod, t = 1) as.data.frame(YARF:::cpp_tree_nodes(YARF:::forest_pointer(mod), t - 1L))
+tree_table = function(mod, t = 1) cpp_tree_nodes(YARF:::forest_pointer(mod), t - 1L)
 all_trees = function(mod) lapply(1 : mod$num_trees, function(t) tree_table(mod, t))
 
 set.seed(1)
@@ -79,7 +79,7 @@ lowest_split_cost = function(M, y, cost){
 	lowest
 }
 #the rows (from 1) in node `id` of tree t
-node_rows = function(mod, t, id) YARF:::cpp_node_indices(YARF:::forest_pointer(mod), t - 1L, id)
+node_rows = function(mod, t, id) cpp_node_indices(YARF:::forest_pointer(mod), t - 1L, id)
 #f(row of the table of nodes, its rows of the data) for all nodes, or those of one kind
 for_nodes = function(mod, f, leaves = NA, trees = 1 : mod$num_trees){
 	for (t in trees){
@@ -155,3 +155,45 @@ drawn_by = function(expr){
 	quiet(expr)
 }
 layers_of = function(picture) ggplot2::ggplot_build(picture)$data
+
+#---- what the tests look at inside of a forest, through the interface to the engine. pointer: of the forest; t: trees from 0 ----
+
+of_forest = function(what, pointer, ...) YARF:::cpp_of_model(what, pointer, NULL, list(...), YARF:::caller_for(list()))
+forest_status = function(mod) YARF:::engine("status", mod)
+cpp_forest_status = function(pointer) of_forest("status", pointer)
+cpp_forest_wait = function(pointer) invisible(of_forest("wait", pointer))
+cpp_forest_oob_costs_by_iteration = function(pointer) of_forest("convergence", pointer)$oob_cost_by_iteration
+cpp_tree_nodes = function(pointer, t){
+	columns = of_forest("tree_nodes", pointer, tree = t + 1)
+	for (name in c("custom_features", "custom_values", "left_levels")) columns[[name]] = I(columns[[name]])
+	YARF:::as_table(columns)
+}
+cpp_node_indices = function(pointer, t, id) of_forest("node_rows", pointer, tree = t + 1, node = id)$rows
+cpp_node_other_indices = function(pointer, t, id) of_forest("node_rows", pointer, tree = t + 1, node = id)$other_rows
+cpp_tree_node_texts = function(pointer, t, ids) vapply(ids, function(id) of_forest("node_rows", pointer, tree = t + 1, node = id)$text, character(1))
+cpp_samples_of_tree = function(pointer, t) of_forest("tree_samples", pointer, tree = t + 1)
+cpp_forest_is_oob = function(pointer, t) cpp_samples_of_tree(pointer, t)$is_oob
+#new data as the trees see them, which remember what they were
+pre_process_new_data = function(new_data, mod){
+	new_data = YARF:::features_from_formula(as.data.frame(new_data), mod)
+	structure(YARF:::engine("new_features", mod, list(new_data = new_data)), table = new_data)
+}
+prepare_new_data = function(mod, new_data) pre_process_new_data(new_data, mod)
+#X: such a matrix, or that of the training data, or of data without factors
+by_tree = function(what, pointer, X, only_oob){
+	n = nrow(of_forest("features", pointer))
+	if (!is.null(attr(X, "table"))) of_forest(what, pointer, new_data = attr(X, "table"), only_oob = only_oob) else if (nrow(X) == n) of_forest(what, pointer, only_oob = only_oob) else 
+		of_forest(what, pointer, new_data = as.data.frame(X), only_oob = only_oob)
+}
+cpp_forest_node_ids = function(pointer, X, only_oob, num_cores) by_tree("node_ids", pointer, X, only_oob)
+cpp_forest_predict_all_trees = function(pointer, X, only_oob, num_cores){
+	y_hats = by_tree("predict_all_trees", pointer, X, only_oob)
+	if (is.factor(y_hats)) array(as.numeric(y_hats), dim(y_hats)) else y_hats
+}
+#the column of X of each feature
+feature_columns_of = function(mod) YARF:::engine("feature_columns", mod)
+importance_types = function() c("permutation", "impurity", "impurity_oob", "sobol", "conditional", "mdi_plus")
+threshold_shares = function(mod) unname(YARF:::engine("corrections", mod)$shares)
+#compiles without a model. scripts: named by their arguments
+compile_custom_functions = function(scripts, shared = NULL, compile = TRUE) YARF:::engine_function("compile_custom_functions", c(scripts, list(shared_scripts = shared, compile = compile)))
+picture_tables = function(what, mod, ...) YARF:::for_drawing(YARF:::engine(what, mod, list(...)))

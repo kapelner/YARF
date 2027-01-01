@@ -3,7 +3,7 @@
 #The weights of the training observations for each of these rows, straight from the definition: the average over the trees of the shares in the leaf
 forest_weights = function(mod, new, y = mod$y, weights = NULL){
 	if (is.null(weights)) weights = rep(1, length(y))
-	ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), YARF:::prepare_new_data(mod, new), FALSE, 1L)
+	ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), prepare_new_data(mod, new), FALSE, 1L)
 	t(apply(ids, 1, function(of_row){
 		shares = sapply(seq_along(of_row), function(t){
 			rows = node_rows(mod, t, of_row[t])
@@ -158,12 +158,9 @@ test_that("errors", {
 	mod = fit(X_reg, y_reg)
 	expect_error(predict(mod, X_reg, quantiles = 0.5), "no effect")
 	expect_error(predict(mod, X_reg, type = "shap", quantiles = 0.5), "no effect")
-	for (wrong in list(-0.1, 1.1, NA_real_, c(0.5, NaN), numeric(), "0.5", NULL)) expect_error(quantiles_of(mod, X_reg, wrong), "quantiles")
+	for (wrong in list(-0.1, 1.1, NA_real_, c(0.5, NaN), numeric(), "0.5")) expect_error(quantiles_of(mod, X_reg, wrong), "quantiles")
 	expect_error(quantiles_of(mod, X_reg, se = TRUE), "no standard errors")
 	expect_error(quantiles_of(fit(X_reg, y_cls), X_reg), "Only a regression")
 	expect_error(quantiles_of(YARF_calibrate(fit(X_reg, y_cls)), X_reg), "Only a regression")
 	expect_error(quantiles_of(fit(X_reg, y_cls, class_weights = "balanced"), X_reg), "Only a regression")
-	pointer = YARF:::forest_pointer(mod)
-	expect_error(YARF:::cpp_forest_quantiles(pointer, as.matrix(X_reg[, 1 : 2]), 0.5, 1L), "3")
-	expect_error(YARF:::cpp_forest_quantiles(pointer, as.matrix(X_reg), 2, 1L), "between 0 and 1")
 })

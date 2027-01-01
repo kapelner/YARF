@@ -26,81 +26,14 @@
 #' @author Adam Kapelner
 #' @export
 YARF_progress = function(yarf_mod, console_message = TRUE){
-	assertClass(yarf_mod, "YARF")
-	assertLogical(console_message)
-	
-	status = cpp_forest_status(forest_pointer(yarf_mod))
-	num_trees_completed = status$num_trees_completed
-	progress = num_trees_completed / yarf_mod$num_trees
-	
-	if (progress < 1 && !status$out_of_time){
-		time_elapsed_in_min = (as.numeric(Sys.time()) - as.numeric(yarf_mod$t0)) / 60
-	} else {
-		time_elapsed_in_min = (status$completion_time - as.numeric(yarf_mod$t0)) / 60
-	}	
-	time_remaining_estimate = NULL
-	
-	converged = status$converged
-	stopped = status$stopped
-	if (nzchar(status$error)){
-		warning("The construction of this model failed: ", status$error, call. = FALSE)
+	progress = engine("progress", yarf_mod)
+	if (!is.null(progress$warning)){
+		warning(progress$warning, call. = FALSE)
 	}
-	if (status$out_of_time){
-		if (console_message){
-			cat("The time for this model (max_seconds = ", yarf_mod$max_seconds, ") was over after ", num_trees_completed, " of at most ", yarf_mod$num_trees, 
-				" trees.\nWith the same seed, num_trees = ", num_trees_completed, " and no time limit give the same forest.\n", sep = "")
-		}
-	} else if (console_message && stopped && !converged){
-		if (yarf_mod$fit_until_convergence){
-			cat("Construction of this model was halted at", num_trees_completed, "trees.\n")
-		} else {
-			cat("Construction of this model was halted at", num_trees_completed, "trees before all", yarf_mod$num_trees, "trees were constructed.\n")
-		}
-	} else if (console_message && converged){
-		cat("This model converged in", 
-			num_trees_completed, 
-			if (is.na(status$gap)) "trees (as decided by the convergence_script)\nwithin" else
-				paste0("trees (estimated gap to infinitely many trees: ", signif(status$gap, 2), " with tolerance ", yarf_mod$tolerance, ")\nwithin"), 
-			round(time_elapsed_in_min, 1), 
-			"min.\n");
-	} else {
-		#now estimate how long it will take to complete
-		if (num_trees_completed >= 1 & progress < 1){
-			num_trees_expected = yarf_mod$num_trees
-			if (yarf_mod$fit_until_convergence && !is.na(status$num_trees_needed)){
-				num_trees_expected = min(num_trees_expected, max(status$num_trees_needed, num_trees_completed))
-			}
-			total_time_estimate = time_elapsed_in_min * num_trees_expected / num_trees_completed
-			time_remaining_estimate = total_time_estimate - time_elapsed_in_min
-		}
-		
-		if (console_message){
-			cat(num_trees_completed, " / ", yarf_mod$num_trees, " trees completed (", round(progress * 100, 1), "% done in ", round(time_elapsed_in_min, 1), "min).\n", sep = "")	
-			
-			if (num_trees_completed >= 1 && progress < 1){
-				cat("Estimated time until completion: ", round(time_remaining_estimate, 1), "min.\n", sep = "")
-			} else if (progress < 1) {
-				cat("No time estimate for completion until the first tree is constructed.\n")
-			}
-			if (yarf_mod$fit_until_convergence && !is.na(status$num_trees_needed)){
-				cat("Not converged: the estimated gap to infinitely many trees is ", signif(status$gap, 2), ". A tolerance of ", yarf_mod$tolerance, 
-					" needs about ", status$num_trees_needed, " trees.\n", sep = "")
-			}
-		}
+	if (console_message){
+		cat(progress$text)
 	}
-
-	result = list(
-		num_trees_completed = num_trees_completed, 
-		progress = progress,
-		done = (progress == 1),
-		time_elapsed_in_min = time_elapsed_in_min,
-		time_remaining_estimate = time_remaining_estimate
-	)
-	if (yarf_mod$fit_until_convergence){
-		result$gap = status$gap
-		result$num_trees_needed = status$num_trees_needed
-	}
-	invisible(result)
+	invisible(progress[setdiff(names(progress), c("text", "warning"))])
 }
 
 #' Plot the out-of-bag error against the number of trees
@@ -140,51 +73,34 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 #' @author Adam Kapelner
 #' @export
 YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50){
-	assertClass(yarf_mod, "YARF")
-	assertNumeric(time_delay_in_seconds, lower = 0.1, null.ok = TRUE)
-	assertCount(trail_pts, positive = TRUE, null.ok = TRUE)
-	
-	warn_of_votes(yarf_mod, "The error after each tree is")
-	pointer = forest_pointer(yarf_mod)
-	cpp_forest_track_oob_costs(pointer, TRUE)
-	on.exit(cpp_forest_track_oob_costs(pointer, FALSE))
+	engine("track_oob_costs", yarf_mod, list(on = TRUE))
+	on.exit(engine("track_oob_costs", yarf_mod, list(on = FALSE)))
+	first = TRUE
 	repeat {
 		#whether the model is done comes first: the errors read after it are then those of all its trees
-		status = cpp_forest_status(pointer)
+		status = engine("status", yarf_mod)
 		finished = status$stopped || YARF_progress(yarf_mod, console_message = FALSE)$done
-		#then get the iteration data
-		oob_costs_by_iteration = cpp_forest_oob_costs_by_iteration(pointer)
-		t = length(oob_costs_by_iteration)
-		num_trees = cpp_forest_num_trees_of_last_cost(pointer) - t + seq_len(t) #with a custom aggregation the first one may be for more than one tree
-		
-		#now plot it if the user wishes
-		if (t > 0){
-			curve = cpp_error_curve(oob_costs_by_iteration, num_trees[t], if (is.null(trail_pts)) 0L else as.integer(trail_pts), !is.null(yarf_mod$oob_cost_calculation_script), 
-				yarf_mod$pred_type == "regression")
-			if (is.null(curve$recent)){
-				print(error_picture(curve$all))
-			} else {
-				grid.arrange(error_picture(curve$all), error_picture(curve$recent), ncol = 2)
-			}
+		found = engine("convergence", yarf_mod, list(trail_pts = if (is.null(trail_pts)) 0 else trail_pts))
+		if (first && !is.null(found$warning)){
+			warning(found$warning, call. = FALSE)
 		}
-		if (t == 0 && !status$building){
+		first = FALSE
+		picture = function(curve) error_picture(list(points = data.frame(x = curve$x, y = curve$y), x_limits = curve$x_limits, y_limits = curve$y_limits, labels = labels_of(found$labels)))
+		if (length(found$num_trees) > 0){
+			if (length(found$recent$x) == 0) print(picture(found$all)) else grid.arrange(picture(found$all), picture(found$recent), ncol = 2)
+		} else if (!status$building){
 			cat("There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n")
 		}
-		#now ditch if the model is done, converged or halted by the user
 		if (status$stopped){
 			break
 		}
 		YARF_progress(yarf_mod)
-		if (finished){
+		if (finished || is.null(time_delay_in_seconds)){
 			break
 		}
-		if (is.null(time_delay_in_seconds)){
-			break
-		}
-		#otherwise take a break and then do it again
 		Sys.sleep(time_delay_in_seconds)
 	}
-	invisible(list(oob_cost_by_iteration = oob_costs_by_iteration, num_trees = num_trees))
+	invisible(found[c("oob_cost_by_iteration", "num_trees")])
 }
 
 #' Halt the construction of a model
@@ -207,11 +123,8 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 #' @author Adam Kapelner
 #' @export
 YARF_stop = function(yarf_mod, verbose = TRUE){
-	assertClass(yarf_mod, "YARF")
-	assertFlag(verbose)
-	
 	yarf_mod$stopped = TRUE
-	cpp_forest_stop(forest_pointer(yarf_mod))
+	engine("stop", yarf_mod)
 	if (verbose){
 		cat("stopped\n")
 	}
@@ -242,19 +155,13 @@ YARF_stop = function(yarf_mod, verbose = TRUE){
 #' @author Adam Kapelner
 #' @export
 YARF_wait = function(yarf_mod, calculate_oob_error = TRUE){
-	assertClass(yarf_mod, "YARF")
-	assertFlag(calculate_oob_error)
-	
-	pointer = forest_pointer(yarf_mod)
-	#cpp_forest_wait() alone would halt the model when it is interrupted
-	while (cpp_forest_status(pointer)$building){
+	#waiting in the engine would halt the model when it is interrupted
+	while (engine("status", yarf_mod)$building){
 		Sys.sleep(0.02)
 	}
-	cpp_forest_wait(pointer) #throws what went wrong
-	check_output_names(yarf_mod)
-	yarf_mod = note_out_of_time(yarf_mod, FALSE)
-	if (calculate_oob_error){
-		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
+	engine("wait", yarf_mod) #throws what went wrong
+	if (!is.null(yarf_mod$max_seconds)){
+		yarf_mod$num_trees_completed = engine("status", yarf_mod)$num_trees_completed
 	}
-	yarf_mod
+	if (calculate_oob_error) YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script) else yarf_mod
 }

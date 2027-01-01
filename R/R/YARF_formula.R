@@ -5,7 +5,6 @@ data_from_formula = function(formula, data){
 	if (is.null(data)){
 		stop("A formula needs 'data', the data frame that has its variables.")
 	}
-	assertDataFrame(data)
 	data = as.data.frame(data)
 	if (length(formula) != 3){
 		stop("The formula needs the response on its left side, as in price ~ .")
@@ -68,6 +67,7 @@ predictor_columns = function(predictors, values, num_rows){
 ##private: new data as the features of a model that was made from a formula. The data have the variables of the formula, or the features already, as mod$X has.
 #Data that have been through this once stay as they are.
 features_from_formula = function(new_data, yarf_mod){
+	forest_pointer(yarf_mod) #or an error
 	predictors = .subset2(yarf_mod, "formula_predictors")
 	if (is.null(predictors)){
 		return(new_data)

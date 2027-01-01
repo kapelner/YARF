@@ -80,55 +80,7 @@
 #' @author Adam Kapelner
 #' @export
 YARF_threshold = function(yarf_mod, threshold = "prevalence"){
-	assertClass(yarf_mod, "YARF")
-	if (yarf_mod$pred_type != "classification"){
-		stop("Only a classification has classes to predict, and this model is a regression.")
-	}
-	completed_trees(yarf_mod) #or an error
-	yarf_mod["threshold"] = list(if (is.numeric(threshold)) shares_of_all_classes(threshold, yarf_mod$y_levels) else {
-		assertChoice(threshold, c("prevalence", "none"))
-		if (threshold == "prevalence") threshold
-	})
-	threshold_shares(yarf_mod) #or an error
-	YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, probabilities = !is.null(yarf_mod$prob_oob))
+	corrected = corrected_by("threshold", yarf_mod, list(threshold = threshold))
+	YARF_update_with_oob_results(corrected, corrected$oob_cost_calculation_script, probabilities = !is.null(yarf_mod$prob_oob))
 }
 
-##private: numbers with the names of classes as one for each class, in their order. Of two classes, one is enough
-shares_of_all_classes = function(shares, y_levels){
-	assertNumeric(shares, lower = 0, upper = 1, any.missing = FALSE, .var.name = "threshold")
-	if (is.null(names(shares)) || anyDuplicated(names(shares)) || !all(names(shares) %in% y_levels)){
-		stop("The numbers in 'threshold' must have the names of the classes: ", paste(y_levels, collapse = ", "), ".", call. = FALSE)
-	}
-	if (any(shares == 0 | shares == 1)){
-		stop("The numbers in 'threshold' must be between 0 and 1, but neither 0 nor 1.", call. = FALSE)
-	}
-	if (length(y_levels) == 2 && length(shares) == 1){
-		shares[setdiff(y_levels, names(shares))] = 1 - shares
-	}
-	if (length(shares) != length(y_levels)){
-		stop("With more than two classes, 'threshold' needs a number for each: ", paste(y_levels, collapse = ", "), ".", call. = FALSE)
-	}
-	shares[y_levels]
-}
-
-##private: the share of each class that its probability is compared with, or no numbers if the trees vote. corrected: are the probabilities those of YARF_calibrate()?
-threshold_shares = function(yarf_mod, corrected = !is.null(yarf_mod$calibration)){
-	threshold = yarf_mod$threshold
-	if (is.null(threshold)){
-		return(numeric())
-	}
-	cpp_threshold_shares(forest_pointer(yarf_mod), yarf_mod$num_y_levels, if (is.numeric(threshold)) as.numeric(threshold) else numeric(), corrected)
-}
-
-##private: the number of the correction of the out-of-bag probabilities that classes come from, 0 for none
-threshold_calibration = function(yarf_mod){
-	calibration = if (!is.null(yarf_mod$threshold)) calibration_of(yarf_mod)
-	if (is.null(calibration)) 0L else calibration$method
-}
-
-##private: a warning for what does not know the threshold. what: such as "The importance is"
-warn_of_votes = function(yarf_mod, what){
-	if (!is.null(yarf_mod$threshold)){
-		warning(what, " that of the votes of the trees, without the threshold of YARF_threshold().", call. = FALSE)
-	}
-}

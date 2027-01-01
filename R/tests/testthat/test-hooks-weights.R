@@ -70,9 +70,9 @@ test_that("costs and predictions are weighted", {
 	#the costs while trees are added
 	for (y in list(y_reg, y_cls)){
 		mod = fit(X_reg, y, weights = w, num_trees = 200, fit_until_convergence = TRUE, tolerance = 0.05)
-		YARF:::cpp_forest_wait(mod$forest$pointer)
+		cpp_forest_wait(mod$forest$pointer)
 		mod = quiet(YARF_update_with_oob_results(mod))
-		last = tail(YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer), 1)
+		last = tail(cpp_forest_oob_costs_by_iteration(mod$forest$pointer), 1)
 		if (is.numeric(y)) expect_equal(last, 1 - mod$pseudo_rsq_oob)
 		#ties between classes are broken at random, and otherwise here
 		else expect_equal(last, mod$misclassification_error, tolerance = 0.2)

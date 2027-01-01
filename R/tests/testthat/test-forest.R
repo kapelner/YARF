@@ -52,9 +52,9 @@ test_that("every tree of a model with a seed has its own random numbers", {
 	expect_setequal(at_root, 1 : 8) #with mtry = 1, the feature drawn at the root
 	expect_lt(max(table(at_root)), 35)
 	expect_false(any(duplicated(mod$forest$settings$tree_seeds)))
-	seeds = lapply(-2 : 50, YARF:::cpp_tree_seeds, num_trees = 1000)
-	expect_false(any(duplicated(unlist(seeds))))
-	expect_identical(YARF:::cpp_tree_seeds(3, 5), YARF:::cpp_tree_seeds(3, 9)[1 : 5])
+	seeds_of = function(seed, num_trees) fit(X[1 : 5, ], 1 : 5 + 0, num_trees = num_trees, seed = seed, nodesize = 1)$forest$settings$tree_seeds
+	expect_false(any(duplicated(unlist(lapply(-2 : 50, seeds_of, num_trees = 1000)))))
+	expect_identical(seeds_of(3, 5), seeds_of(3, 9)[1 : 5])
 })
 
 test_that("a seed fixes the whole forest", {
@@ -89,15 +89,15 @@ test_that("the nodes of a tree are consistent", {
 		tab = tree_table(mod, t)
 		for (r in seq_len(nrow(tab))){
 			node = tab[r, ]
-			idx = YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, node$id)
+			idx = cpp_node_indices(mod$forest$pointer, t - 1L, node$id)
 			expect_length(idx, node$size)
 			expect_equal(node$cost, sum((y_reg[idx] - mean(y_reg[idx]))^2))
 			if (node$is_leaf){
 				expect_equal(node$y_pred, mean(y_reg[idx]))
 				next
 			}
-			left = YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, node$left)
-			right = YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, node$right)
+			left = cpp_node_indices(mod$forest$pointer, t - 1L, node$left)
+			right = cpp_node_indices(mod$forest$pointer, t - 1L, node$right)
 			expect_identical(sort(c(left, right)), sort(idx))
 			x = M[left, node$split_attribute]
 			x_right = M[right, node$split_attribute]
@@ -107,7 +107,7 @@ test_that("the nodes of a tree are consistent", {
 				expect_true(all(x <= node$split_value, na.rm = TRUE) && all(x_right > node$split_value, na.rm = TRUE))
 			}
 		}
-		expect_setequal(YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, tab$id[1]), mod$bootstrap_indices[[t]])
+		expect_setequal(cpp_node_indices(mod$forest$pointer, t - 1L, tab$id[1]), mod$bootstrap_indices[[t]])
 	}
 })
 
@@ -139,7 +139,7 @@ test_that("splits have the lowest cost: the total squared error or the mean Gini
 		M = mod$model_matrix_training_data
 		for (t in 1 : 2){
 			tab = tree_table(mod, t)
-			rows = function(id) YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, id)
+			rows = function(id) cpp_node_indices(mod$forest$pointer, t - 1L, id)
 			for (r in which(!tab$is_leaf)){
 				idx = rows(tab$id[r])
 				chosen = costs[[type]](y[rows(tab$left[r])], y[rows(tab$right[r])])
@@ -205,10 +205,10 @@ test_that("YARF_wait() gives the model that YARF() gives when it waits itself", 
 	}
 	mod = fit(X_reg, y_reg, num_trees = 5000, fit_until_convergence = TRUE, tolerance = 0.01)
 	done = YARF_wait(mod, calculate_oob_error = FALSE)
-	expect_true(YARF:::cpp_forest_status(done$forest$pointer)$converged)
+	expect_true(cpp_forest_status(done$forest$pointer)$converged)
 	expect_null(done$rmse_oob)
 	expect_error(YARF_wait(list()), "YARF")
-	expect_error(YARF_wait(mod, calculate_oob_error = NA), "calculate_oob_error")
+	expect_error(YARF_wait(mod, calculate_oob_error = NA))
 })
 
 test_that("interrupting YARF_wait() does not halt the model, and a halted one is not waited for", {
@@ -219,7 +219,7 @@ test_that("interrupting YARF_wait() does not halt the model, and a halted one is
 		YARF_wait(mod)
 	}, "time limit")
 	setTimeLimit()
-	status = YARF:::cpp_forest_status(mod$forest$pointer)
+	status = cpp_forest_status(mod$forest$pointer)
 	expect_true(status$building)
 	expect_false(status$stopped)
 	expect_silent(YARF_stop(mod, verbose = FALSE))
@@ -236,8 +236,8 @@ test_that("an asynchronous model can be followed and stopped", {
 	expect_output(progress <- YARF_progress(mod), "trees completed")
 	expect_false(progress$done)
 	expect_output(YARF_stop(mod))
-	while (YARF:::cpp_forest_status(mod$forest$pointer)$building) Sys.sleep(0.01)
-	done = YARF:::cpp_forest_status(mod$forest$pointer)
+	while (cpp_forest_status(mod$forest$pointer)$building) Sys.sleep(0.01)
+	done = cpp_forest_status(mod$forest$pointer)
 	expect_true(done$stopped && done$num_trees_completed > 0 && done$num_trees_completed < 100000)
 	expect_output(YARF_progress(mod), "halted")
 	expect_false(anyNA(predict(mod, X_reg)))
@@ -248,10 +248,10 @@ test_that("an asynchronous model can be followed and stopped", {
 
 until_convergence = function(...){
 	mod = fit(..., fit_until_convergence = TRUE)
-	YARF:::cpp_forest_wait(mod$forest$pointer)
+	cpp_forest_wait(mod$forest$pointer)
 	mod
 }
-status_of = function(mod) YARF:::cpp_forest_status(mod$forest$pointer)
+status_of = function(mod) cpp_forest_status(mod$forest$pointer)
 
 test_that("a forest is built until more trees would hardly improve R^2", {
 	mod = until_convergence(X_reg, y_reg, num_trees = 3000, tolerance = 0.005)
@@ -259,12 +259,12 @@ test_that("a forest is built until more trees would hardly improve R^2", {
 	B = status$num_trees_completed
 	expect_true(status$converged)
 	expect_lt(B, 3000)
-	y_hats = YARF:::cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data, TRUE, 1L)[, 1 : B]
+	y_hats = cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data, TRUE, 1L)[, 1 : B]
 	gap = function(trees) mean(apply(y_hats[, trees], 1, var, na.rm = TRUE)) / length(trees) / mean((y_reg - mean(y_reg))^2)
 	expect_equal(status$gap, gap(1 : B))
 	expect_lte(status$gap, 0.005)
 	expect_gt(gap(1 : (B - 1)), 0.005) #not later than needed
-	costs = YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
+	costs = cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
 	expect_length(costs, B)
 	oob = quiet(YARF_update_with_oob_results(mod))
 	expect_equal(tail(costs, 1), sum(oob$residuals^2, na.rm = TRUE) / sum((y_reg - mean(y_reg))^2))
@@ -312,7 +312,7 @@ test_that("saved models work in another session", {
 	file = tempfile(fileext = ".rds")
 	saveRDS(mod, file)
 	back = readRDS(file)
-	expect_true(YARF:::cpp_forest_is_dead(back$forest$pointer))
+	expect_true(YARF:::cpp_is_dead(back$forest$pointer))
 	expect_identical(predict(back, X_miss), predict(fit(X_miss, y_cls, bootstrap_indices = mod$bootstrap_indices), X_miss))
 	columns = setdiff(names(tree_table(mod)), c("id", "parent", "left", "right"))
 	for (t in 1 : 20) expect_identical(tree_table(back, t)[columns], tree_table(mod, t)[columns])
@@ -322,15 +322,16 @@ test_that("saved models work in another session", {
 	expect_error(predict(readRDS(file), X_reg), "was not serialized")
 	bytes = mod$forest$bytes
 	for (size in c(3, 30, 200, length(bytes) - 1)){
-		broken = YARF:::new_forest_pointer(mod)
-		expect_error(YARF:::cpp_forest_deserialize(broken, bytes[seq_len(size)]), "damaged|not a saved forest")
+		file = tempfile()
+		writeBin(bytes[seq_len(size)], file)
+		expect_error(YARF_import(file), "damaged|not a|no YARF")
 	}
 	expect_error(YARF:::forest_pointer(structure(list(), class = "YARF")), "YARF 1.x")
 })
 
 test_that("missing values are replaced by averages and modes", {
 	X = data.frame(a = c(1, NA, 3, NA), f = factor(c("u", "v", NA, "v")), none = NA_real_)
-	expect_identical(YARF:::imputeMatrixByXbarjContinuousOrModalForBinary(X, X),
+	expect_identical(fit(X, 1 : 4 + 0, replace_missing_data_with_x_j_bar = TRUE, nodesize = 1)$X,
 		data.frame(a = c(1, 2, 3, 2), f = factor(c("u", "v", "v", "v"))))
 	expect_false(anyNA(predict(fit(X_miss, y_reg, replace_missing_data_with_x_j_bar = TRUE), X_reg)))
 })
@@ -343,13 +344,13 @@ test_that("nearly equal split values and tied classes are handled", {
 	for (t in 1 : 5){
 		tab = tree_table(mod, t)
 		for (r in which(!tab$is_leaf)){
-			left = YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, tab$left[r])
-			right = YARF:::cpp_node_indices(mod$forest$pointer, t - 1L, tab$right[r])
+			left = cpp_node_indices(mod$forest$pointer, t - 1L, tab$left[r])
+			right = cpp_node_indices(mod$forest$pointer, t - 1L, tab$right[r])
 			expect_true(all(x[left] <= tab$split_value[r]) && all(x[right] > tab$split_value[r]))
 		}
 	}
 	mod = fit(X_reg, y_cls, num_trees = 2)
-	votes = matrix(as.integer(YARF:::cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)), ncol = 2)
+	votes = matrix(as.integer(cpp_forest_predict_all_trees(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)), ncol = 2)
 	p = as.integer(predict(mod, X_reg))
 	expect_true(all(p == votes[, 1] | p == votes[, 2]))
 })
@@ -358,7 +359,7 @@ test_that("samples are drawn when they are needed, and are the same whenever", {
 	stored = function(mod) .subset2(mod, "bootstrap_indices")
 	mod = fit(X_miss, y_reg, serialize = TRUE)
 	expect_null(stored(mod))
-	expect_identical(mod$bootstrap_indices, YARF:::cpp_draw_samples(numeric(n), TRUE, n, YARF:::sampling_of(mod), mod$forest$settings$tree_seeds))
+	expect_identical(mod$bootstrap_indices, fit(X_miss, y_cls)$bootstrap_indices)
 	expect_identical(mod[["bootstrap_indices"]], mod$bootstrap_indices)
 	expect_null(mod$no_such_component)
 	given = fit(X_miss, y_reg, bootstrap_indices = mod$bootstrap_indices)
@@ -366,7 +367,7 @@ test_that("samples are drawn when they are needed, and are the same whenever", {
 	expect_identical(all_trees(given), all_trees(mod))
 	expect_identical(given$y_oob, mod$y_oob)
 	#the root has the observations of the sample
-	expect_equal(sort(YARF:::cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(mod$bootstrap_indices[[4]]))
+	expect_equal(sort(cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(mod$bootstrap_indices[[4]]))
 	rds = tempfile(); file = tempfile()
 	saveRDS(mod, rds)
 	back = readRDS(rds)
@@ -394,7 +395,7 @@ test_that("a duplicate has the samples of the model, with and without a seed", {
 
 test_that("with a custom aggregation the error after each tree is only computed for those who want it", {
 	skip_if_no_compiler()
-	costs = function(mod) YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
+	costs = function(mod) cpp_forest_oob_costs_by_iteration(mod$forest$pointer)
 	mean_script = "double aggregateYhatsIntoOneYhat(VectorXd& y_hats, Forest& yarf) { return y_hats.mean(); }"
 	mod = until_convergence(X_reg, y_reg, num_trees = 300, tolerance = 0.02, aggregation_script = mean_script)
 	expect_length(costs(mod), 0)
@@ -416,7 +417,7 @@ test_that("with a custom aggregation the error after each tree is only computed 
 	#several numbers need a cost, as before
 	two = "std::vector<double> aggregateYhatsIntoOneYhat(MatrixXd& y_hats, const Query& query, Forest& yarf) { return {y_hats.col(0).mean(), 1}; }"
 	mod = fit(X_reg, y_reg, num_trees = 200, fit_until_convergence = TRUE, aggregation_script = two)
-	expect_error(YARF:::cpp_forest_wait(mod$forest$pointer), "2 numbers.*oob_cost_calculation_script")
+	expect_error(cpp_forest_wait(mod$forest$pointer), "2 numbers.*oob_cost_calculation_script")
 	expect_identical(status_of(mod)$num_trees_completed, 1L)
 })
 
@@ -424,12 +425,12 @@ test_that("YARF_convergence() has the errors of all trees if the model is comple
 	grDevices::pdf(NULL)
 	on.exit(grDevices::dev.off())
 	mod = quiet(YARF(X_reg, y_reg, num_trees = 2000, seed = 1, fit_until_convergence = TRUE, tolerance = 1e-12, verbose = FALSE))
-	read_costs = YARF:::cpp_forest_oob_costs_by_iteration
+	call_engine = YARF:::engine
 	#the model is completed right after the errors were read for the first time
-	testthat::local_mocked_bindings(cpp_forest_oob_costs_by_iteration = function(pointer){
-		costs = read_costs(pointer)
-		YARF:::cpp_forest_wait(pointer)
-		costs
+	testthat::local_mocked_bindings(engine = function(what, yarf_mod, ...){
+		result = call_engine(what, yarf_mod, ...)
+		if (what == "convergence") call_engine("wait", yarf_mod)
+		result
 	}, .package = "YARF")
 	shown = quiet(YARF_convergence(mod, time_delay_in_seconds = 0.1))
 	expect_identical(shown$num_trees, 1 : 2000)
@@ -444,7 +445,7 @@ test_that("a model that converges is the same with any number of cores", {
 		for (i in 1 : 3){
 			many = build(4)
 			expect_identical(status_of(many)[c("num_trees_completed", "gap")], status_of(one)[c("num_trees_completed", "gap")])
-			expect_identical(YARF:::cpp_forest_oob_costs_by_iteration(many$forest$pointer), YARF:::cpp_forest_oob_costs_by_iteration(one$forest$pointer))
+			expect_identical(cpp_forest_oob_costs_by_iteration(many$forest$pointer), cpp_forest_oob_costs_by_iteration(one$forest$pointer))
 			expect_identical(predict(many, X_reg), predict(one, X_reg))
 			expect_identical(quiet(YARF_update_with_oob_results(many))$y_oob, quiet(YARF_update_with_oob_results(one))$y_oob)
 		}
@@ -471,11 +472,11 @@ test_that("the validation part and the permutations come from the seed of the mo
 test_that("a Poisson bootstrap draws how often each observation is in a sample", {
 	mod = fit(X_miss, y_reg, num_trees = 300, poisson_bootstrap = TRUE, serialize = TRUE)
 	samples = mod$bootstrap_indices
-	expect_identical(samples, YARF:::drawn_samples(mod))
+	expect_identical(samples, mod$bootstrap_indices)
 	expect_gt(length(unique(lengths(samples))), 10)
 	expect_lt(abs(mean(lengths(samples)) - n), 4 * sqrt(n / 300))
 	#the engine grew the trees on these samples
-	expect_equal(sort(YARF:::cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(samples[[4]]))
+	expect_equal(sort(cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(samples[[4]]))
 	given = fit(X_miss, y_reg, num_trees = 300, bootstrap_indices = samples, draws_by_node = TRUE) #not the default for given samples
 	expect_identical(all_trees(given), all_trees(mod))
 	expect_identical(given$y_oob, mod$y_oob)

@@ -27,6 +27,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `seed` fixes the whole forest. The default bootstrap samples came from R's `sample()`, so two models with the same `seed` differed unless
   `set.seed()` was called too. They now come from the seeds of the trees. **Results of all models without `bootstrap_indices` change.**
 * Models saved by 1.x hold Java objects and cannot be read. Please build them again.
+* `saveRDS()` files of models that a development version of 2.0.0 saved with `serialize = TRUE` cannot be read any more. Write them with `YARF_export()` there; those files can be read.
 * The component `java_YARF` of a model is gone; `forest` holds the C++ forest.
 * `prediction_nodes()` and `compute_raw_proximity_info()` return nodes as `YARFNode` lists, not as references to Java objects:
   `node$cost` instead of `node$cost()`. See `?prediction_nodes`.
@@ -50,6 +51,10 @@ constant nodes below. Only then were the random numbers and the regression split
   package's license or are not stated.
 
 ## New features
+
+* All checks of arguments, defaults, messages and printed texts are in a C++ interface (`bindings/cpp`), which R uses, and which a C interface (`bindings/c`) gives to other languages. R's functions, arguments and results are the same, but
+  some errors about arguments of the wrong type have other words. The packages checkmate, readr and stringr are not needed any more.
+* `model_fit_test()` without a `model_fit` can have factors in `X`. Missing values are an error that says so.
 
 * `monotone = c(age = 1, distance = -1)`: predictions only rise, or only fall, in these columns. This holds for every tree, the forest, class probabilities and votes, also after pruning and shrinking.
 * `interaction_constraints = list(c("age", "income"), c("age", "region"))`: only columns of the same group are split below one another. A column in no group only meets itself.

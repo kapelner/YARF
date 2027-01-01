@@ -55,8 +55,8 @@ a limit.
 \section{Time}{
 
 In general, the forest is built again, which takes as long as \code{\link{YARF}}. For models with \code{poisson_bootstrap = TRUE} (and \code{draws_by_node = TRUE}, which is then the default), only what changes in the trees is, which is faster if there are
-few changes and takes about as long if there are many. The result is the same to the last digit, and you need not choose. Data, out-of-bag results and
-levels of factors are only gone through again where they change, too. The first update after the model was built or loaded takes longer than the next ones, for which something is kept: see the next section. This is for regressions with squared errors and numbers, 0/1 columns or \code{factors = "dummies"} as features, without missing values, \code{weights}, custom functions,
+few changes and takes about as long if there are many. The result is the same to the last digit, and you need not choose. The out-of-bag results
+are only computed again where they change, too. The first update after the model was built or loaded takes longer than the next ones, for which something is kept: see the next section. This is for regressions with squared errors and numbers, 0/1 columns or \code{factors = "dummies"} as features, without missing values, \code{weights}, custom functions,
 \code{honest}, \code{max_leaves}, \code{min_leaf_size}, \code{split_rule}, constraints, \code{feature_weights}, \code{always_try}, pruning or shrinking. \code{nodesize}, \code{mtry}, \code{max_depth}, \code{sample_fraction} and
 \code{redraw_constant} can be chosen.
 }

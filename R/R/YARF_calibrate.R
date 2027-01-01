@@ -43,54 +43,8 @@
 #' @author Adam Kapelner
 #' @export
 YARF_calibrate = function(yarf_mod, method = "logistic"){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(method, c(names(calibration_methods), "none"))
-	check_probabilities(yarf_mod)
-	completed_trees(yarf_mod) #or an error
-	if (method == "none"){
-		yarf_mod["calibration"] = list(NULL)
-	} else {
-		yarf_mod = fit_calibration(yarf_mod, method)
-		scores = yarf_mod$calibration$scores
-		if (all(scores["after", ] >= scores["before", ])){
-			warning("The correction did not make the probabilities better out of bag: the log score went from ", signif(scores["before", "log_score"], 4), " to ", signif(scores["after", "log_score"], 4),
-				" and the Brier score from ", signif(scores["before", "brier_score"], 4), " to ", signif(scores["after", "brier_score"], 4), ".", call. = FALSE)
-		}
-	}
-	YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, probabilities = TRUE)
-}
-
-##private: their numbers in the engine (see src/yarf_calibration.h)
-calibration_methods = c(logistic = 1L, isotonic = 2L)
-
-##private: the model with curves that fit the probabilities of its trees
-fit_calibration = function(yarf_mod, method = yarf_mod$calibration$method){
-	number = calibration_methods[[method]]
-	yarf_mod["calibration"] = list(NULL)
-	score = function(which) oob_probabilities(yarf_mod, NULL, which)[c("log_score", "brier_score", "probabilities")]
-	before = score(0L)
-	fitted = cpp_fit_calibration(number, before$probabilities, as.numeric(yarf_mod$y), as.numeric(yarf_mod$weights))
-	after = score(number)
-	yarf_mod$calibration = list(method = method, curves = fitted$curves, scores = data.frame(log_score = c(before$log_score, after$log_score), brier_score = c(before$brier_score, after$brier_score),
-		row.names = c("before", "after")), num_prunings = or_zero(yarf_mod$forest$num_prunings))
-	yarf_mod
-}
-
-##private: the correction for the engine, or NULL
-calibration_of = function(yarf_mod){
-	calibration = yarf_mod$calibration
-	if (is.null(calibration)){
-		return(NULL)
-	}
-	if (or_zero(yarf_mod$forest$num_prunings) != calibration$num_prunings){
-		stop("The trees were pruned after their probabilities were corrected. Use the model that prune_YARF_model() returned, or call YARF_calibrate() again.", call. = FALSE)
-	}
-	list(method = calibration_methods[[calibration$method]], curves = calibration$curves)
-}
-
-##private: the probabilities out of bag and their scores. method: the number of a correction, 0 for none
-oob_probabilities = function(yarf_mod, indices, method){
-	cpp_forest_oob_probabilities(forest_pointer(yarf_mod), yarf_mod$num_y_levels, indices, method, yarf_mod$forest$settings$seed, as.integer(get("YARF_NUM_CORES", YARF_globals)))
+	corrected = corrected_by("calibrate", yarf_mod, given())
+	YARF_update_with_oob_results(corrected, corrected$oob_cost_calculation_script, probabilities = TRUE)
 }
 
 #' Plot class probabilities against what happened
@@ -112,14 +66,4 @@ oob_probabilities = function(yarf_mod, indices, method){
 #'
 #' @author Adam Kapelner
 #' @export
-plot_calibration = function(yarf_mod, num_points = 10){
-	assertClass(yarf_mod, "YARF")
-	assertCount(num_points, positive = TRUE)
-	check_probabilities(yarf_mod)
-	calibration = calibration_of(yarf_mod)
-	before = oob_probabilities(yarf_mod, NULL, 0L)$probabilities
-	after = if (is.null(calibration)) before[0, , drop = FALSE] else oob_probabilities(yarf_mod, NULL, calibration$method)$probabilities
-	picture = calibration_picture(cpp_calibration_plot(before, after, enc2utf8(yarf_mod$y_levels), as.numeric(yarf_mod$y), as.numeric(yarf_mod$weights), as.integer(num_points)))
-	print(picture)
-	invisible(picture)
-}
+plot_calibration = function(yarf_mod, num_points = 10) show_picture(calibration_picture, "plot_calibration", yarf_mod, given())

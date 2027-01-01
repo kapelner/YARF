@@ -29,7 +29,7 @@ test_that("leaves may have several numbers", {
 	expect_identical(dim(by_tree), c(as.integer(n), 20L, 3L))
 	expect_identical(dimnames(by_tree)[[3]], classes)
 	#against the leaves, computed in R
-	ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
+	ids = cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
 	expected = array(0, dim(by_tree))
 	for (t in 1 : 20) for (i in 1 : n) expected[i, t, ] = tabulate(as.integer(y_cls)[node_rows(mod, t, ids[i, t])], 3) / length(node_rows(mod, t, ids[i, t]))
 	expect_equal(unname(by_tree), expected)
@@ -70,7 +70,7 @@ test_that("a model in each leaf predicts from x", {
 	mod = fit(X_reg, y_reg, num_trees = 1, nodesize = 40, node_assign_script = line, leaf_predict_script = on_line, serialize = TRUE)
 	leaves = 0
 	p = predict(mod, X_reg)
-	ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
+	ids = cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
 	for_nodes(mod, leaves = TRUE, function(node, idx, t){
 		if (length(unique(idx)) < 3) return()
 		here = which(ids[, 1] == node$id)
@@ -148,9 +148,9 @@ test_that("an aggregation may use x, the leaves and the weights of the training 
 	others = lapply(1 : 20, function(t) which((1 : n + t) %% 5 == 0))
 	mod = fit(X_reg, y_reg, other_indices = others, bootstrap_indices = lapply(1 : 20, function(t) which((1 : n + t) %% 5 != 0)),
 		aggregation_script = script("return query.other_weights().dot(yarf.data.y);"))
-	ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
+	ids = cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, FALSE, 1L)
 	expected = sapply(1 : 30, function(i){
-		of_trees = lapply(1 : 20, function(t) YARF:::cpp_node_other_indices(mod$forest$pointer, t - 1L, ids[i, t]))
+		of_trees = lapply(1 : 20, function(t) cpp_node_other_indices(mod$forest$pointer, t - 1L, ids[i, t]))
 		mean(sapply(Filter(length, of_trees), function(rows) mean(y_reg[rows])))
 	})
 	expect_equal(predict(mod, X_reg[1 : 30, ]), expected)
@@ -186,8 +186,8 @@ test_that("the out-of-bag cost of several numbers", {
 		"oob_cost_calculation_script.*2 numbers")
 	#convergence needs a cost
 	mod = fit(X_reg, y_reg, Xother = data.frame(second = second), node_assign_script = two, num_trees = 200, fit_until_convergence = TRUE)
-	expect_error(YARF:::cpp_forest_wait(mod$forest$pointer), "oob_cost_calculation_script")
+	expect_error(cpp_forest_wait(mod$forest$pointer), "oob_cost_calculation_script")
 	mod = fit(X_reg, y_reg, Xother = data.frame(second = second), node_assign_script = two, num_trees = 30, fit_until_convergence = TRUE, oob_cost_calculation_script = cost, tolerance = 1e-9)
-	YARF:::cpp_forest_wait(mod$forest$pointer)
-	expect_equal(tail(YARF:::cpp_forest_oob_costs_by_iteration(mod$forest$pointer), 1), quiet(YARF_update_with_oob_results(mod, cost))$y_oob_total_cost)
+	cpp_forest_wait(mod$forest$pointer)
+	expect_equal(tail(cpp_forest_oob_costs_by_iteration(mod$forest$pointer), 1), quiet(YARF_update_with_oob_results(mod, cost))$y_oob_total_cost)
 })

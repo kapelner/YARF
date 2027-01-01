@@ -58,7 +58,7 @@ no_standard_errors = c("pruned", "given", "honest")
 
 for (kind in names(forests)) test_that(paste("all types of importance work for the forest", kind), {
 	mod = forests[[kind]]()
-	for (type in YARF:::cpp_importance_types()){
+	for (type in importance_types()){
 		if (kind %in% names(errors[[type]])){
 			expect_error(YARF_importance(mod, type = type), errors[[type]][[kind]], info = type)
 			next

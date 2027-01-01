@@ -169,7 +169,7 @@ test_that("proximities, nodes and chosen trees agree with the predictions", {
 		if (!is.factor(y)){
 			large = sapply(1 : 40, function(t){
 				tab = tree_table(mod, t)
-				tab$size[match(YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[, t], tab$id)] >= 7
+				tab$size[match(cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[, t], tab$id)] >= 7
 			})
 			expect_equal(predict_if(mod, X_split[1 : 50, ], js("function predictIf(leaf) { return leaf.nodeSize() >= 7; }")), rowMeans(ifelse(large, of_trees, NA), na.rm = TRUE)[1 : 50])
 			if (!identical(way$split_rule, "absolute")) expect_equal(drop(YARF_proximity(mod, type = "gap") %*% y), mod$y_oob)

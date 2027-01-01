@@ -22,15 +22,7 @@
 #' @importFrom rlang .data
 #' @export
 query_variable_counts = function(yarf_mod, type = "splits"){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(type, c("splits", "trees"))
-	
-	if (!(type %in% c("trees", "splits"))){
-		stop("type must be \"trees\" or \"splits\"")
-	}
-	count_matrix = cpp_forest_attribute_counts(forest_pointer(yarf_mod), type == "trees")
-	names(count_matrix) = yarf_mod$training_data_features
-	count_matrix
+	engine("variable_counts", yarf_mod, given())
 }
 
 #' Proportions of the variables in the splits
@@ -53,14 +45,7 @@ query_variable_counts = function(yarf_mod, type = "splits"){
 #'
 #' @author Adam Kapelner
 #' @export
-query_variable_proportions_across_trees = function(yarf_mod, type = "splits"){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(type, c("splits", "trees"))
-	
-	counts = query_variable_counts(yarf_mod, type)
-	counts / sum(counts)
-}
-
+query_variable_proportions_across_trees = function(yarf_mod, type = "splits") engine("variable_counts", yarf_mod, c(given(), proportions = TRUE))
 
 #' Investigate first-order interactions
 #'
@@ -89,36 +74,13 @@ query_variable_proportions_across_trees = function(yarf_mod, type = "splits"){
 #' @author Adam Kapelner
 #' @export
 first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_self_interactions = FALSE, num_var_plot = 50){
-	assertClass(yarf_mod, "YARF")
-	assertLogical(plot)
-	assertLogical(only_non_self_interactions)
-	if (num_var_plot != Inf){
-		assertCount(num_var_plot, positive = TRUE)
-	}	
-	
-	interaction_counts = cpp_forest_interaction_counts(forest_pointer(yarf_mod))
-	rownames(interaction_counts) = yarf_mod$training_data_features
-	colnames(interaction_counts) = yarf_mod$training_data_features
-	
-	if (only_non_self_interactions){
-		diag(interaction_counts) = NA
-	}
-	
-	features = yarf_mod$training_data_features
-	ranked = cpp_rank_interactions(cpp_forest_interaction_counts(forest_pointer(yarf_mod)), yarf_mod$p, only_non_self_interactions)
-	sorted_counts = array(ranked$count, dimnames = list(paste(features[ranked$first], "x", features[ranked$second])), dim = length(ranked$count))
-	if (num_var_plot == Inf || num_var_plot > length(sorted_counts)){
-		num_var_plot = length(sorted_counts)
-	}
-	sorted_counts = sorted_counts[1 : num_var_plot]
-	
+	found = engine("interaction_counts", yarf_mod, list(only_non_self_interactions = only_non_self_interactions))
+	sorted_counts = array(found$count, dimnames = list(found$name), dim = length(found$count))[seq_len(min(num_var_plot, length(found$count)))]
 	if (plot){
-		print(interaction_picture(cpp_interaction_bars(ranked$first, ranked$second, ranked$count, features, length(sorted_counts))))
+		print(interaction_picture(for_drawing(engine("plot_interactions", yarf_mod, list(only_non_self_interactions = only_non_self_interactions, num_bars = num_var_plot)))))
 	}
-	
-	invisible(list(interaction_counts = interaction_counts, sorted_counts = sorted_counts))
+	invisible(list(interaction_counts = found$interaction_counts, sorted_counts = sorted_counts))
 }
-
 
 #' Size and depth of each tree
 #'
@@ -136,6 +98,5 @@ first_order_interaction_investigator = function(yarf_mod, plot = TRUE, only_non_
 #' @author Adam Kapelner
 #' @export
 get_tree_num_nodes_leaves_max_depths = function(yarf_mod){
-	assertClass(yarf_mod, "YARF")
-	cpp_forest_tree_sizes(forest_pointer(yarf_mod))
+	engine("tree_sizes", yarf_mod)
 }

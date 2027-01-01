@@ -33,7 +33,7 @@ direct_intervals = function(mod, X, y, new, level, clusters = NULL, aggregate = 
 }
 #rows x trees x classes: the shares in the leaves
 shares_of = function(mod, X, y, weights = rep(1, length(y))){
-	ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), YARF:::prepare_new_data(mod, X), FALSE, 1L)
+	ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), prepare_new_data(mod, X), FALSE, 1L)
 	sapply(levels(y), function(class) sapply(1 : ncol(ids), function(t) sapply(ids[, t], function(id){
 		rows = node_rows(mod, t, id)
 		sum(weights[rows] * (y[rows] == class)) / sum(weights[rows])
