@@ -51,7 +51,7 @@ The rules for the whole forest spend more on finding out than there is to gain, 
 
 The tables above are for the trees alone. `YARF_update()` also prepares the data, ranks the features, and computes the out-of-bag results. These take over what does not change as well:
 
-- Only the new rows are made numbers, unless the levels of a factor change, and the ranks of the features are merged with the values that come instead of sorted again.
+- The ranks of the features are merged with the values that come instead of sorted again.
 - For each tree the forest keeps in which leaf each of its out-of-bag observations is. After an update, one goes down the tree only until it comes to a part that is as before and has this leaf. The predictions are then added up
   anew, in the same order as always, and not corrected by adding and subtracting, which would change the last digits.
 
@@ -65,6 +65,9 @@ and building has become a little faster since, as the row numbers of growing tre
 | 16,000 | 500 | 6.6 | 1.5 | 0.78 | 1.6 | 4.1 | 1.8 |
 | 64,000 | 100 | 4.3 | 0.7 | 0.49 | 1.0 | 2.3 | 1.4 |
 | 64,000 | 500 | 22 | 3.3 | 3.1 | 8.6 | 18 | 6.5 |
+
+These times and instructions are from before `YARF_update()` moved into the C++ interface, when only the new rows were made numbers unless the levels of a factor changed. Now all rows are, which is simpler. Compared on one core with
+100 trees and one new row at a time, this made no difference that could be told from chance on a busy computer: 0.50 and 0.52 s before, 0.52 s now for 16,000 observations (a fit: 4 to 5 s), 2.0 and 2.2 s before, 2.2 s now for 64,000 (a fit: 19 to 21 s).
 
 By instructions, which do not depend on the load, an update of 100 trees and 16,000 observations takes 42% less than without these two for 1 row, with factors too, 21% less for 16 rows and 9% less for 160.
 
