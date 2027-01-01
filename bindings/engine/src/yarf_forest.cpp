@@ -1324,9 +1324,7 @@ bool ForestModel::tree_completed(int completed_tree) {
   if (!complete(completed_tree)) {
     return false;
   }
-  if (stop_) {
-    return true;
-  }
+  // Trees that are completed while the forest is halted are counted too, as they are a part of it. If it has converged, complete() has given up the others.
   // Only the thread that finds no other waiting tree counts, also for those that come in the meantime. The others go on building, unless too much waits.
   const int MOST_WAITING = 64;
   const int num_waiting = num_waiting_.fetch_add(1);
@@ -1340,7 +1338,7 @@ bool ForestModel::tree_completed(int completed_tree) {
   do {
     seen = num_waiting_;
     std::lock_guard<std::mutex> lock(oob_mutex_);
-    if (!stop_) {
+    if (!converged_) {
       count_trees(hooks);
     }
   } while (num_waiting_.fetch_sub(seen) != seen);  // if something is thrown before, the forest is stopped and nobody needs to count any more

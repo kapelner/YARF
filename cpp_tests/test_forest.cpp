@@ -949,3 +949,18 @@ TEST_CASE("a forest that is built in stages and then converges is the same as on
     }
   }
 }
+
+TEST_CASE("a forest that is halted has the out-of-bag cost of each of its trees") {
+  const auto data = example_data(60, 2);
+  for (int repetition = 0; repetition < 300; repetition++) {
+    const auto model = example_forest(data, 20000, 1, false);
+    model->track_oob_costs(true);
+    model->build(1);
+    while (model->progress() < 1 + repetition % 20) {
+    }
+    model->stop_building();
+    model->wait(no_poll);
+    REQUIRE(model->progress() < 20000);
+    REQUIRE(model->num_trees_of_last_cost() == model->progress());
+  }
+}
