@@ -29,7 +29,7 @@ test_that("those of a classification add up to the probabilities of the classes"
 	shap = predict(mod, data[1 : 20, ], type = "shap")
 	expect_identical(dimnames(shap), list(NULL, names(data), levels(y_cls)))
 	probabilities = sapply(levels(y_cls), function(class) rowMeans(sapply(1 : mod$num_trees, function(t){
-		ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data[1 : 20, ], FALSE, 1L)[, t]
+		ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[1 : 20, t]
 		sapply(ids, function(id) { rows = node_rows(mod, t, id); sum(((rows - 1) %% 3 + 1)[y_cls[rows] == class]) / sum((rows - 1) %% 3 + 1) })
 	})))
 	expect_equal(unname(sweep(apply(shap, c(1, 3), sum), 2, attr(shap, "baseline"), "+")), unname(probabilities))

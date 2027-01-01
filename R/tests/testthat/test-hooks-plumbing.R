@@ -3,13 +3,14 @@ test_that("every argument reaches the wrappers", {
 	expect_true("aggregation_script" %in% args)
 	expect_setequal(setdiff(args, names(formals(YARFBAG))), character())
 	expect_setequal(setdiff(args, names(formals(YARFCART))), c("num_trees", "max_seconds", "n_max_per_tree", "poisson_bootstrap", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "wait", "fit_until_convergence", "tolerance", "convergence_script", "prepare_tree_script", "trees_per_round"))
-	#the wrappers pass on all they have, and yarf_duplicate() all but what it decides itself
-	passed = function(f) names(Find(function(e) is.call(e) && identical(e[[1]], quote(YARF)), all_calls(body(f))))
-	all_calls = function(e) if (is.call(e)) c(list(e), unlist(lapply(as.list(e)[-1], all_calls), recursive = FALSE)) else list()
-	for (f in list(YARFBAG, YARFCART)) expect_true("data" %in% passed(f))
-	for (f in list(YARFBAG, YARFCART)) expect_length(setdiff(names(formals(f)), passed(f)), 0)
-	expect_setequal(setdiff(args, passed(yarf_duplicate)), character())
-	expect_identical(formals(YARF:::prepare_YARF), formals(YARF))
+	#YARF() and its wrappers have the arguments that the engine knows, besides `data` for formulas, and pass on what they were given
+	expect_setequal(names(formals(YARF)), c(YARF:::engine_function("argument_names"), "data"))
+	mod = quiet(YARFBAG(y ~ ., data.frame(X_reg, y = y_reg), num_trees = 3, nodesize = 7, max_depth = 4, weights = rep(1 : 2, 75), seed = 5, verbose = FALSE))
+	expect_identical(all_trees(mod), all_trees(quiet(YARF(X_reg, y_reg, mtry = "all", num_trees = 3, nodesize = 7, max_depth = 4, weights = rep(1 : 2, 75), seed = 5, verbose = FALSE))))
+	copy = yarf_duplicate(mod)
+	same = setdiff(names(mod), c("forest", "t0", "verbose", "serialize"))
+	expect_identical(unclass(copy)[same], unclass(mod)[same])
+	expect_error(quiet(do.call(YARF, c(list(X = X_reg, y = y_reg), list(num_treez = 1)))), "unused argument")
 })
 
 test_that("an aggregation given at the start is used and copied", {

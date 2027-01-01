@@ -2,7 +2,7 @@ set.seed(3)
 splits = lapply(1 : 20, function(t) sample(1 : n))
 half = lapply(splits, function(s) s[1 : 75])
 other_half = lapply(splits, function(s) c(s[76 : n], s[76])) #one row twice
-other_rows = function(mod, t, id) YARF:::cpp_node_other_indices(YARF:::forest_pointer(mod), t - 1L, id)
+other_rows = function(mod, t, id) cpp_node_other_indices(YARF:::forest_pointer(mod), t - 1L, id)
 #the rows of the matrix that go right at a node
 goes_right = function(M, rows, node){
 	x = M[rows, node$split_attribute]
@@ -42,7 +42,7 @@ test_that("other indices go down the trees by the same rules", {
 	for (rule in c("RANDOM", "CONDITIONAL_ON_QUANTILE"))
 		expect_other_rows(fit(X, y_reg, bootstrap_indices = rep(list(61 : n), 20), other_indices = rep(list(1 : 70), 20), no_missing_data_split_rule = rule), rep(list(1 : 70), 20))
 	expect_length(other_rows(fit(X, y_reg), 1, 0), 0)
-	expect_error(YARF:::cpp_node_other_indices(mod$forest$pointer, 0L, 100000L), "no such node")
+	expect_error(cpp_node_other_indices(mod$forest$pointer, 0L, 100000L), "no such node")
 })
 
 test_that("leaves can be estimated from the other observations", {
@@ -70,9 +70,9 @@ test_that("leaves can be estimated from the other observations", {
 		}
 		return \"ok\";
 	}"
-	YARF:::set_custom_functions(mod, list(print_at_leaf = paste(texts, "std::string printAtLeaf(Node& node) { return text(node); }"),
-		print_at_split_node = paste(texts, "std::string printAtSplitNode(Node& node) { return text(node); }")))
-	for (t in 1 : 5) expect_setequal(YARF:::cpp_tree_node_texts(mod$forest$pointer, t - 1L, tree_table(mod, t)$id), "ok")
+	YARF:::set_custom_functions(mod, list(print_at_leaf_script = paste(texts, "std::string printAtLeaf(Node& node) { return text(node); }"),
+		print_at_split_node_script = paste(texts, "std::string printAtSplitNode(Node& node) { return text(node); }")))
+	for (t in 1 : 5) expect_setequal(cpp_tree_node_texts(mod$forest$pointer, t - 1L, tree_table(mod, t)$id), "ok")
 	
 	#after saving, pruning and in a model file
 	file = tempfile()
@@ -135,7 +135,7 @@ test_that("a script sees the other observations where they will be, also those w
 		mod = fit(X, y_reg, bootstrap_indices = rep(list(61 : n), 20), other_indices = rep(list(1 : 70), 20), choose_split_script = remember, 
 			missing_direction_script = script, no_missing_data_split_rule = "CONDITIONAL_ON_QUANTILE")
 		expect_other_rows(mod, rep(list(1 : 70), 20), trees = 1 : 5)
-		YARF:::set_custom_functions(mod, list(print_at_split_node = compare))
-		for (t in 1 : 20) expect_setequal(YARF:::cpp_tree_node_texts(mod$forest$pointer, t - 1L, tree_table(mod, t)$id), c("ok", ""))
+		YARF:::set_custom_functions(mod, list(print_at_split_node_script = compare))
+		for (t in 1 : 20) expect_setequal(cpp_tree_node_texts(mod$forest$pointer, t - 1L, tree_table(mod, t)$id), c("ok", ""))
 	}
 })

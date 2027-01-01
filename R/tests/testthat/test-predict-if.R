@@ -1,6 +1,6 @@
 #the average (or the vote) over the trees that pass, computed in R: `passes` is n* x num_trees
 size_of_leaves = function(mod, X){
-	ids = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), YARF:::pre_process_new_data(X, mod), FALSE, 1L)
+	ids = cpp_forest_node_ids(YARF:::forest_pointer(mod), pre_process_new_data(X, mod), FALSE, 1L)
 	sapply(1 : mod$num_trees, function(t){
 		nodes = tree_table(mod, t)
 		nodes$size[match(ids[, t], nodes$id)]

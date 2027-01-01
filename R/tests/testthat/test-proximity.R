@@ -17,7 +17,7 @@ test_that("proximities of RF-GAP give the out-of-bag predictions", {
 	expect_error(YARF_proximity(mod, X2 = X_miss, type = "gap"), "training data")
 	#a tree that is given its samples by hand and does not use all rows
 	small = fit(X_reg, y_reg, num_trees = 2, calculate_oob_error = FALSE, bootstrap_indices = list(1 : 50, 1 : 100))
-	expect_true(all(is.nan(YARF_proximity(small, type = "gap", rows = 1))))
+	expect_true(all(is.na(YARF_proximity(small, type = "gap", rows = 1))))
 })
 
 test_that("the matrix agrees with the proximities of pairs", {
@@ -32,7 +32,7 @@ test_that("the matrix agrees with the proximities of pairs", {
 	#custom splits
 	custom = fit(X_reg, y_reg, num_trees = 10, split_candidates_script = js("function trySplits(node) { return [{features: [0, 1], values: [node.tree.rng.rand()]}]; }"),
 		split_direction_script = js("function goesRight(x, split) { return x[0] + x[1] > split.values[0]; }"))
-	ids = apply(YARF:::cpp_forest_node_ids(YARF:::forest_pointer(custom), custom$model_matrix_training_data, FALSE, 1L), 1, identity)
+	ids = apply(cpp_forest_node_ids(YARF:::forest_pointer(custom), custom$model_matrix_training_data, FALSE, 1L), 1, identity)
 	expect_equal(YARF_proximity(custom)[3, 9], mean(ids[, 3] == ids[, 9]))
 })
 

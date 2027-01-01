@@ -3,7 +3,6 @@ test_that("arguments are checked before anything is compiled", {
 	expect_error(fit(X_reg, y_reg, cost_single_node_calc_script = "double cost(Node& node) { return 1; }"), "nodeCost")
 	expect_error(fit(X_reg, y_reg, cost_single_node_calc_script = "no_such_file.cpp"), "there is no file")
 	expect_error(fit(X_reg, y_reg, cost_single_node_calc_script = c("a", "b")), "one character string")
-	expect_null(YARF:::read_custom_function(NULL, "mtry_script"))
 })
 
 test_that("custom functions that do what YARF does give the same forest", {

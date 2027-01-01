@@ -1,9 +1,11 @@
+histogram_of = function(permuted, observed) YARF:::for_drawing(YARF:::engine_function("plot_importance_test", list(results = list(permutation_samples_of_error = permuted, observed_error_estimate = observed, pval = 1, covariates = "a", error_kind = "regression"))))
+
 test_that("the borders of bins are those of pretty()", {
 	set.seed(3)
 	for (i in 1 : 300){
 		range = sort(rnorm(2, sd = 10^sample(-6 : 6, 1)) + sample(c(0, 1, 100), 1))
 		num = sample(1 : 40, 1)
-		h = YARF:::cpp_permutation_histogram(c(range, rep(range[1], 10 * num - 2)), 0, 1, "a", FALSE, TRUE)
+		h = histogram_of(c(range, rep(range[1], 10 * num - 2)), 0)
 		expect_equal(c(h$bins$left, tail(h$bins$right, 1)), pretty(range, num), tolerance = 1e-12)
 	}
 })
@@ -11,7 +13,7 @@ test_that("the borders of bins are those of pretty()", {
 test_that("the bins are those of ggplot2", {
 	set.seed(4)
 	for (values in list(rnorm(100), round(runif(60), 1), c(0.1, 0.2, 0.3, 0.3, 0.7))){
-		h = YARF:::cpp_permutation_histogram(values, 0, 1, "a", FALSE, TRUE)
+		h = histogram_of(values, 0)
 		usual = layers_of(ggplot2::ggplot(data.frame(x = values), ggplot2::aes(x)) + ggplot2::geom_histogram(breaks = c(h$bins$left, tail(h$bins$right, 1))))[[1]]
 		expect_equal(h$bins$count, usual$count)
 	}
@@ -39,9 +41,9 @@ test_that("the error of a forest that is built is plotted", {
 	mod = quiet(YARF(X_reg, y_reg, fit_until_convergence = TRUE, tolerance = 0.005, seed = 1, verbose = FALSE))
 	result = drawn_by(YARF_convergence(mod, time_delay_in_seconds = 0.1, trail_pts = 10))
 	expect_length(result$num_trees, length(result$oob_cost_by_iteration))
-	curve = YARF:::cpp_error_curve(result$oob_cost_by_iteration, length(result$num_trees), 10L, FALSE, TRUE)
-	expect_equal(curve$all$points$y, result$oob_cost_by_iteration)
-	layers = layers_of(YARF:::error_picture(curve$recent))
+	curve = YARF:::engine("convergence", mod, list(trail_pts = 10))
+	expect_equal(curve$all$y, result$oob_cost_by_iteration)
+	layers = layers_of(YARF:::error_picture(list(points = data.frame(x = curve$recent$x, y = curve$recent$y), labels = curve$labels)))
 	expect_equal(layers[[1]]$x, tail(result$num_trees, 11))
 })
 
@@ -59,8 +61,7 @@ test_that("trees are drawn with colors and widths", {
 		mod = fit(X, y, factors = factors, weights = rep(1 : 3, 50))
 		draw(mod, max_depth = 4, color_by = "prediction")
 		draw(mod, branch_width = 10, use_real_names = FALSE)
-		p = YARF:::cpp_tree_picture(YARF:::forest_pointer(mod), 0L, list(max_depth = 0L, real_names = TRUE, margin = 70, leaf_distance = 80, depth_distance = 100, character_width = 4.2, font_size = 12,
-			color = TRUE, branch_width = 10, show_data = FALSE, observation = numeric(), class_names = as.character(mod$y_levels)))
+		p = picture_tables("tree_picture", mod, tree = 1, color_by = "prediction", branch_width = 10)
 		tab = tree_table(mod)
 		size = tab$size[match(p$nodes$id, tab$id)]
 		expect_equal(p$lines$width, pmax(1, 10 * size[p$lines$row] / n))
@@ -74,13 +75,12 @@ test_that("trees are drawn with colors and widths", {
 
 test_that("the path of an observation is drawn, for rows of the training data and new ones", {
 	path_of = function(mod, observation){
-		p = YARF:::cpp_tree_picture(YARF:::forest_pointer(mod), 1L, list(max_depth = 0L, real_names = TRUE, margin = 70, leaf_distance = 80, depth_distance = 100, character_width = 4.2, font_size = 12,
-			color = FALSE, branch_width = 0, show_data = FALSE, observation = YARF:::features_of_observation(mod, observation), class_names = as.character(mod$y_levels)))
+		p = picture_tables("tree_picture", mod, tree = 2, observation = observation)
 		p$nodes[p$nodes$on_path, ]
 	}
 	for (y in list(y_reg, y_cls)) for (factors in c("dummies", "ordered")){
 		mod = fit(X_split, y, factors = factors)
-		leaves = YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[, 2]
+		leaves = cpp_forest_node_ids(YARF:::forest_pointer(mod), mod$model_matrix_training_data, FALSE, 1L)[, 2]
 		for (i in c(1, 25, 77)){ #1 and 25 have missing values
 			path = path_of(mod, i)
 			expect_equal(tail(path$id, 1), leaves[i])
@@ -167,12 +167,12 @@ test_that("the out-of-bag predictions of a regression are plotted", {
 	expect_error(plot(mod, main = "title"), "no other arguments")
 	expect_error(plot(fit(X_reg, y_reg, node_assign_script = js("function assignYhatToNode(node) { return [1, 2]; }"))), "2 numbers")
 	many = data.frame(a = rnorm(6000), b = runif(6000))
-	expect_equal(sum(YARF:::cpp_oob_diagnostics(YARF:::forest_pointer(fit(many, many$a, num_trees = 30)), NULL, 5000L, 2L)$squares$count), 12000)
+	expect_equal(sum(picture_tables("plot_diagnostics", fit(many, many$a, num_trees = 30))$squares$count), 12000)
 })
 
 test_that("the confusion matrix is plotted", {
 	mod = fit(X_split, y_cls, class_weights = "balanced", weights = rep(1 : 3, 50))
-	tables = YARF:::cpp_confusion_picture(YARF:::forest_pointer(mod), mod$y_levels, NULL, numeric(), 0L, 1L)
+	tables = picture_tables("plot_diagnostics", mod)
 	expect_equal(matrix(tables$cells$count, 3, byrow = TRUE), unname(as.matrix(mod$confusion_matrix[1 : 3, 1 : 3])))
 	picture = drawn_by(plot(mod))
 	tiles = ggplot2::layer_data(picture, 1)

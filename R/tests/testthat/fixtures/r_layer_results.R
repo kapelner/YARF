@@ -30,18 +30,24 @@ r_layer_results = function(with_compiler){
 	result = list()
 	
 	#preprocessing
-	result$matrix = YARF:::pre_process_data(X)
-	result$matrix_na = YARF:::pre_process_data(X_na)
+	features_of = function(X){
+		levels_of = vapply(X, function(x) if (is.ordered(x) || !(is.factor(x) || is.character(x))) 0L else nlevels(factor(x)), integer(1), USE.NAMES = FALSE)
+		list(data = quiet(YARF(X, seq_len(nrow(X)) + 0, num_trees = 1, nodesize = 1, verbose = FALSE))$model_matrix_training_data, factor_lengths = levels_of[levels_of > 0])
+	}
+	imputed = function(X) quiet(YARF(X, seq_len(nrow(X)) + 0, num_trees = 1, nodesize = 1, verbose = FALSE, replace_missing_data_with_x_j_bar = TRUE))$X
+	result$matrix = features_of(X)
+	result$matrix_na = features_of(X_na)
 	fit = function(X, y, num_trees = 12, ...) quiet(YARF(X, y, num_trees = num_trees, seed = 3, bootstrap_indices = bootstrap[1 : num_trees], verbose = FALSE, ...))
 	reg = fit(X_na, y)
 	result$features = reg$training_data_features
 	result$training_matrix = reg$model_matrix_training_data
 	new_matrix = function(new_data){
 		warnings = character()
-		data = withCallingHandlers(YARF:::pre_process_new_data(new_data, reg), warning = function(w){
+		data = withCallingHandlers(pre_process_new_data(new_data, reg), warning = function(w){
 			warnings <<- c(warnings, conditionMessage(w))
 			invokeRestart("muffleWarning")
 		})
+		attr(data, "table") = NULL
 		list(data = unname(data), names = colnames(data), warnings = warnings)
 	}
 	result$new_all = new_matrix(new_data)
@@ -54,8 +60,8 @@ r_layer_results = function(with_compiler){
 	
 	#imputation
 	ties = data.frame(a = c(1, NA, 4, NA), f = factor(c("u", "v", NA, "v")), none = NA_real_, g = factor(c("q", "p", NA, NA), levels = c("q", "p")))
-	result$impute = YARF:::imputeMatrixByXbarjContinuousOrModalForBinary(ties, ties)
-	result$impute_X = YARF:::imputeMatrixByXbarjContinuousOrModalForBinary(X_na[, 1 : 6], X_na[, 1 : 6])
+	result$impute = imputed(ties)
+	result$impute_X = imputed(X_na[, 1 : 6])
 	
 	#out-of-bag results
 	summary_of = function(mod) unclass(mod)[intersect(names(mod), c("num_trees_completed", "num_oob_obs_missing", "y_oob", "residuals", "L1_err_oob",
@@ -88,9 +94,10 @@ r_layer_results = function(with_compiler){
 	result$auc = suppressWarnings(sapply(curves, calcAUC, plot = FALSE))
 	
 	#the source of custom functions
-	specs = YARF:::custom_function_specs
-	scripts = lapply(if (is.function(specs)) specs() else specs, function(spec) paste0("#include <cmath>\nint helper(){\n\treturn 1;\n}\nauto ", spec$fun, "(){ return helper(); }"))
-	result$source_all = YARF:::cpp_custom_functions_source(names(scripts), as.character(scripts), "#include <map>\ndouble shared(){ return 2; }", "")
-	result$source_one = YARF:::cpp_custom_functions_source("oob_cost", scripts[["oob_cost"]], "", "")
+	specs = YARF:::custom_function_specs()
+	source_of = function(scripts, ...) YARF:::engine_function("compile_custom_functions", c(stats::setNames(scripts, vapply(specs[names(scripts)], `[[`, character(1), "arg")), list(...), compile = FALSE))$source
+	scripts = lapply(specs, function(spec) paste0("#include <cmath>\nint helper(){\n\treturn 1;\n}\nauto ", spec$fun, "(){ return helper(); }"))
+	result$source_all = source_of(scripts, shared_scripts = "#include <map>\ndouble shared(){ return 2; }")
+	result$source_one = source_of(scripts["oob_cost"])
 	result
 }

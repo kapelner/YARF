@@ -34,59 +34,6 @@
 #' @author Adam Kapelner
 #' @export
 YARF_shrink = function(yarf_mod, lambda = c(0, 0.1, 1, 10, 50, 100, 500)){
-	assertClass(yarf_mod, "YARF")
-	invisible(choose_leaves(yarf_mod, "lambda", lambda))
+	invisible(with_new_leaves(yarf_mod, "shrinkage", engine("shrink", yarf_mod, given())))
 }
 
-##private: trims (parameter "alpha") or shrinks ("lambda") the trees with the best of these values, and returns the model with its new out-of-bag results
-choose_leaves = function(yarf_mod, parameter, values){
-	assertNumeric(values, lower = 0, finite = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, .var.name = parameter)
-	values = sort(values)
-	pointer = forest_pointer(yarf_mod)
-	if (cpp_forest_status(pointer)$building){
-		stop("The model is still being built. Wait for it with YARF_wait().")
-	}
-	settings = yarf_mod$forest$settings
-	trims = parameter == "alpha"
-	if (trims && or_zero(settings$shrink_lambda) > 0){
-		stop("Prune before you shrink: undo the shrinkage first, with YARF_shrink(model, 0).")
-	}
-	if (trims && or_zero(settings$trim_alpha) > 0){
-		stop("This model was pruned with alpha = ", settings$trim_alpha, " already. Build it again to try another one.")
-	}
-	rule = yarf_mod$split_rule
-	if (!is.null(rule) && (rule == "absolute" || trims && rule %in% c("poisson", "rank"))){
-		stop(if (trims) "prune = \"alpha\" judges splits by squared errors, so it is not for models with" else "Only averages can be shrunk, not the medians of", " split_rule = \"", rule, "\".")
-	}
-	errors = NA_real_
-	best = 1
-	if (length(values) > 1){
-		none = rep(0, length(values))
-		errors = cpp_forest_errors_of_leaves(pointer, if (trims) values else none, if (trims) none else values, as.integer(get("YARF_NUM_CORES", YARF_globals)))
-		if (all(is.nan(errors))){
-			stop("No observation is out of bag, so '", parameter, "' cannot be chosen. Give one value.")
-		}
-		best = which.min(errors) #of equal ones the smallest
-	}
-	change_leaves(yarf_mod, if (trims) values[best] else 0, if (trims) 0 else values[best])
-	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script)
-	results = stats::setNames(data.frame(values, errors), c(parameter, "error"))
-	yarf_mod[[if (trims) "pruning" else "shrinkage"]] = stats::setNames(list(values[best], if (length(values) > 1) results), c(parameter, "results"))
-	yarf_mod
-}
-
-##private: changes the forest, and what it does with trees that are built from it later
-change_leaves = function(yarf_mod, alpha, lambda){
-	forest = yarf_mod$forest
-	cpp_forest_change_leaves(forest_pointer(yarf_mod), or_zero(alpha), or_zero(lambda), as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	if (or_zero(alpha) > 0){
-		forest$settings$trim_alpha = alpha
-	}
-	forest$settings$shrink_lambda = or_zero(lambda)
-	if (!is.null(forest$bytes)){ #keep the saved form up to date
-		forest$bytes = cpp_forest_serialize(forest_pointer(yarf_mod))
-	}
-}
-
-##private: settings that models from before them do not have
-or_zero = function(x) if (is.null(x)) 0 else x

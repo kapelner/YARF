@@ -18,7 +18,7 @@
 
 set -eu
 
-# In the repository the engine (src/yarf_*, inst/include) is linked from bindings/engine. Where links are not supported, say on some
+# In the repository the engine and its C++ interface (src/yarf_*, inst/include) are linked from bindings/engine and bindings/cpp. Where links are not supported, say on some
 # Windows computers, these files are missing or hold only a path.
 if ! grep -q '#pragma once\|#ifndef' src/yarf_forest.h 2>/dev/null || ! grep -q '#pragma once\|#ifndef' inst/include/YARF.h 2>/dev/null; then
   echo "YARF: the engine's source files are missing, as symbolic links do not work here. Install YARF from https://kapelner.r-universe.dev instead." >&2
@@ -138,7 +138,7 @@ write_makevars() {
     echo "all: \$(SHLIB)"
     echo
     echo "# R does not know which headers an object needs, and one that is out of date crashes"
-    echo "$objects: $(cd src && echo *.h) ../inst/include/YARF.h ../inst/include/YARF_eigen.h"
+    echo "$objects: $(cd src && echo *.h *.hpp) ../inst/include/YARF.h ../inst/include/YARF_eigen.h"
     if [ "$unity" = "1" ]; then
       for group in engine rcpp; do
         echo "unity_$group.o: $(sources "$group" | tr '\n' ' ')"

@@ -1,6 +1,6 @@
 #honest trees: one half of the sample chooses the splits, the other one estimates the leaves
 honest = function(...) fit(..., honest = TRUE)
-samples_of = function(mod, t) YARF:::cpp_samples_of_tree(YARF:::forest_pointer(mod), t - 1L)
+samples_of = function(mod, t) cpp_samples_of_tree(YARF:::forest_pointer(mod), t - 1L)
 halves_of = function(mod){
 	samples = lapply(1 : mod$num_trees, function(t) samples_of(mod, t))
 	list(splits = lapply(samples, `[[`, "bootstrap_indices"), estimates = lapply(samples, `[[`, "other_indices"))
@@ -65,7 +65,6 @@ test_that("honest forests are those of a direct calculation", {
 	for (X in list(X_reg, X_miss)){
 		mod = honest(X, y_reg)
 		trees = in_leaves(by_hand(mod, X, y_reg), mean_of)
-		expect_equal(YARF:::cpp_forest_num_outputs(mod$forest$pointer), 1)
 		expect_equal(predict(mod, X), rowMeans(trees))
 		oob = sapply(1 : 20, function(t) samples_of(mod, t)$is_oob)
 		expect_equal(mod$y_oob, rowSums(trees * oob) / rowSums(oob))
@@ -269,7 +268,7 @@ test_that("nodes, quantiles, proximities, SHAP values and importances use the es
 	expect_equal(stats::setNames(table$importance, table$name)[names(decreases)], decreases)
 	#all types, also with weights, classes, clusters and standard errors
 	for (other in list(mod, honest(X_miss, y_cls, weights = w), honest(X_miss, y_reg, clusters = rep(1 : 50, 3)), honest(X_split, y_cls, factors = "ordered"))){
-		for (type in YARF:::cpp_importance_types()){
+		for (type in importance_types()){
 			result = YARF_importance(other, type = type, num_subsamples = 3)
 			expect_true(all(is.finite(result$table$importance)) && all(is.finite(result$table$standard_error)), info = type)
 			expect_true("a" %in% head(result$table$name, 2), info = type)

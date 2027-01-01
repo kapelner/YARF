@@ -39,7 +39,10 @@ test_that("the out-of-bag scores come from curves that did not see the observati
 	hits = outer(as.integer(y_three), 1 : 3, "==")
 	expect_equal(mod$brier_score_oob, weighted.mean(rowSums((mod$prob_oob - hits)^2), weights))
 	#those of the curves for new data are too good
-	seen = YARF:::cpp_calibrate(plain$prob_oob, YARF:::calibration_of(mod))
+	seen = local({ #the curves that new data get
+		p = sapply(1 : 3, function(k) stats::approx(mod$calibration$curves[[k]][seq_len(length(mod$calibration$curves[[k]]) / 2)], tail(mod$calibration$curves[[k]], length(mod$calibration$curves[[k]]) / 2), plain$prob_oob[, k], rule = 2, ties = "ordered")$y)
+		p / rowSums(p)
+	})
 	expect_lt(weighted.mean(rowSums((seen - hits)^2), weights), mod$brier_score_oob)
 	some = YARF_update_with_oob_results(mod, indices = 1 : 50, probabilities = TRUE)
 	expect_equal(some$prob_oob, mod$prob_oob[1 : 50, ])

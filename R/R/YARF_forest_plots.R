@@ -20,22 +20,7 @@
 #'
 #' @author Adam Kapelner
 #' @export
-plot_split_values = function(yarf_mod, covariate, num_bins = NULL){
-	assertClass(yarf_mod, "YARF")
-	assert(checkString(covariate), checkCount(covariate, positive = TRUE))
-	assertCount(num_bins, positive = TRUE, null.ok = TRUE)
-	features = feature_columns(yarf_mod, covariate)
-	if (length(features) == 0){
-		stop("The column ", covariate, " has no values, so no tree can split it.")
-	}
-	column = training_columns(yarf_mod)[[if (is.character(covariate)) match(covariate, names(yarf_mod$X)) else covariate]]
-	if (!is.null(num_bins) && !is.null(column$levels)){
-		stop("'num_bins' is for numbers, and ", column$name, " is a factor: each of its levels has a bar.")
-	}
-	picture = split_values_picture(cpp_split_values(forest_pointer(yarf_mod), features, as.character(column$levels), if (is.null(num_bins)) 0L else as.integer(num_bins), column$name))
-	print(picture)
-	invisible(picture)
-}
+plot_split_values = function(yarf_mod, covariate, num_bins = NULL) show_picture(split_values_picture, "plot_split_values", yarf_mod, given())
 
 #' Plot how early features are split
 #'
@@ -60,19 +45,7 @@ plot_split_values = function(yarf_mod, covariate, num_bins = NULL){
 #'
 #' @author Adam Kapelner
 #' @export
-plot_first_depths = function(yarf_mod, covariates = NULL, num_bars = 20){
-	assertClass(yarf_mod, "YARF")
-	assertVector(covariates, strict = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, null.ok = TRUE)
-	assertCount(num_bars, positive = TRUE)
-	if (is.null(covariates)){
-		covariates = names(yarf_mod$X)
-	}
-	groups = lapply(covariates, function(covariate) feature_columns(yarf_mod, covariate))
-	names = if (is.numeric(covariates)) names(yarf_mod$X)[covariates] else covariates
-	picture = first_depths_picture(cpp_first_depths(forest_pointer(yarf_mod), groups, enc2utf8(names), as.integer(num_bars)))
-	print(picture)
-	invisible(picture)
-}
+plot_first_depths = function(yarf_mod, covariates = NULL, num_bars = 20) show_picture(first_depths_picture, "plot_first_depths", yarf_mod, given())
 
 #' Plot the out-of-bag predictions of a forest
 #'
@@ -102,18 +75,7 @@ plot.YARF = function(x, indices = NULL, ...){
 	if (...length() > 0){
 		stop("plot() of a YARF model has no other arguments than 'indices'.")
 	}
-	assertIntegerish(indices, lower = 1, upper = x$n, any.missing = FALSE, min.len = 1, null.ok = TRUE)
-	if (!is.null(indices)){
-		indices = as.integer(indices)
-	}
-	num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals))
-	picture = if (x$pred_type == "regression"){
-		diagnostics_picture(cpp_oob_diagnostics(forest_pointer(x), indices, 5000L, num_cores))
-	} else {
-		confusion_matrix_picture(cpp_confusion_picture(forest_pointer(x), enc2utf8(x$y_levels), indices, threshold_shares(x), threshold_calibration(x), num_cores))
-	}
-	print(picture)
-	invisible(picture)
+	show_picture(if (x$pred_type == "regression") diagnostics_picture else confusion_matrix_picture, "plot_diagnostics", x, list(indices = indices))
 }
 
 #' Plot the predictions for two features
@@ -144,43 +106,7 @@ plot.YARF = function(x, indices = NULL, ...){
 #'
 #' @author Adam Kapelner
 #' @export
-plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num_points = 1000){
-	assertClass(yarf_mod, "YARF")
-	assertVector(covariates, strict = TRUE, any.missing = FALSE, len = 2, unique = TRUE)
-	assertDataFrame(at, nrows = 1, null.ok = TRUE)
-	assertInt(num_cells, lower = 2, upper = 2000)
-	assertCount(num_points)
-	columns = if (is.numeric(covariates)) covariates else match(covariates, names(yarf_mod$X))
-	if (anyNA(columns) || !all(columns %in% seq_along(yarf_mod$X))){
-		stop("'covariates' must be two of the columns of X.")
-	}
-	training = columns_with_values(yarf_mod, yarf_mod$X)
-	values = numeric()
-	is_set = integer()
-	if (!is.null(at)){
-		unknown = setdiff(names(at), names(yarf_mod$X)[-columns])
-		if (length(unknown) > 0){
-			stop("'at' can only have the other columns of X, not ", paste(unknown, collapse = ", "), ".")
-		}
-		is_set = as.integer(names(yarf_mod$X) %in% names(at))
-		values = rep(NA_real_, length(training))
-		for (j in which(is_set == 1)){
-			value = at[[names(yarf_mod$X)[j]]]
-			levels = training[[j]]$levels
-			values[j] = if (is.null(levels)) as.numeric(value) else match(enc2utf8(as.character(value)), levels, incomparables = NA)
-			if (is.na(values[j]) && !is.na(value)){
-				stop("'at' has a level of ", names(yarf_mod$X)[j], " that is not in the training data: ", value)
-			}
-			if (is.na(values[j]) && !yarf_mod$use_missing_data){
-				stop("'at' has a missing value, which this model cannot use: see 'use_missing_data' in ?YARF.")
-			}
-		}
-	}
-	picture = boundaries_picture(cpp_boundaries(forest_pointer(yarf_mod), training, columns[1], columns[2], as.integer(num_cells), values, is_set,
-		enc2utf8(as.character(yarf_mod$y_levels)), calibration_of(yarf_mod), threshold_shares(yarf_mod), as.integer(num_points), as.integer(get("YARF_NUM_CORES", YARF_globals))))
-	print(picture)
-	invisible(picture)
-}
+plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num_points = 1000) show_picture(boundaries_picture, "plot_boundaries", yarf_mod, given())
 
 #' Plot the importance of the features and their interactions
 #'
@@ -207,16 +133,4 @@ plot_boundaries = function(yarf_mod, covariates, at = NULL, num_cells = 100, num
 #'
 #' @author Adam Kapelner
 #' @export
-plot_importance_matrix = function(yarf_mod, importance = NULL, num_features = 20){
-	assertClass(yarf_mod, "YARF")
-	assertClass(importance, "YARF_importance", null.ok = TRUE)
-	assertCount(num_features, positive = TRUE)
-	if (is.null(importance)){
-		importance = YARF_importance(yarf_mod)
-	}
-	table = importance$table
-	groups = lapply(table$features, function(columns) feature_columns(yarf_mod, columns))
-	picture = importance_matrix_picture(cpp_importance_matrix(forest_pointer(yarf_mod), groups, enc2utf8(table$name), table$importance, importance$type, importance$unit, as.integer(num_features)))
-	print(picture)
-	invisible(picture)
-}
+plot_importance_matrix = function(yarf_mod, importance = NULL, num_features = 20) show_picture(importance_matrix_picture, "plot_importance_matrix", yarf_mod, given())

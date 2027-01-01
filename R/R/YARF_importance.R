@@ -139,70 +139,7 @@
 #' @author Adam Kapelner
 #' @export
 YARF_importance = function(yarf_mod, type = "permutation", covariates = NULL, num_permutations = NULL, num_subsamples = 0, subsample_size = NULL, seed = NULL, min_correlation = NULL, min_cell_size = NULL){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(type, cpp_importance_types())
-	assertCount(num_permutations, positive = TRUE, null.ok = TRUE)
-	assertCount(num_subsamples)
-	assertCount(subsample_size, positive = TRUE, null.ok = TRUE)
-	assertNumber(seed, finite = TRUE, null.ok = TRUE)
-	assertNumber(min_correlation, lower = 0, upper = 1, null.ok = TRUE)
-	assertCount(min_cell_size, positive = TRUE, null.ok = TRUE)
-	if (type != "conditional" && !(is.null(min_correlation) && is.null(min_cell_size))){
-		stop("'min_correlation' and 'min_cell_size' have an effect only with type = \"conditional\".")
-	}
-	if (!cpp_importance_permutes(type)){
-		if (!is.null(num_permutations)){
-			stop("'num_permutations' has no effect with type = \"", type, "\", which permutes nothing.")
-		}
-		if (num_subsamples == 0 && !is.null(seed)){
-			stop("'seed' has no effect with type = \"", type, "\" without 'num_subsamples', as nothing is random then.")
-		}
-	}
-	if (num_subsamples == 0 && !is.null(subsample_size)){
-		stop("'subsample_size' has no effect without 'num_subsamples'.")
-	}
-	if (num_subsamples == 1){
-		stop("Standard errors need at least two subsamples.")
-	}
-	if (num_subsamples > 0 && (!samples_are_drawn(yarf_mod) || !is.null(yarf_mod$other_indices))){
-		stop("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw samples from a part of the observations: there are no standard errors.")
-	}
-	
-	if (cpp_importance_permutes(type)){ #the others have squared errors of the probabilities
-		warn_of_votes(yarf_mod, "The error that rises is")
-	}
-	
-	groups = importance_groups(yarf_mod, covariates)
-	name = groups$name
-	names_in_X = groups$names_in_X
-	
-	result = cpp_importance(forest_pointer(yarf_mod), type, groups$features, if (is.null(num_permutations)) 0L else as.integer(num_permutations), if (is.null(min_correlation)) NaN else min_correlation,
-		if (is.null(min_cell_size)) 0L else as.integer(min_cell_size), as.integer(num_subsamples),
-		if (is.null(subsample_size)) 0L else as.integer(subsample_size), if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed),
-		as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	unknown_as_NA = function(x) replace(x, is.nan(x), NA)
-	table = data.frame(name = unname(name[result$group]), importance = unknown_as_NA(result$value), standard_error = unknown_as_NA(result$standard_error), stringsAsFactors = FALSE)
-	table$features = unname(names_in_X[result$group])
-	structure(list(table = table, type = type, loss = unknown_as_NA(result$loss), unit = result$unit), class = "YARF_importance")
-}
-
-##private: for each of the groups in `covariates` (see YARF_importance) its name, its columns of the model matrix and the names of its columns of X
-importance_groups = function(yarf_mod, covariates){
-	if (is.null(covariates)){
-		covariates = names(yarf_mod$X)
-	}
-	groups = if (is.list(covariates)) covariates else as.list(covariates)
-	assertList(groups, min.len = 1)
-	features = lapply(groups, function(group){
-		assertVector(group, strict = TRUE, any.missing = FALSE, min.len = 1, unique = TRUE, .var.name = "covariates")
-		as.integer(feature_columns(yarf_mod, group))
-	})
-	names_in_X = lapply(groups, function(group) if (is.numeric(group)) names(yarf_mod$X)[group] else as.character(group))
-	name = vapply(names_in_X, paste, character(1), collapse = ", ")
-	if (!is.null(names(groups))){
-		name = ifelse(nzchar(names(groups)), names(groups), name)
-	}
-	list(name = unname(name), features = unname(features), names_in_X = unname(names_in_X))
+	structure(as_tables(engine("importance", yarf_mod, given())), class = "YARF_importance")
 }
 
 #' Print the importance of the variables
@@ -216,20 +153,7 @@ importance_groups = function(yarf_mod, covariates){
 #'
 #' @author Adam Kapelner
 #' @export
-print.YARF_importance = function(x, num_rows = 20, digits = 3, ...){
-	cat("Importance (", x$type, "), in units of the ", x$unit, ", which is ", signif(x$loss, digits), " out of bag\n", sep = "")
-	shown = utils::head(x$table, num_rows)
-	as_text = function(values) vapply(signif(values, digits), format, character(1), scientific = FALSE, digits = digits + 10)
-	table = data.frame(importance = as_text(shown$importance))
-	if (!all(is.na(x$table$standard_error))){
-		table$standard_error = as_text(shown$standard_error)
-	}
-	print(cbind(" " = format(shown$name), table), row.names = FALSE)
-	if (nrow(x$table) > num_rows){
-		cat("... and ", nrow(x$table) - num_rows, " more in $table\n", sep = "")
-	}
-	invisible(x)
-}
+print.YARF_importance = function(x, num_rows = 20, digits = 3, ...) show_summary("summary_of_importance", x, num_rows, digits)
 
 #' Plot the importance of the variables
 #'
@@ -247,10 +171,4 @@ print.YARF_importance = function(x, num_rows = 20, digits = 3, ...){
 #'
 #' @author Adam Kapelner
 #' @export
-plot.YARF_importance = function(x, num_bars = 20, ...){
-	assertCount(num_bars, positive = TRUE)
-	table = x$table
-	picture = importance_picture(cpp_importance_bars(enc2utf8(table$name), table$importance, as.numeric(table$standard_error), x$type, x$unit, as.integer(num_bars)))
-	print(picture)
-	invisible(picture)
-}
+plot.YARF_importance = function(x, num_bars = 20, ...) show_results(importance_picture, "plot_importance", unclass(x), list(num_bars = num_bars))

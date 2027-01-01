@@ -67,13 +67,13 @@ test_that("the build describes itself", {
 test_that("nodes made together are those made one by one", {
 	#how a node was made before: field by field from its row of the table
 	one_by_one = function(mod, t, id){
-		table = YARF:::cpp_tree_nodes(mod$forest$pointer, t - 1L)
+		table = cpp_tree_nodes(mod$forest$pointer, t - 1L)
 		row = match(id, table$id)
 		fields = setdiff(names(table), c("parent", "left", "right", if (is.null(table$left_levels[[row]])) "left_levels", if (is.null(table$custom_features[[row]])) c("custom_features", "custom_values")))
 		structure(c(list(tree = t), lapply(table[fields], function(column) column[[row]])), class = "YARFNode", forest = mod$forest)
 	}
 	expect_same = function(mod, X = X_reg[1 : 30, ]){
-		ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, YARF:::pre_process_new_data(X, mod), FALSE, 1L)
+		ids = cpp_forest_node_ids(mod$forest$pointer, pre_process_new_data(X, mod), FALSE, 1L)
 		nodes = prediction_nodes(mod, X)
 		for (i in 1 : nrow(X)) for (t in 1 : mod$num_trees) expect_identical(nodes[[i]][[t]], one_by_one(mod, t, ids[i, t]))
 		#inner nodes too, up to the root
@@ -84,7 +84,7 @@ test_that("nodes made together are those made one by one", {
 			expect_identical(node$left, one_by_one(mod, 1L, node$left$id))
 		}
 		oob = prediction_nodes(mod)
-		ids = YARF:::cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, TRUE, 1L)
+		ids = cpp_forest_node_ids(mod$forest$pointer, mod$model_matrix_training_data, TRUE, 1L)
 		for (i in 1 : 20) for (t in seq_along(oob[[i]])) expect_identical(oob[[i]][[t]], if (ids[i, t] >= 0) one_by_one(mod, t, ids[i, t]))
 	}
 	expect_same(fit(X_miss, y_reg, num_trees = 4))
@@ -116,4 +116,13 @@ test_that("a pair of leaves has all that is known about them and the last node t
 	names(raw[[1]][[1]][[1]])[1] = "changed"
 	expect_identical(names(raw[[2]][[1]][[1]])[1], "node1")
 	expect_error(YARF:::cpp_yarf_nodes(mod$forest$pointer, mod$forest, 0L, c(0L, NA)), "no such node")
+})
+
+test_that("nearly equal data are not taken for the same", {
+	mod = fit(X_reg, y_reg, num_trees = 3)
+	near = X_reg[1 : 3, ]
+	near$a = near$a + 1e-12
+	pairs = function(X1, X2) lengths(compute_raw_proximity_info(mod, X1, X2, verbose = FALSE))
+	expect_identical(pairs(X_reg[1 : 3, ], near), c(3L, 3L, 3L))
+	expect_identical(pairs(X_reg[1 : 3, ], X_reg[1 : 3, ]), c(0L, 1L, 2L)) #below the diagonal
 })

@@ -73,7 +73,7 @@ test_that("monotone features are given by names or for all columns, and must hav
 
 #the columns that are split on the way to each split node of the forest, with its own
 paths = function(mod){
-	column = YARF:::cpp_feature_columns(mod$training_columns)
+	column = feature_columns_of(mod)
 	unique(unlist(lapply(all_trees(mod), function(tab){
 		on_path = vector("list", nrow(tab))
 		for (r in which(!tab$is_leaf)){ #parents come first

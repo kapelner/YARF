@@ -44,37 +44,11 @@
 #' @author Adam Kapelner
 #' @export
 YARF_proximity = function(yarf_mod, X1 = NULL, X2 = NULL, type = "leaf", rows = NULL, max_gb = 4){
-	assertClass(yarf_mod, "YARF")
-	assertDataFrame(X1, null.ok = TRUE)
-	assertDataFrame(X2, null.ok = TRUE)
-	assertChoice(type, c("leaf", "oob", "gap"))
-	assertNumber(max_gb, lower = 0)
-	if (type == "gap" && !is.null(X2)){
-		stop("The proximities of type \"gap\" are to the training data, so 'X2' cannot be given.")
+	arguments = given()
+	for (name in intersect(c("X1", "X2"), names(arguments))){
+		if (!is.null(arguments[[name]])) arguments[[name]] = features_from_formula(arguments[[name]], yarf_mod)
 	}
-	n1 = if (is.null(X1)) yarf_mod$n else nrow(X1)
-	n2 = if (is.null(X2)) yarf_mod$n else nrow(X2)
-	if (n1 == 0 || n2 == 0){
-		stop("There are no observations to compare.")
-	}
-	assertIntegerish(rows, lower = 1, upper = n1, any.missing = FALSE, min.len = 1, null.ok = TRUE)
-	gigabytes = 8 * (if (is.null(rows)) n1 else length(rows)) * n2 / 2^30
-	if (gigabytes > max_gb){
-		stop("The matrix would take ", signif(gigabytes, 3), " GB. Take fewer 'rows' at a time, or allow it with 'max_gb'.")
-	}
-	as_matrix = function(X, name){
-		if (is.null(X)){
-			return(NULL)
-		}
-		X = features_from_formula(X, yarf_mod)
-		if (!yarf_mod$use_missing_data && anyNA(X[intersect(names(yarf_mod$X), names(X))])){
-			stop("'", name, "' has missing values, which this model cannot handle.")
-		}
-		X = pre_process_new_data(X, yarf_mod)
-		storage.mode(X) = "double"
-		X
-	}
-	cpp_proximities(forest_pointer(yarf_mod), type, as_matrix(X1, "X1"), as.integer(rows), as_matrix(X2, "X2"), as.integer(get("YARF_NUM_CORES", YARF_globals)))
+	engine("proximity", yarf_mod, arguments)
 }
 
 #' Outliers, by the proximities of the forest
@@ -103,11 +77,7 @@ YARF_proximity = function(yarf_mod, X1 = NULL, X2 = NULL, type = "leaf", rows = 
 #' @author Adam Kapelner
 #' @export
 YARF_outliers = function(yarf_mod, type = "leaf"){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(type, c("leaf", "oob"))
-	
-	scores = cpp_outlier_scores(forest_pointer(yarf_mod), type, as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	replace(scores, is.nan(scores), NA)
+	engine("outliers", yarf_mod, given())
 }
 
 #' A map of the observations, by the proximities of the forest
@@ -141,13 +111,5 @@ YARF_outliers = function(yarf_mod, type = "leaf"){
 #' @author Adam Kapelner
 #' @export
 YARF_map = function(yarf_mod, num_dimensions = 2){
-	assertClass(yarf_mod, "YARF")
-	assertCount(num_dimensions, positive = TRUE)
-	if (num_dimensions >= yarf_mod$n){
-		stop("'num_dimensions' must be smaller than the number of observations.")
-	}
-	
-	map = cpp_proximity_map(forest_pointer(yarf_mod), as.integer(num_dimensions), yarf_mod$forest$settings$seed, as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	colnames(map$points) = paste("dimension", seq_len(num_dimensions))
-	list(points = map$points, eigenvalues = map$eigenvalues, share = map$eigenvalues / map$total)
+	engine("map", yarf_mod, given())
 }

@@ -53,30 +53,7 @@
 #' @author Adam Kapelner
 #' @export
 YARF_select = function(yarf_mod, covariates = NULL, type = "permutation", alpha = 0.01, max_rounds = 100, seed = NULL, verbose = FALSE){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(type, cpp_importance_types())
-	assertNumber(alpha, lower = 0, upper = 1)
-	assertCount(max_rounds, positive = TRUE)
-	assertNumber(seed, finite = TRUE, null.ok = TRUE)
-	assertFlag(verbose)
-	if (cpp_importance_permutes(type)){
-		warn_of_votes(yarf_mod, "The error that rises is")
-	}
-	groups = importance_groups(yarf_mod, covariates)
-	used = unlist(groups$names_in_X)
-	if (anyDuplicated(used)){
-		stop("Each covariate can be in one group only. In several are: ", paste(unique(used[duplicated(used)]), collapse = ", "))
-	}
-	on_round = function(round, confirmed, rejected, tentative) if (verbose){
-		cat("round ", round, ": ", confirmed, " confirmed, ", rejected, " rejected, ", tentative, " tentative\n", sep = "")
-	}
-	result = cpp_select_features(forest_pointer(yarf_mod), groups$features, type, alpha, as.integer(max_rounds), 0L, if (is.null(seed)) yarf_mod$forest$settings$seed else floor(seed),
-		on_round, as.integer(get("YARF_NUM_CORES", YARF_globals)))
-	table = data.frame(name = groups$name, decision = c("tentative", "confirmed", "rejected")[result$decision + 1], importance = result$importance, hits = result$hits, rounds = result$rounds, stringsAsFactors = FALSE)
-	table = table[order(match(table$decision, c("confirmed", "tentative", "rejected")), -table$importance), ]
-	rownames(table) = NULL
-	structure(list(selected = table$name[table$decision == "confirmed"], tentative = table$name[table$decision == "tentative"], table = table, highest_shadow = result$highest_shadow, type = type),
-		class = "YARF_selection")
+	structure(as_tables(engine("select", yarf_mod, given())), class = "YARF_selection")
 }
 
 #' Print which variables were selected
@@ -90,12 +67,4 @@ YARF_select = function(yarf_mod, covariates = NULL, type = "permutation", alpha 
 #'
 #' @author Adam Kapelner
 #' @export
-print.YARF_selection = function(x, num_rows = 20, digits = 3, ...){
-	count = function(decision) sum(x$table$decision == decision)
-	cat("Selection after ", length(x$highest_shadow), " rounds: ", count("confirmed"), " confirmed, ", count("tentative"), " tentative, ", count("rejected"), " rejected\n", sep = "")
-	print(utils::head(x$table, num_rows), digits = digits, row.names = FALSE)
-	if (nrow(x$table) > num_rows){
-		cat("... and ", nrow(x$table) - num_rows, " more in $table\n", sep = "")
-	}
-	invisible(x)
-}
+print.YARF_selection = function(x, num_rows = 20, digits = 3, ...) show_summary("summary_of_selection", x, num_rows, digits)

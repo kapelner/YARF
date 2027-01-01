@@ -114,41 +114,25 @@ illustrate_trees = function(yarf_mod,
 		observation = NULL,
 		show_data = FALSE
 	){
-	assertClass(yarf_mod, "YARF")
-	assertChoice(color_by, "prediction", null.ok = TRUE)
-	assertFlag(show_data)
-	assertNumber(branch_width, lower = 1, finite = TRUE, null.ok = TRUE)
-	if (is.null(trees)){
-		trees = 1 : yarf_mod$num_trees
+	forest_pointer(yarf_mod) #or an error
+	if (!(file_format %in% c("png", "jpg", "jpeg", "html"))){
+		stop("'file_format' must be \"png\", \"jpg\", \"jpeg\" or \"html\".")
 	}
-	num_tree_digits = nchar(as.character(yarf_mod$num_trees))
-
-	assertChoice(file_format, c("png", "jpg", "jpeg", "html"))
-	set_custom_functions(yarf_mod, list(print_at_split_node = print_at_split_node_script, print_at_leaf = print_at_leaf_script))
-	pointer = forest_pointer(yarf_mod)
-	boxes = !is.null(color_by) || !is.null(branch_width) || !is.null(observation) || show_data
-	options = list(max_depth = as.integer(max_depth), real_names = use_real_names, margin = margin_in_px, leaf_distance = 4 * length_in_px_per_half_split,
-		depth_distance = depth_in_px_per_split, character_width = character_width_in_px, font_size = font_size, color = !is.null(color_by), show_data = show_data,
-		branch_width = if (is.null(branch_width)) 0 else branch_width, observation = features_of_observation(yarf_mod, observation), class_names = enc2utf8(as.character(yarf_mod$y_levels)))
-
+	arguments = given(c("yarf_mod", "trees", "background_rgb_color", "line_rgb_color", "text_rgb_color", "file_format", "title", "open_file"))
+	if (is.data.frame(observation)) arguments$observation = features_from_formula(observation, yarf_mod)
+	colors = list(background = background_rgb_color, line = line_rgb_color, text = text_rgb_color)
+	if (is.null(trees)) trees = seq_len(yarf_mod$num_trees)
 	for (t in trees){
-		filename = paste(title, "_", str_pad(t, num_tree_digits, pad = "0"), ".", file_format, sep = "")
+		filename = paste0(title, "_", formatC(t, width = nchar(yarf_mod$num_trees), flag = "0"), ".", file_format)
 		if (file_format == "html"){
-			page = cpp_tree_html(pointer, as.integer(t) - 1L, options, paste("Tree", t, "of", yarf_mod$num_trees), font_family, as.integer(background_rgb_color), as.integer(line_rgb_color), as.integer(text_rgb_color))
+			page = engine("tree_html", yarf_mod, c(arguments, list(tree = t), stats::setNames(colors, paste0(names(colors), "_rgb_color"))))
 			writeLines(page, connection <- file(filename, "wb"), useBytes = TRUE)
 			close(connection)
-			if (open_file & t == trees[1]){
-				utils::browseURL(normalizePath(filename))
-			}
-			next
+		} else {
+			draw_tree(as_tables(engine("tree_picture", yarf_mod, c(arguments, list(tree = t)))), filename, file_format, font_family = font_family, font_size = font_size,
+				colors = lapply(colors, function(rgb_color) grDevices::rgb(rgb_color[1], rgb_color[2], rgb_color[3], maxColorValue = 255)))
 		}
-		drawing = if (boxes) cpp_tree_picture(pointer, t - 1L, options) else cpp_tree_drawing(pointer, t - 1L, as.integer(max_depth), use_real_names, margin_in_px, 4 * length_in_px_per_half_split, depth_in_px_per_split, character_width_in_px, font_size)
-		draw_tree(drawing, filename, file_format,
-			colors = lapply(list(background = background_rgb_color, line = line_rgb_color, text = text_rgb_color),
-				function(rgb_color) grDevices::rgb(rgb_color[1], rgb_color[2], rgb_color[3], maxColorValue = 255)),
-			font_family = font_family, font_size = font_size
-		)
-		if (open_file & t == trees[1]){
+		if (open_file && t == trees[1]){
 			utils::browseURL(normalizePath(filename))
 		}
 	}
@@ -179,21 +163,6 @@ draw_tree = function(drawing, filename, file_format, colors, font_family, font_s
 	if (nrow(with_text) > 0){
 		text(with_text$text_x, with_text$text_y, with_text$text, adj = c(0, 1), col = colors$text)
 	}
-}
-
-##private: the features of the observation as the trees know them, one number for each; none for NULL
-features_of_observation = function(yarf_mod, observation){
-	if (is.null(observation)){
-		return(numeric())
-	}
-	if (is.data.frame(observation)){
-		if (nrow(observation) != 1){
-			stop("'observation' must be a data frame with one row, or the number of a row of the training data.")
-		}
-		return(as.numeric(prepare_new_data(yarf_mod, observation)))
-	}
-	assertInt(observation, lower = 1, upper = yarf_mod$n)
-	as.numeric(yarf_mod$model_matrix_training_data[observation, ])
 }
 
 ##private: draws what cpp_tree_picture() gives. A line of one pixel has the width 96 / 72 in a device with 72 pixels per inch.
