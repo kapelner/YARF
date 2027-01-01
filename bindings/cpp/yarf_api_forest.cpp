@@ -323,6 +323,11 @@ Results Model::oob_results(const Arguments& arguments, const Caller& caller) con
   result.add("oob_cost_calculation_script", custom_cost ? Value::text(script) : Value());
   result.add("num_trees_completed", Value::whole(core.forest->progress()));
   result.add("num_oob_obs_missing", Value::whole(oob.num_missing));
+  const int num_judged = rows == nullptr ? core.forest->n() : static_cast<int>(rows->size()), gap = core.forest->settings().oob_gap;
+  if (gap > 0 && oob.num_missing > num_judged / 2) {
+    warn(caller, concat(oob.num_missing, " of ", num_judged, " observations have no out-of-bag prediction, as each tree has seen one that is at most 'oob_gap' = ", gap,
+                        " before or after them. Use 'clusters' made of blocks, and more trees: see the section on time series in the help on YARF()."));
+  }
   const std::size_t num_rows = oob.y_hat.size() / static_cast<std::size_t>(oob.num_outputs);
   Value y_oob = Value::numbers_of(oob.y_hat);
   if (oob.num_outputs > 1) {
@@ -958,9 +963,6 @@ std::string Model::summary(const Results& oob_results) const {
   }
   if (forest.settings().honest) {
     text += "Honest trees: one half of the sample of each chooses its splits, the other one estimates its leaves.\n";
-  }
-  if (forest.settings().block_length > 0) {
-    text += concat("The sample of each tree is made of ", forest.settings().circular_blocks ? "circular " : "", "blocks of ", forest.settings().block_length, " consecutive observations.\n");
   }
   if (forest.settings().oob_gap > 0) {
     text += concat("Out of bag are observations with none of the sample among the ", forest.settings().oob_gap, " before and after them.\n");

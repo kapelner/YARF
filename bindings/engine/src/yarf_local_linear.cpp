@@ -4,9 +4,9 @@
 #include "yarf_linear.h"
 #include "yarf_local_linear.h"
 
-#include "yarf_blocks.h"
 #include "yarf_math.h"
 #include "yarf_offset.h"
+#include "yarf_oob_gap.h"
 #include "yarf_options.h"
 #include "yarf_weights.h"
 

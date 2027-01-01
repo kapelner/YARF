@@ -434,3 +434,28 @@ TEST_CASE("ordered classes: what is kept of a model is all that predictions need
     CHECK(cumulative.numbers().back() == 1);
   }
 }
+
+TEST_CASE("a gap in time changes only what is out of bag") {
+  std::vector<double> blocks, times;
+  for (int i = 0; i < N; i++) {
+    blocks.push_back(i / 10);
+    times.push_back(i);
+  }
+  const auto fitted = [&](const Value& gap) { return Model::fit(arguments_for().set("num_trees", 200).set("clusters", Value::numbers_of(blocks)).set("oob_gap", gap), Caller()); };
+  const Model none = fitted(Value()), zero = fitted(0), gap = fitted(9);
+  CHECK(none.oob_results(Arguments(), Caller()).at("y_oob") == zero.oob_results(Arguments(), Caller()).at("y_oob"));
+  CHECK(none.oob_results(Arguments(), Caller()).at("y_oob") != gap.oob_results(Arguments(), Caller()).at("y_oob"));
+  CHECK(none.predict(with(table()), Caller()) == gap.predict(with(table()), Caller()));
+  // without blocks there is hardly anything out of bag, and a warning says so
+  int warnings = 0;
+  Caller caller;
+  caller.warn = [&](const std::string&) { warnings++; };
+  Model::fit(arguments_for().set("oob_gap", 9), caller).oob_results(Arguments(), caller);
+  CHECK(warnings == 1);
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("times", Value::numbers_of(times)), Caller()), Catch::Matchers::ContainsSubstring("no effect"));
+  CHECK_NOTHROW(Model::fit(arguments_for().set("times", Value::numbers_of(times)).set("oob_gap", 1), Caller()));
+  std::swap(times[3], times[7]);
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("times", Value::numbers_of(times)).set("oob_gap", 1), Caller()), Catch::Matchers::ContainsSubstring("not in the order"));
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("oob_gap", N - 1), Caller()), Catch::Matchers::ContainsSubstring("could be out of bag"));
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("blocks", 5), Caller()), Catch::Matchers::ContainsSubstring("'blocks'"));  // no longer an argument
+}

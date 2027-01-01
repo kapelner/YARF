@@ -96,7 +96,7 @@ struct Settings {
   std::vector<double> feature_penalties;
   // > 0: no samples are given. The bootstrap sample of a tree, of this size, is drawn from its seed when the tree is built.
   int sample_size = 0;
-  // How they are drawn: see Sampler. All but `clusters` and `oob_gap` have no effect on the trees if the samples are given.
+  // How they are drawn: see Sampler. All but `clusters` and `oob_gap` have no effect if the samples are given.
   bool replace = true;
   bool poisson_bootstrap = false;  // the samples that are drawn have this size only on average, see poisson_bootstrap_sample()
   // The random numbers of a node come from the seed of the tree and from where the node is in it, not from those that the nodes before have used up. So what happens in one node does not change the others. In a
@@ -110,10 +110,7 @@ struct Settings {
   bool stratify_by_class = false;  // the strata are the classes instead. A refit for other responses then has other samples.
   std::vector<int> stratum_sizes;  // how many rows of each stratum, or class 1, 2, ...; empty: their shares of sample_size
   std::vector<int> clusters;       // for each row its cluster 0, 1, ...; empty: none. The rows of a cluster are in or out of bag together.
-  // For rows in the order of time, see yarf_blocks.h. > 0: the samples are blocks of so many rows that follow each other
-  int block_length = 0;
-  bool circular_blocks = false;  // the first row follows the last one
-  int oob_gap = 0;               // a row is out of bag only if none of so many before and after it is used. Also if the samples are given
+  int oob_gap = 0;                 // for rows in the order of time: one is out of bag only if none of so many before and after it is used, see yarf_oob_gap.h
   // > 0: no tree is begun later than so many seconds after build(), but the first one always is. Trees that have begun are completed. If they were given up, slow trees,
   // which are the large ones, would be missing more often than others. So the forest has the first trees of its seeds, as many as there was time for.
   double max_seconds = 0;

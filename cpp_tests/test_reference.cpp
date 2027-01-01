@@ -615,14 +615,15 @@ TEST_CASE("honest trees") {
   }
 }
 
-TEST_CASE("samples of blocks") {
+TEST_CASE("a gap around the samples") {
   Example example;
   example.set = [](Settings& s) {
-    s.block_length = 12;
-    s.circular_blocks = true;
+    for (int i = 0; i < 300; i++) {
+      s.clusters.push_back(i / 12);
+    }
     s.oob_gap = 11;
   };
-  check_forest("samples of blocks", example);
+  check_forest("a gap around the samples", example);
 }
 
 TEST_CASE("an isolation forest") {

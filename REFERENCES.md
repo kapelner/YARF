@@ -51,7 +51,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — the theory for samples of time series, which is cited but was not accessible for YARF
 - Goehry, B., Yan, H., Goude, Y., Massart, P. and Poggi, J.-M. (2023). Random forests for time series. *REVSTAT-Statistical Journal* 21(2), 283-302.
   [Preprint of the journal](https://www.ine.pt/revstat/pdf/Randomforestsfortimeseries.pdf)
-  — `blocks` and `circular_blocks` (section 2.1)
+  — `clusters` made of blocks with an `oob_gap` in `YARF()`, and why there is no argument for samples of blocks (section 2.1)
 
 ## Updates
 

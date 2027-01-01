@@ -250,8 +250,6 @@ std::vector<std::string> file_differences(const Model& a, const Model& b) {
   part("no_missing_data_split_rule", s.missing_by_quantile == t.missing_by_quantile);
   part("samples", s.replace == t.replace && s.poisson_bootstrap == t.poisson_bootstrap && s.stratify_by_class == t.stratify_by_class && s.strata == t.strata && s.stratum_sizes == t.stratum_sizes &&
                       s.sample_size == t.sample_size && s.row_numbers == t.row_numbers);
-  part("blocks", s.block_length == t.block_length);
-  part("circular_blocks", s.circular_blocks == t.circular_blocks);
   part("oob_gap", s.oob_gap == t.oob_gap);
   part("other_indices", x.other_indices.empty() == y.other_indices.empty());
   part("custom functions", scripts_of(x) == scripts_of(y));
@@ -499,8 +497,6 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   used.add("balanced_sample_sizes", Value::flag(flag("balanced_sample_sizes", false)));
   used.add("clusters", file.clusters.empty() ? Value() : value_of(file.clusters[0]));
   used.add("poisson_bootstrap", Value::flag(settings.poisson_bootstrap));
-  used.add("blocks", file.settings.block_length > 0 ? Value::whole(file.settings.block_length) : Value());
-  used.add("circular_blocks", Value::flag(file.settings.circular_blocks));
   used.add("oob_gap", Value::whole(file.settings.oob_gap));
   used.add("honest", Value::flag(settings.honest));
   used.add("mtry", option("mtry"));
@@ -778,8 +774,6 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
     all.set("strata", core.used.at("strata"));
     all.set("sample_sizes", core.used.at("sample_sizes"));
     all.set("poisson_bootstrap", settings.poisson_bootstrap);
-    all.set("blocks", core.used.at("blocks"));
-    all.set("circular_blocks", settings.circular_blocks);
   } else {
     Value samples = Value::list();
     for (const std::vector<int>& sample : file_all_samples(core)) {
