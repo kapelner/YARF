@@ -686,8 +686,10 @@ TEST_CASE("with a gap around what the trees have seen, other observations are ou
     Settings settings = plain(300, 3);  // a part of them, or nothing is far from all others
     settings.oob_gap = gap;
     check_stream(pool_of(1500, 5, SMOOTH, 8), settings, 900, 5, 10, 20, 20, 40 + gap, totals);
+    settings.sample_size = 500;
+    check_stream(pool_of(1500, 5, SMOOTH, 9), settings, 900, 5, 10, 1, 1, 50 + gap, totals);  // few enough that the bounds are tried
   }
-  CHECK(totals.forests == 20);
+  CHECK(totals.forests == 40);
   CHECK(totals.confirmed > 0);
 }
 
