@@ -2,7 +2,7 @@ test_that("every argument reaches the wrappers", {
 	args = setdiff(names(formals(YARF)), c("Xy", "data", "mtry"))
 	expect_true("aggregation_script" %in% args)
 	expect_setequal(setdiff(args, names(formals(YARFBAG))), character())
-	expect_setequal(setdiff(args, names(formals(YARFCART))), c("num_trees", "max_seconds", "n_max_per_tree", "poisson_bootstrap", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "blocks", "circular_blocks", "oob_gap", "times", "wait", "fit_until_convergence", "tolerance", "convergence_script", "prepare_tree_script", "trees_per_round"))
+	expect_setequal(setdiff(args, names(formals(YARFCART))), c("num_trees", "max_seconds", "n_max_per_tree", "poisson_bootstrap", "stream_max_memory_cache", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "blocks", "circular_blocks", "oob_gap", "times", "wait", "fit_until_convergence", "tolerance", "convergence_script", "prepare_tree_script", "trees_per_round"))
 	#YARF() and its wrappers have the arguments that the engine knows, besides `data` for formulas, and pass on what they were given
 	expect_setequal(names(formals(YARF)), c(YARF:::engine_function("argument_names"), "data"))
 	mod = quiet(YARFBAG(y ~ ., data.frame(X_reg, y = y_reg), num_trees = 3, nodesize = 7, max_depth = 4, weights = rep(1 : 2, 75), seed = 5, verbose = FALSE))

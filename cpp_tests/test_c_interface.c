@@ -369,6 +369,7 @@ static void test_null(void) {
   CHECK(strstr(yarf_last_error(), "model") != NULL);
   CHECK(yarf_model_status(NULL, &v) == YARF_INVALID && yarf_model_wait(NULL, NULL) == YARF_INVALID && yarf_model_stop(NULL) == YARF_INVALID);
   CHECK(yarf_model_merge(NULL, 2, NULL, &model) == YARF_INVALID);
+  CHECK(yarf_model_update(NULL, options, NULL, &model) == YARF_INVALID && model == NULL);
   CHECK(yarf_model_export(NULL, NULL, &bytes, &size) == YARF_INVALID && bytes == NULL);
   CHECK(yarf_model_import(NULL, 10, NULL, NULL, &model, NULL) == YARF_INVALID);
   CHECK(yarf_boosted_predict(NULL, options, NULL, &v) == YARF_INVALID && yarf_offset_results(NULL, &v) == YARF_INVALID && yarf_mixed_forest(NULL, &model) == YARF_INVALID);

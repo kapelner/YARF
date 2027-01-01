@@ -326,6 +326,7 @@ Arguments boost_without(Arguments arguments, const Core& core, const std::vector
     }
   }
   arguments.set("bootstrap_indices", samples);
+  arguments.set("draws_by_node", core.forest->settings().draws_by_node);  // its default depends on poisson_bootstrap
   if (!core.other_indices.empty()) {
     arguments.set("other_indices", others);
   }
@@ -554,6 +555,7 @@ BoostedModel BoostedModel::fit(const Arguments& arguments, const Caller& caller)
   of_second.remove("allow_missingness_in_y");  // there are none
   boosted.second_ = boost_fit_stage(boost_with_known(of_second, residuals, caller), caller);
   boost_out_of_bag(boosted.second_, "second", caller);
+  boosted.second_.core().used.set("part_of", Value::text("YARF_boost_once"));  // see Model::update()
   Results& results = boosted.results_;
   results.add("y", Value::numbers_of(y));
   results.add("weights", first.used.at("weights"));
@@ -813,6 +815,7 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
   of_forest.set("seed", Value::number(seed));
   model.forest_ = forest_for(linear, of_forest, caller);
   model.forest_.core().used.set("calculate_oob_error", Value::flag(calculate)).set("wait", Value::flag(true));
+  model.forest_.core().used.set("part_of", Value::text("YARF_offset"));  // see Model::update()
   if (verbose) {
     print(caller, "done.\n");
   }
@@ -1145,6 +1148,7 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
     costs = {mixed_average_cost(*core.forest, fit.known_cluster), mixed_average_cost(*core.forest, fit.new_cluster)};
   }
   core.forest = std::move(fit.forest);
+  core.used.set("part_of", Value::text("YARF_mixed"));  // see Model::update()
 
   const int q = fit.effects.num_effects;
   std::vector<std::string> effects = {"(Intercept)"};

@@ -112,7 +112,7 @@ These need another kind of engine, or another way to search for splits.
 
 | Method | What it is | What YARF would do | Size |
 |---|---|---|---|
-| **Online forests** [85, 86] | Mondrian forests learn from one observation at a time, with optimal rates of convergence | `YARF_update()` with new observations | L |
+| **Online forests** [85, 86] | Mondrian forests learn from one observation at a time, with optimal rates of convergence | A model of its own kind. Ordinary forests can be updated exactly with `YARF_update()`, but the more observations come at once, the closer that is to building them again | L |
 | **Forests without a response** [87, 88, 89] | Isolation forests find outliers. Adversarial random forests estimate densities, make synthetic data and fill in missing values | `YARF_isolation()` first, then adversarial forests | L |
 | **Responses in metric spaces** [90, 91] | Curves, matrices, distributions. Medoids avoid most of the cost | A distance as a custom function | L |
 | **Jointly optimized first splits** [92] | Unity forests choose the first few splits together, and so find interactions without main effects. From January 2026 | Watch, and try if others confirm it | L |
@@ -161,7 +161,7 @@ results and sets no compiler flags that change numbers. What is left:
 | Deep forests [93] | Cascades of forests can be built from YARF models, and need no support in the engine |
 | Histograms and smooth approximations of the splits [94] | The [engine audit](metadata/audits/engine_audit.md) rejected histograms because their splits are only approximate. To be reconsidered if n above a million becomes a goal |
 | Bayesian additive regression trees | Another algorithm (MCMC over trees), with packages of its own |
-| Differential privacy, federated learning, exact deletion of observations [95, 96, 97] | Active research with few users of YARF, and each changes how trees are grown and stored |
+| Differential privacy, federated learning [95, 96] | Active research with few users of YARF, and each changes how trees are grown and stored |
 | Imputation such as missForest [98] | Removed in 2.0, because the trees handle missing values themselves [99, 100] |
 | Dashboards | They need a web server, and are products of their own. The plots can be used in any of them |
 | Forests with neural networks, attention or language models | Need large dependencies |
@@ -197,6 +197,7 @@ has an example of each.
 | **Hierarchical shrinkage** [11] | `YARF_shrink()` | Shrinks each leaf towards its ancestors, after fitting, with one penalty that is chosen out of bag. For regressions |
 | **Adaptive pruning** [12, 13] | `prune_YARF_model(prune = "alpha")` | Alpha-trimming prunes more where there is little signal, and needs no new fit to tune. For regressions |
 | **More trees, and merged forests** | `YARF_add_trees()`, `YARF_merge()` | Adds trees to a finished forest, with the same trees as if all had been fitted at once, or joins forests that were fitted apart on the same data, say on several computers |
+| **More or fewer observations** [97, 106, 107, 108, 109, 110] | `YARF_update()`, `draws_by_node`, `stream_max_memory_cache` | The forest for the training data with new observations, without some, or both: the same as from `YARF()`, to the last bit. Regressions with `poisson_bootstrap = TRUE` and few special settings only change their trees where the data have, which is much faster for a few observations and takes as long as building from about 1% of new ones on. All others are built again. Boosted, offset, mixed and local linear models are refused. See `benchmarking/updates` |
 | **SHAP values** [31] | `predict(type = "shap")` | How much each feature moved one prediction, exact for trees, with factors as one feature. For the classes of a classification, the probabilities are explained |
 | **Monotone features** [15] | `monotone = c(age = 1)` | Predictions may only rise, or only fall, in a feature: those of every tree and so of the forest, for regressions and for the probabilities and votes of two classes, also after pruning and shrinking. The same trees as scikit-learn |
 | **Interaction constraints** | `interaction_constraints = list(c("age", "income"), c("age", "region"))` | Only features of the same group may be split below one another, so the forest is a sum of functions of one group each. A feature in no group only meets itself, as in XGBoost |
@@ -363,3 +364,8 @@ the authors, not of tests with YARF. For the theory, see Biau & Scornet (2016), 
 103. Buri & Hothorn (2020). Model-based random forests for ordinal regression. *The International Journal of Biostatistics* 16. [doi:10.1515/ijb-2019-0063](https://doi.org/10.1515/ijb-2019-0063)
 104. Efron (1992). Jackknife-after-bootstrap standard errors and influence functions. *Journal of the Royal Statistical Society: Series B* 54. [doi:10.1111/j.2517-6161.1992.tb01866.x](https://doi.org/10.1111/j.2517-6161.1992.tb01866.x)
 105. Efron (2016). Empirical Bayes deconvolution estimates. *Biometrika* 103. [doi:10.1093/biomet/asv068](https://doi.org/10.1093/biomet/asv068)
+106. Gehrke, Ganti, Ramakrishnan & Loh (1999). BOAT: optimistic decision tree construction. *ACM SIGMOD*. [doi:10.1145/304182.304197](https://doi.org/10.1145/304182.304197)
+107. Alsabti, Ranka & Singh (1998). CLOUDS: a decision tree classifier for large datasets. *KDD*.
+108. Jin & Agrawal (2003). Efficient decision tree construction on streaming data. *ACM SIGKDD*. [doi:10.1145/956750.956821](https://doi.org/10.1145/956750.956821)
+109. Utgoff (1994). An improved algorithm for incremental induction of decision trees. *Machine Learning Proceedings*. [doi:10.1016/B978-1-55860-335-6.50046-5](https://doi.org/10.1016/B978-1-55860-335-6.50046-5)
+110. Wang, Shen, Qiao, Zhang & Zhang (2025). DynFrs: an efficient framework for machine unlearning in random forest. *ICLR*. [arXiv:2410.01588](https://arxiv.org/abs/2410.01588)

@@ -1618,6 +1618,7 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
   Settings settings = settings_;
   settings.stop_at_convergence = false;
   settings.max_seconds = 0;  // as many trees as asked for
+  settings.row_numbers.clear();
   if (!feature_weights.empty()) {
     settings.feature_weights = feature_weights;
     const int num_drawn = static_cast<int>(std::count_if(feature_weights.begin(), feature_weights.end(), [](double weight) { return weight > 0; }));

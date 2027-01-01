@@ -237,7 +237,7 @@ const std::map<std::string, OfModel>& functions_of_model() {
 #define YARF_FULL(name) {#name, [](const Model& m, const Arguments& a, const Caller& c) -> Value { return m.name(a, c); }}
 #define YARF_PLOT(name) {#name, [](const Model& m, const Arguments& a, const Caller& c) -> Value { return yarf::api::name(m, a, c); }}
   static const std::map<std::string, OfModel> functions = {
-      YARF_PLAIN(status), YARF_FULL(progress), YARF_FULL(finish), YARF_FULL(convergence), YARF_FULL(validation_results), YARF_FULL(test_results), YARF_PLAIN(describe), YARF_PLAIN(data), YARF_PLAIN(features), YARF_PLAIN(responses), YARF_PLAIN(other_indices), YARF_PLAIN(corrections), YARF_PLAIN(tree_sizes),
+      YARF_PLAIN(status), YARF_PLAIN(update_counts), YARF_FULL(progress), YARF_FULL(finish), YARF_FULL(convergence), YARF_FULL(validation_results), YARF_FULL(test_results), YARF_PLAIN(describe), YARF_PLAIN(data), YARF_PLAIN(features), YARF_PLAIN(responses), YARF_PLAIN(other_indices), YARF_PLAIN(corrections), YARF_PLAIN(tree_sizes),
       YARF_WITH_ARGUMENTS(validation_rows), YARF_WITH_ARGUMENTS(variable_counts), YARF_WITH_ARGUMENTS(interaction_counts), YARF_WITH_ARGUMENTS(tree_nodes),
       YARF_WITH_ARGUMENTS(tree_samples), YARF_WITH_ARGUMENTS(node_rows), YARF_WITH_ARGUMENTS(compare_nodes),
       YARF_FULL(predict), YARF_FULL(predict_if), YARF_FULL(predict_all_trees), YARF_FULL(node_ids), YARF_FULL(oob_results), YARF_FULL(shrink), YARF_FULL(prune), YARF_FULL(importance), YARF_FULL(importance_test),
@@ -306,7 +306,7 @@ SEXP cpp_new_model(std::string what, Rcpp::List models, Rcpp::List corrections, 
     return yarf_r::pointer_to(Model::merge(all, c));
   }
   const Model model = yarf_r::corrected(models[0], corrections[0]);
-  return yarf_r::pointer_to(what == "duplicate" ? model.duplicate(a, c) : what == "add_trees" ? model.add_trees(a, c) : what == "calibrate" ? model.calibrate(a, c) : what == "threshold" ? model.threshold(a, c)
+  return yarf_r::pointer_to(what == "duplicate" ? model.duplicate(a, c) : what == "add_trees" ? model.add_trees(a, c) : what == "update" ? model.update(a, c) : what == "calibrate" ? model.calibrate(a, c) : what == "threshold" ? model.threshold(a, c)
                             : throw std::logic_error("the interface makes no model by " + what));
 }
 

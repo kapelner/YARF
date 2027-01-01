@@ -73,6 +73,7 @@ YARFCART = function(
 		feature_weights = NULL,
 		always_try = NULL,
 		redraw_constant = FALSE,
+		draws_by_node = FALSE,
 		missing_direction_script = NULL,
 		aggregation_script = NULL,
 		shared_scripts = NULL, 

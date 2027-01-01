@@ -414,6 +414,17 @@
 #' 											scikit-learn. This can help a forest that is not tuned, if \code{mtry} is small and the response follows from the features with little noise. With noisy responses and a small
 #' 											\code{nodesize} it does harm, as the trees become larger. Tuning \code{mtry} and \code{nodesize} with \code{\link{YARF_tune}} usually gains much more and makes it unnecessary, as such nodes are
 #' 											rare with a larger \code{mtry}. It has no effect if all features are tried, and forests on continuous features are the same. The default is \code{FALSE}.
+#' @param draws_by_node						If \code{TRUE}, the random numbers of a node, such as which features are tried in it, depend only on the \code{seed}, the tree and where the node is in it. If \code{FALSE}, all nodes
+#' 											of a tree take theirs from one sequence, so that a change in one node gives all nodes after it others. The forests are as good either way, but not the same ones. With
+#' 											\code{poisson_bootstrap = TRUE}, how often an observation is in the sample of a tree depends only on the \code{seed}, the tree and the number of the observation too, which it keeps if
+#' 											\code{\link{YARF_update}} takes out others. With both, many regressions can be updated without building all trees again. So the default is
+#' 											\code{TRUE} with \code{poisson_bootstrap = TRUE}, and otherwise \code{FALSE}.
+#' @param stream_max_memory_cache			How much memory a model may keep to be updated faster, in gigabytes (10^9 bytes). It has no effect on the forest, its predictions or how long \code{YARF} takes, only on the time of
+#' 											\code{\link{YARF_update}}. Only models that it can update tree by tree keep anything (see there; they need \code{poisson_bootstrap = TRUE}); all others keep nothing. They keep the order of the values
+#' 											of each feature, the leaf of each out-of-bag observation in each tree and, after an update, bounds on how good other splits of the large nodes could be. In our tests that was less than 0.1 gigabytes for
+#' 											100 trees on 16,000 observations, and 1 gigabyte for 500 trees on 64,000. If there is no room for all, the model keeps this for some trees only. \code{YARF_update} then takes longer for the
+#' 											others, but it still reuses what has not changed in them, and its result is the same. \code{0} keeps nothing and \code{Inf} everything. This memory is not saved with the model, and is free again
+#' 											when the model is removed. The default is \code{2}.
 #' 
 #' @param leaf_predict_script				A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) for the prediction of an observation in its leaf, for example from a linear model that
 #' 											\code{node_assign_script} has fitted there and kept in \code{node.other_info}. The default is \code{NULL} for the prediction of the leaf, whatever \code{x}.
@@ -780,6 +791,8 @@ YARF = function(
 		feature_weights = NULL,
 		always_try = NULL,
 		redraw_constant = FALSE,
+		draws_by_node = poisson_bootstrap,
+		stream_max_memory_cache = 2,
 		prepare_tree_script = NULL,
 		trees_per_round = NULL,
 		convergence_script = NULL,

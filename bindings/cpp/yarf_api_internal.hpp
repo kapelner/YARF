@@ -17,6 +17,8 @@
 namespace yarf {
 namespace api {
 
+constexpr double DEFAULT_MEMORY_CACHE = 2;  // stream_max_memory_cache, in gigabytes
+
 // --- texts ---
 inline void write_to(std::ostringstream&) {}
 template <class First, class... Rest>
@@ -152,6 +154,9 @@ struct ModelAccess {
   }
   static std::shared_ptr<Core> share(const Model& model) { return model.core_; }
 };
+
+// Settings::row_numbers as an argument and in files, where the first observation has the number 1 in every language
+Value value_of_row_numbers(const std::vector<int>& numbers);
 
 // the names of all arguments of Model::fit()
 const std::vector<std::string>& fit_arguments();

@@ -165,6 +165,80 @@ TEST_CASE("the texts and tests that languages share") {
   CHECK(Model::fit_tree(arguments_for().set("num_trees", Value()), Caller()).describe().at("num_trees").as_number() == 1);
 }
 
+namespace {
+
+// some rows of the table, with a column of texts
+Value some_rows(const std::vector<int>& rows) {
+  const Value all = table();
+  Value result = Value::list();
+  std::vector<std::string> texts;
+  for (int row : rows) {
+    texts.push_back(row % 7 == 3 ? "b" : row >= 60 && row % 5 == 0 ? "aa" : "c");
+  }
+  for (const char* name : {"a", "b"}) {
+    std::vector<double> values;
+    for (int row : rows) {
+      values.push_back(all.at(name).numbers()[static_cast<std::size_t>(row)]);
+    }
+    result.add(name, Value::numbers_of(values));
+  }
+  return result.add("text", Value::texts_of(texts));
+}
+
+Value some_responses(const std::vector<int>& rows) {
+  std::vector<double> y;
+  for (int row : rows) {
+    y.push_back(std::sin(5 * table().at("a").numbers()[static_cast<std::size_t>(row)]) + 0.1 * (row % 3));
+  }
+  return Value::numbers_of(y);
+}
+
+std::vector<int> from_to(int first, int last) {
+  std::vector<int> rows;
+  for (int i = first; i <= last; i++) {
+    rows.push_back(i);
+  }
+  return rows;
+}
+
+}  // namespace
+
+TEST_CASE("a model for other observations is the one that is fitted to them") {
+  for (bool poisson : {false, true}) {
+    const auto fitted = [&](const std::vector<int>& rows) {
+      Arguments arguments;
+      arguments.set("X", some_rows(rows)).set("y", some_responses(rows)).set("num_trees", 12).set("seed", 3).set("verbose", false).set("poisson_bootstrap", poisson);
+      return Model::fit(arguments, Caller());
+    };
+    const std::vector<int> all = from_to(0, N - 1), few = from_to(0, 59), others = from_to(60, N - 1);
+    const Model model = fitted(few), expected = fitted(all);
+    const Model updated = model.update(Arguments().set("X_new", some_rows(others)).set("y_new", some_responses(others)), Caller());
+    CHECK(updated.describe().at("n").as_number() == N);
+    CHECK(updated.predict(with(some_rows(all)), Caller()) == expected.predict(with(some_rows(all)), Caller()));
+    CHECK(updated.oob_results(Arguments(), Caller()) == expected.oob_results(Arguments(), Caller()));
+    CHECK(updated.data() == expected.data());  // the texts too are sorted as in a new model
+    for (int first : {0, 1}) {  // the numbers of rows are those of the language
+      Arguments without;
+      without.first_index = first;
+      without.set("remove", Value::numbers_of({2.0 + first, 5.0 + first}));
+      const Model less = model.update(without, Caller());
+      std::vector<int> kept = few;
+      kept.erase(kept.begin() + 5);
+      kept.erase(kept.begin() + 2);
+      CHECK(less.data() == fitted(kept).data());
+      CHECK(less.responses() == fitted(kept).responses());
+      if (!poisson) {
+        CHECK(less.predict(with(some_rows(all)), Caller()) == fitted(kept).predict(with(some_rows(all)), Caller()));
+      } else {
+        CHECK(less.describe().at("row_numbers").numbers()[2] == 4);
+      }
+    }
+    CHECK_THROWS_AS(model.update(Arguments(), Caller()), std::invalid_argument);
+    CHECK_THROWS_AS(model.update(Arguments().set("X_new", some_rows(others)), Caller()), std::invalid_argument);
+    CHECK_THROWS_AS(model.update(Arguments().set("remove", 1).set("weights_new", 1), Caller()), std::invalid_argument);
+  }
+}
+
 TEST_CASE("what users expect to know of a model once they have it") {
   const Model model = Model::fit(arguments_for(true), Caller());
   const Results known = model.finish(Arguments(), Caller());

@@ -620,6 +620,9 @@ yarf_status yarf_model_build(yarf_model* model, const yarf_caller* caller) {
 yarf_status yarf_model_duplicate(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.duplicate(arguments_of(options), caller_of(caller)); });
 }
+yarf_status yarf_model_update(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.update(arguments_of(options), caller_of(caller)); });
+}
 yarf_status yarf_model_add_trees(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.add_trees(arguments_of(options), caller_of(caller)); });
 }

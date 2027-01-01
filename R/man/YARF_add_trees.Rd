@@ -48,7 +48,7 @@ identical(more$y_oob, at_once$y_oob)
 
 }
 \seealso{
-\code{\link{YARF_merge}} for models that were built apart
+\code{\link{YARF_merge}} for models that were built apart, and \code{\link{YARF_update}} for more observations
 }
 \author{
 Adam Kapelner

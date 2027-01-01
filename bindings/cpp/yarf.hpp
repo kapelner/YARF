@@ -63,6 +63,10 @@ class Model {
   Model duplicate(const Arguments& changes, const Caller& caller) const;
   // num_trees, and with given samples bootstrap_indices and other_indices for the new trees
   Model add_trees(const Arguments& arguments, const Caller& caller) const;
+  // X_new and y_new, remove (numbers of observations), weights_new, strata_new, clusters_new and Xother_new if the model has these, and stream_max_memory_cache: the model for the observations that are left and the new ones, as
+  // fit() makes it. Models of several forests (yarf_models.hpp) cannot be updated
+  Model update(const Arguments& arguments, const Caller& caller) const;
+  Results update_counts() const;                            // how much of the old trees was looked at, and the bytes that are kept for the next update(). For tests
   static Model merge(const std::vector<Model>& models, const Caller& caller);
 
   // --- while it is built ---

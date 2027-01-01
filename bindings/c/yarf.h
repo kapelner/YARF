@@ -190,6 +190,8 @@ YARF_API yarf_status yarf_model_build(yarf_model* model, const yarf_caller* call
 YARF_API yarf_status yarf_model_duplicate(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out);
 /* num_trees, bootstrap_indices, other_indices */
 YARF_API yarf_status yarf_model_add_trees(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out);
+/* X_new, y_new, remove and the like: see Model::update() in yarf.hpp */
+YARF_API yarf_status yarf_model_update(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_model** out);
 YARF_API yarf_status yarf_model_merge(const yarf_model* const* models, size_t num_models, const yarf_caller* caller, yarf_model** out);
 YARF_API yarf_status yarf_model_copy(const yarf_model* model, yarf_model** out);
 /* The trees and data go with the last copy. If they are being built, the threads are stopped. */

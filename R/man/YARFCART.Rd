@@ -43,6 +43,7 @@ YARFCART(
   feature_weights = NULL,
   always_try = NULL,
   redraw_constant = FALSE,
+  draws_by_node = FALSE,
   missing_direction_script = NULL,
   aggregation_script = NULL,
   shared_scripts = NULL,
@@ -327,6 +328,12 @@ is a leaf then, whatever its size and although other features could divide it, a
 scikit-learn. This can help a forest that is not tuned, if \code{mtry} is small and the response follows from the features with little noise. With noisy responses and a small
 \code{nodesize} it does harm, as the trees become larger. Tuning \code{mtry} and \code{nodesize} with \code{\link{YARF_tune}} usually gains much more and makes it unnecessary, as such nodes are
 rare with a larger \code{mtry}. It has no effect if all features are tried, and forests on continuous features are the same. The default is \code{FALSE}.}
+
+\item{draws_by_node}{If \code{TRUE}, the random numbers of a node, such as which features are tried in it, depend only on the \code{seed}, the tree and where the node is in it. If \code{FALSE}, all nodes
+of a tree take theirs from one sequence, so that a change in one node gives all nodes after it others. The forests are as good either way, but not the same ones. With
+\code{poisson_bootstrap = TRUE}, how often an observation is in the sample of a tree depends only on the \code{seed}, the tree and the number of the observation too, which it keeps if
+\code{\link{YARF_update}} takes out others. With both, many regressions can be updated without building all trees again. So the default is
+\code{TRUE} with \code{poisson_bootstrap = TRUE}, and otherwise \code{FALSE}.}
 
 \item{missing_direction_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that says to which side missing values of feature \code{j}
                                             (from 0) go if a node is split at \code{split_value}. It is asked for each split tried if the node, its \code{other_indices} included, has missing values in the feature, and otherwise 

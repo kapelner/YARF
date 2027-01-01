@@ -345,6 +345,7 @@ const std::vector<std::string>& fit_arguments() {
       "blocks", "circular_blocks", "oob_gap", "times", "other_indices", "honest", "mtry", "nodesize", "mtry_script", "split_vals_script", "make_node_to_leaf_script", "cost_single_node_calc_script", "cost_both_children_calc_script", "node_assign_script",
       "after_node_birth_function_script", "leaf_predict_script", "output_names", "split_candidates_script", "split_direction_script", "choose_split_script", "split_priority_script", "max_leaves", "max_depth",
       "min_leaf_size", "factors", "split_rule", "num_random_splits", "monotone", "interaction_constraints", "feature_penalty", "weights", "class_weights", "feature_weights", "always_try", "redraw_constant",
+      "draws_by_node", "stream_max_memory_cache",
       "prepare_tree_script", "trees_per_round", "convergence_script", "missing_direction_script", "aggregation_script", "shared_scripts", "use_missing_data", "replace_missing_data_with_x_j_bar",
       "no_missing_data_split_rule", "serialize", "seed", "wait", "calculate_oob_error", "fit_until_convergence", "oob_cost_calculation_script", "tolerance", "verbose", "debug_log"};
   return names;
@@ -722,6 +723,9 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   const std::string shared = read.text("shared_scripts", "");
   core->shared_scripts = shared.empty() ? "" : read_script(shared, "shared_scripts", nullptr);
   settings.redraw_constant = read.flag("redraw_constant", false);
+  settings.draws_by_node = read.flag("draws_by_node", poisson);
+  const double max_memory_cache = read.number("stream_max_memory_cache", DEFAULT_MEMORY_CACHE, 0, std::numeric_limits<double>::infinity(), false);
+  settings.max_bytes_for_updates = 1e9 * max_memory_cache;
   if (script("mtry") && (read.given("feature_weights") || read.given("always_try"))) {
     refuse("Your 'mtry_script' chooses all features that are tried, so 'feature_weights' and 'always_try' have no effect.");
   }
@@ -1105,6 +1109,8 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   used.add("sample_fraction", as_given("sample_fraction"));
   used.add("strata", core->strata.empty() ? Value() : value_of(core->strata[0]));
   used.add("sample_sizes", sampling.sample_sizes);
+  used.add("n_max_per_tree", as_given("n_max_per_tree"));
+  used.add("balanced_sample_sizes", Value::flag(read.given("sample_sizes") && read.find("sample_sizes")->is_text()));  // sample_sizes has the numbers then
   used.add("clusters", core->clusters.empty() ? Value() : value_of(core->clusters[0]));
   used.add("poisson_bootstrap", Value::flag(poisson));
   used.add("blocks", none_if(settings.block_length == 0, Value::whole(settings.block_length)));
@@ -1150,6 +1156,8 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   used.add("feature_weights", none_if(feature_weights.empty(), names_and(Value::Kind::NUMBER, feature_weights, names)));
   used.add("always_try", none_if(always_try.empty(), Value::texts_of(always_try)));
   used.add("redraw_constant", Value::flag(settings.redraw_constant));
+  used.add("draws_by_node", Value::flag(settings.draws_by_node));
+  used.add("stream_max_memory_cache", Value::number(max_memory_cache));
   used.add("output_names", none_if(core->output_names.empty(), Value::texts_of(core->output_names)));
   used.add("trees_per_round", none_if(!script("prepare_tree"), Value::whole(settings.trees_per_round)));
   used.add("use_missing_data", Value::flag(use_missing_data));
@@ -1234,7 +1242,7 @@ Model Model::fit_tree(const Arguments& arguments, const Caller& caller) {
     all[i] = static_cast<double>(i) + arguments.first_index;
   }
   return fit(fit_with(arguments, "YARFCART()",
-                      {"num_trees", "max_seconds", "n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap", "blocks", "circular_blocks", "oob_gap", "times", "wait", "fit_until_convergence", "tolerance", "convergence_script",
+                      {"num_trees", "max_seconds", "n_max_per_tree", "stream_max_memory_cache", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap", "blocks", "circular_blocks", "oob_gap", "times", "wait", "fit_until_convergence", "tolerance", "convergence_script",
                        "prepare_tree_script", "trees_per_round"},
                       {{"mtry", Value::text("all")}, {"num_trees", Value::whole(1)}, {"bootstrap_indices", Value::list().append(Value::numbers_of(all))}}),
              caller);

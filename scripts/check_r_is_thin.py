@@ -9,12 +9,12 @@ import sys
 root = pathlib.Path(__file__).resolve().parent.parent
 ALLOWED = {
     # formulas are R's
-    "data_from_formula": "formulas", "predictor_columns": "formulas", "features_from_formula": "formulas", "formula_from_options": "formulas", "without_formula": "formulas",
+    "data_from_formula": "formulas", "predictor_columns": "formulas", "features_from_formula": "formulas", "formula_from_options": "formulas", "without_formula": "formulas", "response_from_formula": "formulas",
     # how R calls functions
     "given": "names of arguments in '...'", "no_others": "predict() must accept '...'", "plot.YARF": "plot() must accept '...'",
     "caller_for": "how the engine prints and warns in R, and R's random numbers",
     # models that saveRDS() wrote
-    "forest_pointer": "R's classes, and pointers after readRDS()", "YARF_serialize": "for saveRDS()", "YARF_import": "files", "text_to_option": "the types of R's columns",
+    "forest_pointer": "R's classes, and pointers after readRDS()", "check_is_a_forest": "R's classes", "YARF_serialize": "for saveRDS()", "YARF_import": "files", "text_to_option": "the types of R's columns",
     # the session
     "set_YARF_num_cores": "a setting of the session", "YARF_stop": "says that it is done", "YARF_merge": "a list or several arguments",
     # drawing

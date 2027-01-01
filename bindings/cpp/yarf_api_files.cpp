@@ -86,7 +86,8 @@ Value file_option_value(const std::string& text) {
 // the options that the interface writes and reads itself. All others belong to a language
 const std::vector<std::string>& file_components() {  // of Core::used
   static const std::vector<std::string> names = {"allow_missingness_in_y", "num_trees", "sample_fraction", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar",
-                                                 "serialize", "seed", "wait", "verbose", "debug_log", "poisson_bootstrap", "factors", "redraw_constant"};
+                                                 "serialize", "seed", "wait", "verbose", "debug_log", "poisson_bootstrap", "factors", "redraw_constant",
+                                                 "n_max_per_tree", "balanced_sample_sizes", "draws_by_node", "stream_max_memory_cache", "row_numbers", "part_of"};
   return names;
 }
 bool file_option_is_ours(const std::string& name) {
@@ -248,7 +249,7 @@ std::vector<std::string> file_differences(const Model& a, const Model& b) {
   part("always_try", s.always_try == t.always_try);
   part("no_missing_data_split_rule", s.missing_by_quantile == t.missing_by_quantile);
   part("samples", s.replace == t.replace && s.poisson_bootstrap == t.poisson_bootstrap && s.stratify_by_class == t.stratify_by_class && s.strata == t.strata && s.stratum_sizes == t.stratum_sizes &&
-                      s.sample_size == t.sample_size);
+                      s.sample_size == t.sample_size && s.row_numbers == t.row_numbers);
   part("blocks", s.block_length == t.block_length);
   part("circular_blocks", s.circular_blocks == t.circular_blocks);
   part("oob_gap", s.oob_gap == t.oob_gap);
@@ -264,6 +265,7 @@ std::vector<std::string> file_differences(const Model& a, const Model& b) {
   part("feature_penalty", s.feature_penalties == t.feature_penalties);
   part("redraw_constant", s.redraw_constant == t.redraw_constant);
   part("honest", s.honest == t.honest);
+  part("draws_by_node", s.draws_by_node == t.draws_by_node);
   part("alpha of prune_YARF_model()", s.trim_alpha == t.trim_alpha);
   part("lambda of YARF_shrink()", s.shrink_lambda == t.shrink_lambda);
   part("method of YARF_calibrate()", c.calibration_method == f.calibration_method);
@@ -419,6 +421,13 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   settings.clusters = file_groups_from_0(file.clusters);
   settings.poisson_bootstrap = flag("poisson_bootstrap", false);
   settings.redraw_constant = flag("redraw_constant", false);
+  settings.draws_by_node = flag("draws_by_node", false);
+  const Value cache = option("stream_max_memory_cache"), row_numbers = option("row_numbers");
+  const double max_memory_cache = cache.is_numeric() ? cache.as_number() : DEFAULT_MEMORY_CACHE;
+  settings.max_bytes_for_updates = 1e9 * max_memory_cache;
+  for (double number : row_numbers.numbers()) {
+    settings.row_numbers.push_back(static_cast<int>(number) - 1);
+  }
   if (settings.mtry > p) {
     file_is_damaged("mtry is larger than the number of features.");
   }
@@ -483,6 +492,8 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
     sample_sizes = Value::array(Value::Kind::WHOLE, sizes).set_names(there);
   }
   used.add("sample_sizes", sample_sizes);
+  used.add("n_max_per_tree", option("n_max_per_tree"));
+  used.add("balanced_sample_sizes", Value::flag(flag("balanced_sample_sizes", false)));
   used.add("clusters", file.clusters.empty() ? Value() : value_of(file.clusters[0]));
   used.add("poisson_bootstrap", Value::flag(settings.poisson_bootstrap));
   used.add("blocks", file.settings.block_length > 0 ? Value::whole(file.settings.block_length) : Value());
@@ -548,6 +559,8 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   }
   used.add("always_try", file_none_if(always_try.empty(), Value::texts_of(always_try)));
   used.add("redraw_constant", Value::flag(settings.redraw_constant));
+  used.add("draws_by_node", Value::flag(settings.draws_by_node));
+  used.add("stream_max_memory_cache", Value::number(max_memory_cache));
   used.add("output_names", file_none_if(file.output_names.empty(), Value::texts_of(file.output_names)));
   used.add("trees_per_round", file_none_if(!core->has_script("prepare_tree"), Value::whole(settings.trees_per_round)));
   used.add("use_missing_data", Value::flag(flag("use_missing_data", true)));
@@ -561,6 +574,11 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   used.add("debug_log", Value::flag(flag("debug_log", false)));
   used.add("fit_until_convergence", Value::flag(settings.stop_at_convergence));
   used.add("tolerance", Value::number(settings.tolerance));
+  for (const char* name : {"row_numbers", "part_of"}) {  // not all models have these
+    if (options.has(name)) {
+      used.add(name, options.at(name));
+    }
+  }
 
   // --- the forest ---
   core->forest.reset(new ForestModel(std::move(data), settings, core->bootstrap_indices, core->other_indices, core->tree_seeds, core->seed));
@@ -732,9 +750,9 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
   }
   // with the same seed the same samples are drawn again
   const std::size_t rows = X == nullptr ? static_cast<std::size_t>(data.n) : X->is_list() ? static_cast<std::size_t>(num_rows(*X)) : 0;
-  const bool drawn = core.forest->draws_samples(), draw = drawn && core.used.has("seed") && rows == static_cast<std::size_t>(data.n);
+  const bool drawn = core.forest->draws_samples(), draw = drawn && core.used.has("seed") && rows == static_cast<std::size_t>(data.n) && settings.row_numbers.empty();
   for (const char* name : {"allow_missingness_in_y", "clusters", "honest", "mtry", "nodesize", "max_leaves", "max_depth", "min_leaf_size", "factors", "split_rule", "num_random_splits", "monotone",
-                           "interaction_constraints", "feature_penalty", "weights", "class_weights", "feature_weights", "always_try", "redraw_constant", "output_names", "trees_per_round", "use_missing_data",
+                           "interaction_constraints", "feature_penalty", "weights", "class_weights", "feature_weights", "always_try", "redraw_constant", "draws_by_node", "stream_max_memory_cache", "output_names", "trees_per_round", "use_missing_data",
                            "replace_missing_data_with_x_j_bar", "no_missing_data_split_rule", "fit_until_convergence", "tolerance", "seed"}) {
     all.set(name, core.used.at(name));
   }
@@ -787,6 +805,14 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
     of_copy.forest->change_all_leaves(settings.trim_alpha, settings.shrink_lambda, caller.num_threads);
     of_copy.pruning = core.pruning;
     of_copy.shrinkage = core.shrinkage;
+  }
+  if (draw) {  // how the size of the samples was chosen, on which it depends for other observations: see update()
+    for (const char* name : {"n_max_per_tree", "balanced_sample_sizes", "sample_fraction"}) {
+      of_copy.used.set(name, core.used.at(name));
+    }
+  }
+  if (core.used.has("part_of")) {
+    of_copy.used.set("part_of", core.used.at("part_of"));
   }
   const Corrections& ours = ModelAccess::corrections(*this);
   Corrections corrections;

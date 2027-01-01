@@ -20,7 +20,7 @@
 #' @param other_indices 		The same for the other indices, if the model has them
 #' @return 					A new model with all trees and its out-of-bag results
 #'
-#' @seealso \code{\link{YARF_merge}} for models that were built apart
+#' @seealso \code{\link{YARF_merge}} for models that were built apart, and \code{\link{YARF_update}} for more observations
 #' @examples
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 #' more = YARF_add_trees(fit, 50)

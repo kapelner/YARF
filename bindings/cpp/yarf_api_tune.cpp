@@ -262,6 +262,9 @@ Tuned tune(const Arguments& arguments, const Caller& caller) {
   const auto as_given = [&](const char* name) { return read.given(name) ? *read.find(name) : Value(); };
   core.used.set("mtry", tunes("mtry") ? Value::whole(best.mtry) : as_given("mtry"));
   core.used.set("nodesize", tunes("nodesize") ? Value::whole(best.nodesize) : as_given("nodesize"));
+  if (tunes("sample_fraction")) {  // the size of the samples follows from it, also for other observations: see Model::update()
+    core.used.set("sample_fraction", Value::number(fractions[static_cast<std::size_t>(std::find(values.sample_sizes.begin(), values.sample_sizes.end(), best.sample_size) - values.sample_sizes.begin())]));
+  }
   if (tunes("max_leaves")) {
     core.used.set("max_leaves", best.max_leaves > 0 ? Value::whole(best.max_leaves) : Value());
   }

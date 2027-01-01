@@ -44,6 +44,25 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [Preprint of the journal](https://www.ine.pt/revstat/pdf/Randomforestsfortimeseries.pdf)
   — `blocks` and `circular_blocks` (section 2.1)
 
+## Updates
+
+- Alsabti, K., Ranka, S. and Singh, V. (1998). CLOUDS: a decision tree classifier for large datasets. *Proceedings of the 4th International Conference on Knowledge Discovery and Data Mining*, 2-8.
+  — looking only at the blocks of splits that could have the best one, in `yarf_builder.cpp`
+- Brophy, J. and Lowd, D. (2020). DART: data addition and removal trees. Preprint. [arXiv:2009.05567v1](https://arxiv.org/abs/2009.05567v1)
+  — random forests with exact insertion and deletion, as in `YARF_update()`
+- Gehrke, J., Ganti, V., Ramakrishnan, R. and Loh, W.-Y. (1999). BOAT: optimistic decision tree construction. *Proceedings of the 1999 ACM SIGMOD International Conference on Management of Data*, 169-180.
+  [doi:10.1145/304182.304197](https://doi.org/10.1145/304182.304197)
+  — growing only what has changed, and bounds for blocks of splits from their corners: `YARF_update()`, in `yarf_forest.h` and `yarf_builder.cpp`
+- Jin, R. and Agrawal, G. (2003). Efficient decision tree construction on streaming data. *Proceedings of the 9th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, 571-576.
+  [doi:10.1145/956750.956821](https://doi.org/10.1145/956750.956821)
+  — looking only at such blocks, as in Alsabti, Ranka and Singh (1998)
+- Utgoff, P. E. (1994). An improved algorithm for incremental induction of decision trees. *Machine Learning Proceedings 1994*, 318-325.
+  [doi:10.1016/B978-1-55860-335-6.50046-5](https://doi.org/10.1016/B978-1-55860-335-6.50046-5)
+  — moving a cut by moving the observations, in `yarf_builder.cpp`
+- Wang, S., Shen, Z., Qiao, X., Zhang, T. and Zhang, M. (2025). DynFrs: an efficient framework for machine unlearning in random forest. *ICLR*.
+  [arXiv:2410.01588](https://arxiv.org/abs/2410.01588)
+  — exact insertion and deletion in forests of extremely randomized trees, as `YARF_update()` does it for the usual ones
+
 ## Missing values
 
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239.

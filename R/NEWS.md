@@ -66,6 +66,10 @@ constant nodes below. Only then were the random numbers and the regression split
 * `YARF_shrink()` shrinks the leaves of a finished regression forest towards the nodes above them (hierarchical shrinkage; Agarwal et al., 2022), and `prune_YARF_model(prune = "alpha")` prunes its trees where there is little signal (alpha-trimming;
   Surjanovic et al., 2024). `lambda` and `alpha` are chosen by the out-of-bag error, without a new fit. Copies and permutation tests of such a model are changed in the same way.
 * Models pruned by a `prune_if_script` can no longer be tested with `cov_importance_test()`: it compared the pruned trees with full ones.
+* `YARF_update()` adds observations to the training data of a model, takes some out, or both. The result is the forest that `YARF()` builds from these data with the same seed and settings, not an approximation.
+  Regressions with `poisson_bootstrap = TRUE` that use neither missing values nor most special settings are not built again as a whole: the trees change only where they must, with the same result to the last digit.
+  `stream_max_memory_cache` limits what a model keeps in memory to make its next update faster, by default to 2 gigabytes. It changes only the time, not the forest.
+  Models of `YARF_boost_once()`, `YARF_offset()`, `YARF_mixed()` and `YARF_local_linear()` cannot be updated yet, which is an error.
 * `YARF_add_trees()` adds trees to a finished model, with the same result as if all had been built at once, and `YARF_merge()` joins models that were built apart on the same data.
 * `predict(type = "shap")` tells how much each column of the data has moved each prediction: exact SHAP values (Lundberg et al., 2020), in the engine. A factor is one column, and a classification has values for each class.
 * `predict(se = TRUE)` also gives standard errors, for regressions and for class probabilities: about how much the prediction would vary with other training data, computed from the one forest by the infinitesimal
@@ -141,6 +145,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * `redraw_constant = TRUE`: if all features that were drawn in a node are constant in it, which is common for factors and 0/1 columns, others are drawn until one varies, as in scikit-learn. By default the node is a leaf, as before and as in
   randomForest and ranger. On 9 data sets with many factors (`benchmarking/factors`) it was better without much noise and worse with it, and made no clear difference once `mtry` and `nodesize` were tuned. `YARF_tune()` can try both.
 * `poisson_bootstrap = TRUE` draws how often each observation is in the sample of a tree as a Poisson random number, independent of the other observations, so the size of the samples is random.
+* `draws_by_node = TRUE` takes the random numbers of each node from the `seed`, the tree and the place of the node, not from one sequence for the whole tree. This is the default with `poisson_bootstrap = TRUE`, as `YARF_update()` is faster then, and
+  `draws_by_node = FALSE` gives the forests that these had before. All others do not change.
 * Model files have these settings, so their format has a new version. Files of the version before can still be read.
 * `YARF_tune()` can also tune `"sample_fraction"`, the size of the bootstrap samples as a part of n, which may exceed 1, and `"max_leaves"`. Forests with samples of different sizes are
   compared fairly: each gets as many trees as make the out-of-bag forests equally large. Random combinations are tried, as many as `num_combinations`. Neither
