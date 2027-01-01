@@ -47,7 +47,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — growing only what has changed, and bounds for blocks of splits from their corners: `YARF_update()`, in `yarf_forest.h` and `yarf_builder.cpp`
 - Jin, R. and Agrawal, G. (2003). Efficient decision tree construction on streaming data. *Proceedings of the 9th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, 571-576.
   [doi:10.1145/956750.956821](https://doi.org/10.1145/956750.956821)
-  — the same as Alsabti, Ranka and Singh (1998)
+  — looking only at such blocks, as in Alsabti, Ranka and Singh (1998)
 - Utgoff, P. E. (1994). An improved algorithm for incremental induction of decision trees. *Machine Learning Proceedings 1994*, 318-325.
   [doi:10.1016/B978-1-55860-335-6.50046-5](https://doi.org/10.1016/B978-1-55860-335-6.50046-5)
   — moving a cut by moving the observations, in `yarf_builder.cpp`
