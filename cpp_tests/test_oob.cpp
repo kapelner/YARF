@@ -44,6 +44,42 @@ TEST_CASE("the summary of a regression leaves out rows that are never out of bag
   CHECK(yarf::larger_error_is_better(s));
 }
 
+TEST_CASE("rows without a response do not count in the errors") {
+  for (int num_classes : {0, 3}) {
+    for (bool weighted : {false, true}) {
+      yarf::TrainingData data = example_data(60, 3, num_classes);
+      double weight = 0, squares = 0, absolute = 0, wrong = 0;
+      for (int i = 0; i < 60; i++) {
+        const double w = weighted ? 1 + i % 3 : 1;
+        if (weighted) {
+          data.weights.push_back(w);
+        }
+        if (i % 4 == 0) {
+          data.y[i] = yarf::MISSING;
+          continue;
+        }
+        weight += w;
+        squares += w * (data.y[i] - 2) * (data.y[i] - 2);
+        absolute += w * std::abs(data.y[i] - 2);
+        wrong += data.y[i] == 2 ? 0 : w;
+      }
+      // all leaves predict 2, so that rows without a response have a prediction
+      const auto model = example_forest(data, 60, 1, false);
+      model->set_hooks([](yarf::Hooks& h) { h.node_assign = +[](yarf::Node&, std::vector<double>& result, std::string&) { result = {2}; }; });
+      model->build(1);
+      model->wait(no_poll);
+      const yarf::OobSummary s = yarf::oob_summary(*model, num_classes, nullptr, false, 1, no_poll);
+      REQUIRE(s.num_missing == 0);
+      if (num_classes == 0) {
+        CHECK(s.rmse == Approx(std::sqrt(squares / weight)));
+        CHECK(s.mae == Approx(absolute / weight));
+      } else {
+        CHECK(s.misclassification == Approx(wrong / weight));
+      }
+    }
+  }
+}
+
 TEST_CASE("the costs by iteration are those of the rows with a prediction") {
   for (int num_classes : {0, 3}) {
     for (bool weighted : {false, true}) {
