@@ -71,11 +71,12 @@ YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50)
 	on.exit(engine("track_oob_costs", yarf_mod, list(on = FALSE)))
 	repeat {
 		#whether the model is done comes first: the errors read after it are then those of all its trees
-		finished = engine("status", yarf_mod)$stopped || YARF_progress(yarf_mod, console_message = FALSE)$done
+		stopped = engine("status", yarf_mod)$stopped
+		finished = stopped || YARF_progress(yarf_mod, console_message = FALSE)$done
 		found = engine("convergence", yarf_mod, list(trail_pts = if (is.null(trail_pts)) 0 else trail_pts))
 		picture = function(curve) error_picture(list(points = data.frame(x = curve$x, y = curve$y), x_limits = curve$x_limits, y_limits = curve$y_limits, labels = labels_of(found$labels)))
 		if (length(found$recent$x) > 0) grid.arrange(picture(found$all), picture(found$recent), ncol = 2) else if (!is.null(found$all)) print(picture(found$all))
-		if (engine("status", yarf_mod)$stopped){
+		if (stopped){
 			break
 		}
 		YARF_progress(yarf_mod)
