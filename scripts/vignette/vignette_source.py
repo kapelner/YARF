@@ -197,6 +197,15 @@ def check():
     problems += [f"the vignette does not mention {f}()" for f in exports if f not in left_out and not re.search(rf"\b{f}\(", vignette)]
     scripts = {s for file in (ROOT / "R" / "man").glob("*.Rd") for s in re.findall(r"\\item\{(\w+_scripts?)\}", file.read_text(encoding="utf-8"))}
     problems += [f"the vignette does not mention {s}" for s in sorted(scripts) if s not in vignette]
+    # so is every other argument of YARF(), as code: a word of the prose, such as "honest", does not count
+    usage = (ROOT / "R" / "man" / "YARF.Rd").read_text(encoding="utf-8")
+    usage = usage[usage.index("\\usage{"):usage.index("\\arguments{")]
+    arguments = re.findall(r"^  (\w+)(?: =|,|$)", usage, re.M)
+    if "num_trees" not in arguments:
+        problems.append("cannot read the arguments of YARF() in R/man/YARF.Rd")
+    ignored = {"debug_log"}  # has no effect any more
+    problems += [f"the vignette does not mention the argument {a} of YARF()" for a in arguments
+                 if a not in ignored and not re.search(rf"\b{a} = |`{a}`|\({a},", vignette)]
     # every step has an example, in both languages
     shown = {name for line in re.findall(r"^<!-- custom (.+) -->$", SOURCE.read_text(encoding="utf-8"), re.M) for name in line.split()}
     stems = {file.stem for file in CUSTOM_FILES}
