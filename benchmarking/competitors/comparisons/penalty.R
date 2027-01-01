@@ -49,7 +49,7 @@ comparison = list(
 	measures = list(
 		error_same_features = list(label = "error at the same number of features", better = "lower", scale = "percent"), # computed from all methods of a data set and repetition, in summarize.R
 		error_without = list(label = "error without a penalty", better = "lower", scale = "percent"),
-		features_most_penalty = list(label = "features used with the largest penalty", better = "neither", scale = "plain")
+		features_most_penalty = list(label = "features used with the largest penalty, 0.99", better = "lower", scale = "plain")
 	),
 	# The mean error over the numbers of features that all methods reach for a data set and repetition, each number on a logarithmic scale: 5 to 10 features count as much as 10 to 20.
 	extra = function(details){

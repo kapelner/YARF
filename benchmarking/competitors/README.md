@@ -24,7 +24,7 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
 | comparison | defaults that differ | with equal settings |
 |---|---|---|
 | `select` | For a regression, the forests of Boruta try the square root of the number of features in each split, those of YARF a third. Both have 500 trees, at most 100 rounds and the level 0.01 | `Boruta, mtry of YARF` |
-| `rules` | sirus chooses the number of trees itself, and repeats its cross-validation 10 times; YARF has 1000 trees and does it once. sirus chooses the number of rules for classes by the error alone, and takes their plain mean | `sirus, settings of YARF`: 1000 trees, one cross-validation, the same mtry, and the choice by error and stability also for classes |
+| `rules` | sirus chooses the number of trees itself, and YARF has 1000. sirus repeats its cross-validation 10 times, which would take more than 10 minutes for one list: here both do it once, so the time of sirus with its defaults is about ten times that in the report. sirus chooses the number of rules for classes by the error alone, and takes their plain mean | `sirus, settings of YARF`: 1000 trees, the same mtry, and the choice by error and stability also for classes |
 | `sobol` | sobolMDA tries the square root of the number of features, YARF a third | `sobolMDA, mtry of YARF` |
 | `interactions` | YARF builds 3 forests, iRF 5, whose sets tell high from low values, and for classes only looks at the paths to class 1. The default of iRF is one bootstrap sample, which says nothing about stability: here it has 20, as YARF | `YARF, settings of iRF`: 5 forests, the mtry of iRF, paths to class 1. `iRF, without signs`. For a regression, iRF only looks at leaves with high predictions, and YARF cannot |
 | `penalty` | ranger tries the square root of the number of features also for regressions | `ranger, mtry of YARF` |
@@ -34,7 +34,7 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
 
 * **Data.** `select`, `interactions`, `sobol` and `mixed` need a known truth, so they have simulations (and `sobol` the red wine data, to compare the values). The others have data of `../data_sets.R`, `../conformal`, `../oob_intervals` and `../mixed`.
   All packages get the same data and the same seeds, and every repetition new data.
-* **Repetitions**: 30, and 20 for `penalty` and `mixed`. The report has means with standard errors, and differences on the same data. The verdicts are about the mean over the data sets. All measures in the overview are corrected together (Holm, 5%), and so are all data sets and measures in the tables of a comparison.
+* **Repetitions**: 30, and 20 for `penalty`, `mixed` and `rules`, whose jobs are five. The report has means with standard errors, and differences on the same data. The verdicts are about the mean over the data sets. All measures in the overview are corrected together (Holm, 5%), and so are all data sets and measures in the tables of a comparison.
   If a job has used 100 minutes, it begins no new fits, and the report says how many are missing. Whole repetitions come first, so this does not depend on results.
 * **Time** is that of the processor, with one thread for each fit. So it does not count the waiting for other fits on the same computer. Every fit has a process of its own, and loading packages and data does not count. A fit that takes longer than a limit (10 to 30 minutes, see `limit`) is "too slow".
 * **The measures.**
@@ -43,13 +43,17 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
     independent samples; for real data, they have three quarters of their observations in common. Two samples have slightly different quantiles, so a split is taken as the same if it is at the same tenth of all data. "If x < 1 then a, else b" and "if x >= 1 then b, else a" are the same rule.
   * `sobol`: all values are in % of the variance of the responses. The true value is the variance that no function of the other features can explain, which is what the estimate tends to. To see how much chance there is in the agreement, YARF is also compared with itself with another seed.
   * `interactions`: a set counts as found if its stability is at least 0.5, as in the paper, and is false if it is no part of a true one. iRF has three more criteria, on which its authors filter; what is left then is in the tables, without a verdict, as YARF has none of them.
-  * `penalty`: the numbers of the packages do not mean the same. So each forest is a point with its number of features and its error, and the curves through these points are compared over the numbers of features that all methods reach, on a logarithmic scale.
+  * `penalty`: the numbers of the packages do not mean the same. So each forest is a point with its number of features and its error, and the curves through these points are compared over the numbers of features that all methods reach, on a logarithmic scale. How few features the largest penalty leaves is a measure of its own, as it is what the penalty is for.
   * `conformal` and `oob`: level 90%. The interval score is the width plus 20 times the distance of the responses outside from the interval. A width or size only says something together with the coverage, so they have no verdict.
   * `mixed`: YARF without its folds for the errors of new data, as MixRF has nothing like them.
 
 ### Changes after results were seen
 
-None.
+All on 2027-01-01, while the scripts were tested with single fits:
+
+* `conformal`: the second variant of coverforest first had sets that were not random and without a penalty, to be like those of YARF. In the first three data sets, two had all classes in all sets, as `../conformal` had found for this score. That says nothing about the package, so its score is the default one.
+* `rules`: 20 repetitions instead of 30, and one cross-validation in both variants of sirus, because of the time.
+* `penalty`: the number of features left by the largest penalty got a verdict, after YARF used 80 of 166 features of the musk data and RRF 4. The common range of the curves alone would have hidden this.
 
 ## The packages
 

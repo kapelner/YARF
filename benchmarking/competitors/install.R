@@ -48,7 +48,7 @@ install = function(comparison, package){
 	# the packages here see the library that they are installed to
 	Sys.setenv(R_LIBS = paste(c(lib, .libPaths()), collapse = .Platform$path.sep))
 	if (entry$from == "pypi") return(run(python(), c("-m", "pip", "install", "--quiet", "-r", shQuote(file.path(here, "requirements.txt")))))
-	if (entry$from == "cran") return(utils::install.packages(package, lib = lib))
+	if (entry$from == "cran") return(utils::install.packages(if (is.null(entry$name)) package else entry$name, lib = lib))
 	url = if (entry$from == "url") entry$url else paste0("https://cran.r-project.org/src/contrib/Archive/", package, "/", package, "_", entry$version, ".tar.gz")
 	file = tempfile(fileext = ".tar.gz")
 	utils::download.file(url, file, mode = "wb", quiet = TRUE)

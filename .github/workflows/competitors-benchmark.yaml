@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      comparisons: ${{ steps.plan.outputs.comparisons }}
+      jobs: ${{ steps.plan.outputs.jobs }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -47,20 +47,21 @@ jobs:
           COMPARISONS: ${{ inputs.comparisons || 'all' }}
           REPS: ${{ inputs.reps }}
         run: |
-          comparisons=$(python3 benchmarking/competitors/plan.py)
-          echo "comparisons=$comparisons" >> "$GITHUB_OUTPUT"
+          jobs=$(python3 benchmarking/competitors/plan.py)
+          echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
 
   fit:
     needs: plan
-    name: fit (${{ matrix.comparison }})
+    name: fit (${{ matrix.job.label }})
     runs-on: ubuntu-latest
     timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
-        comparison: ${{ fromJSON(needs.plan.outputs.comparisons) }}
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
     env:
-      COMPARISON: ${{ matrix.comparison }}
+      COMPARISON: ${{ matrix.job.comparison }}
+      SHARD: ${{ matrix.job.shard }}
       REPS: ${{ inputs.reps }}
     steps:
       # the benchmark
@@ -88,7 +89,7 @@ jobs:
           extra-packages: local::.
 
       - uses: actions/setup-python@v6
-        if: matrix.comparison == 'conformal'
+        if: matrix.job.comparison == 'conformal'
         with:
           python-version: '3.12'
 
@@ -100,12 +101,12 @@ jobs:
           COMPETITORS_LIB="$RUNNER_TEMP/competitors" Rscript benchmarking/competitors/install.R --comparison "$COMPARISON"
 
       - name: Fit
-        run: Rscript benchmarking/competitors/compare.R --comparison "$COMPARISON" --reps "$REPS" --cores "$(nproc)" --minutes 100 --out results
+        run: Rscript benchmarking/competitors/compare.R --comparison "$COMPARISON" --reps "$REPS" --shard "$SHARD" --cores "$(nproc)" --minutes 100 --out results
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: competitors-benchmark-fits-${{ matrix.comparison }}
+          name: competitors-benchmark-fits-${{ matrix.job.label }}
           path: results/
 
   report:

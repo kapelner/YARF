@@ -1,6 +1,6 @@
 # One comparison of a function of YARF with the packages that do the same: runs all fits, each with one thread and in a process of its own.
 #
-#   COMPETITORS_LIB=library Rscript compare.R --comparison rules --reps 30 --cores 4 --out results [--data "Friedman;red wine"] [--minutes 120] [--packages packages.R]
+#   COMPETITORS_LIB=library Rscript compare.R --comparison rules --reps 30 --cores 4 --out results [--data "Friedman;red wine"] [--shard 1/4] [--minutes 120] [--packages packages.R]
 #
 # Writes to the folder --out/<comparison>: fits.csv, a row for each fit with its status; measures.csv; details.csv, if there are any; packages.csv. summarize.R makes the report.
 # A competitor that is not installed, fails or takes too long is a result. Only if YARF fails, this ends with an error, after everything was written. After --minutes, no new fit begins. For Linux, as it needs `timeout`.
@@ -13,14 +13,16 @@ here = dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(),
 benchmarking = file.path(here, "..")
 packages_file = normalizePath(arg("packages", file.path(here, "packages.R")))
 source(packages_file)
+source(file.path(here, "common.R")) # before `name`, which it uses too
 name = arg("comparison", "")
 stopifnot("no such comparison" = name %in% names(packages))
-source(file.path(here, "common.R"))
 source(file.path(here, "comparisons", paste0(name, ".R")))
 reps = arg("reps", "")
 reps = if (reps == "") comparison$reps else as.integer(reps)
 stopifnot("--reps must be a number above 0" = !is.na(reps) && reps > 0)
 cores = as.integer(arg("cores", 3))
+shard = as.integer(strsplit(arg("shard", "1/1"), "/", fixed = TRUE)[[1]]) # of the repetitions
+stopifnot("--shard must be like 1/4" = length(shard) == 2 && !anyNA(shard) && shard[1] >= 1 && shard[1] <= shard[2])
 minutes = as.numeric(arg("minutes", Inf))
 out = file.path(arg("out", "results"), name)
 dir.create(out, showWarnings = FALSE, recursive = TRUE)
@@ -39,7 +41,11 @@ utils::write.csv(versions, file.path(out, "packages.csv"), row.names = FALSE)
 print(versions[, 1 : 4], row.names = FALSE)
 
 # --- the fits ---
-jobs = expand.grid(method = names(comparison$methods), data = chosen, repetition = seq_len(reps), stringsAsFactors = FALSE) # whole repetitions first, so that all data sets have the same number if the time is over
+jobs = expand.grid(method = names(comparison$methods), data = chosen, repetition = Filter(function(rep) rep %% shard[2] == shard[1] %% shard[2], seq_len(reps)), stringsAsFactors = FALSE) # whole repetitions first, so that all data sets have the same number if the time is over
+if (nrow(jobs) == 0){ # fewer repetitions than shards
+	cat("no repetitions for this shard\n")
+	quit(status = 0)
+}
 applies = mapply(function(method, data) is.null(comparison$methods[[method]]$only) || data %in% comparison$methods[[method]]$only, jobs$method, jobs$data)
 jobs = jobs[applies, ]
 package_of = vapply(comparison$methods[jobs$method], `[[`, "", "package")
@@ -56,10 +62,11 @@ fit = function(i){
 	file = file.path(folder, paste0(i, ".rds"))
 	log = file.path(folder, paste0(i, ".log"))
 	# YARF is loaded from the usual libraries, and a competitor from its own first
+	started = Sys.time()
 	status = suppressWarnings(system2("timeout", c("-k", "10", comparison$limit, file.path(R.home("bin"), "Rscript"), shQuote(file.path(here, "fit.R")), name, shQuote(job$data), job$repetition, shQuote(job$method), shQuote(file)),
 		stdout = log, stderr = log, env = if (package_of[i] != "YARF") paste0("R_LIBS=", shQuote(libraries))))
 	if (file.exists(file)) return(readRDS(file))
-	if (status %in% c(124, 137)) return(list(status = "too slow", message = paste0("no result after ", comparison$limit, " seconds of time that passed")))
+	if (status %in% c(124, 137) && difftime(Sys.time(), started, units = "secs") >= comparison$limit) return(list(status = "too slow", message = paste0("no result after ", comparison$limit, " seconds of time that passed")))
 	list(status = "failed", message = paste0("the process ended with the code ", status, ": ", paste(utils::tail(readLines(log, warn = FALSE), 3), collapse = " ")))
 }
 results = parallel::mclapply(seq_len(nrow(jobs)), fit, mc.cores = cores, mc.preschedule = FALSE)

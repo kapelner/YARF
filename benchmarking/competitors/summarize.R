@@ -58,12 +58,12 @@ paired = function(d, one, other, measure){
 		by = if (measure$scale == "percent") mean(y) / 100 else 1
 		if (by == 0) return(NULL)
 		difference = (x - y) / by
-		data.frame(data = data, mean = mean(difference), se = se(difference), n = length(difference), same = all(difference == difference[1]))
+		data.frame(data = data, mean = mean(difference), se = se(difference), n = length(difference))
 	}))
 }
-p_of = function(mean, se, df, n, same){
-	if (is.na(se) || n < 2) return(NA_real_)
-	if (se == 0) return(if (mean == 0) 1 else if (n >= 5) 2 * 0.5^n else NA_real_) # the same difference each time: a sign test
+p_of = function(mean, se, df, n){
+	if (is.na(se) || n < 5) return(NA_real_) # too few to tell anything
+	if (se == 0) return(if (mean == 0) 1 else 2 * 0.5^n) # the same difference each time: a sign test
 	2 * stats::pt(-abs(mean / se), df)
 }
 # over the data sets, which are given: the mean of their means. The repetitions of different data sets are independent
@@ -74,7 +74,7 @@ over_data = function(each){
 	error = if (complete) sqrt(sum(each$se^2)) / nrow(each) else NA
 	df = if (complete && error > 0) sum(each$se^2)^2 / sum(each$se^4 / (each$n - 1)) else Inf # Satterthwaite
 	half = if (complete) stats::qt((1 + LEVEL) / 2, df) * error else NA
-	data.frame(mean = mean(each$mean), low = mean(each$mean) - half, high = mean(each$mean) + half, p = p_of(mean(each$mean), error, df, min(each$n), FALSE), data_sets = nrow(each))
+	data.frame(mean = mean(each$mean), low = mean(each$mean) - half, high = mean(each$mean) + half, p = p_of(mean(each$mean), error, df, min(each$n)), data_sets = nrow(each))
 }
 
 compared = intersect(names(packages), fits$comparison)
@@ -105,7 +105,7 @@ differences = do.call(rbind, lapply(compared, function(name){
 		ratio = if (what == "time") exp(mean(log(1 + each$mean / 100))) else NA
 		rbind(data.frame(comparison = name, yarf = pair[1], other = pair[2], measure = what, better = measure$better, data = "all", all, ratio = ratio),
 			data.frame(comparison = name, yarf = pair[1], other = pair[2], measure = what, better = measure$better, data = each$data, mean = each$mean, low = NA, high = NA,
-				p = mapply(p_of, each$mean, each$se, each$n - 1, each$n, each$same), data_sets = 1, ratio = NA))
+				p = mapply(p_of, each$mean, each$se, each$n - 1, each$n), data_sets = 1, ratio = NA))
 	}))))
 }))
 judged = function(d) d$better %in% c("lower", "higher", "zero")
@@ -146,7 +146,7 @@ if (nrow(threads) > 0) add(paste0("**More than one thread?** The processor time 
 if (!is.null(differences)){
 	d = differences[overview, ]
 	if (nrow(d) > 0) add("## Overview", "",
-		paste0("The mean over the data sets of YARF minus the other package, with its ", 100 * LEVEL, "% interval. The verdicts take into account how many rows this table has (Holm's correction, 5%); the intervals do not. They are about the mean over these data sets only: see the tables of each."), "",
+		paste0("The mean over the data sets of YARF minus the other package, with its ", 100 * LEVEL, "% interval. The verdicts need 5 repetitions, and take into account how many rows this table has (Holm's correction, 5%); the intervals do not. They are about the mean over these data sets only: see the tables of each."), "",
 		table_of(c("comparison", "YARF", "against", "measure", "better is", "difference", "verdict", "data sets"), cbind(d$comparison, d$yarf, d$other, mapply(function(comparison, what) specification[[comparison]]$measures[[what]]$label, d$comparison, d$measure),
 			c(lower = "lower", higher = "higher", zero = "near 0 (without signs)")[d$better],
 			mapply(function(comparison, what, mean, low, high){
@@ -171,7 +171,7 @@ for (name in compared){
 		table_of(c("method", "mean over the data sets", "lowest", "data sets below the level", "above it", "data sets"), do.call(rbind, lapply(methods, function(method){
 			rows = d[d$measure == what & d$method == method & is.finite(d$value), ]
 			means = tapply(rows$value, rows$data, mean)
-			p = stats::p.adjust(tapply(rows$value, rows$data, function(x) p_of(mean(x) - s$level, se(x), length(x) - 1, length(x), FALSE)), "holm")
+			p = stats::p.adjust(tapply(rows$value, rows$data, function(x) p_of(mean(x) - s$level, se(x), length(x) - 1, length(x))), "holm")
 			c(method, sprintf("%.1f", 100 * mean(means)), sprintf("%.1f (%s)", 100 * min(means), names(means)[which.min(means)]), sum(p < 0.05 & means < s$level, na.rm = TRUE), sum(p < 0.05 & means > s$level, na.rm = TRUE), length(means))
 		}))), "")
 	for (what in c(names(s$measures), "time")){

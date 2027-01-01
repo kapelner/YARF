@@ -50,21 +50,23 @@ of_yarf = function(d, rep) judge(d, function(data){
 	words = words[rules$rules$weight > 0]
 	list(predict = function(X) predict(rules, X, type = if (is.factor(data$y)) "prob" else "response"), words = unname(words))
 })
-# best: the choice of the number of rules that its help recommends, the error alone for classes, and the error with the stability for regressions. Or that of YARF, the second one for both
+# One cross-validation in both variants, as in YARF. Its default of 10 is ten times as slow, and would take more than 10 minutes for one list.
+# The number of rules is chosen as its help recommends, the error alone for classes, and the error with the stability for regressions. Or that of YARF, the second one for both
 of_sirus = function(d, rep, like_yarf = FALSE) judge(d, function(data){
 	classes = is.factor(data$y)
 	y = if (classes) as.integer(data$y) - 1 else data$y
 	more = if (like_yarf) list(num.trees = 1000, mtry = usual_mtry(data$X, data$y)) else list()
 	same = c(list(data = data$X, y = y, type = if (classes) "classif" else "reg", num.threads = 1, verbose = FALSE, seed = rep), more)
-	tried = do.call(sirus.cv, c(same, if (like_yarf) list(ncv = 1)))
+	tried = do.call(sirus.cv, c(same, list(ncv = 1)))
 	mod = do.call(sirus.fit, c(same, list(p0 = if (classes && !like_yarf) tried$p0.pred else tried$p0.stab)))
-	# a rule is a list of conditions: the feature, the side (L: below, R: not) and the split
-	words = vapply(mod$rules, function(rule) in_words(d, match(vapply(rule, `[[`, "", 1), names(data$X)), vapply(rule, `[[`, "", 2) == "L", as.numeric(vapply(rule, `[[`, "", 3))), "")
+	# a rule is a list of conditions: the feature, the side ("<" or ">=", as there are no factors here) and the split
+	stopifnot(vapply(unlist(mod$rules, recursive = FALSE), `[[`, "", 2) %in% c("<", ">="))
+	words = vapply(mod$rules, function(rule) in_words(d, match(vapply(rule, `[[`, "", 1), names(data$X)), vapply(rule, `[[`, "", 2) == "<", as.numeric(vapply(rule, `[[`, "", 3))), "")
 	if (!is.null(mod$rule.weights) && !classes) words = words[mod$rule.weights > 0] # rules with a weight of 0 are not used, and do not count, as for YARF
 	list(predict = function(X) sirus.predict(mod, X), words = unique(words))
 })
 comparison = list(
-	title = "`YARF_rules()` and sirus", reps = 30, limit = 1800,
+	title = "`YARF_rules()` and sirus", reps = 20, limit = 1800,
 	data = lapply(stats::setNames(nm = c("true rules", "Friedman", "red wine", "triazine", "Friedman, 2 classes", "haberman", "ionosphere", "breast cancer")), two_samples),
 	methods = list(
 		"YARF" = list(package = "YARF", fit = of_yarf),
