@@ -193,9 +193,7 @@ Results Model::convergence(const Arguments& arguments, const Caller& caller) con
   if (num_costs == 0 && !core.forest->is_building()) {
     print(caller, "There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n");
   }
-  if (!corrections_->threshold.is_none()) {
-    warn(caller, "The error after each tree is that of the votes of the trees, without the threshold of YARF_threshold().");
-  }
+  warn_of_votes(*corrections_, "The error after each tree is", caller);
   return result;
 }
 
@@ -319,7 +317,8 @@ Results Model::oob_results(const Arguments& arguments, const Caller& caller) con
   }
   const bool custom_cost = !script.empty();
   const int K = core.num_classes();
-  OobSummary oob = oob_summary(*core.forest, K, rows, custom_cost, caller.num_threads, poll_of(caller), threshold_of(core, *corrections_));
+  OobSummary oob = oob_summary(*core.forest, K, rows, custom_cost, caller.num_threads, poll_of(caller), threshold_of(core, *corrections_),
+                               line_of(core, *corrections_).method == CalibrationMethod::LINE);
   Results result = Value::list();
   result.add("oob_cost_calculation_script", custom_cost ? Value::text(script) : Value());
   result.add("num_trees_completed", Value::whole(core.forest->progress()));
@@ -523,11 +522,22 @@ Results forest_choose_leaves(Core& core, const std::string& parameter, std::vect
     }
   }
   forest.change_all_leaves(trims ? values[best] : 0, trims ? 0 : values[best], caller.num_threads);
+  core.num_prunings++;
   Results result = Value::list();
   result.add(parameter, Value::number(values[best]));
   result.add("results", values.size() == 1 ? Value() : Value::list().add(parameter, Value::numbers_of(values)).add("error", Value::numbers_of(errors)));
   (trims ? core.pruning : core.shrinkage) = result;
   return result;
+}
+
+// The results of a function that has changed the trees, with the corrections of predictions fitted again to what the trees say now, for set_corrections()
+Results forest_with_corrections(const Model& model, Results results, const Caller& caller) {
+  Corrections corrections = ModelAccess::corrections(model);
+  if (corrections.calibration.method == CalibrationMethod::NONE) {
+    return results;
+  }
+  corrections = fit_corrections(model.core(), corrections.calibration_method, corrections, caller);
+  return results.add("corrections", ModelAccess::make(ModelAccess::share(model), corrections).corrections());
 }
 
 }  // namespace
@@ -540,7 +550,7 @@ Results Model::shrink(const Arguments& arguments, const Caller& caller) const {
     lambda = read.numbers("lambda", 0);
   }
   read.finish();
-  return forest_choose_leaves(core, "lambda", lambda, caller);
+  return forest_with_corrections(*this, forest_choose_leaves(core, "lambda", lambda, caller), caller);
 }
 
 Results Model::prune(const Arguments& arguments, const Caller& caller) const {
@@ -560,7 +570,7 @@ Results Model::prune(const Arguments& arguments, const Caller& caller) const {
       refuse("With prune = \"alpha\", all trees are pruned by an information criterion: 'prune_if_script' and 'trees_to_prune' cannot be given.");
     }
     read.finish();
-    return forest_choose_leaves(core, "alpha", alpha, caller);
+    return forest_with_corrections(*this, forest_choose_leaves(core, "alpha", alpha, caller), caller);
   }
   if (read.given("alpha")) {
     refuse("'alpha' has no effect without prune = \"alpha\".");
@@ -609,6 +619,9 @@ void Model::set_custom_functions(const Arguments& scripts, const Caller& caller)
   read.finish();
   if (changes.count("aggregation") > 0 && !changes["aggregation"].empty() && !corrections_->threshold.is_none()) {
     refuse("This model predicts its classes by a threshold: remove it first, with YARF_threshold(model, \"none\").");
+  }
+  if (changes.count("aggregation") > 0 && has_line(*corrections_)) {
+    refuse("The line of YARF_calibrate() belongs to the present aggregation. Remove it first, with YARF_calibrate(model, method = \"none\"), and correct the predictions of the new one.");
   }
   set_scripts(core, changes, caller);
 }
@@ -962,6 +975,10 @@ std::string Model::summary(const Results& oob_results) const {
     }
     text += std::string("Predicts the class with the largest probability compared with ") + (corrections.threshold.is_numeric() ? "the shares that were given" : "its share") + ": " + joined(first) +
             (shares.size() > 10 ? ", ..." : "") + ".\n";
+  }
+  if (has_line(corrections)) {
+    const std::vector<double>& line = corrections.calibration.curves[0].numbers;
+    text += "Predictions are corrected by YARF_calibrate(): " + significant(line[0], 4) + " + " + significant(line[1], 4) + " * prediction of the forest.\n";
   }
   const Results progress = this->progress(Arguments(), Caller());
   text += progress.at("done").as_flag() ? "Model construction completed within " + forest_cat(progress.at("time_elapsed_in_min").as_number(), 2) + " minutes.\n" : progress.at("text").as_text();

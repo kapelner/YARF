@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_blocks.h"
+#include "yarf_line.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
 
@@ -20,7 +21,7 @@ double weighted_sum(const std::vector<double>& values, const std::vector<double>
   return sum.value();
 }
 
-// known: which rows have a prediction. All sums are over these rows only, also those of the responses. size: their number, or their total weight
+// known: which rows have a prediction. All sums are over these rows only, also those of the responses. size: the total weight of those that have a response too
 void summarize_weighted_regression(const std::vector<double>& y, const std::vector<double>& weights, const std::vector<char>& known, double size,
                                    OobSummary& s) {
   std::vector<double> absolute, squares, around_mean;
@@ -47,7 +48,7 @@ void summarize_weighted_regression(const std::vector<double>& y, const std::vect
   }
 }
 
-// num_known: the number of predictions that are known, as in summarize_classes()
+// num_known: the number of rows with a prediction and a response, as in summarize_classes()
 void summarize_regression(const std::vector<double>& y, const std::vector<char>& known, int num_known, OobSummary& s) {
   for (std::size_t i = 0; i < y.size(); i++) {
     s.residuals.push_back(y[i] - s.y_hat[i]);
@@ -98,7 +99,7 @@ void summarize_classes(const std::vector<double>& y, int num_known, OobSummary& 
 }  // namespace
 
 OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
-                       const Poll& poll, const ClassThreshold& threshold) {
+                       const Poll& poll, const ClassThreshold& threshold, bool line) {
   const VectorXd& all_y = model.data().y;
   std::vector<double> y(all_y.data(), all_y.data() + all_y.size()), weights = model.data().weights;
   OobSummary s;
@@ -106,6 +107,9 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
     s.y_hat = model.predict_out_of_bag(num_threads, poll, &s.num_outputs);
   } else {
     s.y_hat = classes_above_shares(oob_probabilities(model, num_classes, nullptr, num_threads, poll, threshold.calibration, model.seed()).probabilities, threshold.shares);
+  }
+  if (line) {
+    s.y_hat = on_lines_without(model, s.y_hat, s.num_outputs);
   }
   const std::size_t K = static_cast<std::size_t>(s.num_outputs);
   if (rows != nullptr) {
@@ -133,9 +137,14 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
   }
   s.num_missing = static_cast<int>(std::count(known.begin(), known.end(), 0));
   const int num_known = static_cast<int>(y.size()) - s.num_missing;
-  double known_weight = 0;
-  for (std::size_t i = 0; i < weights.size(); i++) {
-    known_weight += known[i] ? weights[i] : 0;
+  // those whose errors are known, as they have a response too
+  int num_judged = 0;
+  double judged_weight = 0;
+  for (std::size_t i = 0; i < y.size(); i++) {
+    if (known[i] && !is_missing(y[i])) {
+      num_judged++;
+      judged_weight += weights.empty() ? 1 : weights[i];
+    }
   }
   if (custom_cost) {
     s.costs = model.oob_costs(s.y_hat, s.num_outputs, rows);
@@ -155,19 +164,19 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
     return s;  // the cost is unknown
   } else if (model.data().is_a_regression) {
     if (weights.empty()) {
-      summarize_regression(y, known, num_known, s);
+      summarize_regression(y, known, num_judged, s);
     } else {
-      summarize_weighted_regression(y, weights, known, known_weight, s);
+      summarize_weighted_regression(y, weights, known, judged_weight, s);
     }
   } else {
     s.num_classes = num_classes;
-    summarize_classes(y, num_known, s);
+    summarize_classes(y, num_judged, s);
     if (!weights.empty()) {  // the confusion matrix stays one of counts
       double wrong = 0;
       for (std::size_t i = 0; i < y.size(); i++) {
         wrong += is_missing(s.y_hat[i]) || is_missing(y[i]) || s.y_hat[i] == y[i] ? 0 : weights[i];
       }
-      s.misclassification = wrong / known_weight;
+      s.misclassification = wrong / judged_weight;
     }
   }
   return s;

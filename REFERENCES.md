@@ -13,6 +13,15 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
   — the split criteria, `YARFCART()`, `prune_YARF_model()`
 
+## Bias of regressions
+
+- Chen, L., Withana Gamage, P. and Ryan, J. (2022). Debias random forest regression predictors. *Journal of Statistical Research* 56(2), 115-131.
+  [doi:10.3329/jsr.v56i2.67466](https://doi.org/10.3329/jsr.v56i2.67466)
+  — `YARF_calibrate(method = "line")`, compared with other corrections
+- Zhang, G. and Lu, Y. (2012). Bias-corrected random forests in regression. *Journal of Applied Statistics* 39(1), 151-160.
+  [doi:10.1080/02664763.2011.578621](https://doi.org/10.1080/02664763.2011.578621)
+  — other corrections, by smooth curves and second forests
+
 ## Boosting
 
 - Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502.
@@ -244,7 +253,7 @@ The comments of the C++ code also cite Breiman (2001), Breiman et al. (1984), Lo
   [doi:10.1145/3230636](https://doi.org/10.1145/3230636)
   — random integers, in `YARF.h`
 - Liaw, A. and Wiener, M. (2002). Classification and regression by randomForest. *R News* 2(3), 18-22.
-  — the default settings, in `yarf_options.h`
+  — the default settings, in `yarf_options.h`, and the line of `YARF_calibrate()`, in `yarf_line.h` (its `corr.bias = TRUE`)
 - NIST (2015). Secure hash standard. FIPS 180-4.
   [doi:10.6028/NIST.FIPS.180-4](https://doi.org/10.6028/NIST.FIPS.180-4)
   — the hash under which compiled custom functions are kept, in `yarf_toolchain.h`

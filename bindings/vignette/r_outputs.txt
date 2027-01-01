@@ -350,6 +350,19 @@ more
 c(tuned = rmse(tuned$model), more = rmse(more$model))
 #>  tuned   more 
 #> 39.108 39.145
+## A line through the predictions
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+on_line = YARF_calibrate(usual)
+on_line$calibration$line
+#> intercept     slope 
+#>  -30.5088    1.0833
+on_line$calibration$scores                          # out of bag
+#>          rmse    mae
+#> before 42.219 30.682
+#> after  40.452 29.766
+c(usual = rmse(usual), on_line = rmse(on_line))     # for the homes of the next year
+#>   usual on_line 
+#>  43.637  41.409
 ## A second forest for what the first one misses
 boosted = YARF_boost_once(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
 boosted

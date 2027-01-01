@@ -336,9 +336,9 @@ Rcpp::List cpp_import_model(Rcpp::RawVector bytes, Rcpp::List arguments, Rcpp::L
   return Rcpp::List::create(Rcpp::_["model"] = yarf_r::pointer_to(std::move(model)), Rcpp::_["for_r"] = for_r);
 }
 
-// Functions that fit several forests, and those that need no model
+// Functions that fit several forests, and those that need no model. models: those it is made from, and for each its corrections, as in cpp_of_model()
 // [[Rcpp::export(rng = false)]]
-SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rcpp::List caller) {
+SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List corrections, Rcpp::List arguments, Rcpp::List caller) {
   using namespace yarf::api;
   Arguments a = yarf_r::arguments_from(arguments);
   const Caller c = yarf_r::caller_from(caller);
@@ -347,7 +347,7 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     a.remove("results");
     return found;
   };
-  const auto model = [&models](int i) { return yarf_r::model_of(models[i]); };
+  const auto model = [&](int i) { return yarf_r::corrected(models[i], corrections[i]); };
   const auto with = [](std::initializer_list<Model> fitted, const Results& found) {
     Rcpp::List pointers;
     for (const Model& m : fitted) {

@@ -42,6 +42,7 @@ The model with the results as components, so assign it: \code{fit = YARF_update_
       Lower scores are better. If the model has \code{weights}, the means are weighted.
   }
 
+For a regression after \code{\link{YARF_calibrate}}, each prediction is on the line that was fitted without its observation, its cluster and all within the \code{oob_gap}.
 With \code{\link{YARF_threshold}}, the predicted classes, and so the errors, costs and the confusion matrix, are those by the threshold.
 }
 \description{

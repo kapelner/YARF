@@ -17,8 +17,8 @@ cpp_import_model <- function(bytes, arguments, caller) {
     .Call(`_YARF_cpp_import_model`, bytes, arguments, caller)
 }
 
-cpp_of_engine <- function(what, models, arguments, caller) {
-    .Call(`_YARF_cpp_of_engine`, what, models, arguments, caller)
+cpp_of_engine <- function(what, models, corrections, arguments, caller) {
+    .Call(`_YARF_cpp_of_engine`, what, models, corrections, arguments, caller)
 }
 
 cpp_is_dead <- function(model) {

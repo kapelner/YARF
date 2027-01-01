@@ -689,7 +689,7 @@ struct RowErrors {
       errors.assign(n, 0);
       for (std::size_t i = 0; i < n; i++) {
         const double r = y_hat[i] - data.y[i];
-        errors[i] = data.is_a_regression ? r * r : (r == 0 ? 0 : 1);
+        errors[i] = data.is_a_regression || is_missing(r) ? r * r : (r == 0 ? 0 : 1);
       }
     }
     for (std::size_t i = 0; i < n; i++) {

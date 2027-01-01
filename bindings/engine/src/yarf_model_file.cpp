@@ -251,8 +251,8 @@ ModelFile read_model(const unsigned char* bytes, std::size_t size) {
       in.damaged("there is not one weight for each class");
     }
     const std::int32_t method = in.get<std::int32_t>();
-    if (method < 0 || method > static_cast<std::int32_t>(CalibrationMethod::ISOTONIC)) {
-      in.damaged("there is no such correction of the probabilities");
+    if (method < 0 || method > static_cast<std::int32_t>(CalibrationMethod::LINE)) {
+      in.damaged("there is no such correction of the predictions or probabilities");
     }
     model.calibration.method = static_cast<CalibrationMethod>(method);
     for (std::uint32_t k = in.get<std::uint32_t>(); k > 0; k--) {
