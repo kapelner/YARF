@@ -1,5 +1,4 @@
-{"type": "object", "required": ["problem", "now", "conclusion", "summary", "findings", "searched"], "properties": {
-  "problem": {"type": "string"},
+{"type": "object", "required": ["now", "conclusion", "summary", "findings", "searched"], "properties": {
   "now": {"type": "string", "description": "what YARF does now, with its complexity, from the code"},
   "conclusion": {"type": "string", "enum": ["nothing_better_found", "candidates_found", "unclear"]},
   "summary": {"type": "string", "description": "two or three sentences"},

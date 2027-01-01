@@ -186,7 +186,7 @@ def why_none(transcript, outcome):
     return f"the agent gave no answer (the step: {outcome or 'unknown'})"
 
 
-def wrong_with(answer, name, schema=None):
+def wrong_with(answer, schema=None):
     """What does not fit the schema, in words; empty if it fits. Only what result.schema.json uses"""
     def look(value, rule, at):
         kinds = {"object": dict, "array": list, "string": str}
@@ -210,8 +210,7 @@ def wrong_with(answer, name, schema=None):
                 if bad:
                     return bad
         return ""
-    bad = look(answer, schema or json.loads((HOME / "result.schema.json").read_text(encoding="utf-8")), "the answer")
-    return bad or ("" if answer["problem"] == name else f"the answer is about {answer['problem']!r}")
+    return look(answer, schema or json.loads((HOME / "result.schema.json").read_text(encoding="utf-8")), "the answer")
 
 
 def same_page(url):
@@ -284,7 +283,7 @@ def collect(folder, names, today, commit, home=HOME, listed=None, engine=ENGINE)
     for name in names:
         path = folder / f"{name}.json"
         saved = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"why": "its job did not finish"}
-        bad = saved.get("why") or wrong_with(saved["answer"], name, schema)
+        bad = saved.get("why") or wrong_with(saved["answer"], schema)
         if bad:
             none[name] = bad
             continue

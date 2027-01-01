@@ -19,7 +19,7 @@ LISTED = {"problems": [{"id": "one", "title": "One", "files": ["yarf_a.cpp"], "s
 DAY = datetime.date(2027, 1, 14)
 FINDING = {"title": "A better way", "kind": "speed", "what": "w", "claimed_gain": "2 times", "changes_results": "no", "license": "from a paper", "drawbacks": "none", "confidence": "low",
            "sources": ["https://arxiv.org/abs/1234.5678"], "same_as": ""}
-ANSWER = {"problem": "one", "now": "O(n)", "conclusion": "candidates_found", "summary": "s", "findings": [FINDING], "searched": ["a"]}
+ANSWER = {"now": "O(n)", "conclusion": "candidates_found", "summary": "s", "findings": [FINDING], "searched": ["a"]}
 
 
 class Tests(unittest.TestCase):
@@ -88,11 +88,16 @@ class Tests(unittest.TestCase):
         self.assertFalse((self.home / "REPORT.md").exists())
 
     def test_answers_that_do_not_fit_are_not_taken(self):
-        for change, word in (({"problem": "two"}, "about"), ({"conclusion": "fine"}, "conclusion"), ({"findings": [dict(FINDING, sources=[])]}, "entries"), ({"findings": [FINDING] * 6}, "entries"),
+        for change, word in (({"conclusion": "fine"}, "conclusion"), ({"findings": [dict(FINDING, sources=[])]}, "entries"), ({"findings": [FINDING] * 6}, "entries"),
                              ({"summary": 3}, "string")):
             _, none = self.collect({"one": self.saved(**change)})
             self.assertIn(word, none["one"])
         self.assertIsNone(audit.last_result("one", self.home))
+
+    def test_more_than_was_asked_for_does_no_harm(self):
+        _, none = self.collect({"one": self.saved(problem="one: in other words, as the agents of the first run had it")})
+        self.assertEqual(none, {})
+        self.assertEqual(audit.last_result("one", self.home)["problem"], "one")
 
     def test_sources_that_were_not_fetched_are_marked(self):
         body, _ = self.collect({"one": self.saved()})
