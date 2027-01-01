@@ -73,7 +73,7 @@ over_data = function(each){
 	complete = nrow(tested) == nrow(each)
 	error = if (complete) sqrt(sum(each$se^2)) / nrow(each) else NA
 	df = if (complete && error > 0) sum(each$se^2)^2 / sum(each$se^4 / (each$n - 1)) else Inf # Satterthwaite
-	half = if (complete) stats::qt((1 + LEVEL) / 2, df) * error else NA
+	half = if (complete && min(each$n) >= 5) stats::qt((1 + LEVEL) / 2, df) * error else NA
 	data.frame(mean = mean(each$mean), low = mean(each$mean) - half, high = mean(each$mean) + half, p = p_of(mean(each$mean), error, df, min(each$n)), data_sets = nrow(each))
 }
 
@@ -146,7 +146,7 @@ if (nrow(threads) > 0) add(paste0("**More than one thread?** The processor time 
 if (!is.null(differences)){
 	d = differences[overview, ]
 	if (nrow(d) > 0) add("## Overview", "",
-		paste0("The mean over the data sets of YARF minus the other package, with its ", 100 * LEVEL, "% interval. The verdicts need 5 repetitions, and take into account how many rows this table has (Holm's correction, 5%); the intervals do not. They are about the mean over these data sets only: see the tables of each."), "",
+		paste0("The mean over the data sets of YARF minus the other package, with its ", 100 * LEVEL, "% interval. Intervals and verdicts need 5 repetitions. The verdicts take into account how many rows this table has (Holm's correction, 5%); the intervals do not. They are about the mean over these data sets only: see the tables of each."), "",
 		table_of(c("comparison", "YARF", "against", "measure", "better is", "difference", "verdict", "data sets"), cbind(d$comparison, d$yarf, d$other, mapply(function(comparison, what) specification[[comparison]]$measures[[what]]$label, d$comparison, d$measure),
 			c(lower = "lower", higher = "higher", zero = "near 0 (without signs)")[d$better],
 			mapply(function(comparison, what, mean, low, high){

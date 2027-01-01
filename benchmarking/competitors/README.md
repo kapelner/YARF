@@ -56,6 +56,7 @@ All on 2027-01-01, while the scripts were tested with single fits:
 * `sobol`: a variant of sobolMDA with the mtry of YARF was left out, as it was the same as the default for 10 and 11 features.
 * `mixed`: MixRF with its defaults only for two of the six data sets, because of the time.
 * `penalty`: the number of features left by the largest penalty got a verdict, after YARF used 80 of 166 features of the musk data and RRF 4. The common range of the curves alone would have hidden this.
+  RRF without a penalty is called with `flagReg = 0` instead of `coefReg = 1`, which is not the same forest: on 12 samples of the sonar data it had 19% errors instead of 14%.
 
 ## The packages
 

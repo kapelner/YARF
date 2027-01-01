@@ -18,7 +18,8 @@ of_yarf = function(d, rep) along_penalties(d, function(penalty){
 })
 of_rrf = function(d, rep) along_penalties(d, function(penalty){
 	set.seed(rep)
-	mod = RRF(d$X, d$y, coefReg = 1 - penalty)
+	# flagReg = 0 is the forest without regularization. coefReg = 1 is not quite the same for classes, and was worse
+	mod = if (penalty == 0) RRF(d$X, d$y, flagReg = 0) else RRF(d$X, d$y, coefReg = 1 - penalty)
 	list(used = sum(varUsed(mod) > 0), y_hat = predict(mod, d$X_test))
 })
 of_ranger = function(d, rep, ...) along_penalties(d, function(penalty){
