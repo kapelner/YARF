@@ -30,11 +30,11 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
 | `penalty` | ranger tries the square root of the number of features also for regressions | `ranger, mtry of YARF` |
 | `conformal` | coverforest has 5 folds with 5 trees each, and sets that are random and have a penalty for their size | `coverforest, settings of YARF`: jackknife+-after-bootstrap, 500 trees, the same mtry and size of nodes. Its score for classes stays as it is: it also counts the class itself, which is of no use without the random part, see `../conformal` |
 | `oob` | rfinterval takes quantiles of the absolute errors, and the square root of the number of features | `rfinterval, settings of YARF`: signed errors and the same mtry |
-| `mixed` | The forests have the same defaults. MixRF builds up to 1000 of them, YARF up to 50 | `MixRF, at most 50 forests` |
+| `mixed` | The forests have the same defaults. MixRF builds up to 1000 of them, YARF up to 50 | `MixRF, at most 50 forests`. With up to 1000, a fit can take a quarter of an hour, so this is only run for two data sets |
 
 * **Data.** `select`, `interactions`, `sobol` and `mixed` need a known truth, so they have simulations (and `sobol` the red wine data, to compare the values). The others have data of `../data_sets.R`, `../conformal`, `../oob_intervals` and `../mixed`.
   All packages get the same data and the same seeds, and every repetition new data.
-* **Repetitions**: 30, and 20 for `penalty`, `mixed` and `rules`, whose jobs are five. The report has means with standard errors, and differences on the same data. The verdicts are about the mean over the data sets. All measures in the overview are corrected together (Holm, 5%), and so are all data sets and measures in the tables of a comparison.
+* **Repetitions**: 30, and 20 for `penalty`, `mixed` and `rules`. `mixed`, `rules` and `select` are divided among several jobs, see `plan.py`. The report has means with standard errors, and differences on the same data. The verdicts are about the mean over the data sets. All measures in the overview are corrected together (Holm, 5%), and so are all data sets and measures in the tables of a comparison.
   If a job has used 100 minutes, it begins no new fits, and the report says how many are missing. Whole repetitions come first, so this does not depend on results.
 * **Time** is that of the processor, with one thread for each fit. So it does not count the waiting for other fits on the same computer. Every fit has a process of its own, and loading packages and data does not count. A fit that takes longer than a limit (10 to 30 minutes, see `limit`) is "too slow".
 * **The measures.**
@@ -54,6 +54,7 @@ All on 2027-01-01, while the scripts were tested with single fits:
 * `conformal`: the second variant of coverforest first had sets that were not random and without a penalty, to be like those of YARF. In the first three data sets, two had all classes in all sets, as `../conformal` had found for this score. That says nothing about the package, so its score is the default one.
 * `rules`: 20 repetitions instead of 30, and one cross-validation in both variants of sirus, because of the time.
 * `sobol`: a variant of sobolMDA with the mtry of YARF was left out, as it was the same as the default for 10 and 11 features.
+* `mixed`: MixRF with its defaults only for two of the six data sets, because of the time.
 * `penalty`: the number of features left by the largest penalty got a verdict, after YARF used 80 of 166 features of the musk data and RRF 4. The common range of the curves alone would have hidden this.
 
 ## The packages

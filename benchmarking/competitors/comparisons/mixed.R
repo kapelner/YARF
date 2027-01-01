@@ -36,7 +36,7 @@ of_mixrf = function(d, ...){
 	judge(time, d, predict(mod$forest, d$known$X) + plus, predict(mod$forest, d$new$X), variances[[1]], if (d$slope > 0) variances[[2]], mod$IterationsUsed)
 }
 comparison = list(
-	title = "`YARF_mixed()` and MixRF", reps = 20, limit = 1800,
+	title = "`YARF_mixed()` and MixRF", reps = 20, limit = 2700,
 	data = list(
 		"no effect" = clustered(paper),
 		"small effects" = clustered(paper, intercept = 0.9),
@@ -48,7 +48,8 @@ comparison = list(
 	# The forests have the same defaults: 500 trees, a third of the features, nodes of 5. MixRF takes no others
 	methods = list(
 		"YARF" = list(package = "YARF", fit = of_yarf),
-		"MixRF" = list(package = "MixRF", fit = function(d, rep) of_mixrf(d)),
+		# With its defaults it mostly does not stop before hundreds of forests, which take a quarter of an hour for one fit, so it is only run on two data sets
+		"MixRF" = list(package = "MixRF", only = c("small effects", "random slopes"), fit = function(d, rep) of_mixrf(d)),
 		# as many forests at most as YARF_mixed() builds by default, instead of 1000
 		"MixRF, at most 50 forests" = list(package = "MixRF", fit = function(d, rep) of_mixrf(d, MaxIterations = 50))
 	),

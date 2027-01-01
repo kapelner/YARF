@@ -8,7 +8,7 @@ import re
 import sys
 
 known = sorted(path.stem for path in (pathlib.Path(__file__).parent / "comparisons").glob("*.R"))
-shards = {"rules": 5, "select": 4}
+shards = {"rules": 5, "select": 4, "mixed": 4}
 asked = [name.strip() for name in os.environ.get("COMPARISONS", "").split(",") if name.strip()] or ["all"]
 reps = os.environ.get("REPS", "")
 if asked == ["all"]:
