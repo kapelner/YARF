@@ -181,6 +181,18 @@ def older_than_master(name, vignette):
     return []
 
 
+def choices_of_predict():
+    """The values of `type` and `interval` that predict() for a YARF model accepts, without the defaults: {"type": [...], "interval": [...]}. They are in the
+    code that checks them, for all languages. An argument whose values cannot be read has none here."""
+    code = (ROOT / "bindings" / "cpp" / "yarf_api_predict.cpp").read_text(encoding="utf-8")
+    body = re.search(r"^Value Model::predict\(const Arguments&.*?^\}", code, re.M | re.S)
+    out = {}
+    for argument in ("type", "interval"):
+        m = re.search(rf'read\.choice\(\s*"{argument}",\s*"(\w+)",\s*\{{([^}}]*)\}}', body[0]) if body else None
+        out[argument] = [value for value in re.findall(r'"(\w+)"', m[2]) if value != m[1]] if m else []
+    return out
+
+
 def check():
     problems = []
     for lang in NAMES:
@@ -206,6 +218,12 @@ def check():
     ignored = {"debug_log"}  # has no effect any more
     problems += [f"the vignette does not mention the argument {a} of YARF()" for a in arguments
                  if a not in ignored and not re.search(rf"\b{a} = |`{a}`|\({a},", vignette)]
+    # so is every kind of prediction and of interval, in this form: words such as "local" and "oob" are values of other arguments too
+    for argument, values in choices_of_predict().items():
+        if not values:
+            problems.append(f"cannot read the values of '{argument}' of predict() in bindings/cpp/yarf_api_predict.cpp")
+        problems += [f'the vignette does not mention {argument} = "{value}" of predict()' for value in values
+                     if not re.search(rf'\b{argument} = "{value}"', vignette)]
     # every step has an example, in both languages
     shown = {name for line in re.findall(r"^<!-- custom (.+) -->$", SOURCE.read_text(encoding="utf-8"), re.M) for name in line.split()}
     stems = {file.stem for file in CUSTOM_FILES}

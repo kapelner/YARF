@@ -780,9 +780,10 @@ A third of the standard errors are missing, and those that are left are too larg
 
 ### A range for the price
 
-A seller asks between which two prices the home will be sold. There are three ways to answer, all from a forest that is built already:
+A seller asks between which two prices the home will be sold. There are four ways to answer, all from a forest that is built already:
 
 - `interval = "oob"` adds the quantiles of the out-of-bag errors to the prediction (Zhang et al., 2020). This is the simplest, and all ranges have the same width.
+- `interval = "local"` does the same with the errors of similar homes only (Lu and Hardin, 2021). An error counts more, the more often its home was out of bag in the same leaf as the new one. So each home has a range of its own width, which also moves up or down where the forest is mostly too low or too high.
 - `interval = "conformal"` compares the predictions for a home with those that the trees make for each home that they have not seen (Kim, Xu and Barber, 2020). It has a guarantee that does not depend on the distribution of the data, and suits few observations. For a classification it gives a set of classes: more than one if the forest is not sure.
 - `type = "quantiles"` takes the quantiles of the prices of the homes that share leaves with the new one (Meinshausen, 2006). These ranges are wider where the prices vary more.
 
@@ -791,9 +792,11 @@ A seller asks between which two prices the home will be sold. There are three wa
 forest = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
 quantiles = predict(forest, new, type = "quantiles", quantiles = c(0.05, 0.95))
 ranges = list(oob = predict(forest, new, interval = "oob", level = 0.9),
+  local = predict(forest, new, interval = "local", level = 0.9),
   conformal = predict(forest, new, interval = "conformal", level = 0.9),
   quantiles = cbind(lwr = quantiles[, 1], upr = quantiles[, 2]))
 round(ranges$oob[1:3, ])
+round(ranges$local[1:3, ])
 
 large = new$size > 120
 t(sapply(ranges, function(range) {
@@ -804,7 +807,34 @@ t(sapply(ranges, function(range) {
 ```
 <!-- end only -->
 
-All were asked for 90%. The first two hold it on average over all homes, but not for each kind of home: the prices of large homes are harder to tell, and fewer of them are inside. The quantiles are wider for these homes, and hold them. But they are also wider than needed on average, as homes that share a leaf do not all have the same mean price. So take the out-of-bag errors first, and the quantiles if the spread differs much between observations.
+All were asked for 90%. The ranges from all out-of-bag errors and the conformal ones hold it on average over all homes, but not for each kind of home: the prices of large homes are harder to tell, and only 84% of them are inside. The local ranges are wider for these homes and hold 91% of them, and they are a little narrower on average than the first ones. The quantiles hold the large homes too, but are much wider than needed, as homes that share a leaf do not all have the same mean price.
+
+**This is not so for all data.** The local ranges have no guarantee. The trees look for differences of the mean price, so if the noise depends on something that the mean does not depend on, similar homes are not similar in their noise, and the ranges do not find it. They also need enough similar homes: there is a warning if some rows have too few. In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/local_errors) on 15 simulated and real data sets, they were better than `interval = "oob"` on ten, counting both the width and the misses, and 1 to 2% worse on two where there was little to learn. So which one?
+
+- `"local"` if the errors may differ between observations, as here.
+- `"oob"` if there is much noise that is the same everywhere, or if one width for all is wanted.
+- `"conformal"` for few observations, if a guarantee is needed, for observations that belong together, and for sets of classes.
+- The quantiles if the whole distribution matters, not only a range.
+
+The same errors tell how good each prediction is. `type = "local_error"` gives the `bias`, by how much the predictions for similar homes are too high on average, and `mse`, the mean of their squared errors:
+
+<!-- only r -->
+```{r local-error}
+errors = predict(forest, new, type = "local_error")
+round(errors[1:3, ], 1)
+
+wrong = errors[, "fit"] - new_homes$price         # what the agency learns a year later
+kind = ifelse(large, "large homes", "other homes")
+root_mean = function(squares) sqrt(tapply(squares, kind, mean))
+round(cbind(bias = tapply(errors[, "bias"], kind, mean), real_bias = tapply(wrong, kind, mean),
+  error = root_mean(errors[, "mse"]), real_error = root_mean(wrong^2)), 1)
+round(c(fit = sqrt(mean(wrong^2)), without_bias = sqrt(mean((wrong - errors[, "bias"])^2))), 1)
+```
+<!-- end only -->
+
+The forest knows that it errs more for large homes, and that it makes them too cheap. But it finds only a part of this: their real error is 66 and not 55, and their real bias -19 and not -12. Without the bias, the predictions are better here, with an error of 39 instead of 44. In the benchmark, this was so on 13 of the 15 data sets, but it was worse for pure noise. So try it with new data, not with the homes that the forest was built from: these are similar to themselves, so their own errors count too much.
+
+Both are for regressions only.
 
 An aggregation of your own can give ranges too: see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
 
@@ -1747,6 +1777,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
 - Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
+- Lu, B. and Hardin, J. (2021). A unified framework for random forest prediction error estimation. *Journal of Machine Learning Research* 22(8), 1-41. [arXiv:1912.07435](https://arxiv.org/abs/1912.07435)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
