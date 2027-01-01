@@ -9,7 +9,7 @@
 #   YARF_DEBUG_SYMBOLS=0          1: symbols and frame pointers in the tuned build, for profiling
 #   YARF_PGO=0                    profile-guided optimization, in two builds from the same directory: "generate" records a profile
 #                                 in YARF_PGO_DIR, "use" optimizes with it
-#   YARF_UNITY=1                  compile the sources merged into two files, so that Eigen and Rcpp are read twice, not once per
+#   YARF_UNITY=1                  compile the sources merged into three files, so that Eigen and Rcpp are read three times, not once per
 #                                 file; 0: one object per file, for quick recompilation of a single file
 # The forests do not depend on any of them.
 #
@@ -84,20 +84,21 @@ case "$pgo" in
     ;;
 esac
 
-# The merged sources: the engine (yarf_*.cpp), which is free of R, and the rest. RcppExports.cpp stays on its own, because
+# The merged sources: the engine (yarf_*.cpp) and its C++ interface (yarf_api_*.cpp), which are free of R, and the rest. One file for both of the first would take much longer to compile. RcppExports.cpp stays on its own, because
 # Rcpp writes it anew. Two sources in a group must not define the same name, not even in an unnamed namespace.
-sources() { # engine or rcpp
+sources() { # engine, interface or rcpp
   for file in src/*.cpp; do
     name="${file#src/}"
     case "$name" in
       RcppExports.cpp | unity_*) ;;
+      yarf_api_*) [ "$1" = "interface" ] && echo "$name" ;;
       yarf_*) [ "$1" = "engine" ] && echo "$name" ;;
       *) [ "$1" = "rcpp" ] && echo "$name" ;;
     esac
   done
   return 0
 }
-for group in engine rcpp; do
+for group in engine interface rcpp; do
   merged="src/unity_$group.cpp"
   if [ "$unity" != "1" ]; then
     rm -f "$merged"
@@ -129,18 +130,18 @@ write_makevars() {
     fi
     echo
     if [ "$unity" = "1" ]; then
-      objects="unity_engine.o unity_rcpp.o RcppExports.o yarf_quickjs.o"
+      objects="unity_engine.o unity_interface.o unity_rcpp.o RcppExports.o yarf_quickjs.o"
       echo "OBJECTS = $objects"
       echo
     else
-      objects="$(for name in $(sources engine) $(sources rcpp) RcppExports.cpp; do printf '%s ' "${name%.cpp}.o"; done) yarf_quickjs.o"
+      objects="$(for name in $(sources engine) $(sources interface) $(sources rcpp) RcppExports.cpp; do printf '%s ' "${name%.cpp}.o"; done) yarf_quickjs.o"
     fi
     echo "all: \$(SHLIB)"
     echo
     echo "# R does not know which headers an object needs, and one that is out of date crashes"
     echo "$objects: $(cd src && echo *.h *.hpp) ../inst/include/YARF.h ../inst/include/YARF_eigen.h"
     if [ "$unity" = "1" ]; then
-      for group in engine rcpp; do
+      for group in engine interface rcpp; do
         echo "unity_$group.o: $(sources "$group" | tr '\n' ' ')"
       done
     fi

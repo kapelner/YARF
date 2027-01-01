@@ -53,9 +53,10 @@ Value factor_from(SEXP x) {
   std::vector<std::string> names;
   std::vector<double> place;
   for (R_xlen_t l = 0; l < levels.size(); l++) {
-    place.push_back(levels[l] == NA_STRING ? yarf::MISSING : static_cast<double>(names.size()));
-    if (levels[l] != NA_STRING) {
-      names.push_back(Rf_translateCharUTF8(levels[l]));
+    const SEXP level = STRING_ELT(levels, l);
+    place.push_back(level == NA_STRING ? yarf::MISSING : static_cast<double>(names.size()));
+    if (level != NA_STRING) {
+      names.push_back(Rf_translateCharUTF8(level));
     }
   }
   for (double& code : codes) {
