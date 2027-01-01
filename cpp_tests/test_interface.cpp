@@ -412,3 +412,25 @@ TEST_CASE("two forests for counts, or a single one") {
   CHECK_THROWS_WITH(one.predict(with(table()).set("se", true), Caller()), Catch::Matchers::ContainsSubstring("no standard errors"));
   CHECK_THROWS_WITH(CountsModel::fit(Arguments(arguments).set("zero", Value::list().add("mtri", Value::whole(1))), Caller()), Catch::Matchers::ContainsSubstring("'mtri'"));
 }
+
+TEST_CASE("ordered classes: what is kept of a model is all that predictions need") {
+  Value y = arguments_for().all().at("y");
+  std::vector<double> codes;
+  for (double value : y.numbers()) {
+    codes.push_back((value > -1) + (value > 2));
+  }
+  const auto fit_to = [&](bool ordered, const char* classes) { return OrdinalModel::fit(arguments_for().set("y", Value::factor(codes, {"low", "middle", "high"}, ordered)).set("classes", classes), Caller()); };
+  CHECK_THROWS_WITH(fit_to(false, "cuts"), Catch::Matchers::ContainsSubstring("ordered factor"));
+  CHECK_THROWS_WITH(fit_to(true, "votes"), Catch::Matchers::ContainsSubstring("'classes'"));
+  for (const char* classes : {"cuts", "middle", "median"}) {
+    const OrdinalModel model = fit_to(true, classes), again = OrdinalModel::assemble(model.forest(), model.results());
+    CHECK(model.results().at("measures_oob").numbers()[0] > 0.5);
+    CHECK(model.summary() == again.summary());
+    for (const char* type : {"response", "prob", "cumulative", "score"}) {
+      CHECK(model.predict(with(table()).set("type", type), Caller()) == again.predict(with(table()).set("type", type), Caller()));
+    }
+    const Value cumulative = model.predict(with(table()).set("type", "cumulative"), Caller());
+    REQUIRE(cumulative.dim() == std::vector<int>{N, 3});
+    CHECK(cumulative.numbers().back() == 1);
+  }
+}

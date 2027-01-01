@@ -41,6 +41,7 @@ reference:
   - YARFCART
   - YARF_local_linear
   - YARF_offset
+  - YARF_ordinal
   - YARF_tune
   - print.YARF_tune
   - plot.YARF_tune

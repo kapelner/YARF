@@ -342,6 +342,17 @@ YARF_API yarf_status yarf_offset_results(const yarf_offset* model, yarf_value** 
 YARF_API yarf_status yarf_offset_summary(const yarf_offset* model, yarf_value** out);
 YARF_API yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out);
 
+/* YARF_ordinal(): a regression forest for the scores of ordered classes, whose predictions are cut into classes. y: an ordered factor; scores, classes, measure, folds, and the arguments of YARF() */
+typedef struct yarf_ordinal yarf_ordinal;
+YARF_API yarf_status yarf_ordinal_fit(const yarf_options* options, const yarf_caller* caller, yarf_ordinal** out);
+YARF_API yarf_status yarf_ordinal_assemble(const yarf_model* forest, const yarf_value* results, yarf_ordinal** out);
+YARF_API void yarf_ordinal_free(yarf_ordinal* model);
+/* new_data, type */
+YARF_API yarf_status yarf_ordinal_predict(const yarf_ordinal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_ordinal_results(const yarf_ordinal* model, yarf_value** out);
+YARF_API yarf_status yarf_ordinal_summary(const yarf_ordinal* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_ordinal_forest(const yarf_ordinal* model, yarf_model** out);
+
 /* YARF_local_linear(): a ridge regression at each new observation, with the weights of a forest. Options: features, stepwise, penalty */
 typedef struct yarf_local_linear yarf_local_linear;
 YARF_API yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out);

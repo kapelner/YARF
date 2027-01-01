@@ -441,6 +441,44 @@ static void test_caller(void) {
   yarf_stop_free(stop);
 }
 
+static void test_ordinal(void) {
+  static const char* const grades[] = {"bad", "fair", "good"};
+  int32_t grade[N];
+  int i;
+  yarf_options* options = fit_options();
+  yarf_ordinal *fitted = NULL, *again = NULL;
+  yarf_model* forest = NULL;
+  yarf_value *results = NULL, *classes = NULL, *same = NULL, *text = NULL;
+  for (i = 0; i < N; i++) {
+    grade[i] = y[i] > 2.5 ? 2 : y[i] > 1.2 ? 1 : 0;
+  }
+  OK(yarf_set_factor(options, "y", grade, N, grades, 3, 0));
+  CHECK(yarf_ordinal_fit(options, NULL, &fitted) == YARF_INVALID && fitted == NULL); /* no order */
+  OK(yarf_set_factor(options, "y", grade, N, grades, 3, 1));
+  OK(yarf_set_text(options, "measure", "mae"));
+  OK(yarf_ordinal_fit(options, NULL, &fitted));
+  yarf_options_free(options);
+  OK(yarf_ordinal_results(fitted, &results));
+  CHECK(yarf_value_size(yarf_value_find(results, "cuts")) == 2 && yarf_value_numbers(yarf_value_find(results, "measures_oob"))[0] > 0.5);
+  OK(yarf_ordinal_forest(fitted, &forest));
+  OK(yarf_ordinal_assemble(forest, results, &again));
+  options = yarf_options_new();
+  OK(yarf_give_value(options, "new_data", table()));
+  OK(yarf_ordinal_predict(fitted, options, NULL, &classes));
+  OK(yarf_ordinal_predict(again, options, NULL, &same));
+  CHECK(yarf_value_kind(classes) == YARF_FACTOR && yarf_value_num_levels(classes) == 3 && yarf_value_size(classes) == N && yarf_value_equal(classes, same) == 1);
+  OK(yarf_ordinal_summary(fitted, &text));
+  CHECK(strstr(yarf_value_text(text, 0), "3 ordered classes") != NULL);
+  yarf_options_free(options);
+  yarf_value_free(results);
+  yarf_value_free(classes);
+  yarf_value_free(same);
+  yarf_value_free(text);
+  yarf_model_free(forest);
+  yarf_ordinal_free(fitted);
+  yarf_ordinal_free(again);
+}
+
 static void test_null(void) {
   yarf_value* v = NULL;
   yarf_model* model = NULL;
@@ -455,6 +493,7 @@ static void test_null(void) {
   yarf_model_free(NULL);
   yarf_boosted_free(NULL);
   yarf_offset_free(NULL);
+  yarf_ordinal_free(NULL);
   yarf_mixed_free(NULL);
   yarf_counts_free(NULL);
   yarf_isolation_free(NULL);
@@ -499,6 +538,7 @@ int main(void) {
   test_files();
   test_counts();
   test_caller();
+  test_ordinal();
   test_null();
   printf(failures == 0 ? "ok\n" : "%d checks failed\n", failures);
   return failures == 0 ? 0 : 1;

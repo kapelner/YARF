@@ -43,6 +43,9 @@ std::string significant(double x, int digits);         // as signif() and paste(
 std::string rounded(double x, int decimals);           // as round() and paste() in R
 double round_half_even(double x, int decimals);        // as round() in R
 
+// with so many significant digits, all with the same number of decimals, as format(trim = TRUE) in R
+std::vector<std::string> format_numbers(const std::vector<double>& x, int digits);
+
 inline void warn(const Caller& caller, const std::string& text) {
   if (caller.warn) {
     caller.warn(text);

@@ -475,6 +475,8 @@ void boost_check(const Arguments& for_both, const Value& second) {
 
 }  // namespace
 
+std::vector<std::string> format_numbers(const std::vector<double>& x, int digits) { return comb_format(x, digits); }
+
 BoostedModel BoostedModel::fit(const Arguments& arguments, const Caller& caller) {
   const Reader read(arguments, "YARF()");
   read.also(fit_arguments());

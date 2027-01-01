@@ -363,6 +363,10 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List corrections, 
     const OffsetModel fitted = OffsetModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
   }
+  if (what == "ordinal") {
+    const OrdinalModel fitted = OrdinalModel::fit(a, c);
+    return with({fitted.forest()}, fitted.results());
+  }
   if (what == "local_linear") {
     return yarf_r::value_to(LocalLinearModel::fit(model(0), a, c).results());
   }
@@ -391,6 +395,11 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List corrections, 
     const Value found = results();
     const OffsetModel offset = OffsetModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_offset" ? offset.predict(a, c) : Value::text(offset.summary()));
+  }
+  if (what == "predict_ordinal" || what == "summary_ordinal") {
+    const Value found = results();
+    const OrdinalModel ordinal = OrdinalModel::assemble(model(0), found);
+    return yarf_r::value_to(what == "predict_ordinal" ? ordinal.predict(a, c) : Value::text(ordinal.summary()));
   }
   if (what == "predict_local_linear" || what == "summary_local_linear") {
     const Value found = results();
