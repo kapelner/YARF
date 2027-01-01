@@ -46,6 +46,8 @@ with_factors = function(arguments){
 	for (name in names(arguments)){
 		if (is.data.frame(arguments[[name]]) && !identical(name, "results")){
 			arguments[[name]] = as_factors(arguments[[name]])
+		} else if (inherits(arguments[[name]], "POSIXlt")){
+			arguments[[name]] = as.POSIXct(arguments[[name]])
 		} else if (name %in% c("strata", "clusters") && is.character(arguments[[name]])){
 			arguments[[name]] = factor(arguments[[name]])
 		} else if (is.list(arguments[[name]]) && inherits(arguments[[name]], c("YARF_importance", "YARF_rules"))){

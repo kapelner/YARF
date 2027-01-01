@@ -104,7 +104,6 @@ This is the last version with new methods before 3.0.
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
 | **Clustered forests** [5] | Leaves are weighted least squares that use the correlation in a cluster. Almost linear time, narrower confidence intervals | – | `correlation = ` together with `clusters` | L |
-| **Time series** [82] | Samples of blocks of consecutive times | `bootstrap_indices` | `blocks` | S |
 | **Spatial data** [83, 84] | RF-GLS uses the spatial covariance in splits and leaves. In a comparison no method was always best, but spatial basis functions as extra features did well | Extra features by hand | A vignette on basis functions first; RF-GLS only if it is asked for | S, then L |
 
 #### New kinds of forests and sparse data
@@ -340,7 +339,7 @@ the authors, not of tests with YARF. For the theory, see Biau & Scornet (2016), 
 79. Hornung (2019). Ordinal forests. *Journal of Classification* 37. [doi:10.1007/s00357-018-9302-x](https://doi.org/10.1007/s00357-018-9302-x)
 80. Gnecco, Terefe & Engelke (2024). Extremal random forests. *JASA* 119. [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522)
 81. Hajjem, Bellavance & Larocque (2012). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84. [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
-82. Goehry (2020). Random forests for time-dependent processes. *ESAIM: Probability and Statistics* 24. [doi:10.1051/ps/2020015](https://doi.org/10.1051/ps/2020015)
+82. Goehry (2020). Random forests for time-dependent processes. *ESAIM: Probability and Statistics* 24. [doi:10.1051/ps/2020015](https://doi.org/10.1051/ps/2020015). Goehry, Yan, Goude, Massart & Poggi (2023). Random forests for time series. *REVSTAT* 21(2). [Preprint](https://www.ine.pt/revstat/pdf/Randomforestsfortimeseries.pdf)
 83. Saha, Basu & Datta (2021). Random forests for spatially dependent data. *JASA* 118. [doi:10.1080/01621459.2021.1950003](https://doi.org/10.1080/01621459.2021.1950003)
 84. Lee, Davies, Savage, Twabi & Nliwasa (2026). Spatial prediction of environmental processes using random forests: how best to account for spatial dependence? Preprint. [arXiv:2606.18078](https://arxiv.org/abs/2606.18078)
 85. Lakshminarayanan, Roy & Teh (2014). Mondrian forests: efficient online random forests. *NIPS*. [arXiv:1406.2673](https://arxiv.org/abs/1406.2673)

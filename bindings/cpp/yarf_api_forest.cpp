@@ -215,7 +215,7 @@ Results Model::describe() const {
       .add("p", Value::whole(forest.p()))
       .add("training_data_features", Value::texts_of(feature_names()))
       .add("predictors_which_are_factors", Value::texts_of(factors))
-      .add("validation_test_indices", Value::array(Value::Kind::INDEX, validation_order(forest.n(), core.seed, settings.clusters)))
+      .add("validation_test_indices", Value::array(Value::Kind::INDEX, validation_order(forest.n(), core.seed, groups_that_stay(core))))
       .add("mtry_used", Value::whole(settings.mtry))
       .add("nodesize_used", Value::whole(settings.nodesize))
       .add("class_weights_used", forest.data().class_weights.empty() ? Value() : Value::numbers_of(forest.data().class_weights))
@@ -387,7 +387,7 @@ Results Model::validation_rows(const Arguments& arguments) const {
     refuse("'validation_proportion' must be above 0.");
   }
   const int n = core.forest->n();
-  const std::vector<int>& clusters = core.forest->settings().clusters;
+  const std::vector<int> clusters = groups_that_stay(core);
   const std::vector<int> order = validation_order(n, core.seed, clusters);
   const int num = validation_size(order, clusters, static_cast<int>(std::nearbyint(n * proportion)));
   return Value::list()
@@ -817,6 +817,12 @@ std::string Model::summary(const Results& oob_results) const {
   }
   if (forest.settings().honest) {
     text += "Honest trees: one half of the sample of each chooses its splits, the other one estimates its leaves.\n";
+  }
+  if (forest.settings().block_length > 0) {
+    text += concat("The sample of each tree is made of ", forest.settings().circular_blocks ? "circular " : "", "blocks of ", forest.settings().block_length, " consecutive observations.\n");
+  }
+  if (forest.settings().oob_gap > 0) {
+    text += concat("Out of bag are observations with none of the sample among the ", forest.settings().oob_gap, " before and after them.\n");
   }
   // fewer than num_trees, as told below
   text += concat(forest.converged() || forest.out_of_time() ? "" : concat(forest.num_trees(), " trees, "), "training data n = ", forest.n(), " and p = ", forest.p(), " \n");

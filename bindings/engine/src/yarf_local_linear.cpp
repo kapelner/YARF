@@ -3,6 +3,8 @@
 
 #include "yarf_linear.h"
 #include "yarf_local_linear.h"
+
+#include "yarf_blocks.h"
 #include "yarf_math.h"
 #include "yarf_offset.h"
 #include "yarf_options.h"
@@ -293,7 +295,7 @@ LocalLinearFit fit_local_linear(ForestModel& model, const LocalLinearOptions& op
   if (!chooses) {
     check_local_penalty(options.penalty);
   }
-  const std::vector<int>& clusters = model.settings().clusters;
+  const std::vector<int> clusters = dependent_groups(model.settings(), model.n());  // also pieces of a series in time
   const LocalFeatures features(data, options.features);
   const std::size_t n = static_cast<std::size_t>(data.n);
 

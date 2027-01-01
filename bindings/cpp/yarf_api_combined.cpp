@@ -488,6 +488,11 @@ void boost_check(const Arguments& for_both, const Value& second) {
   if (comb_is_false(for_both, "wait") || (wait != nullptr && wait->kind() == Value::Kind::FLAG && wait->size() == 1 && !wait->as_flag())) {
     refuse("'wait = FALSE' is not possible, as the second forest needs the first one to be complete.");
   }
+  const std::string in_time = time_argument(for_both.all()), in_time_of_second = time_argument(second);
+  if (!in_time.empty() || !in_time_of_second.empty()) {
+    refuse("The errors of a one-step boosted forest come from fits without a random part of the observations, whose neighbors in time would stay. So '", in_time.empty() ? in_time_of_second : in_time,
+           "' cannot be given. 'clusters' made of blocks can: see the section on time series in the help on YARF().");
+  }
   const Value* rule = second.find("split_rule");
   if (comb_is_text(rule != nullptr ? rule : for_both.find("split_rule"), "poisson")) {
     refuse("split_rule = \"poisson\" is for responses that are not negative, and those of the second forest are residuals. Give it another one, such as second = list(split_rule = NULL).");
@@ -726,9 +731,10 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
   const TrainingData& data = core.forest->data();
   const std::vector<double> y = comb_responses(core);
   const std::vector<int>& clusters = core.forest->settings().clusters;
+  const std::vector<int> together = groups_that_stay(core);  // what is left out together, and not divided
   const LinearColumns columns = offset_linear_columns(core);
   const Poll poll = poll_of(caller);
-  const OffsetRegression regression(data.X.data(), columns, y, data.weights, clusters, poll);
+  const OffsetRegression regression(data.X.data(), columns, y, data.weights, together, poll);
   of_forest.set("X", table_of(columns_with_values(core)));
 
   const auto forest_for = [&](const OffsetRegression::Fit& linear, Arguments with, const Caller& listener) {
@@ -754,7 +760,7 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
 
   Value penalties;
   double optimism = MISSING;
-  const std::vector<char> in_first_half = half_of_rows(data.n, static_cast<std::int64_t>(seed), clusters);
+  const std::vector<char> in_first_half = half_of_rows(data.n, static_cast<std::int64_t>(seed), together);
   if (penalty_for == "regression") {
     const std::vector<double> candidates = offset_penalties(false);
     const PenaltyChoice choice = regression.best_penalty(candidates, in_first_half);
@@ -1003,6 +1009,10 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
       {"allow_missingness_in_y", "observations without a response are always left out"},
       {"max_seconds", "each iteration needs a forest with the same number of trees"},
       {"wait", "every iteration waits for its forest"}};
+  const std::string in_time = time_argument(arguments.all());
+  if (!in_time.empty()) {
+    refuse("YARF_mixed() does not take '", in_time, "': its errors come from fits without a random part of the observations, whose neighbors in time would stay.");
+  }
   for (const auto& reason : reasons) {
     if (arguments.has(reason.first) && (std::string(reason.first) != "wait" || comb_is_false(arguments, "wait"))) {
       refuse("YARF_mixed() does not take '", reason.first, "': ", reason.second, ".");

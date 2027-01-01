@@ -123,6 +123,9 @@ Results Model::importance(const Arguments& arguments, const Caller& caller) cons
   if (options.num_subsamples > 0 && !studies_other_samples(*this)) {
     refuse("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw samples from a part of the observations: there are no standard errors.");
   }
+  if (options.num_subsamples > 0) {
+    refuse_in_time(core, "Standard errors of importances");
+  }
   const StudiesGroups groups = studies_groups_of(core, covariates, read.first_index());
   if (permutes(options.type)) {  // the others have squared errors of the probabilities
     warn_of_votes(ModelAccess::corrections(*this), "The error that rises is", caller);
@@ -194,6 +197,8 @@ Results Model::importance_test(const Arguments& arguments, const Caller& caller)
 
   if (!core.clusters.empty()) {
     warn(caller, "The observations are permuted as if they had no clusters, so the p-value can be too small.");
+  } else if (!groups_that_stay(core).empty()) {
+    warn(caller, "The observations are permuted as if they had no order in time, so the p-value can be too small.");
   }
   const std::vector<std::string> names = tables::names_at(core, places);
   const bool custom_cost = core.has_script("oob_cost");
@@ -273,6 +278,7 @@ Results Model::interactions(const Arguments& arguments, const Caller& caller) co
   const Value* of_class = read.find("class");
   read.finish();
   options.of_class = studies_class(core, of_class);
+  refuse_in_time(core, "Stable interactions");
   if (!studies_other_samples(*this)) {
     refuse("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot build forests on other samples.");
   }
@@ -393,6 +399,7 @@ Results Model::rules(const Arguments& arguments, const Caller& caller) const {
   if (core.forest->settings().honest) {
     refuse("The rules are chosen and estimated from the same observations, so they are not honest. Extract them from a forest with honest = FALSE.");
   }
+  refuse_in_time(core, "Rules");
   if (!studies_other_samples(*this)) {
     refuse("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw others.");
   }

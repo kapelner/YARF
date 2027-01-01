@@ -599,6 +599,16 @@ TEST_CASE("honest trees") {
   }
 }
 
+TEST_CASE("samples of blocks") {
+  Example example;
+  example.set = [](Settings& s) {
+    s.block_length = 12;
+    s.circular_blocks = true;
+    s.oob_gap = 11;
+  };
+  check_forest("samples of blocks", example);
+}
+
 TEST_CASE("a ridge regression and a forest for its residuals") {
   Checksum checksum;
   TrainingData data = reference_data();

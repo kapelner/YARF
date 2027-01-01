@@ -172,6 +172,13 @@ std::string read_script(const std::string& script, const std::string& argument, 
 Hooks compile(const std::map<std::string, std::string>& scripts, const std::string& shared_scripts, const Caller& caller);
 void set_scripts(Core& core, const std::map<std::string, std::string>& scripts, const Caller& caller);  // "": removes it
 
+// --- observations in the order of time, see yarf_blocks.h ---
+// which observations must stay together when the data are divided at random: 0, 1, ... for each; empty: each is on its own
+std::vector<int> groups_that_stay(const Core& core);
+// the first of the arguments for the order of time that is used in these values; "": none
+std::string time_argument(const Value& arguments);
+void refuse_in_time(const Core& core, const std::string& what);  // for what builds forests on a part of the observations
+
 std::vector<int> completed_trees(const Core& core);  // throws if there are none, or the forest is being built
 void check_output_names(const Core& core);
 double seconds_since_1970();
