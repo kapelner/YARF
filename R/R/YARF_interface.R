@@ -149,11 +149,26 @@ forest_pointer = function(yarf_mod){
 }
 ##private: are the bootstrap samples drawn by the engine, tree by tree? Then the model does not hold them.
 samples_are_drawn = function(yarf_mod) is.null(.subset2(yarf_mod, "bootstrap_indices"))
+
+#' Components of a YARF model
+#' 
+#' A model is a list, and its components are read as those of any list. Only the bootstrap samples, \code{bootstrap_indices}, are not kept in it
+#' unless they were given to \code{\link{YARF}}: they are drawn again from the seeds of the trees whenever they are asked for. This gives the same samples
+#' each time, but takes time and memory if there are many trees. It has a sample for each of the \code{num_trees} trees that the model may have, even if
+#' fewer were built because it converged. With \code{honest = TRUE}, these are both halves of each sample together.
+#' 
+#' @param x 			A YARF model object
+#' @param name,i 		The name of the component (or for \code{[[} also its number)
+#' @param ... 			Passed on to the usual \code{[[}
+#' @return 				The component, or \code{NULL} if there is none with this name
+#' @name YARF_components
 #' @export
 `$.YARF` = function(x, name){
 	value = .subset2(x, name, exact = FALSE)
 	if (is.null(value) && name == "bootstrap_indices") engine("bootstrap_indices", x) else value
 }
+
+#' @rdname YARF_components
 #' @export
 `[[.YARF` = function(x, i, ...){
 	value = .subset2(x, i, ...)
