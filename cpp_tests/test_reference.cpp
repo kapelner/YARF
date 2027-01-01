@@ -15,6 +15,7 @@
 #include "yarf_options.h"
 #include "yarf_calibration.h"
 #include "yarf_forest_plots.h"
+#include "yarf_causal.h"
 #include "yarf_local_linear.h"
 #include "yarf_offset.h"
 #include "yarf_oob_intervals.h"
@@ -680,4 +681,46 @@ TEST_CASE("local linear forests") {
     }
   }
   check("local linear forests", checksum);
+}
+
+TEST_CASE("causal forests") {
+  Checksum checksum;
+  const TrainingData data = reference_data();
+  std::vector<double> y, w, treatment;
+  for (int i = 0; i < data.n; i++) {
+    treatment.push_back(i % 5 < 2 ? 1 : 0);
+    w.push_back(treatment.back() - 0.4);
+    y.push_back(data.y[i]);
+  }
+  const SlopeResponses responses = slopes_as_responses(y, w, data.weights);
+  checksum.add(responses.y).add(responses.weights);
+  TrainingData of_slopes = data;
+  for (int i = 0; i < data.n; i++) {
+    of_slopes.y[i] = responses.y[static_cast<std::size_t>(i)];
+  }
+  of_slopes.weights = responses.weights;
+  Settings settings;
+  settings.mtry = data.p;
+  settings.nodesize = 10;
+  settings.min_leaf_size = 5;
+  settings.honest = true;
+  settings.replace = false;
+  settings.sample_size = data.n / 2;
+  ForestModel model(of_slopes, settings, {}, {}, tree_seeds(5, 60), 5);
+  model.build(3);
+  model.wait(no_poll);
+  CausalObservations observations;
+  observations.effects = causal_effects(model, data.X.data(), data.n, true, y, w, data.weights, 3, no_poll);
+  checksum.add(observations.effects).add(causal_effects(model, data.X.data(), data.n, false, y, w, data.weights, 3, no_poll));
+  checksum.add(causal_standard_errors(model, data.X.data(), 20, y, w, data.weights, StandardErrorOptions(), 3, no_poll).values);
+  observations.y = y;
+  observations.w = treatment;
+  observations.y_hat.assign(y.size(), 0);
+  observations.w_hat.assign(y.size(), 0.4);
+  for (const CausalTarget target : {CausalTarget::ALL, CausalTarget::TREATED, CausalTarget::CONTROL, CausalTarget::OVERLAP}) {
+    const AverageEffect average = average_effect(observations, target);
+    checksum.add(average.estimate).add(average.standard_error);
+  }
+  checksum.add(effect_differences(y, w, observations.effects, data.weights, {})).add(normal_tail(1.5)).add(normal_tail(5)).add(normal_quantile_of(0.9));
+  check("causal forests", checksum);
 }

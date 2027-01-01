@@ -56,6 +56,24 @@ class LocalLinearModel {
   Results results_ = Value::list();
 };
 
+// YARF_causal(): the effect of a treatment as a function of the features, from a forest for what two others leave of the response and the treatment
+class CausalModel {
+ public:
+  // X, y, treatment, y_hat, propensity, outcome_forest, propensity_forest (lists of arguments of YARF() for the first two forests), and the arguments of YARF() for the third
+  static CausalModel fit(const Arguments& arguments, const Caller& caller);
+  Value predict(const Arguments& arguments, const Caller& caller) const;           // new_data, se, se_calibrate
+  Results average_effect(const Arguments& arguments, const Caller& caller) const;  // target, level
+  Results heterogeneity(const Arguments& arguments, const Caller& caller) const;   // features
+  const Results& results() const { return results_; }                              // the components of the model in R, but for the forest
+  std::string summary() const;
+  const Model& forest() const { return forest_; }
+  static CausalModel assemble(Model forest, Results results);
+
+ private:
+  Model forest_;
+  Results results_ = Value::list();
+};
+
 // YARF_mixed(): a forest, and random effects of clusters
 class MixedModel {
  public:

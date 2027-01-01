@@ -366,6 +366,10 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
   if (what == "local_linear") {
     return yarf_r::value_to(LocalLinearModel::fit(model(0), a, c).results());
   }
+  if (what == "causal") {
+    const CausalModel fitted = CausalModel::fit(a, c);
+    return with({fitted.forest()}, fitted.results());
+  }
   if (what == "mixed") {
     const MixedModel fitted = MixedModel::fit(a, c);
     return with({fitted.forest()}, fitted.results());
@@ -388,6 +392,11 @@ SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rc
     const Value found = results();
     const LocalLinearModel local = LocalLinearModel::assemble(model(0), found);
     return yarf_r::value_to(what == "predict_local_linear" ? local.predict(a, c) : Value::text(local.summary()));
+  }
+  if (what == "predict_causal" || what == "summary_causal" || what == "average_effect" || what == "heterogeneity") {
+    const Value found = results();
+    const CausalModel causal = CausalModel::assemble(model(0), found);
+    return yarf_r::value_to(what == "predict_causal" ? causal.predict(a, c) : what == "average_effect" ? causal.average_effect(a, c) : what == "heterogeneity" ? causal.heterogeneity(a, c) : Value::text(causal.summary()));
   }
   if (what == "predict_mixed" || what == "summary_mixed") {
     const Value found = results();

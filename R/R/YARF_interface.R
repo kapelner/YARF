@@ -72,7 +72,7 @@ caller_for = function(arguments, on_step = NULL, has_code = has_scripts(argument
 }
 ##private: is there a custom function that may have to be compiled? The settings of the compiler take longer to read than a small forest takes to grow
 has_scripts = function(arguments) any(vapply(names(arguments), function(name)
-	if (grepl("_scripts?$", name)) is.character(arguments[[name]]) && any(nzchar(arguments[[name]])) else name == "second" && has_scripts(arguments[[name]]), logical(1)))
+	if (grepl("_scripts?$", name)) is.character(arguments[[name]]) && any(nzchar(arguments[[name]])) else name %in% c("second", "outcome_forest", "propensity_forest") && has_scripts(arguments[[name]]), logical(1)))
 ##private: tables as data frames, also those in lists
 table_names = c("table", "tried", "conditions", "penalties", "history", "points", "squares", "lines", "corners", "bars", "parts", "cells", "bins", "medians", "nodes", "panels", "marks", "items", "scores")
 as_tables = function(x, names = table_names){

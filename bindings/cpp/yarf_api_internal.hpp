@@ -9,6 +9,7 @@
 #include "yarf_custom_functions.h"
 #include "yarf_data.h"
 #include "yarf_options.h"
+#include "yarf_standard_errors.h"
 #include "yarf_threshold.h"
 
 #include <set>
@@ -205,6 +206,8 @@ void check_probabilities(const Core& core, const Caller& caller);
 void warn_of_votes(const Corrections& corrections, const std::string& what, const Caller& caller);
 
 Value limits_or_none(double low, double high);
+
+void warn_of_standard_errors(const Core& core, const StandardErrors& errors, int num_rows, bool negative_is_0, const Caller& caller);
 
 }  // namespace api
 }  // namespace yarf
