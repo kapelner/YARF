@@ -34,7 +34,7 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
 
 * **Data.** `select`, `interactions`, `sobol` and `mixed` need a known truth, so they have simulations (and `sobol` the red wine data, to compare the values). The others have data of `../data_sets.R`, `../conformal`, `../oob_intervals` and `../mixed`.
   All packages get the same data and the same seeds, and every repetition new data.
-* **Repetitions**: 30, and 20 for `penalty`, `mixed` and `rules`. `mixed`, `rules` and `select` are divided among several jobs, see `plan.py`. The report has means with standard errors, and differences on the same data. The verdicts are about the mean over the data sets. All measures in the overview are corrected together (Holm, 5%), and so are all data sets and measures in the tables of a comparison.
+* **Repetitions**: 30, and 20 for `penalty`, `mixed` and `rules`. `interactions`, `mixed`, `rules` and `select` are divided among several jobs, see `plan.py`. The report has means with standard errors, and differences on the same data. The verdicts are about the mean over the data sets. All measures in the overview are corrected together (Holm, 5%), and so are all data sets and measures in the tables of a comparison.
   If a job has used 100 minutes, it begins no new fits, and the report says how many are missing. Whole repetitions come first, so this does not depend on results.
 * **Time** is that of the processor, with one thread for each fit. So it does not count the waiting for other fits on the same computer. Every fit has a process of its own, and loading packages and data does not count. A fit that takes longer than a limit (10 to 30 minutes, see `limit`) is "too slow".
 * **The measures.**
