@@ -90,12 +90,14 @@ jobs:
 
       - uses: actions/setup-python@v6
         if: matrix.job.comparison == 'conformal'
+        continue-on-error: true
         with:
           python-version: '3.12'
 
-      # It does not fail if a package cannot be installed. The packages get a library of their own, outside of the cache
+      # It does not fail if a package cannot be installed, and what hangs is stopped. The packages get a library of their own, outside of the cache
       - name: Install the competitors
         timeout-minutes: 40
+        continue-on-error: true
         run: |
           echo "COMPETITORS_LIB=$RUNNER_TEMP/competitors" >> "$GITHUB_ENV"
           COMPETITORS_LIB="$RUNNER_TEMP/competitors" Rscript benchmarking/competitors/install.R --comparison "$COMPARISON"

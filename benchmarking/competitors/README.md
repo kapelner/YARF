@@ -25,7 +25,7 @@ Fixed on 2027-01-01, before any of these comparisons was run. Until then, the ot
 |---|---|---|
 | `select` | For a regression, the forests of Boruta try the square root of the number of features in each split, those of YARF a third. Both have 500 trees, at most 100 rounds and the level 0.01 | `Boruta, mtry of YARF` |
 | `rules` | sirus chooses the number of trees itself, and YARF has 1000. sirus repeats its cross-validation 10 times, which would take more than 10 minutes for one list: here both do it once, so the time of sirus with its defaults is about ten times that in the report. sirus chooses the number of rules for classes by the error alone, and takes their plain mean | `sirus, settings of YARF`: 1000 trees, the same mtry, and the choice by error and stability also for classes |
-| `sobol` | sobolMDA tries the square root of the number of features, YARF a third | `sobolMDA, mtry of YARF` |
+| `sobol` | none here: sobolMDA tries the square root of the number of features and YARF a third, which is 3 for 10 and for 11 features | |
 | `interactions` | YARF builds 3 forests, iRF 5, whose sets tell high from low values, and for classes only looks at the paths to class 1. The default of iRF is one bootstrap sample, which says nothing about stability: here it has 20, as YARF | `YARF, settings of iRF`: 5 forests, the mtry of iRF, paths to class 1. `iRF, without signs`. For a regression, iRF only looks at leaves with high predictions, and YARF cannot |
 | `penalty` | ranger tries the square root of the number of features also for regressions | `ranger, mtry of YARF` |
 | `conformal` | coverforest has 5 folds with 5 trees each, and sets that are random and have a penalty for their size | `coverforest, settings of YARF`: jackknife+-after-bootstrap, 500 trees, the same mtry and size of nodes. Its score for classes stays as it is: it also counts the class itself, which is of no use without the random part, see `../conformal` |
@@ -53,6 +53,7 @@ All on 2027-01-01, while the scripts were tested with single fits:
 
 * `conformal`: the second variant of coverforest first had sets that were not random and without a penalty, to be like those of YARF. In the first three data sets, two had all classes in all sets, as `../conformal` had found for this score. That says nothing about the package, so its score is the default one.
 * `rules`: 20 repetitions instead of 30, and one cross-validation in both variants of sirus, because of the time.
+* `sobol`: a variant of sobolMDA with the mtry of YARF was left out, as it was the same as the default for 10 and 11 features.
 * `penalty`: the number of features left by the largest penalty got a verdict, after YARF used 80 of 166 features of the musk data and RRF 4. The common range of the curves alone would have hidden this.
 
 ## The packages

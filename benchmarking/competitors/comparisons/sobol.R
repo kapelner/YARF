@@ -19,7 +19,7 @@ judge = function(time, d, value){ # value: for each column of X, as a share of t
 	useful = which(d$truth > 0)
 	useless = which(d$truth == 0)
 	pairs = if (known) outer(value[useful], value[useless], function(a, b) (a > b) + 0.5 * (a == b))
-	fitted_by(time, c(right_pairs = if (known) mean(pairs) else NA, off_truth = if (known) mean(abs(value - truth)) else NA, copy = if (length(d$copy) == 0) NA else value[d$copy]),
+	fitted_by(time, c(right_pairs = if (known) mean(pairs) else NA, off_truth = if (known) mean(abs(value - truth)) else NA, copy = if (length(d$copy) == 0) NA else value[[d$copy]]),
 		data.frame(item = names(d$X), key = "importance", value = value, truth = if (known) truth else NA))
 }
 of_yarf = function(d, seed){
@@ -49,11 +49,13 @@ comparison = list(
 		"YARF" = list(package = "YARF", fit = function(d, rep) of_yarf(d, rep)),
 		# how much two runs of the same method differ
 		"YARF, another seed" = list(package = "YARF", fit = function(d, rep) of_yarf(d, 10000 + rep)),
-		"sobolMDA" = list(package = "sobolMDA", fit = function(d, rep) of_sobolmda(d, rep)),
-		# the default is the square root of the number of features
-		"sobolMDA, mtry of YARF" = list(package = "sobolMDA", fit = function(d, rep) of_sobolmda(d, rep, mtry = usual_mtry(d$X, d$y)))
+		# Its default mtry is the square root of the number of features, and that of YARF a third: both are 3 for the 10 or 11 features here. So are the 500 trees and the nodes of 5
+		"sobolMDA" = list(package = "sobolMDA", fit = function(d, rep){
+			stopifnot(floor(sqrt(ncol(d$X))) == usual_mtry(d$X, d$y))
+			of_sobolmda(d, rep)
+		})
 	),
-	pairs = list(c("YARF", "sobolMDA"), c("YARF", "sobolMDA, mtry of YARF")),
+	pairs = list(c("YARF", "sobolMDA")),
 	measures = list(
 		right_pairs = list(label = "useful features above useless ones, % of the pairs", better = "higher", scale = "points"),
 		off_truth = list(label = "mean distance from the true value, % of the variance", better = "lower", scale = "plain"),
