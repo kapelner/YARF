@@ -300,7 +300,7 @@ Model Model::update(const Arguments& arguments, const Caller& caller) const {
   const bool is_partial = forest.stopped() && !forest.converged();  // by stop() or max_seconds
   for (const char* name : {"allow_missingness_in_y", "num_trees", "honest", "mtry", "nodesize", "max_leaves", "max_depth", "min_leaf_size", "factors", "split_rule", "num_random_splits", "monotone",
                            "interaction_constraints", "feature_penalty", "class_weights", "feature_weights", "always_try", "redraw_constant", "draws_by_node", "output_names", "trees_per_round", "use_missing_data",
-                           "no_missing_data_split_rule", "sample_fraction", "sample_sizes", "fit_until_convergence", "tolerance"}) {
+                           "blocks", "circular_blocks", "oob_gap", "no_missing_data_split_rule", "sample_fraction", "sample_sizes", "fit_until_convergence", "tolerance"}) {
     all.set(name, core.used.at(name));
   }
   if (core.used.has("mtry") && settings.mtry == forest.p()) {
@@ -358,6 +358,8 @@ Model Model::update(const Arguments& arguments, const Caller& caller) const {
   const Corrections& ours = ModelAccess::corrections(*this);
   Corrections corrections;
   corrections.threshold = threshold_for(ours.threshold, updated.y_levels);
+  corrections.probabilities = ours.probabilities;
+  corrections.waited = true;
 
   updated.forest->update_from(forest, kept);  // if that is possible, the engine takes over what is the same in the old trees. The result does not depend on it
   updated.forest->build(caller.num_threads);

@@ -129,7 +129,7 @@ illustrate_trees = function(yarf_mod,
 			writeLines(page, connection <- file(filename, "wb"), useBytes = TRUE)
 			close(connection)
 		} else {
-			draw_tree(as_tables(engine("tree_picture", yarf_mod, c(arguments, list(tree = t)))), filename, file_format, font_family = font_family, font_size = font_size,
+			draw_tree(as_tables(engine("tree_picture", yarf_mod, c(arguments, list(tree = t, max_pixels = 32767)))), filename, file_format, font_family = font_family, font_size = font_size,
 				colors = lapply(colors, function(rgb_color) grDevices::rgb(rgb_color[1], rgb_color[2], rgb_color[3], maxColorValue = 255)))
 		}
 		if (open_file && t == trees[1]){
@@ -141,9 +141,6 @@ illustrate_trees = function(yarf_mod,
 
 ##private: draws what cpp_tree_drawing() gives to a file
 draw_tree = function(drawing, filename, file_format, colors, font_family, font_size){
-	if (max(drawing$width, drawing$height) > 32767){
-		stop("The illustration would be ", drawing$width, " x ", drawing$height, " pixels, but 32767 is the limit. Please set 'max_depth' or a smaller 'length_in_px_per_half_split'.")
-	}
 	device = if (file_format == "png") grDevices::png else grDevices::jpeg
 	device(filename, width = drawing$width, height = drawing$height, units = "px", pointsize = font_size, bg = colors$background, family = font_family)
 	on.exit(grDevices::dev.off())

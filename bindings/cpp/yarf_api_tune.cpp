@@ -113,7 +113,9 @@ Tuned tune(const Arguments& arguments, const Caller& caller) {
                                                                                            {"sample_fraction", "strata", changes},
                                                                                            {"sample_fraction", "sample_sizes", changes},
                                                                                            {"sample_fraction", "clusters", changes},
-                                                                                           {"sample_fraction", "other_indices", changes}}) {
+                                                                                           {"sample_fraction", "other_indices", changes},
+                                                                                           {"sample_fraction", "blocks", changes},
+                                                                                           {"sample_fraction", "oob_gap", changes}}) {
     if (tunes(forbidden[0]) && read.given(forbidden[1])) {
       refuse("'", forbidden[1], "' ", forbidden[2], ". So '", forbidden[0], "' cannot be tuned: leave it out of 'tune'.");
     }
@@ -276,6 +278,8 @@ Tuned tune(const Arguments& arguments, const Caller& caller) {
     core.used.set("redraw_constant", Value::flag(best.redraw_constant == 1));
   }
   core.used.set("verbose", Value::flag(verbose));
+  core.used.set("calculate_oob_error", Value::flag(true));
+  core.used.set("wait", Value::flag(true));
   core.forest = std::move(tuning.model);
   check_output_names(core);
 
@@ -419,7 +423,7 @@ Results roc(const Arguments& arguments, const Caller& caller) {
   if (read.given("n_max_per_tree")) {
     refuse("YARFROC() draws the samples of the trees itself: 'use_prop_data' sets their size, not 'n_max_per_tree'.");
   }
-  for (const char* name : {"bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "poisson_bootstrap"}) {
+  for (const char* name : {"bootstrap_indices", "replace", "sample_fraction", "strata", "sample_sizes", "clusters", "blocks", "circular_blocks", "poisson_bootstrap"}) {
     if (read.given(name) && (std::string(name) != "poisson_bootstrap" || read.flag(name, false))) {
       refuse("YARFROC() draws the samples of the trees itself: '", name, "' cannot be given.");
     }

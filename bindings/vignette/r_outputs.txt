@@ -416,6 +416,27 @@ c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters =
   agents_unknown = error(predict(fit, new, clusters = NA)))
 #>          plain          mixed agents_unknown 
 #>           57.0           44.3           56.3
+## A line for each home
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+local_lines = YARF_local_linear(usual)
+local_lines
+#> Local linear forest: a ridge regression for each prediction, with the weights of a forest
+#> training data n = 1000 with 8 features in the regressions and 500 trees
+#> penalty: 0.0156 chosen by the out-of-bag error 
+#> Out-of-bag errors:
+#>   R^2: 0.94009 
+#>   RMSE: 41.097 (or 42.86 corrected for the choice of the penalty) 
+#>   MAE: 30.399 
+#>   RMSE without slopes, as in a forest: 42.219
+c(usual = rmse(usual), local_lines = rmse(local_lines))     # for the homes of the next year
+#>       usual local_lines 
+#>      43.637      42.116
+
+round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "energy")], 2)     # what a square meter, a kilometer and a unit of energy more are worth there
+#>      size distance energy
+#> [1,] 1.54    -7.78   0.12
+#> [2,] 1.32    -1.75  -0.04
+#> [3,] 2.32    -3.99   0.19
 ## Missing values
 colSums(is.na(X))
 #>     size    rooms    built distance   energy   garden   photos   staged     area 

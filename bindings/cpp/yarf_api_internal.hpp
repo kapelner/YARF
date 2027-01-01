@@ -53,6 +53,7 @@ inline void print(const Caller& caller, const std::string& text) {
     caller.print(text);
   }
 }
+inline void note(const Caller& caller, const std::string& text) { caller.note ? caller.note(text) : print(caller, text + "\n"); }
 inline Poll poll_of(const Caller& caller) {
   return caller.poll ? caller.poll : [] {};
 }
@@ -100,6 +101,8 @@ struct Corrections {
   int num_prunings = 0;            // of the forest, when the curves were fitted
   // "prevalence", or a number for each class; NONE: the trees vote
   Value threshold;
+  // for finish()
+  bool probabilities = false, tell = false, waited = false;  // waited: it is complete, though it was to be built in the background
 };
 
 struct Core {
@@ -176,6 +179,22 @@ std::vector<int> features_of_columns(const Core& core, const std::vector<int>& c
 std::string read_script(const std::string& script, const std::string& argument, const char* function, bool as_it_is = false);
 Hooks compile(const std::map<std::string, std::string>& scripts, const std::string& shared_scripts, const Caller& caller);
 void set_scripts(Core& core, const std::map<std::string, std::string>& scripts, const Caller& caller);  // "": removes it
+
+// --- observations in the order of time, see yarf_blocks.h ---
+// which observations must stay together when the data are divided at random: 0, 1, ... for each; empty: each is on its own
+std::vector<int> groups_that_stay(const Core& core);
+// the first of the arguments for the order of time that is used in these values; "": none
+std::string time_argument(const Value& arguments);
+void refuse_in_time(const Core& core, const std::string& what);  // for what builds forests on a part of the observations
+
+// What two nodes of a tree have in common. shared: the last node that the ways to both go through, which can be one of them
+struct ComparedNodes {
+  const Node* shared = nullptr;
+  std::string location1, location2;
+  std::string shared_location;  // the beginning that both have in common: "" for the root, unless it is a leaf
+  int depth_diff1 = 0, depth_diff2 = 0;  // how much longer the location of each is
+};
+ComparedNodes compare(const Node& first, const Node& second);
 
 std::vector<int> completed_trees(const Core& core);  // throws if there are none, or the forest is being built
 void check_output_names(const Core& core);

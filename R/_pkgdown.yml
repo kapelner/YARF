@@ -39,6 +39,7 @@ reference:
   - YARF
   - YARFBAG
   - YARFCART
+  - YARF_local_linear
   - YARF_offset
   - YARF_tune
   - print.YARF_tune

@@ -160,6 +160,7 @@ YARF_API yarf_status yarf_caller_set_num_threads(yarf_caller* caller, int32_t nu
 YARF_API yarf_status yarf_caller_set_poll(yarf_caller* caller, yarf_poll_function poll, void* user);
 YARF_API yarf_status yarf_caller_set_stop(yarf_caller* caller, const yarf_stop* stop); /* besides the function; NULL: none */
 YARF_API yarf_status yarf_caller_set_print(yarf_caller* caller, yarf_text_function print, void* user); /* text for the user, with its line ends */
+YARF_API yarf_status yarf_caller_set_note(yarf_caller* caller, yarf_text_function note, void* user); /* what is no warning but should not be between the printed results. Without it: as print */
 YARF_API yarf_status yarf_caller_set_warn(yarf_caller* caller, yarf_text_function warn, void* user);
 YARF_API yarf_status yarf_caller_set_on_step(yarf_caller* caller, yarf_step_function on_step, void* user); /* what is known so far, of functions that take long */
 YARF_API yarf_status yarf_caller_set_draw_seed(yarf_caller* caller, yarf_seed_function draw_seed, void* user); /* if no seed is given; without it from the system */
@@ -199,13 +200,16 @@ YARF_API void yarf_model_free(yarf_model* model);
 /* While it is built */
 /* building, num_trees_completed, stopped, converged, out_of_time, pruned_by_hand, completion_time, error, gap, num_trees_needed */
 YARF_API yarf_status yarf_model_status(const yarf_model* model, yarf_value** out);
-/* the same in words (text), and the time that is left */
-YARF_API yarf_status yarf_model_progress(const yarf_model* model, yarf_value** out);
+/* console_message: print it in words (text). And the time that is left */
+YARF_API yarf_status yarf_model_progress(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+/* What users expect to know of a model once they have it: num_trees_completed, and the out-of-bag results if they are wanted. To be called after every function that gives a model or changes its trees, and after
+ * yarf_model_wait(). Options: calculate_oob_error and probabilities, instead of what the model knows itself */
+YARF_API yarf_status yarf_model_finish(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
 YARF_API yarf_status yarf_model_wait(const yarf_model* model, const yarf_caller* caller); /* fails if the building did */
 YARF_API yarf_status yarf_model_stop(const yarf_model* model); /* returns at once */
 YARF_API yarf_status yarf_model_track_oob_costs(const yarf_model* model, int32_t on);
 /* trail_pts. The errors after each tree, and the curves to draw */
-YARF_API yarf_status yarf_model_convergence(const yarf_model* model, const yarf_options* options, yarf_value** out);
+YARF_API yarf_status yarf_model_convergence(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
 
 /* What is in it */
 /* the arguments as they are used, and what is known of the data */
@@ -237,6 +241,9 @@ YARF_API yarf_status yarf_model_new_features(const yarf_model* model, const yarf
 /* Out of bag */
 /* indices, probabilities, oob_cost_calculation_script */
 YARF_API yarf_status yarf_model_oob_results(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+/* The out-of-bag results of the rows for validation (validation_proportion, probabilities) and of the others, for the test (n_validation from the first ones, probabilities, test_data_revealed), printed */
+YARF_API yarf_status yarf_model_validation_results(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_model_test_results(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
 /* validation_proportion. The rows for validation and for the test */
 YARF_API yarf_status yarf_model_validation_rows(const yarf_model* model, const yarf_options* options, yarf_value** out);
 /* These two give a new copy of the model, with another way to its predictions. method; threshold */
@@ -288,6 +295,8 @@ YARF_API yarf_status yarf_model_tree_nodes(const yarf_model* model, const yarf_o
 YARF_API yarf_status yarf_model_tree_samples(const yarf_model* model, const yarf_options* options, yarf_value** out);
 /* tree, node */
 YARF_API yarf_status yarf_model_node_rows(const yarf_model* model, const yarf_options* options, yarf_value** out);
+/* tree, node1, node2: what both nodes have in common */
+YARF_API yarf_status yarf_model_compare_nodes(const yarf_model* model, const yarf_options* options, yarf_value** out);
 /* new_data */
 YARF_API yarf_status yarf_model_paths(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
 
@@ -332,6 +341,17 @@ YARF_API yarf_status yarf_offset_results(const yarf_offset* model, yarf_value** 
 /* one text */
 YARF_API yarf_status yarf_offset_summary(const yarf_offset* model, yarf_value** out);
 YARF_API yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out);
+
+/* YARF_local_linear(): a ridge regression at each new observation, with the weights of a forest. Options: features, stepwise, penalty */
+typedef struct yarf_local_linear yarf_local_linear;
+YARF_API yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out);
+YARF_API yarf_status yarf_local_linear_assemble(const yarf_model* forest, const yarf_value* results, yarf_local_linear** out);
+YARF_API void yarf_local_linear_free(yarf_local_linear* model);
+/* new_data, type, interval, level */
+YARF_API yarf_status yarf_local_linear_predict(const yarf_local_linear* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value** out);
+YARF_API yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out);
 
 /* YARF_mixed(): clusters, random, sample_clusters, min_iterations, max_iterations, em_tolerance, em_steps, num_folds, and the arguments of YARF() */
 typedef struct yarf_mixed yarf_mixed;
@@ -396,6 +416,7 @@ YARF_API yarf_status yarf_shared_beginning(const char* first, const char* second
 YARF_API yarf_status yarf_summary_of_importance(const yarf_value* results, const yarf_options* options, yarf_value** out);
 YARF_API yarf_status yarf_summary_of_interactions(const yarf_value* results, const yarf_options* options, yarf_value** out);
 YARF_API yarf_status yarf_summary_of_selection(const yarf_value* results, const yarf_options* options, yarf_value** out);
+YARF_API yarf_status yarf_summary_of_node(const yarf_value* node, yarf_value** out); /* one row of yarf_model_tree_nodes(), with tree */
 YARF_API yarf_status yarf_summary_of_rules(const yarf_value* results, const yarf_options* options, yarf_value** out);
 YARF_API yarf_status yarf_argument_names(yarf_value** out); /* the names of all options of yarf_model_fit(), as texts */
 YARF_API yarf_status yarf_custom_functions(yarf_value** out); /* for each custom function its argument (arg) and the name of the function in the code (fun) */

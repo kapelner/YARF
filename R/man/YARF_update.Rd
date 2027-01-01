@@ -44,6 +44,9 @@ Whatever \code{\link{YARF}} takes from the data: the levels of the factors, the 
 sizes that are \code{"balanced"}, the correction of \code{\link{YARF_calibrate}}, and the shares of the classes for \code{\link{YARF_threshold}} if you did not give them. New levels of a factor come after the known ones, unless the new column is a factor that has all known levels in the same order: then
 the order is that of the new one, as it matters for ordered factors. \code{alpha} and \code{lambda} of \code{\link{prune_YARF_model}} and \code{\link{YARF_shrink}} stay as they are. To choose \code{lambda} again, call
 \code{\link{YARF_shrink}} for the result.
+
+For a time series, with \code{blocks} or \code{oob_gap}, the order of the observations matters: the new ones must be those that come after all others. If you take out some in the middle, those before and after them
+become neighbors, as in \code{\link{YARF}} for these data. There is no check of \code{times}.
 }
 
 \section{The number of trees}{
@@ -76,7 +79,7 @@ It is an error if the settings of a model do not say what its trees would be for
 pruned the trees with a function of your own, or if missing values were replaced by averages (\code{replace_missing_data_with_x_j_bar = TRUE}), as the model does not know any more which values these are. The same holds if a class comes or goes and you gave \code{\link{YARF_threshold}} numbers for the classes. If the model has
 \code{weights}, \code{strata}, \code{clusters} or \code{Xother}, those of the new observations are needed.
 
-Models of \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}} and \code{\link{YARF_mixed}} cannot be updated yet, nor can the forests in them that are fitted to what another part leaves over. Fit them again with all observations.
+Models of \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}}, \code{\link{YARF_mixed}} and \code{\link{YARF_local_linear}} cannot be updated yet, nor can the forests in them that are fitted to what another part leaves over. Fit them again with all observations.
 
 With a formula that learns something from the data, such as \code{y ~ scale(x)}, the new observations are transformed as those of the model were, as in predictions.
 }

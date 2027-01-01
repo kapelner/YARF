@@ -181,6 +181,7 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 - `redraw_constant = TRUE` is for data with many factors or 0/1 columns. If all features that were drawn at a node are constant in it, others are drawn until one varies. By default the node becomes a leaf. A larger `mtry` usually helps more.
 - `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself. With `poisson_bootstrap = TRUE`, how often a home is in a sample is a Poisson random number, independent of the other homes, so the size of the samples is random (Oza and Russell, 2001).
 - `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
+- `blocks` are for observations in the order of time: each tree gets blocks of so many that follow each other, and an observation is out of bag only if the tree has not seen its neighbors either (`oob_gap`). Otherwise the out-of-bag error is too good, as for clusters. With `circular_blocks`, the first observation follows the last one. `times` checks the order.
 - `max_seconds` ends the building after some time, with the trees that there are.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors. `class_weights` are for a classification: see [below](#classification).
 - `honest = TRUE` lets one half of the sample of a tree choose the splits and the other half estimate the leaves: see [Honest trees](#honest-trees).
@@ -340,7 +341,7 @@ c(fit = fit$n, later = later$n, recent = recent$n)
 ```
 <!-- end only -->
 
-{{r: In general the forest is built again, which takes as long as before. But a regression with `poisson_bootstrap = TRUE`, without missing values and most special settings, as here, only changes its trees where the data have changed. For one new home in many thousands this takes a small part of the time; if more than about one in a hundred is new, little of it is saved. It works because the random numbers of a node then depend on where the node is and not on the nodes before it. This is `draws_by_node = TRUE`, the default with `poisson_bootstrap = TRUE`. To be faster the next time, the model keeps up to 2 gigabytes in memory. `stream_max_memory_cache` is this limit, in gigabytes, and changes only the time. Models of `YARF_boost_once()`, `YARF_offset()` and `YARF_mixed()` cannot be updated yet.}}
+{{r: In general the forest is built again, which takes as long as before. But a regression with `poisson_bootstrap = TRUE`, without missing values and most special settings, as here, only changes its trees where the data have changed. For one new home in many thousands this takes a small part of the time; if more than about one in a hundred is new, little of it is saved. It works because the random numbers of a node then depend on where the node is and not on the nodes before it. This is `draws_by_node = TRUE`, the default with `poisson_bootstrap = TRUE`. To be faster the next time, the model keeps up to 2 gigabytes in memory. `stream_max_memory_cache` is this limit, in gigabytes, and changes only the time. Models of `YARF_boost_once()`, `YARF_offset()`, `YARF_mixed()` and `YARF_local_linear()` cannot be updated yet.}}
 
 ## Asynchronous Building
 <!-- part asynchronous -->
@@ -567,6 +568,24 @@ c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters =
 
 There are two errors, as homes of an agent that we know can be predicted better than those of a new one. Both are of models that did not see the home. They are a little too large, as each of these models has only about 60% of the homes. For new agents, such a model has no advantage over a plain forest. `predict()` with `random_effects = FALSE` gives the price with a typical agent. The `clusters` of `YARF()` are something else: they only keep the homes of an agent together, in or out of bag.
 <!-- end only -->
+
+## A line for each home
+<!-- part local_linear -->
+
+One line for all homes is a strong assumption. `YARF_local_linear()` makes a weaker one: around each home, the price is about a line. It takes a forest that is there already and asks it which homes are alike: those that are often in the same leaf. For each prediction, a ridge regression is fitted with these weights, where a forest takes their mean (Friedberg, Tibshirani, Athey and Wager, 2020).
+
+<!-- only r -->
+```{r local_linear}
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+local_lines = YARF_local_linear(usual)
+local_lines
+c(usual = rmse(usual), local_lines = rmse(local_lines))     # for the homes of the next year
+
+round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "energy")], 2)     # what a square meter, a kilometer and a unit of energy more are worth there
+```
+<!-- end only -->
+
+The penalty is the one with the lowest out-of-bag error, and one of the candidates is infinite, which leaves the forest as it is. Here the gain is small, and smaller than the correction for the choice of the penalty, so it may be none; `YARF_offset()` did far better, as a square meter is worth about the same everywhere. The slopes are different for each home, as they are for those around it. Far outside of the data, the line goes on as it does with `YARF_offset()`, and can be as wrong.
 
 ## Missing values
 <!-- part missing -->
@@ -1712,6 +1731,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Coleman, T., Peng, W. and Mentch, L. (2019). Scalable and efficient hypothesis testing with random forests. Preprint. [arXiv:1904.07830](https://arxiv.org/abs/1904.07830)
 - Deng, H. and Runger, G. (2013). Gene selection with guided regularized random forest. *Pattern Recognition* 46(12), 3483-3489. [doi:10.1016/j.patcog.2013.05.018](https://doi.org/10.1016/j.patcog.2013.05.018)
 - Efron, B. (1992). Jackknife-after-bootstrap standard errors and influence functions. *Journal of the Royal Statistical Society: Series B* 54(1), 83-111. [doi:10.1111/j.2517-6161.1992.tb01866.x](https://doi.org/10.1111/j.2517-6161.1992.tb01866.x)
+- Friedberg, R., Tibshirani, J., Athey, S. and Wager, S. (2020). Local linear forests. *Journal of Computational and Graphical Statistics* 30(2), 503-517. [doi:10.1080/10618600.2020.1831930](https://doi.org/10.1080/10618600.2020.1831930)
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)

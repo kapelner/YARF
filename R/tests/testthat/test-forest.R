@@ -435,6 +435,21 @@ test_that("YARF_convergence() has the errors of all trees if the model is comple
 	shown = quiet(YARF_convergence(mod, time_delay_in_seconds = 0.1))
 	expect_identical(shown$num_trees, 1 : 2000)
 	expect_length(shown$oob_cost_by_iteration, 2000)
+	#the same if it is halted then
+	mod = quiet(YARF(X_reg, y_reg, num_trees = 1e5, seed = 1, wait = FALSE, verbose = FALSE))
+	halted = FALSE
+	testthat::local_mocked_bindings(engine = function(what, yarf_mod, ...){
+		result = call_engine(what, yarf_mod, ...)
+		if (what == "convergence" && !halted){
+			halted <<- TRUE
+			call_engine("stop", yarf_mod)
+			while (call_engine("status", yarf_mod)$building) Sys.sleep(0.01)
+		}
+		result
+	}, .package = "YARF")
+	shown = quiet(YARF_convergence(mod, time_delay_in_seconds = 0.1))
+	#the errors begin when they are asked for, but go on to the last tree
+	expect_identical(tail(shown$num_trees, 1), call_engine("status", mod)$num_trees_completed)
 })
 
 test_that("a model that converges is the same with any number of cores", {

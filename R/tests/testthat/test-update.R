@@ -241,6 +241,9 @@ test_that("models that are more than a forest are refused, and so are their fore
 	expect_error(YARF_update(boosted, data[1 : 3, ]), "YARF_boost_once\\(\\)")
 	expect_error(YARF_update(offset, data[1 : 3, ]), "YARF_offset\\(\\)")
 	expect_error(YARF_update(mixed, X_reg[1 : 3, ], y_reg[1 : 3]), "YARF_mixed\\(\\)")
+	linear = YARF_local_linear(fit(X_reg, y_reg), penalty = 1)
+	expect_error(YARF_update(linear, X_reg[1 : 3, ], y_reg[1 : 3]), "YARF_local_linear\\(\\)")
+	expect_same_forest(YARF_update(linear$forest, X_reg[1 : 3, ], y_reg[1 : 3]), fit(X_reg[c(1 : 150, 1 : 3), ], y_reg[c(1 : 150, 1 : 3)])) #an ordinary one
 	#with a formula, the response of the new data would be taken for a residual
 	expect_error(YARF_update(boosted$forests$second, data[1 : 3, ]), "part of a model of YARF_boost_once")
 	expect_error(YARF_update(offset$forest, data[1 : 3, ]), "part of a model of YARF_offset")
@@ -532,6 +535,20 @@ test_that("levels that come or go change the columns", {
 	expect_error(YARF_update(mod, transform(X_reg[111, ], a = "x"), 1), "values of class")
 	expect_same_as_refitted(YARF_update(mod, transform(X_reg[111, ], a = NA), 1), refitted(mod, transform(X_reg[111, ], a = NA), 1))
 	expect_error(YARF_update(both(X_reg[old, ], y_reg[old], nodesize = 100), remove = 1 : 20), "nodesize")
+})
+
+test_that("models for time series are those of the longer series", {
+	for (arguments in list(list(blocks = 10), list(blocks = 7, circular_blocks = TRUE, oob_gap = 2), list(oob_gap = 3, sample_fraction = 0.1), list(oob_gap = 2, poisson_bootstrap = TRUE, sample_fraction = 0.2))){
+		make = function(rows) do.call(fit, c(list(X_reg[rows, ], y_reg[rows]), arguments))
+		mod = YARF_update(make(old), X_reg[new, ], y_reg[new])
+		expect_same_forest(mod, make(1 : 150))
+		expect_same_forest(YARF_update(round_trip(make(old)), X_reg[new, ], y_reg[new]), round_trip(make(1 : 150)))
+		less = YARF_update(mod, remove = gone)
+		if (isTRUE(arguments$poisson_bootstrap)){
+			expect_gt(counts_of_update(mod)$searched, 0)
+			expect_same_as_refitted(less, refitted(mod, remove = gone))
+		} else expect_same_forest(less, make(setdiff(1 : 150, gone)))
+	}
 })
 
 test_that("the size of the samples follows from the share that was tuned", {

@@ -9,6 +9,9 @@
 #' the order is that of the new one, as it matters for ordered factors. \code{alpha} and \code{lambda} of \code{\link{prune_YARF_model}} and \code{\link{YARF_shrink}} stay as they are. To choose \code{lambda} again, call
 #' \code{\link{YARF_shrink}} for the result.
 #'
+#' For a time series, with \code{blocks} or \code{oob_gap}, the order of the observations matters: the new ones must be those that come after all others. If you take out some in the middle, those before and after them
+#' become neighbors, as in \code{\link{YARF}} for these data. There is no check of \code{times}.
+#'
 #' @section The number of trees:
 #' It stays the same. A model that converged (\code{fit_until_convergence = TRUE}) is built until it converges again. One with a time limit, or that was halted by \code{\link{YARF_stop}}, gets as many trees as it has, without
 #' a limit.
@@ -32,7 +35,7 @@
 #' pruned the trees with a function of your own, or if missing values were replaced by averages (\code{replace_missing_data_with_x_j_bar = TRUE}), as the model does not know any more which values these are. The same holds if a class comes or goes and you gave \code{\link{YARF_threshold}} numbers for the classes. If the model has
 #' \code{weights}, \code{strata}, \code{clusters} or \code{Xother}, those of the new observations are needed.
 #'
-#' Models of \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}} and \code{\link{YARF_mixed}} cannot be updated yet, nor can the forests in them that are fitted to what another part leaves over. Fit them again with all observations.
+#' Models of \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}}, \code{\link{YARF_mixed}} and \code{\link{YARF_local_linear}} cannot be updated yet, nor can the forests in them that are fitted to what another part leaves over. Fit them again with all observations.
 #'
 #' With a formula that learns something from the data, such as \code{y ~ scale(x)}, the new observations are transformed as those of the model were, as in predictions.
 #'
@@ -97,13 +100,13 @@ YARF_update = function(yarf_mod, X_new = NULL, y_new = NULL, remove = NULL, weig
 	kept = setdiff(seq_len(yarf_mod$n), remove)
 	X = Map(function(old, new, name) if (is.factor(old)) structure(new, class = class(old)) else if (is.null(arguments$X_new)) old[kept] else
 		c(old[kept], if (is.character(old)) as.character(arguments$X_new[[name]]) else arguments$X_new[[name]]), as.list(yarf_mod$X), data, names(data))
-	updated = as_yarf(pointer, structure(X, class = "data.frame", row.names = .set_row_names(length(data[[1]]))), list(formula = yarf_mod$formula, predictors = yarf_mod$formula_predictors))
-	YARF_update_with_oob_results(updated, updated$oob_cost_calculation_script, probabilities = !is.null(yarf_mod$prob_oob))
+	updated = like_model(pointer, yarf_mod, structure(X, class = "data.frame", row.names = .set_row_names(length(data[[1]]))))
+	if (is.null(yarf_mod$prob_oob) || !is.null(updated$prob_oob)) updated else YARF_update_with_oob_results(updated, probabilities = TRUE)
 }
 
 ##private: stops for models that have a forest but are more than that
 check_is_a_forest = function(yarf_mod){
-	made_by = c(YARF_boosted_once = "YARF_boost_once", YARF_offset = "YARF_offset", YARF_mixed = "YARF_mixed")[class(yarf_mod)[1]]
+	made_by = c(YARF_boosted_once = "YARF_boost_once", YARF_offset = "YARF_offset", YARF_mixed = "YARF_mixed", YARF_local_linear = "YARF_local_linear")[class(yarf_mod)[1]]
 	if (!is.na(made_by)){
 		stop("This is no model of YARF(), but of ", made_by, "(), and YARF_update() cannot update these yet. Fit the model again with all observations.", call. = FALSE)
 	}

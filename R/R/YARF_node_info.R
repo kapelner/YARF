@@ -62,8 +62,7 @@ prediction_nodes = function(yarf_mod, X = NULL, oob_only = TRUE){
 
 #' @export
 print.YARFNode = function(x, ...){
-	cat("YARF node ", x$location, " of tree ", x$tree, ": ", if (x$is_leaf) "leaf" else "split node", ", depth ", x$depth, 
-		", ", x$size, " observations, cost ", format(x$cost), if (x$is_leaf) paste0(", prediction ", format(x$y_pred)), "\n", sep = "")
+	cat(engine_function("summary_of_node", list(results = unclass(x)[c("tree", "location", "is_leaf", "depth", "size", "cost", "y_pred")])))
 	invisible(x)
 }
 

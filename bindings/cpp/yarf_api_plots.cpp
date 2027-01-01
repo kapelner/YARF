@@ -78,6 +78,12 @@ struct PlotsTree {
   bool boxes = false;  // more than lines and texts
   TreePictureOptions options;
   HtmlStyle style;
+  double max_pixels = 0;  // that the file can have along a side; 0: any number
+  void check_size(double width, double height) const {
+    if (max_pixels > 0 && std::max(width, height) > max_pixels) {
+      refuse("The illustration would be ", width, " x ", height, " pixels, but ", max_pixels, " is the limit. Please set 'max_depth' or a smaller 'length_in_px_per_half_split'.");
+    }
+  }
 };
 
 PlotsTree plots_tree_of(const Model& model, const Arguments& arguments, const Caller& caller) {
@@ -102,6 +108,7 @@ PlotsTree plots_tree_of(const Model& model, const Arguments& arguments, const Ca
   options.show_data = read.flag("show_data", false);
   options.class_names = core.y_levels;
   result.style.title = read.text("page_title", concat("Tree ", result.tree + read.first_index(), " of ", core.forest->num_trees()));
+  result.max_pixels = read.number("max_pixels", 0, 0);
   result.style.font_family = read.text("font_family", "Arial");
   plots_color(read, "background_rgb_color", result.style.background);
   plots_color(read, "line_rgb_color", result.style.lines);
@@ -429,6 +436,7 @@ Results tree_picture(const Model& model, const Arguments& arguments, const Calle
   const PlotsTree tree = plots_tree_of(model, arguments, caller);
   if (!tree.boxes) {
     const TreeDrawing d = tree_drawing(*model.core().forest, tree.tree, tree.options);
+    tree.check_size(d.width, d.height);
     return Value::list()
         .add("width", Value::number(d.width))
         .add("height", Value::number(d.height))
@@ -445,6 +453,7 @@ Results tree_picture(const Model& model, const Arguments& arguments, const Calle
         .add("lines", Value::list().add("from_x", plots_numbers(d.from_x)).add("from_y", plots_numbers(d.from_y)).add("to_x", plots_numbers(d.to_x)).add("to_y", plots_numbers(d.to_y)));
   }
   const TreePicture p = yarf::tree_picture(*model.core().forest, tree.tree, tree.options);
+  tree.check_size(p.width, p.height);
   const TreePicture::Legend& l = p.legend;
   return Value::list()
       .add("width", Value::number(p.width))

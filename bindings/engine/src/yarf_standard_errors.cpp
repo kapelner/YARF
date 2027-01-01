@@ -705,6 +705,9 @@ void check_forest(ForestModel& model, int num_classes, const StandardErrorOption
   if (settings.sample_size > 0 && (settings.stratify_by_class || !settings.strata.empty())) {
     refuse("for samples with 'strata' or 'sample_sizes': new data would not have the same number of observations in each stratum");
   }
+  if (settings.sample_size > 0 && settings.block_length > 0) {
+    refuse("for samples with 'blocks', which are not drawn independently of where the others in the block are. With 'clusters' made of blocks, there are");
+  }
   if (model.pruned_by_hand()) {
     refuse("for trees that were pruned by a function of your own, as not all of them need be pruned the same way");
   }

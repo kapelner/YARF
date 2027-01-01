@@ -628,6 +628,8 @@ TEST_CASE("what cannot be updated is built") {
   tries([](Settings& s, TrainingData&) { s.draws_by_node = false; }, false);
   tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = false; }, false);
   tries([](Settings& s, TrainingData&) { s.max_leaves = 7; }, false);
+  tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = false; s.block_length = 10; s.oob_gap = 9; }, false);
+  tries([](Settings& s, TrainingData&) { s.oob_gap = 2; }, true);
   tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = s.replace = false; s.sample_size = 100; s.honest = true; }, false);
   tries([](Settings& s, TrainingData&) { s.min_leaf_size = 3; }, false);
   tries([](Settings& s, TrainingData&) { s.split_rule = SplitRule::EXTRATREES; }, false);
@@ -676,6 +678,17 @@ TEST_CASE("what cannot be updated is built") {
   build(more, 2);
   build(all, 2);
   CHECK((bytes_of(more) == bytes_of(all)));
+}
+
+TEST_CASE("with a gap around what the trees have seen, other observations are out of bag") {
+  Totals totals;
+  for (int gap : {1, 4}) {
+    Settings settings = plain(300, 3);  // a part of them, or nothing is far from all others
+    settings.oob_gap = gap;
+    check_stream(pool_of(1500, 5, SMOOTH, 8), settings, 900, 5, 10, 20, 20, 40 + gap, totals);
+  }
+  CHECK(totals.forests == 20);
+  CHECK(totals.confirmed > 0);
 }
 
 TEST_CASE("honest forests for other observations are those that are built from them") {

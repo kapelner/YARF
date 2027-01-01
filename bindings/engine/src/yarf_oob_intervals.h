@@ -28,6 +28,10 @@ OobErrorQuantiles quantiles_of_errors(const std::vector<double>& y, const std::v
 // The smallest value such that at least the share `probability` (above 0) of the total weight belongs to values that are not larger. values: sorted, not empty
 double weighted_quantile(const std::vector<std::pair<double, double>>& values_and_weights, double probability);
 
+// The out-of-bag predictions, for errors that are made from them; NaN: there is none. what: the name of these errors, for the messages.
+// Throws std::invalid_argument for a classification, for predictions with several numbers and for a hook prepare_tree.
+std::vector<double> predictions_for_errors(ForestModel& model, const std::string& what, int num_threads, const Poll& poll);
+
 struct OobIntervals {
   std::vector<double> values;  // rows x 3, column-major: the prediction of the whole forest, and this plus the lower and the upper quantile (their equation 2). NaN: no prediction
   OobErrorQuantiles errors;

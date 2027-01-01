@@ -52,15 +52,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	options = lapply(found$for_r, text_to_option)
 	formula = formula_from_options(options, custom_functions)
 	data = cpp_of_model("data", found$model, NULL, list(), caller_for(list()))
-	yarf_mod = as_yarf(found$model, columns_to_data(data, options$X_types), formula)
-	yarf_mod$forest$bytes = bytes #so the model can also be saved by saveRDS()
-	if (isTRUE(options$has_oob_results)){
-		serialize = yarf_mod$serialize
-		yarf_mod$serialize = FALSE #its bytes are there already
-		yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, probabilities = isTRUE(options$has_oob_probabilities))
-		yarf_mod["serialize"] = list(serialize)
-	}
-	yarf_mod
+	as_yarf(found$model, columns_to_data(data, options$X_types), formula, bytes) #with the bytes the model can also be saved by saveRDS()
 }
 
 ##private: a vector without missing values as text, "type:value,value,...", and back. No text from a file is ever evaluated.

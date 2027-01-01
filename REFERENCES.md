@@ -36,6 +36,14 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
   — `YARF_mixed()`
 
+## Time series
+
+- Goehry, B. (2020). Random forests for time-dependent processes. *ESAIM: Probability and Statistics* 24, 801-826. [doi:10.1051/ps/2020015](https://doi.org/10.1051/ps/2020015)
+  — the theory for samples of time series, which is cited but was not accessible for YARF
+- Goehry, B., Yan, H., Goude, Y., Massart, P. and Poggi, J.-M. (2023). Random forests for time series. *REVSTAT-Statistical Journal* 21(2), 283-302.
+  [Preprint of the journal](https://www.ine.pt/revstat/pdf/Randomforestsfortimeseries.pdf)
+  — `blocks` and `circular_blocks` (section 2.1)
+
 ## Updates
 
 - Alsabti, K., Ranka, S. and Singh, V. (1998). CLOUDS: a decision tree classifier for large datasets. *Proceedings of the 4th International Conference on Knowledge Discovery and Data Mining*, 2-8.
@@ -129,6 +137,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — `predict(interval = "conformal")`
 - Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. [arXiv:2306.06342](https://arxiv.org/abs/2306.06342)
   — the same with `clusters`
+- Lu, B. and Hardin, J. (2021). A unified framework for random forest prediction error estimation. *Journal of Machine Learning Research* 22(8), 1-41.
+  [arXiv:1912.07435](https://arxiv.org/abs/1912.07435)
+  — `predict(interval = "local")` and `predict(type = "local_error")` (section 4)
 - Romano, Y., Sesia, M. and Candès, E. J. (2020). Classification with valid and adaptive coverage. *Advances in Neural Information Processing Systems* 33. [arXiv:2006.02544](https://arxiv.org/abs/2006.02544)
   — the score of a class in the sets, without its random part
 - Wang, Y., Wu, H. and Nettleton, D. (2023). Stability of random forests and coverage of random-forest prediction intervals. *Advances in Neural Information Processing Systems* 36.
@@ -140,6 +151,9 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 ## Linear parts
 
+- Friedberg, R., Tibshirani, J., Athey, S. and Wager, S. (2020). Local linear forests. *Journal of Computational and Graphical Statistics* 30(2), 503-517.
+  [doi:10.1080/10618600.2020.1831930](https://doi.org/10.1080/10618600.2020.1831930), [arXiv:1807.11408](https://arxiv.org/abs/1807.11408)
+  — `YARF_local_linear()`, without the splits on the residuals of regressions
 - Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science.
   [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
   — `YARF_offset()`, with a ridge regression instead of the lasso

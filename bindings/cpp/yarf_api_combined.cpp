@@ -5,6 +5,7 @@
 #include "yarf_errors.h"
 #include "yarf_mixed.h"
 #include "yarf_models.hpp"
+#include "yarf_local_linear.h"
 #include "yarf_offset.h"
 #include "yarf_oob_intervals.h"
 
@@ -488,6 +489,11 @@ void boost_check(const Arguments& for_both, const Value& second) {
   if (comb_is_false(for_both, "wait") || (wait != nullptr && wait->kind() == Value::Kind::FLAG && wait->size() == 1 && !wait->as_flag())) {
     refuse("'wait = FALSE' is not possible, as the second forest needs the first one to be complete.");
   }
+  const std::string in_time = time_argument(for_both.all()), in_time_of_second = time_argument(second);
+  if (!in_time.empty() || !in_time_of_second.empty()) {
+    refuse("The errors of a one-step boosted forest come from fits without a random part of the observations, whose neighbors in time would stay. So '", in_time.empty() ? in_time_of_second : in_time,
+           "' cannot be given. 'clusters' made of blocks can: see the section on time series in the help on YARF().");
+  }
   const Value* rule = second.find("split_rule");
   if (comb_is_text(rule != nullptr ? rule : for_both.find("split_rule"), "poisson")) {
     refuse("split_rule = \"poisson\" is for responses that are not negative, and those of the second forest are residuals. Give it another one, such as second = list(split_rule = NULL).");
@@ -554,6 +560,9 @@ BoostedModel BoostedModel::fit(const Arguments& arguments, const Caller& caller)
   results.add("y", Value::numbers_of(y));
   results.add("weights", first.used.at("weights"));
   results.add("clusters", first.used.at("clusters"));
+  for (const Model* stage : {&boosted.first_, &boosted.second_}) {
+    stage->core().used.set("calculate_oob_error", Value::flag(calculate)).set("wait", Value::flag(true));
+  }
   if (!calculate) {
     return boosted;
   }
@@ -727,9 +736,10 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
   const TrainingData& data = core.forest->data();
   const std::vector<double> y = comb_responses(core);
   const std::vector<int>& clusters = core.forest->settings().clusters;
+  const std::vector<int> together = groups_that_stay(core);  // what is left out together, and not divided
   const LinearColumns columns = offset_linear_columns(core);
   const Poll poll = poll_of(caller);
-  const OffsetRegression regression(data.X.data(), columns, y, data.weights, clusters, poll);
+  const OffsetRegression regression(data.X.data(), columns, y, data.weights, together, poll);
   of_forest.set("X", table_of(columns_with_values(core)));
 
   const auto forest_for = [&](const OffsetRegression::Fit& linear, Arguments with, const Caller& listener) {
@@ -755,7 +765,7 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
 
   Value penalties;
   double optimism = MISSING;
-  const std::vector<char> in_first_half = half_of_rows(data.n, static_cast<std::int64_t>(seed), clusters);
+  const std::vector<char> in_first_half = half_of_rows(data.n, static_cast<std::int64_t>(seed), together);
   if (penalty_for == "regression") {
     const std::vector<double> candidates = offset_penalties(false);
     const PenaltyChoice choice = regression.best_penalty(candidates, in_first_half);
@@ -804,6 +814,7 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
   OffsetModel model;
   of_forest.set("seed", Value::number(seed));
   model.forest_ = forest_for(linear, of_forest, caller);
+  model.forest_.core().used.set("calculate_oob_error", Value::flag(calculate)).set("wait", Value::flag(true));
   model.forest_.core().used.set("part_of", Value::text("YARF_offset"));  // see Model::update()
   if (verbose) {
     print(caller, "done.\n");
@@ -1005,6 +1016,10 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
       {"allow_missingness_in_y", "observations without a response are always left out"},
       {"max_seconds", "each iteration needs a forest with the same number of trees"},
       {"wait", "every iteration waits for its forest"}};
+  const std::string in_time = time_argument(arguments.all());
+  if (!in_time.empty()) {
+    refuse("YARF_mixed() does not take '", in_time, "': its errors come from fits without a random part of the observations, whose neighbors in time would stay.");
+  }
   for (const auto& reason : reasons) {
     if (arguments.has(reason.first) && (std::string(reason.first) != "wait" || comb_is_false(arguments, "wait"))) {
       refuse("YARF_mixed() does not take '", reason.first, "': ", reason.second, ".");
@@ -1059,6 +1074,12 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
     if (std::isnan(y[i])) {
       kept[i] = 0;
       all_kept = false;
+    }
+  }
+  std::vector<int> kept_rows;
+  for (std::size_t i = 0; i < n; i++) {
+    if (kept[i] != 0) {
+      kept_rows.push_back(static_cast<int>(i));
     }
   }
   if (!all_kept) {
@@ -1133,6 +1154,7 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
   std::vector<std::string> effects = {"(Intercept)"};
   effects.insert(effects.end(), random.begin(), random.end());
   Results& results = mixed.results_;
+  results.add("rows", Value::array(Value::Kind::INDEX, kept_rows));  // of the data, which the forest has: those with a response
   results.add("random_effects", comb_matrix(fit.effects.values, q, groups.levels, effects));
   results.add("covariance", comb_matrix(fit.effects.covariance, q, effects, effects));
   results.add("residual_variance", Value::number(fit.effects.residual_variance));
@@ -1299,6 +1321,201 @@ std::string MixedModel::summary() const {
     text += "Average of your custom cost: " + comb_format_one(costs.at(0), 4) + " and " + comb_format_one(costs.at(1), 4) + "\n";
   }
   return text;
+}
+
+// --- local linear forests ---
+
+namespace {
+
+// The numeric columns of the data (from 0, ascending) that may have slopes, by their names; nullptr: all
+std::vector<int> local_columns(const Core& core, const Value* features) {
+  const std::vector<std::string> names = core.column_names();
+  std::vector<int> columns;
+  if (features == nullptr) {
+    for (std::size_t j = 0; j < names.size(); j++) {
+      if (!core.columns[j].is_factor) {
+        columns.push_back(static_cast<int>(j));
+      }
+    }
+    if (columns.empty()) {
+      refuse("No column is numeric, so there is nothing that a slope could be for.");
+    }
+    return columns;
+  }
+  if (!features->is_text() || features->size() == 0 || std::set<std::string>(features->texts().begin(), features->texts().end()).size() != features->size()) {
+    refuse("'features' must be names of columns, each once.");
+  }
+  std::vector<std::string> unknown, factors;
+  for (const std::string& name : features->texts()) {
+    const auto found = std::find(names.begin(), names.end(), name);
+    if (found == names.end()) {
+      unknown.push_back("'" + name + "'");
+    } else if (core.columns[static_cast<std::size_t>(found - names.begin())].is_factor) {
+      factors.push_back("'" + name + "'");
+    } else {
+      columns.push_back(static_cast<int>(found - names.begin()));
+    }
+  }
+  if (!unknown.empty()) {
+    refuse("The model has no column ", joined(unknown), " for the local regressions.");
+  }
+  if (!factors.empty()) {
+    refuse("The local regressions are for numeric columns only, and not for the factor(s) ", joined(factors), ".");
+  }
+  std::sort(columns.begin(), columns.end());
+  return columns;
+}
+
+double local_num_nodes(const Core& core) {
+  double sum = 0;
+  for (int t = 0; t < core.forest->num_trees(); t++) {
+    sum += core.forest->completed(t) ? core.forest->shape_of(t).num_nodes : 0;
+  }
+  return sum;
+}
+
+// a warning if the forest predicts by something that plays no role for its weights
+void local_warn_of_unused(const Core& core, const Caller& caller) {
+  std::vector<std::string> unused;
+  for (const char* hook : {"node_assign", "leaf_predict", "aggregation"}) {
+    if (core.has_script(hook)) {
+      unused.push_back(std::string("what your ") + custom_function_spec(hook).argument + " predicts");
+    }
+  }
+  if (core.has_script("prepare_tree")) {
+    unused.push_back("the responses that your prepare_tree_script may give to trees");
+  }
+  if (core.forest->settings().shrink_lambda > 0) {
+    unused.push_back("the shrinkage of YARF_shrink()");
+  }
+  if (core.forest->settings().split_rule == SplitRule::ABSOLUTE) {
+    unused.push_back("the medians of split_rule = \"absolute\"");
+  }
+  if (!unused.empty()) {
+    warn(caller, "The local regressions use the responses themselves, with the weights that the trees give to them. They do not use " + joined(unused, " and ") + ".");
+  }
+}
+
+}  // namespace
+
+LocalLinearModel LocalLinearModel::assemble(Model forest, Results results) {
+  LocalLinearModel model;
+  model.forest_ = std::move(forest);
+  model.results_ = std::move(results);
+  return model;
+}
+
+LocalLinearModel LocalLinearModel::fit(const Model& forest, const Arguments& arguments, const Caller& caller) {
+  Core& core = forest.core();
+  const Reader read(arguments, "YARF_local_linear()");
+  LocalLinearOptions options;
+  options.stepwise = read.flag("stepwise", false);
+  const Value *penalty = read.find("penalty"), *features = read.find("features");
+  read.finish();
+  if (!core.is_a_regression()) {
+    refuse("YARF_local_linear() is for regressions only, and this model is a classification: classes have no slopes.");
+  }
+  const bool chosen = penalty == nullptr || comb_is_text(penalty, "oob");
+  if (!chosen) {
+    if (!penalty->is_numeric() || penalty->size() != 1 || !(penalty->as_number() >= 1e-8)) {
+      refuse("'penalty' must be \"oob\" or a number of at least 1e-8, which may be Inf.");
+    }
+    options.penalty = penalty->as_number();
+  }
+  completed_trees(core);  // or an error
+  if (!core.forest->settings().monotone.empty()) {
+    refuse("The slopes of the local regressions do not keep to 'monotone', so a model with it cannot have them.");
+  }
+  local_warn_of_unused(core, caller);
+  options.features = features_of_columns(core, local_columns(core, features));
+  const bool custom_cost = core.has_script("oob_cost");
+  const LocalLinearFit found = fit_local_linear(*core.forest, options, custom_cost, caller.num_threads, poll_of(caller));
+  const TrainingData& data = core.forest->data();
+  const std::vector<double> y(data.y.data(), data.y.data() + data.y.size());
+  const OffsetErrors errors = offset_errors(y, found.y_hat, data.weights);
+  std::vector<std::string> names;
+  for (int feature : found.features) {
+    names.push_back(core.columns[static_cast<std::size_t>(core.of_column[static_cast<std::size_t>(feature)])].name);
+  }
+  std::vector<double> residuals = y;
+  for (std::size_t i = 0; i < y.size(); i++) {
+    residuals[i] -= found.y_hat[i];
+  }
+  Results results = Value::list();
+  results.add("features", Value::texts_of(names))
+      .add("penalty", Value::number(found.penalty))
+      .add("penalties", chosen ? Value::list().add("penalty", Value::numbers_of(found.penalties)).add("error", Value::numbers_of(found.errors)) : Value())
+      .add("stepwise", Value::flag(options.stepwise))
+      .add("n", Value::whole(data.n))
+      .add("y", Value::numbers_of(y))
+      .add("weights", Value::numbers_of(data.weights))
+      .add("clusters", Value::array(Value::Kind::INDEX, core.forest->settings().clusters))
+      .add("num_nodes", Value::number(local_num_nodes(core)))
+      .add("y_oob", Value::numbers_of(found.y_hat))
+      .add("residuals", Value::numbers_of(residuals))
+      .add("num_oob_obs_missing", Value::whole(errors.num_missing))
+      .add("pseudo_rsq_oob", Value::number(errors.r_squared))
+      .add("rmse_oob", Value::number(errors.rmse))
+      .add("mae_oob", Value::number(errors.mae))
+      .add("rmse_forest_oob", Value::number(offset_errors(y, found.y_hat_mean, data.weights).rmse));
+  double average = MISSING;
+  if (custom_cost) {
+    const OffsetCosts costs = offset_costs(*core.forest, y, found.y_hat);
+    average = costs.average;
+    results.add("y_oob_costs", Value::numbers_of(costs.costs)).add("y_oob_total_cost", Value::number(costs.total)).add("y_oob_average_cost", Value::number(costs.average)).add("y_oob_median_cost", Value::number(costs.median));
+  }
+  if (chosen && custom_cost) {  // the same observations chose the penalty and judge it
+    results.add("y_oob_average_cost_corrected", Value::number(average + found.optimism));
+  } else if (chosen) {
+    results.add("rmse_oob_corrected", Value::number(std::sqrt(errors.rmse * errors.rmse + found.optimism)));
+  }
+  return assemble(forest, results);
+}
+
+Value LocalLinearModel::predict(const Arguments& arguments, const Caller& caller) const {
+  const Reader read(arguments, "predict() for a YARF_local_linear model");
+  const Value& new_data = comb_new_data(read);
+  const std::string type = read.choice("type", "response", {"response", "forest", "slopes"});
+  const bool interval = read.choice("interval", "none", {"none", "oob"}) == "oob";
+  const double level = comb_level(read, interval);
+  read.finish();
+  const Core& core = forest_.core();
+  if (interval && type != "response") {
+    refuse("An 'interval' is only for type = \"response\".");
+  }
+  if (interval && core.has_script("prepare_tree")) {
+    refuse("There are no intervals from out-of-bag errors with a 'prepare_tree_script', which can make trees depend on each other, so that a tree without an observation still knows its response.");
+  }
+  if (type == "forest") {
+    return forest_.predict(Arguments().set("new_data", new_data), caller);
+  }
+  if (local_num_nodes(core) != results_.at("num_nodes").as_number()) {
+    refuse("The trees of the forest were changed after YARF_local_linear(), so the penalty and the out-of-bag errors are not theirs. Call it again.");
+  }
+  const Value X = forest_.new_features(new_data, caller, true);
+  const int n = X.dim()[0];
+  const std::vector<std::string>& names = results_.at("features").texts();
+  const std::vector<int> features = names.empty() ? std::vector<int>() : features_of_columns(core, local_columns(core, &results_.at("features")));
+  LocalLinearPredictions found = local_linear_predictions(*core.forest, X.numbers().data(), n, features, results_.at("penalty").as_number(), caller.num_threads, poll_of(caller));
+  if (type == "slopes") {
+    return Value::numbers_of(std::move(found.slopes)).set_dim({n, static_cast<int>(names.size())}, {{}, names});
+  }
+  if (!interval) {
+    return Value::numbers_of(std::move(found.y_hat));
+  }
+  const std::vector<int>& clusters = core.forest->settings().clusters;
+  return comb_intervals(found.y_hat, quantiles_of_errors(results_.at("y").numbers(), results_.at("y_oob").numbers(), results_.at("weights").numbers(), clusters, level), level, !clusters.empty(), caller);
+}
+
+std::string LocalLinearModel::summary() const {
+  const double penalty = results_.at("penalty").as_number(), missing = results_.at("num_oob_obs_missing").as_number();
+  const auto corrected = [&](const char* name) { return results_.has(name) ? " (or " + significant(results_.at(name).as_number(), 4) + " corrected for the choice of the penalty)" : std::string(); };
+  const auto number = [&](const char* name, int decimals) { return rounded(results_.at(name).as_number(), decimals); };
+  return concat("Local linear forest: a ridge regression for each prediction, with the weights of a forest\ntraining data n = ", results_.at("n").as_number(), " with ", results_.at("features").size(), " features in the regressions ",
+                results_.at("stepwise").as_flag() ? "(chosen by forward selection) " : "", "and ", forest_.core().forest->progress(), " trees\npenalty: ", comb_format_one(penalty, 3),
+                std::isinf(penalty) ? " (there are no slopes, so this is a forest)" : "", results_.has("penalties") ? " chosen by the out-of-bag error" : " as given", " \nOut-of-bag errors", missing > 0 ? concat(" (", missing, " missing)") : "",
+                ":\n", results_.has("y_oob_costs") ? "  your cost, average: " + number("y_oob_average_cost", 5) + corrected("y_oob_average_cost_corrected") + " \n" : "", "  R^2: ", number("pseudo_rsq_oob", 5), " \n  RMSE: ",
+                number("rmse_oob", 3), corrected("rmse_oob_corrected"), " \n  MAE: ", number("mae_oob", 3), " \n  RMSE without slopes, as in a forest: ", number("rmse_forest_oob", 3), " \n");
 }
 
 }  // namespace api

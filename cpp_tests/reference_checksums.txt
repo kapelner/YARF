@@ -28,6 +28,7 @@ b86cbfc10a74c51c corrected probabilities
 88ca4d4d935bc75c counts
 16f53973a7c266a8 entropy
 d5ce153be7dddcc5 entropy with weights
+ed7c46f90172c218 errors of similar observations
 e5f9745fed030c07 extremely randomized trees
 082c008c10fffa0b extremely randomized trees of a classification with weights
 abb408ddcdc348f4 fast tests
@@ -43,6 +44,7 @@ dab54edb9d84c7c4 importance conditional
 6a9eb65eebcd07b8 importance impurity_oob
 c62e88cd511ec917 importance mdi_plus
 e10397ffd33336a0 importance sobol
+3400e5dd176c4bfd local linear forests
 dedd6a31b935fc5a logarithms, exponentials and powers
 06077e300c6b140f monotone features
 b9ad3de72abf04d9 monotone features of a classification
@@ -54,6 +56,7 @@ d0358eb37d455a99 permutation importance
 4767f6d7bc5c6b20 quantiles
 e27c4993e850bfac random numbers
 78932c0a546c24ed ranks
+7da7fde5969bd501 samples of blocks
 bfad94368c0c59be samples, seeds and the validation part
 dba034af37c4de61 stable interactions
 c67dd785abf6d5e6 standard errors
