@@ -38,6 +38,11 @@ workloads$wine <- c(last_is_y(real$wine.white), num_trees = 40)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
 load(file.path(dirname(normalizePath(script)), "..", "..", "benchmarking", "Data", "german_credit.RData"), real)
 workloads$german <- list(X = as.data.frame(real$german_credit$X), y = factor(real$german_credit$y), num_trees = 200)
+# without the pauses of YARF_wait(). Base and head can have different names for it: cpp_forest_wait() is from before the C++ interface
+wait_for <- function(fit) {
+	yarf <- asNamespace("YARF")
+	if (exists("cpp_forest_wait", yarf, inherits = FALSE)) yarf$cpp_forest_wait(yarf$forest_pointer(fit)) else yarf$engine("wait", fit)
+}
 timings <- NULL
 for (rep in seq_len(as.integer(opts$reps))) {
 	for (name in names(workloads)) {
@@ -52,7 +57,7 @@ for (rep in seq_len(as.integer(opts$reps))) {
 				} else {
 					YARF(w$X, w$y, num_trees = w$num_trees, bootstrap_indices = bootstrap, seed = 1, calculate_oob_error = FALSE, verbose = FALSE)
 				}))
-				if (converge) YARF:::cpp_forest_wait(YARF:::forest_pointer(fit))
+				if (converge) wait_for(fit)
 			})[["elapsed"]],
 			predict = system.time(for (k in 1:3) predict(fit, w$X))[["elapsed"]]
 		)
