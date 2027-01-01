@@ -82,7 +82,7 @@ YARF(
 \item{X}{The data frame of training data, or a formula such as \code{price ~ .}: see below}
 
 \item{y}{The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
-are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.}
+are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order. Numbers must be finite.}
 
 \item{Xy}{The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}}
 
@@ -492,7 +492,7 @@ The default is \code{NULL} for no shared scripts.}
 default is \code{TRUE}. With \code{FALSE}, missing values are an error, unless they are replaced.}
 
 \item{replace_missing_data_with_x_j_bar}{Replace missing values before fitting: numbers by the mean of their column in the training data, and factors
-by their most frequent level. Characters are left as they are. Columns without any value are left out. Default is \code{FALSE}.}
+by their most frequent level. Characters are left as they are. In a column with both \code{-Inf} and \code{Inf}, which has no mean, it is that of the finite numbers, or 0 without any. Columns without any value are left out. Default is \code{FALSE}.}
 
 \item{no_missing_data_split_rule}{What rule should be used for missing data seen in testing for nodes that did not 
 see missing data in training? Choices: \code{"RANDOM"} and \code{"CONDITIONAL_ON_QUANTILE"}.
