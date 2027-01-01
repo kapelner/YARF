@@ -1,0 +1,159 @@
+# Monthly audit of the engine's algorithms (scripts/algorithm_audit.py; the idea is EDI's algorithm-audit-drift). For each problem that is due, a Claude agent reads the functions that solve it, and looks in papers
+# and packages for a faster acceptable way. Due are problems that were never researched, whose functions changed, or whose result is older than half a year: at most 8 a month, so that a usage limit is not
+# used up at once. What they find comes as a pull request with metadata/algorithms/REPORT.md. It only proposes: nothing is timed, no code is changed, and nothing is pushed to the default branch.
+#
+# Needs the secret CLAUDE_CODE_OAUTH_TOKEN (claude setup-token) or ANTHROPIC_API_KEY. Without one the run fails, and so does a run in which an agent gave no answer: what was not researched is never called clean.
+# While the pull request of an earlier run is open, nothing is started, as its results are not known here yet.
+name: algorithm-audit
+
+on:
+  schedule:
+    - cron: "23 5 14 * *"
+  workflow_dispatch:
+    inputs:
+      problems:
+        description: "due, all, or ids of metadata/algorithms/problems.json with commas between them"
+        default: due
+      limit:
+        description: "At most so many, if due"
+        default: "8"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: algorithm-audit
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      problems: ${{ steps.plan.outputs.problems }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/test_algorithm_audit.py
+      - name: Is there a key?
+        env:
+          HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ]; then echo "::error::Nothing was researched: neither the secret CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set"; exit 1; fi
+      - name: Choose the problems
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROBLEMS: ${{ inputs.problems || 'due' }}
+          LIMIT: ${{ inputs.limit || '8' }}
+        run: |
+          open=$(gh pr list --head algorithm-audit-results --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            echo "::warning::Nothing was researched: merge or close the pull request #$open of the last audit first"
+            chosen="[]"
+          else
+            chosen=$(python3 scripts/algorithm_audit.py plan --problems "$PROBLEMS" --limit "$LIMIT")
+          fi
+          echo "problems=$chosen" >> "$GITHUB_OUTPUT"
+          echo "Problems: $chosen" >> "$GITHUB_STEP_SUMMARY"
+
+  research:
+    needs: plan
+    if: ${{ needs.plan.outputs.problems != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        problem: ${{ fromJSON(needs.plan.outputs.problems) }}
+    env:
+      PROBLEM: ${{ matrix.problem }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare the task
+        id: task
+        run: |
+          python3 scripts/algorithm_audit.py task "$PROBLEM" --out task.json
+          echo "schema=$(jq -c 'del(.. | .description?)' metadata/algorithms/result.schema.json)" >> "$GITHUB_OUTPUT"
+      # The agent reads web pages, which may try to give it orders. So it has no shell, cannot write, has a token that can only read this public repository, and cannot read where credentials are
+      - name: Research
+        id: claude
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Read metadata/algorithms/AGENT.md and follow it. Your task is in task.json: the problem ${{ matrix.problem }}.
+          claude_args: |
+            --model opus
+            --tools "Read,Glob,Grep,WebSearch,WebFetch"
+            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch"
+            --disallowedTools "Bash,Agent,Task,Edit,Write,NotebookEdit,Read(//proc/**),Read(//sys/**),Read(//etc/**),Read(~/.config/**),Read(~/.ssh/**),Read(~/.claude/**)"
+            --max-turns 100
+            --json-schema '${{ steps.task.outputs.schema }}'
+      - name: Save the answer
+        if: ${{ always() }}
+        env:
+          ANSWER: ${{ steps.claude.outputs.structured_output }}
+          TRANSCRIPT: ${{ steps.claude.outputs.execution_file }}
+          OUTCOME: ${{ steps.claude.outcome }}
+        run: python3 scripts/algorithm_audit.py save "$PROBLEM" --dir answer --transcript "$TRANSCRIPT" --outcome "$OUTCOME"
+      # not the transcript: everybody can download the artifacts of a public repository
+      - uses: actions/upload-artifact@v7
+        if: ${{ always() }}
+        with:
+          name: answer-${{ matrix.problem }}
+          path: answer/
+          if-no-files-found: ignore
+
+  results:
+    needs: [plan, research]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.problems != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PROBLEMS: ${{ join(fromJSON(needs.plan.outputs.problems), ',') }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: answer-*
+          path: ${{ runner.temp }}/answers
+          merge-multiple: true
+      - name: Write the report
+        id: collect
+        run: |
+          mkdir -p "$RUNNER_TEMP/answers"
+          none=$(python3 scripts/algorithm_audit.py collect --dir "$RUNNER_TEMP/answers" --problems "$PROBLEMS" --body "$RUNNER_TEMP/body.md")
+          echo "none=$none" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open the pull request
+        if: ${{ github.ref_name == github.event.repository.default_branch }}
+        env:
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          git add metadata/algorithms/REPORT.md metadata/algorithms/results
+          if git diff --cached --quiet; then echo "no answers, so no pull request"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c algorithm-audit-results
+          git commit -m "Algorithm audit of $(date -u +%Y-%m-%d)"
+          git push --force origin algorithm-audit-results
+          gh pr create --base "$BASE" --head algorithm-audit-results --title "Algorithm audit of $(date -u +%Y-%m-%d)" --body-file "$RUNNER_TEMP/body.md"
+      - name: Fail if a problem has no answer
+        env:
+          NONE: ${{ steps.collect.outputs.none }}
+        run: |
+          if [ "$NONE" != 0 ]; then echo "::error::$NONE problems were not researched: see the summary"; exit 1; fi
