@@ -17,6 +17,7 @@
 #include "yarf_forest_plots.h"
 #include "yarf_local_linear.h"
 #include "yarf_offset.h"
+#include "yarf_ordinal.h"
 #include "yarf_oob_intervals.h"
 #include "yarf_plots.h"
 #include "yarf_rules.h"
@@ -680,4 +681,33 @@ TEST_CASE("local linear forests") {
     }
   }
   check("local linear forests", checksum);
+}
+
+TEST_CASE("cuts and probabilities for ordered classes") {
+  Checksum checksum;
+  TrainingData data = reference_data();
+  std::vector<double> y;
+  for (int i = 0; i < data.n; i++) {
+    y.push_back(1 + (data.y[i] > -1) + (data.y[i] > 0) + (data.y[i] > 2));
+    data.y[i] = y.back();
+  }
+  Settings settings;
+  settings.mtry = 2;
+  settings.nodesize = 5;
+  settings.sample_size = data.n;
+  ForestModel model(data, settings, {}, {}, tree_seeds(5, 40), 5);
+  model.build(3);
+  model.wait(no_poll);
+  const std::vector<int> fold = folds_of(data.n, 7, {}, 3);
+  OrdinalOptions options;
+  options.num_classes = 4;
+  const OrdinalScores scores = given_scores({1, 2, 3.5, 4}, classes_that_are_there(y, data.weights, 4));
+  for (OrdinalMeasure measure : {OrdinalMeasure::KAPPA_QUADRATIC, OrdinalMeasure::KAPPA_LINEAR, OrdinalMeasure::MAE, OrdinalMeasure::ACCURACY, OrdinalMeasure::YOUDEN}) {
+    options.measure = measure;
+    const OrdinalPredictions found = ordinal_out_of_bag(model, y, scores, options, fold, 3, no_poll);
+    checksum.add(found.cuts).add(found.classes).add(found.honest_classes).add(measure_classes(measure, y, found.honest_classes, data.weights, 4));
+  }
+  const std::vector<double> probabilities = probabilities_of_classes(model, y, 4, nullptr, 0, 3, no_poll);
+  checksum.add(probabilities).add(median_classes(probabilities, 4)).add(ranked_probability_scores(y, probabilities, 4));
+  check("cuts and probabilities for ordered classes", checksum);
 }

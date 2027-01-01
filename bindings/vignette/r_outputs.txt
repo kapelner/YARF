@@ -540,6 +540,29 @@ YARF_threshold(corrected)$confusion_matrix
 #> actual above         177.000          48.000        0.213
 #> actual below          57.000         718.000        0.074
 #> use errors             0.244           0.063        0.105
+### Classes with an order
+catalog = function(h) cut(h$price, c(0, 200, 400, 600, Inf), labels = c("cheap", "usual", "good", "luxury"), ordered_result = TRUE)
+ordered_fit = YARF_ordinal(X, catalog(homes), num_trees = 500, seed = 1, verbose = FALSE)
+ordered_fit
+#> Regression forest for the scores of 4 ordered classes
+#> training data n = 1000 and 500 trees
+#> scores (the numbers of the classes): cheap = 1, usual = 2, good = 3, luxury = 4
+#> classes: the prediction, cut where 'kappa_quadratic' is best out of bag
+#> cuts: cheap|usual at 1.76, usual|good at 2.52, good|luxury at 3.35
+#> Out of bag, with cuts that were chosen without the observation:
+#>   weighted kappa, quadratic: 0.89
+#>   weighted kappa, linear: 0.829
+#>   mean distance in classes: 0.144
+#>   share of right classes: 0.856
+#>   mean of Youden's indices: 0.796
+#>   ranked probability score: 0.101
+table(predicted = predict(ordered_fit, new), actual = catalog(new_homes))
+#>          actual
+#> predicted cheap usual good luxury
+#>    cheap    139   123    0      0
+#>    usual     34   943   63      0
+#>    good       0    56  445     18
+#>    luxury     0     0   33    146
 ## How sure is a prediction?
 fit = YARF(X, homes$price, num_trees = 5000, replace = FALSE, sample_fraction = 0.5, seed = 1, verbose = FALSE)
 some = 1:300                             # of the homes of the next year

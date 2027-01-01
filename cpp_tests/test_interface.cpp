@@ -215,3 +215,25 @@ TEST_CASE("two nodes of a tree have a beginning of their way in common") {
   CHECK_FALSE(both.at("same_node").as_flag());
   CHECK_THROWS_AS(model.compare_nodes(Arguments().set("tree", 0).set("node1", 0).set("node2", 99999)), std::invalid_argument);
 }
+
+TEST_CASE("ordered classes: what is kept of a model is all that predictions need") {
+  Value y = arguments_for().all().at("y");
+  std::vector<double> codes;
+  for (double value : y.numbers()) {
+    codes.push_back((value > -1) + (value > 2));
+  }
+  const auto fit_to = [&](bool ordered, const char* classes) { return OrdinalModel::fit(arguments_for().set("y", Value::factor(codes, {"low", "middle", "high"}, ordered)).set("classes", classes), Caller()); };
+  CHECK_THROWS_WITH(fit_to(false, "cuts"), Catch::Matchers::ContainsSubstring("ordered factor"));
+  CHECK_THROWS_WITH(fit_to(true, "votes"), Catch::Matchers::ContainsSubstring("'classes'"));
+  for (const char* classes : {"cuts", "middle", "median"}) {
+    const OrdinalModel model = fit_to(true, classes), again = OrdinalModel::assemble(model.forest(), model.results());
+    CHECK(model.results().at("measures_oob").numbers()[0] > 0.5);
+    CHECK(model.summary() == again.summary());
+    for (const char* type : {"response", "prob", "cumulative", "score"}) {
+      CHECK(model.predict(with(table()).set("type", type), Caller()) == again.predict(with(table()).set("type", type), Caller()));
+    }
+    const Value cumulative = model.predict(with(table()).set("type", "cumulative"), Caller());
+    REQUIRE(cumulative.dim() == std::vector<int>{N, 3});
+    CHECK(cumulative.numbers().back() == 1);
+  }
+}

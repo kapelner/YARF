@@ -632,6 +632,20 @@ YARF_threshold(corrected)$confusion_matrix
 
 More of the homes that go above are found, for more false hopes, and no tree was built again. With `threshold = c(above = 0.2)` you decide yourself how likely is likely enough: 0.2 is best if a missed chance costs four times as much as a false hope.
 
+### Classes with an order
+<!-- part ordered -->
+
+The agency prints four catalogs, from cheap to luxury. A home in the wrong one is a mistake, and the further away, the worse. A classification does not know that. `YARF_ordinal()` takes an ordered factor, fits a regression forest to the numbers 1 to 4, and cuts its predictions into classes again:
+
+```{r ordered}
+catalog = function(h) cut(h$price, c(0, 200, 400, 600, Inf), labels = c("cheap", "usual", "good", "luxury"), ordered_result = TRUE)
+ordered_fit = YARF_ordinal(X, catalog(homes), num_trees = 500, seed = 1, verbose = FALSE)
+ordered_fit
+table(predicted = predict(ordered_fit, new), actual = catalog(new_homes))
+```
+
+Predictions of a forest are too close to the middle. So they are not rounded, but cut where a measure of your choice is the best out of bag: here it is the weighted kappa, which is 1 for perfect classes and 0 for guesses. The printed values come from cuts that were chosen without the home. `predict()` with `type = "prob"` gives the probabilities of the classes, and with `type = "cumulative"` those of each class or a lower one.
+
 ## How sure is a prediction?
 <!-- part sureness -->
 

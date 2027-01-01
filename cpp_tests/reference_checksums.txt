@@ -26,6 +26,7 @@ a4719aa77f3ca136 class probabilities with weights
 c0902637078bce10 conformal intervals and sets
 b86cbfc10a74c51c corrected probabilities
 88ca4d4d935bc75c counts
+b240f4c47ef41e0b cuts and probabilities for ordered classes
 16f53973a7c266a8 entropy
 d5ce153be7dddcc5 entropy with weights
 ed7c46f90172c218 errors of similar observations

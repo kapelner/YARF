@@ -56,6 +56,21 @@ class LocalLinearModel {
   Results results_ = Value::list();
 };
 
+// YARF_ordinal(): a regression forest for the scores of ordered classes, whose predictions are cut into classes
+class OrdinalModel {
+ public:
+  static OrdinalModel fit(const Arguments& arguments, const Caller& caller);  // y: an ordered factor; scores, classes, measure, folds and the arguments of YARF()
+  Value predict(const Arguments& arguments, const Caller& caller) const;      // new_data, type
+  const Results& results() const { return results_; }                         // the components of the model in R, but for the forest
+  std::string summary() const;
+  const Model& forest() const { return forest_; }
+  static OrdinalModel assemble(Model forest, Results results);
+
+ private:
+  Model forest_;
+  Results results_ = Value::list();
+};
+
 // YARF_mixed(): a forest, and random effects of clusters
 class MixedModel {
  public:

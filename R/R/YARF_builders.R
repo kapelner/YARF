@@ -108,7 +108,7 @@
 #' 
 #' @param X 								The data frame of training data, or a formula such as \code{price ~ .}: see below
 #' @param y 								The vector of training responses: numeric or integer for a regression, a factor for a classification. Ordered factors
-#' 											are not accepted: turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.
+#' 											are not accepted: see \code{\link{YARF_ordinal}} for a forest that uses the order, or turn them into numbers, or into a factor without an order. As the last column of \code{Xy}, one is a classification that ignores the order.
 #' @param Xy 								The data frame of training data where the last column is the responses, instead of \code{X} and \code{y}
 #' @param Xother 							A data frame of other data for the same observations, on which the trees never split. Custom functions can use it.
 #' @param data								With a formula as \code{X}: the data frame that has its variables. It can also be the second argument. The default is \code{NULL}, for data in \code{X} and \code{y} or in \code{Xy}.

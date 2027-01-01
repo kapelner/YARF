@@ -801,7 +801,7 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
     refuse("Your data matrix must have at least one observation.");
   }
   if (y_given->is_factor() && y_given->is_ordered()) {
-    refuse("'y' is an ordered factor, whose order YARF cannot use. For a classification without the order, give factor(y, ordered = FALSE); for a regression on the numbers of the levels, as.numeric(y).");
+    refuse("'y' is an ordered factor, whose order YARF() cannot use. For a forest that does, see YARF_ordinal(). For a classification without the order, give factor(y, ordered = FALSE); for a regression on the numbers of the levels, as.numeric(y).");
   }
   if (!y_given->is_factor() && !y_given->is_numeric()) {
     refuse("'y' must be numeric for a regression or a factor for a classification, not ", y_given->is_text() ? "texts" : y_given->is_list() ? "a list" : "logical", ".");

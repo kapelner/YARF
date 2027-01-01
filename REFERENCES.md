@@ -139,6 +139,21 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
   — `YARF_offset()`, with a ridge regression instead of the lasso
 
+## Ordered classes
+
+- Cohen, J. (1968). Weighted kappa: nominal scale agreement with provision for scaled disagreement or partial credit. *Psychological Bulletin* 70(4), 213-220. [doi:10.1037/h0026256](https://doi.org/10.1037/h0026256)
+  — a measure that `YARF_ordinal()` can choose cuts for
+- Dinkelbach, W. (1967). On nonlinear fractional programming. *Management Science* 13(7), 492-498. [doi:10.1287/mnsc.13.7.492](https://doi.org/10.1287/mnsc.13.7.492)
+  — how the cuts with the best kappa are found exactly
+- Epstein, E. S. (1969). A scoring system for probability forecasts of ranked categories. *Journal of Applied Meteorology* 8(6), 985-987.
+  [doi:10.1175/1520-0450(1969)008<0985:ASSFPF>2.0.CO;2](https://doi.org/10.1175/1520-0450%281969%29008%3C0985%3AASSFPF%3E2.0.CO%3B2)
+  — the ranked probability score
+- Hornung, R. (2020). Ordinal forests. *Journal of Classification* 37, 4-17. [doi:10.1007/s00357-018-9302-x](https://doi.org/10.1007/s00357-018-9302-x)
+  — the forest for scores of the classes, and the mean of Youden's indices: `YARF_ordinal()`. Its search for scores was tried, after the [technical report](https://epub.ub.uni-muenchen.de/41183) of 2017, and left out
+- Janitza, S., Tutz, G. and Boulesteix, A.-L. (2016). Random forest for ordinal responses: prediction and variable selection. *Computational Statistics & Data Analysis* 96, 57-73.
+  [doi:10.1016/j.csda.2015.10.005](https://doi.org/10.1016/j.csda.2015.10.005)
+  — regression trees for the scores 1, 2, 3, ..., and the measures
+
 ## Importance, tests, proximity and ROC curves
 
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
