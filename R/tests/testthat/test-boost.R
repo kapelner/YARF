@@ -16,11 +16,11 @@ expect_left_out = function(mod, ..., second = list(...)){
 		out = which(mod$fold == k)
 		without = function(forest) lapply(samples_of(forest), function(rows) rows[!(rows %in% out)])
 		#1e6 and not the mean: it must not matter
-		again = fit(first$X, replace(first$y, out, 1e6), ..., num_trees = first$num_trees, bootstrap_indices = without(first), seed = 1, allow_missingness_in_y = TRUE)
+		again = fit(first$X, replace(first$y, out, 1e6), ..., num_trees = first$num_trees, bootstrap_indices = without(first), seed = 1, allow_missingness_in_y = TRUE, draws_by_node = first$draws_by_node)
 		of_first = predict(again, first$X[out, ])
 		residuals = replace(first$y - again$y_oob, out, 1e6)
 		residuals[is.na(residuals)] = 1e6
-		args = c(list(first$X, residuals, num_trees = mod$forests$second$num_trees, bootstrap_indices = without(mod$forests$second), seed = 2), second)
+		args = c(list(first$X, residuals, num_trees = mod$forests$second$num_trees, bootstrap_indices = without(mod$forests$second), seed = 2, draws_by_node = mod$forests$second$draws_by_node), second)
 		expect_equal(mod$y_oob_first[out], of_first)
 		expect_equal(mod$y_oob[out], of_first + predict(do.call(fit, args), first$X[out, ]))
 	}

@@ -262,7 +262,7 @@ prepare_quickly = function(yarf_mod, X, y, kept, num_new){
 check_is_a_forest = function(yarf_mod){
 	made_by = c(YARF_boosted_once = "YARF_boost_once", YARF_offset = "YARF_offset", YARF_mixed = "YARF_mixed")[class(yarf_mod)[1]]
 	if (!is.na(made_by)){
-		stop("YARF_update() is for models of YARF(), not for those of ", made_by, "(). Fit the model again with all observations.", call. = FALSE)
+		stop("Must inherit from class 'YARF'. YARF_update() cannot update models of ", made_by, "() yet. Fit the model again with all observations.", call. = FALSE)
 	}
 }
 

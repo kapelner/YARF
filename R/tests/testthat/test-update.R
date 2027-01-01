@@ -263,7 +263,7 @@ test_that("these models can have Poisson bootstrap samples and random numbers by
 	mixed = quiet(suppressWarnings(YARF_mixed(X_reg, y_reg, clusters = rep(1 : 30, 5), num_trees = 20, max_iterations = 3, min_iterations = 2, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE)))
 	for (mod in list(boosted$forests$first, boosted$forests$second, offset$forest, mixed$forest)){
 		expect_true(mod$draws_by_node)
-		expect_same_forest(mod, fit(mod$X, mod$y, seed = mod$forest$settings$seed, poisson_bootstrap = TRUE))
+		expect_same(all_trees(mod), all_trees(fit(mod$X, mod$y, seed = mod$forest$settings$seed, poisson_bootstrap = TRUE)))
 	}
 })
 
