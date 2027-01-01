@@ -72,6 +72,7 @@ test_that("copies, files, tuning and tests of variables work with formulas", {
 	again = YARF_import(file, custom_functions = TRUE)
 	expect_identical(predict(again, new), predict(mod, new))
 	expect_equal(deparse(again$formula), deparse(mod$formula))
+	expect_match(utils::URLdecode(YARF:::formula_to_options(mod)$formula_calls[4]), "0x1.", fixed = TRUE) #exact
 	expect_identical(YARF:::formula_to_options(again), YARF:::formula_to_options(mod))
 	#without transformations there is no code in the file
 	plain = data.frame(1 : 3, a = 3 : 1)[rep(1 : 3, 50), ]
