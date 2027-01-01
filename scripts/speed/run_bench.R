@@ -38,9 +38,11 @@ workloads$wine <- c(last_is_y(real$wine.white), num_trees = 40)
 script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])
 load(file.path(dirname(normalizePath(script)), "..", "..", "benchmarking", "Data", "german_credit.RData"), real)
 workloads$german <- list(X = as.data.frame(real$german_credit$X), y = factor(real$german_credit$y), num_trees = 200)
-# one of the two commits may be from before the C++ interface
-of_yarf <- asNamespace("YARF")
-wait_for <- if (exists("engine", of_yarf, inherits = FALSE)) function(fit) of_yarf$engine("wait", fit) else function(fit) of_yarf$cpp_forest_wait(of_yarf$forest_pointer(fit))
+# without the pauses of YARF_wait(). Base and head can have different names for it: cpp_forest_wait() is from before the C++ interface
+wait_for <- function(fit) {
+	yarf <- asNamespace("YARF")
+	if (exists("cpp_forest_wait", yarf, inherits = FALSE)) yarf$cpp_forest_wait(yarf$forest_pointer(fit)) else yarf$engine("wait", fit)
+}
 timings <- NULL
 for (rep in seq_len(as.integer(opts$reps))) {
 	for (name in names(workloads)) {
