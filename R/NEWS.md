@@ -198,6 +198,7 @@ constant nodes below. Only then were the random numbers and the regression split
   few observations are sorted faster, which saves 3 to 11% of the time of most forests. The forests are the same.
 * `prediction_nodes()` is about 2 to 7 times faster, `compute_raw_proximity_info()` 2 times and `tree_average_proximity_info()` 3 times.
 * `first_order_interaction_investigator()` counts the pairs of features about 3 to 25 times faster.
+* `YARF_importance()` by permutation takes a third to two thirds of the time it took, and so `YARF_select()` about 40% less. The results are the same.
 * The features are ranked on all cores before the trees are built: a quarter less time to fit 60 trees with n = 300 and p = 2,000 on 4 cores. The nodes of a finished tree are
   used again for the next one, which saves 2 to 8% for all but wide data. The forests are the same.
 * Features with few different values, as the dummies of factors and rounded measurements, are sorted by counting: on real data, fits take about 5% less time.

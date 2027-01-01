@@ -98,6 +98,107 @@ std::uint32_t ForestModel::walk(int t, const double* x, const Hooks& hooks, Visi
   return at;
 }
 
+namespace {
+
+// The losses of an observation if some trees predict something else, the same numbers as from ForestModel::loss_of(), for predictions without custom functions. The means of a regression
+// are added up for several permutations at a time, and the votes for classes are counted once, so that each change moves one of them.
+class PermutedLosses {
+ public:
+  static const int MAX_CLASS = 255;
+  static bool is_class(double value) { return value >= 0 && value <= MAX_CLASS && value == static_cast<int>(value); }
+
+  explicit PermutedLosses(bool is_a_regression) : is_a_regression_(is_a_regression) {}
+
+  // false if these predictions are not of a kind that this is for; then nothing else may be called
+  bool set_row(const std::vector<double>& y_hats, double y) {
+    y_hats_ = &y_hats;
+    y_ = y;
+    num_waiting_ = 0;
+    if (is_a_regression_) {
+      wide_.resize(y_hats.size() * MEANS);
+      for (std::size_t k = 0; k < y_hats.size(); k++) {
+        std::fill_n(wide_.begin() + static_cast<std::ptrdiff_t>(k * MEANS), MEANS, y_hats[k]);
+      }
+      return true;
+    }
+    std::fill(votes_, votes_ + MAX_CLASS + 1, 0);
+    last_ = 0;
+    for (double y_hat : y_hats) {
+      if (!is_class(y_hat)) {
+        return false;
+      }
+      votes_[static_cast<int>(y_hat)]++;
+      last_ = std::max(last_, static_cast<int>(y_hat));
+    }
+    return true;
+  }
+  void begin(std::size_t key) {
+    keys_[num_waiting_] = key;
+    changed_.clear();
+  }
+  void change(int position, double y_hat) {
+    changed_.push_back(position);
+    if (is_a_regression_) {
+      wide_[static_cast<std::size_t>(position) * MEANS + num_waiting_] = y_hat;
+      places_.push_back(static_cast<std::size_t>(position) * MEANS + num_waiting_);
+    } else {
+      votes_[static_cast<int>((*y_hats_)[position])]--;
+      votes_[static_cast<int>(y_hat)]++;
+      last_ = std::max(last_, static_cast<int>(y_hat));
+      moved_to_.push_back(static_cast<int>(y_hat));
+    }
+  }
+  // add(key, loss) is called for each permutation, in their order, now or in flush()
+  template <class Add>
+  void end(Add add) {
+    if (is_a_regression_) {
+      if (++num_waiting_ == MEANS) {
+        flush(add);
+      }
+      return;
+    }
+    const int largest = *std::max_element(votes_, votes_ + last_ + 1);
+    const auto num_modes = static_cast<double>(std::count(votes_, votes_ + last_ + 1, largest));
+    const bool among = is_class(y_) && votes_[static_cast<int>(y_)] == largest;
+    add(keys_[0], among ? (num_modes - 1) / num_modes : 1);
+    for (std::size_t k = 0; k < changed_.size(); k++) {
+      votes_[moved_to_[k]]--;
+      votes_[static_cast<int>((*y_hats_)[changed_[k]])]++;
+    }
+    moved_to_.clear();
+  }
+  template <class Add>
+  void flush(Add add) {
+    if (num_waiting_ == 0) {
+      return;
+    }
+    double means[MEANS];
+    kernels().means(wide_.data(), static_cast<int>(y_hats_->size()), means);
+    for (std::size_t k = 0; k < num_waiting_; k++) {
+      add(keys_[k], (means[k] - y_) * (means[k] - y_));
+    }
+    for (std::size_t place : places_) {
+      wide_[place] = (*y_hats_)[place / MEANS];
+    }
+    places_.clear();
+    num_waiting_ = 0;
+  }
+
+ private:
+  const bool is_a_regression_;
+  const std::vector<double>* y_hats_ = nullptr;
+  double y_ = 0;
+  std::vector<int> changed_, moved_to_;
+  // of a regression: the predictions of each tree for MEANS permutations
+  std::vector<double> wide_;
+  std::vector<std::size_t> places_;  // in wide_, of what was changed
+  std::size_t keys_[MEANS] = {0}, num_waiting_ = 0;
+  // of classes
+  int votes_[MAX_CLASS + 1] = {0}, last_ = 0;
+};
+
+}  // namespace
+
 // The usual forests take a short cut: another value of a feature changes nothing in a tree that does not split on it on the way of the observation. So the time does not grow with the number
 // of features. Custom aggregations and predictions of leaves may look at all features.
 ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::vector<int>>& groups, const std::vector<std::vector<int>>& permutations,
@@ -118,6 +219,13 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
       groups_of[j].push_back(static_cast<int>(g));
     }
   }
+  std::vector<char> may_miss(forest_.num_trees, 0);  // can a tree predict nothing?
+  for (int t : trees) {
+    const std::vector<FlatNode>& nodes = flat_[t].nodes;
+    for (std::size_t k = 0; k < nodes.size(); k++) {
+      may_miss[t] |= nodes[k].left == k && is_missing(flat_[t].y_preds[k]) ? 1 : 0;
+    }
+  }
   // Sums over parts of the rows, whose number does not depend on the threads
   const int num_parts = std::min(n(), 256), AT_A_TIME = 32;
   struct Part {
@@ -125,20 +233,29 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
     std::vector<Sum> increases;
   };
   std::vector<Part> parts(num_parts);
-  parallel_for(num_parts, num_threads, poll, [&](int part) {
-    Part& sums = parts[part];
-    sums.increases.resize(G);
-    const int part_begin = static_cast<int>(static_cast<std::int64_t>(n()) * part / num_parts);
-    const int part_end = static_cast<int>(static_cast<std::int64_t>(n()) * (part + 1) / num_parts);
+  const auto begin_of = [&](int part) { return static_cast<int>(static_cast<std::int64_t>(n()) * part / num_parts); };
+  // Each tree has to come into the cache again for every task, so small parts are done together, as long as all threads have enough to do. The sums are the same
+  const int enough = num_threads > 1 ? num_parts / (4 * num_threads) : num_parts, at_once = short_cut ? std::max(1, std::min(enough, AT_A_TIME * num_parts / n())) : 1;
+  parallel_for((num_parts + at_once - 1) / at_once, num_threads, poll, [&](int task) {
+    int part = task * at_once;
+    const int end_part = std::min(num_parts, part + at_once), part_begin = begin_of(part), part_end = begin_of(end_part);
+    for (int k = part; k < end_part; k++) {
+      parts[k].increases.resize(G);
+    }
     // A prediction of a tree that changes: in the permutation key % R of the group key / R
     struct Change {
-      std::size_t key;
+      std::uint32_t key;
       int position;  // in TreesOfRow
       double y_hat;
     };
     std::vector<double> rows, y_hat(num_values), result;
     std::vector<int> last_seen(G, -1), on_way;
     int walks = 0;
+    std::vector<Change> sorted;
+    std::vector<std::size_t> starts;
+    std::vector<int> turned_off(G * R, -1);  // the last walk in which the values of another row led somewhere else
+    std::vector<std::uint32_t> way;
+    PermutedLosses permuted_loss(forest_.data.is_a_regression);
     for (int begin = part_begin; begin < part_end; begin += AT_A_TIME) {
       const int size = std::min(part_end, begin + AT_A_TIME) - begin;
       rows.resize(static_cast<std::size_t>(size) * width);
@@ -167,6 +284,8 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
         if (!short_cut) {
           restore_nodes(t);
         }
+        const FlatTree& flat = flat_[t];
+        const bool usual = short_cut && !flat.nodes.empty() && !may_miss[t];  // are the splits the usual ones?
         for (int i = 0; i < size; i++) {
           if (!is_oob[begin + i]) {
             continue;
@@ -178,6 +297,43 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
             continue;
           }
           walks++;
+          const int position = static_cast<int>(of_row.y_hats.size());
+          if (usual) {
+            // Only where the value of another row goes another way at a split there is something to do, and only from there on
+            way.clear();
+            std::uint32_t at = 0;
+            while (flat.nodes[at].left != at) {
+              way.push_back(at);
+              at = flat.nodes[at].left + (flat.goes_right(at, x[flat.nodes[at].attribute_and_missing >> 1]) ? 1 : 0);
+            }
+            const double y_pred = flat.y_preds[at];
+            of_row.y_hats.push_back(y_pred);
+            way.push_back(at);
+            for (std::size_t k = 0; k + 1 < way.size(); k++) {
+              const FlatNode& node = flat.nodes[way[k]];
+              const int j = static_cast<int>(node.attribute_and_missing >> 1);
+              for (int g : groups_of[j]) {
+                for (std::size_t r = 0; r < R; r++) {
+                  const std::size_t key = static_cast<std::size_t>(g) * R + r;
+                  const int donor = permutations[r][begin + i];
+                  std::uint32_t other = node.left + (flat.goes_right(way[k], forest_.data.X(donor, j)) ? 1 : 0);
+                  if (other == way[k + 1] || turned_off[key] == walks) {
+                    continue;
+                  }
+                  turned_off[key] = walks;
+                  take_from(i, static_cast<std::size_t>(g), donor);
+                  while (flat.nodes[other].left != other) {
+                    other = flat.nodes[other].left + (flat.goes_right(other, x[flat.nodes[other].attribute_and_missing >> 1]) ? 1 : 0);
+                  }
+                  take_from(i, static_cast<std::size_t>(g), begin + i);
+                  if (!(flat.y_preds[other] == y_pred)) {
+                    changes[i].push_back(Change{static_cast<std::uint32_t>(key), position, flat.y_preds[other]});
+                  }
+                }
+              }
+            }
+            continue;
+          }
           on_way.clear();
           const std::uint32_t leaf = walk(t, x, hooks, [&](int j) {
             for (int g : groups_of[j]) {
@@ -187,8 +343,7 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
               }
             }
           });
-          const std::vector<double>& y_preds = flat_[t].y_preds;
-          const int position = static_cast<int>(of_row.y_hats.size());
+          const std::vector<double>& y_preds = flat.y_preds;
           of_row.y_hats.push_back(y_preds[leaf]);
           for (int g : on_way) {
             for (std::size_t r = 0; r < R; r++) {
@@ -199,7 +354,7 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
               take_from(i, g, donor);
               const double other = y_preds[walk(t, x, hooks, [](int) {})];
               if (!(other == y_preds[leaf])) {
-                changes[i].push_back(Change{static_cast<std::size_t>(g) * R + r, position, other});
+                changes[i].push_back(Change{static_cast<std::uint32_t>(static_cast<std::size_t>(g) * R + r), position, other});
               }
             }
             take_from(i, g, begin + i);
@@ -208,6 +363,10 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
       }
       for (int i = 0; i < size; i++) {
         const int row = begin + i;
+        while (row >= begin_of(part + 1)) {
+          part++;
+        }
+        Part& sums = parts[part];
         TreesOfRow& of_row = of_rows[i];
         const double weight = hooks.oob_cost != nullptr ? 1 : forest_.data.weights.empty() ? 1 : forest_.data.weights[row];
         if (of_row.y_hats.empty() || (hooks.oob_cost == nullptr && (is_missing(forest_.data.y[row]) || !(weight > 0)))) {
@@ -236,16 +395,43 @@ ForestModel::ValuesOfGroups ForestModel::permuted_losses(const std::vector<std::
           }
           continue;
         }
+        // by key, and for each by position. The trees came in order, so those of a key are in order already
         std::vector<Change>& of_all = changes[i];
-        std::sort(of_all.begin(), of_all.end(), [](const Change& a, const Change& b) { return a.key < b.key || (a.key == b.key && a.position < b.position); });
+        if (of_all.size() < G * R / 8) {
+          std::stable_sort(of_all.begin(), of_all.end(), [](const Change& a, const Change& b) { return a.key < b.key; });
+        } else {
+          starts.assign(G * R + 1, 0);
+          for (const Change& change : of_all) {
+            starts[change.key + 1]++;
+          }
+          std::partial_sum(starts.begin(), starts.end(), starts.begin());
+          sorted.resize(of_all.size());
+          for (const Change& change : of_all) {
+            sorted[starts[change.key]++] = change;
+          }
+          of_all.swap(sorted);
+        }
+        const auto add_loss = [&](std::size_t key, double permuted) { sums.increases[key / R].add(weight * (permuted - as_it_is) / static_cast<double>(R)); };
+        const bool known = forest_.data.is_a_regression || std::all_of(of_all.begin(), of_all.end(), [](const Change& change) { return PermutedLosses::is_class(change.y_hat); });
+        if (known && hooks.oob_cost == nullptr && permuted_loss.set_row(of_row.y_hats, forest_.data.y[row])) {
+          for (std::size_t k = 0; k < of_all.size();) {
+            const std::size_t key = of_all[k].key;
+            permuted_loss.begin(key);
+            for (; k < of_all.size() && of_all[k].key == key; k++) {
+              permuted_loss.change(of_all[k].position, of_all[k].y_hat);
+            }
+            permuted_loss.end(add_loss);
+          }
+          permuted_loss.flush(add_loss);
+          continue;
+        }
         const std::vector<double> original = of_row.y_hats;
         for (std::size_t k = 0; k < of_all.size();) {
           std::size_t end = k;
           for (; end < of_all.size() && of_all[end].key == of_all[k].key; end++) {
             of_row.y_hats[of_all[end].position] = of_all[end].y_hat;
           }
-          const double permuted = loss(of_row);
-          sums.increases[of_all[k].key / R].add(weight * (permuted - as_it_is) / static_cast<double>(R));
+          add_loss(of_all[k].key, loss(of_row));
           for (; k < end; k++) {
             of_row.y_hats[of_all[k].position] = original[of_all[k].position];
           }
