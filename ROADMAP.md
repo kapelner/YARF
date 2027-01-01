@@ -75,9 +75,6 @@ Where ordinary forests lose most: smooth or linear functions, and borders that a
 | Method | What it is | Today | What YARF would add | Size |
 |---|---|---|---|---|
 | **Boosting** | Each tree corrects those before it | `prepare_tree_script`, `aggregation_script`, `max_leaves` | A function such as `YARFBOOST()` with a learning rate, losses for regression and classification, and early stopping | L |
-| **Weighted trees** [67, 68] | Trees weighted by a lasso or by a criterion for model averaging, not equally. A plain lasso can hurt when there is much noise; the adaptive version combines both | `aggregation_script` | `YARF_weight_trees()`, fitted on out-of-bag predictions | M |
-| **Aggregated subtrees** [69] | WildWood: averages all prunings of a tree, weighted by their out-of-bag loss, exactly | – | `subtree_aggregation = TRUE` | M |
-| **Smoothing** [70, 71] | Kernel smoothing of the steps, which helps most for small data. RanBu does it with proximities of shallow trees, and predicts much faster | `aggregation_script` | One of them, after a comparison in `benchmarking/` | M |
 
 ### 2.5 Other responses, dependent data and new kinds of forests
 
@@ -159,6 +156,9 @@ results and sets no compiler flags that change numbers. What is left:
 |---|---|
 | Deep forests [93] | Cascades of forests can be built from YARF models, and need no support in the engine |
 | Histograms and smooth approximations of the splits [94] | The [engine audit](metadata/audits/engine_audit.md) rejected histograms because their splits are only approximate. To be reconsidered if n above a million becomes a goal |
+| Smoothing of a forest, by kernels [70] or by RanBu [71] | Compared as prototypes in [benchmarking/smoothing](benchmarking/smoothing/README.md). Kernel smoothing was only 1.1% better than a line through the out-of-bag predictions, `lm(y ~ y_oob)`, which costs nothing, and made predictions about 15 times slower. RanBu was worse than the usual forest on 9 of 15 data sets and better on 3. To be reconsidered for one or two features, where the kernel gained 6% |
+| Weights for the trees, by a lasso or by model averaging [67, 68] | Built and compared in [benchmarking/weight_trees](benchmarking/weight_trees/README.md). The best one, an adaptive lasso, lowered the RMSE by 8.6% on average, but the line `lm(y ~ y_oob)` by 8.3%, and it was clearly better than the line on 3 of 12 data sets and worse on 5. Nothing useful for classes |
+| The average over all prunings of each tree (WildWood) [69] | Built and compared in [benchmarking/subtrees](benchmarking/subtrees/README.md). It raised the RMSE clearly on 9 of 12 regressions and lowered it on one, and the log score of classes was worse on 5 of 9 data sets and better on 3. It only helps models of one or very few trees |
 | Bayesian additive regression trees | Another algorithm (MCMC over trees), with packages of its own |
 | Differential privacy, federated learning, exact deletion of observations [95, 96, 97] | Active research with few users of YARF, and each changes how trees are grown and stored |
 | Imputation such as missForest [98] | Removed in 2.0, because the trees handle missing values themselves [99, 100] |

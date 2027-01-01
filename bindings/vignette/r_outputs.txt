@@ -605,6 +605,7 @@ round(sapply(list(trees_5000 = sure$se.fit, trees_500 = noisy, calibrated = cali
 forest = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
 quantiles = predict(forest, new, type = "quantiles", quantiles = c(0.05, 0.95))
 ranges = list(oob = predict(forest, new, interval = "oob", level = 0.9),
+  local = predict(forest, new, interval = "local", level = 0.9),
   conformal = predict(forest, new, interval = "conformal", level = 0.9),
   quantiles = cbind(lwr = quantiles[, 1], upr = quantiles[, 2]))
 round(ranges$oob[1:3, ])
@@ -621,6 +622,7 @@ t(sapply(ranges, function(range) {
 }))
 #>           inside inside_large_homes  width width_large_homes
 #> oob         0.90               0.84 125.94            125.94
+#> local       0.89               0.91 119.89            149.85
 #> conformal   0.91               0.84 126.43            127.00
 #> quantiles   0.95               0.96 186.14            265.53
 ## Honest trees
