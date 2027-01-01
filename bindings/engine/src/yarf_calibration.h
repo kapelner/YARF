@@ -14,7 +14,9 @@ enum class CalibrationMethod {
   LOGISTIC = 1,
   // The curve that never falls with the least squared errors (Zadrozny and Elkan 2002, Transforming classifier scores into accurate multiclass probability estimates, https://doi.org/10.1145/775047.775151),
   // straight between its points
-  ISOTONIC = 2
+  ISOTONIC = 2,
+  // For the predictions of a regression, not for probabilities: see yarf_line.h. There is one curve, with the intercept and the slope.
+  LINE = 3
 };
 
 // From a probability of the forest to the corrected one
@@ -30,11 +32,11 @@ struct Calibration {
 };
 
 // probabilities: num_rows for each class, one class after the other. Rows with a missing probability or response, or with the weight 0, do not count. y: classes 1, 2, ... weights: empty for none.
-// Throws std::invalid_argument if no row is left
+// Throws std::invalid_argument if no row is left, and for LINE
 Calibration fit_calibration(CalibrationMethod method, const std::vector<double>& probabilities, int num_classes, const std::vector<double>& y, const std::vector<double>& weights);
 // Corrects them. Missing ones stay missing.
 void calibrate(const Calibration& calibration, std::vector<double>& probabilities, int num_classes);
-// throws std::invalid_argument if this is no calibration for so many classes
+// throws std::invalid_argument if this is no calibration for so many classes. num_classes: 0 for a regression, which can only have a LINE
 void check_calibration(const Calibration& calibration, int num_classes);
 
 // Corrected probabilities that can be compared with y: each row gets those of curves that were fitted without its tenth of the data. Otherwise the curves would have been fitted to what they are judged by.

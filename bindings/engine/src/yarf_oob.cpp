@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_blocks.h"
+#include "yarf_line.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
 
@@ -98,7 +99,7 @@ void summarize_classes(const std::vector<double>& y, int num_known, OobSummary& 
 }  // namespace
 
 OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<int>* rows, bool custom_cost, int num_threads,
-                       const Poll& poll, const ClassThreshold& threshold) {
+                       const Poll& poll, const ClassThreshold& threshold, bool line) {
   const VectorXd& all_y = model.data().y;
   std::vector<double> y(all_y.data(), all_y.data() + all_y.size()), weights = model.data().weights;
   OobSummary s;
@@ -106,6 +107,9 @@ OobSummary oob_summary(ForestModel& model, int num_classes, const std::vector<in
     s.y_hat = model.predict_out_of_bag(num_threads, poll, &s.num_outputs);
   } else {
     s.y_hat = classes_above_shares(oob_probabilities(model, num_classes, nullptr, num_threads, poll, threshold.calibration, model.seed()).probabilities, threshold.shares);
+  }
+  if (line) {
+    s.y_hat = on_lines_without(model, s.y_hat, s.num_outputs);
   }
   const std::size_t K = static_cast<std::size_t>(s.num_outputs);
   if (rows != nullptr) {

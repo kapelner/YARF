@@ -107,6 +107,7 @@ class Model {
   void set_corrections(const Results& corrections);
 
   // --- changes of the trees, for all copies ---
+  // After shrink() and prune(), a correction by calibrate() no longer fits. They return it fitted again, as `corrections` for set_corrections(). Other copies that were calibrated before refuse to predict.
   Results shrink(const Arguments& arguments, const Caller& caller) const;       // lambda
   Results prune(const Arguments& arguments, const Caller& caller) const;        // prune_if_script and trees_to_prune, or prune = "alpha" and alpha
   void set_custom_functions(const Arguments& scripts, const Caller& caller) const;  // by the names of their arguments; NONE removes one

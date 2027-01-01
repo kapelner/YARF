@@ -1371,7 +1371,7 @@ double local_num_nodes(const Core& core) {
 }
 
 // a warning if the forest predicts by something that plays no role for its weights
-void local_warn_of_unused(const Core& core, const Caller& caller) {
+void local_warn_of_unused(const Core& core, bool corrected, const Caller& caller) {
   std::vector<std::string> unused;
   for (const char* hook : {"node_assign", "leaf_predict", "aggregation"}) {
     if (core.has_script(hook)) {
@@ -1386,6 +1386,9 @@ void local_warn_of_unused(const Core& core, const Caller& caller) {
   }
   if (core.forest->settings().split_rule == SplitRule::ABSOLUTE) {
     unused.push_back("the medians of split_rule = \"absolute\"");
+  }
+  if (corrected) {
+    unused.push_back("the line of YARF_calibrate()");
   }
   if (!unused.empty()) {
     warn(caller, "The local regressions use the responses themselves, with the weights that the trees give to them. They do not use " + joined(unused, " and ") + ".");
@@ -1422,7 +1425,7 @@ LocalLinearModel LocalLinearModel::fit(const Model& forest, const Arguments& arg
   if (!core.forest->settings().monotone.empty()) {
     refuse("The slopes of the local regressions do not keep to 'monotone', so a model with it cannot have them.");
   }
-  local_warn_of_unused(core, caller);
+  local_warn_of_unused(core, has_line(ModelAccess::corrections(forest)), caller);
   options.features = features_of_columns(core, local_columns(core, features));
   const bool custom_cost = core.has_script("oob_cost");
   const LocalLinearFit found = fit_local_linear(*core.forest, options, custom_cost, caller.num_threads, poll_of(caller));

@@ -4,6 +4,7 @@
 #include "yarf_api_internal.hpp"
 #include "yarf_conformal.h"
 #include "yarf_importance.h"
+#include "yarf_line.h"
 #include "yarf_oob.h"
 #include "yarf_local_errors.h"
 #include "yarf_oob_intervals.h"
@@ -17,11 +18,28 @@ namespace api {
 
 // --- corrections ---
 
+namespace {
+
+std::string predict_aggregation_of(const Core& core) {
+  const auto found = core.scripts.find("aggregation");
+  return found == core.scripts.end() ? "" : found->second;
+}
+
+}  // namespace
+
 const Calibration& calibration_of(const Core& core, const Corrections& corrections) {
+  if (has_line(corrections) && (corrections.num_prunings != core.num_prunings || corrections.aggregation != predict_aggregation_of(core))) {
+    refuse("The trees or their aggregation were changed after the predictions were corrected, and the line is that of the forest before. Use the model that the function that changed them returned, or call YARF_calibrate() again.");
+  }
   if (corrections.calibration.method != CalibrationMethod::NONE && corrections.num_prunings != core.num_prunings) {
     refuse("The trees were pruned after their probabilities were corrected. Use the model that prune_YARF_model() returned, or call YARF_calibrate() again.");
   }
   return corrections.calibration;
+}
+
+const Calibration& line_of(const Core& core, const Corrections& corrections) {
+  static const Calibration none;
+  return has_line(corrections) ? calibration_of(core, corrections) : none;
 }
 
 std::vector<double> shares_of(Core& core, const Corrections& corrections, bool corrected) {
@@ -40,7 +58,64 @@ ClassThreshold threshold_of(Core& core, const Corrections& corrections) {
   return threshold;
 }
 
+namespace {
+
+// the line through the out-of-bag predictions of a regression
+Corrections predict_fit_line(Core& core, Corrections corrections, const Caller& caller) {
+  const TrainingData& data = core.forest->data();
+  const auto summary = [&](bool line) { return oob_summary(*core.forest, 0, nullptr, false, caller.num_threads, poll_of(caller), ClassThreshold(), line); };
+  const OobSummary before = summary(false);
+  if (before.num_outputs > 1) {
+    refuse("A line needs one prediction for each observation, but this model predicts ", before.num_outputs, " numbers.");
+  }
+  const Line line = fit_line(before.y_hat, std::vector<double>(data.y.data(), data.y.data() + data.y.size()), data.weights);
+  const OobSummary after = summary(true);
+  corrections.calibration = Calibration{CalibrationMethod::LINE, {CalibrationCurve{{line.intercept, line.slope}}}};
+  corrections.calibration_method = "line";
+  corrections.scores = Value::numbers_of({before.rmse, after.rmse, before.mae, after.mae}).set_dim({2, 2}, {{"before", "after"}, {"rmse", "mae"}});
+  corrections.num_prunings = core.num_prunings;
+  corrections.aggregation = predict_aggregation_of(core);
+  return corrections;
+}
+
+// what users should know about the line of their model
+void predict_warn_of_line(const Core& core, const Corrections& corrections, const Caller& caller) {
+  const double intercept = corrections.calibration.curves[0].numbers[0], slope = corrections.calibration.curves[0].numbers[1];
+  const std::vector<double>& scores = corrections.scores.numbers();
+  if (slope == 0) {
+    warn(caller, concat("The responses do not rise with the out-of-bag predictions, so the slope is 0 and all predictions are now ", significant(intercept, 4),
+                        ", the mean of the responses. The forest found nothing that helps to predict them."));
+  } else if (scores[1] >= scores[0]) {
+    warn(caller, concat("The correction did not make the predictions better out of bag: the RMSE went from ", significant(scores[0], 4), " to ", significant(scores[1], 4), "."));
+  }
+  std::vector<std::string> aims;
+  for (const char* hook : {"node_assign", "leaf_predict", "aggregation"}) {
+    if (core.has_script(hook)) {
+      aims.push_back(std::string("your ") + custom_function_spec(hook).argument);
+    }
+  }
+  if (core.forest->settings().split_rule == SplitRule::ABSOLUTE) {
+    aims.push_back("split_rule = \"absolute\", which predicts medians");
+  }
+  if (!aims.empty()) {
+    warn(caller, "The line has the least squared errors, so the corrected predictions aim at the mean of the responses. That is wrong if something else is to be predicted by " + joined(aims, " and ") + ".");
+  }
+  const TrainingData& data = core.forest->data();
+  if (std::none_of(data.y.data(), data.y.data() + data.y.size(), [](double y) { return y < 0; })) {
+    const std::vector<double> y_oob = oob_summary(*core.forest, 0, nullptr, false, caller.num_threads, poll_of(caller), ClassThreshold(), true).y_hat;
+    const auto below = std::count_if(y_oob.begin(), y_oob.end(), [](double y_hat) { return y_hat < 0; });
+    if (below > 0) {
+      warn(caller, concat("No response is negative, but ", below, " of the corrected out-of-bag predictions are, as the line goes beyond the responses. If they cannot be negative, take 0 instead of a negative prediction, or do not correct them."));
+    }
+  }
+}
+
+}  // namespace
+
 Corrections fit_corrections(Core& core, const std::string& method, Corrections corrections, const Caller& caller) {
+  if (method == "line") {
+    return predict_fit_line(core, std::move(corrections), caller);
+  }
   const CalibrationMethod number = method == "isotonic" ? CalibrationMethod::ISOTONIC : CalibrationMethod::LOGISTIC;
   const TrainingData& data = core.forest->data();
   const int K = core.num_classes();
@@ -56,6 +131,9 @@ Corrections fit_corrections(Core& core, const std::string& method, Corrections c
 void warn_of_votes(const Corrections& corrections, const std::string& what, const Caller& caller) {
   if (!corrections.threshold.is_none()) {
     warn(caller, what + " that of the votes of the trees, without the threshold of YARF_threshold().");
+  }
+  if (has_line(corrections)) {
+    warn(caller, what + " that of the forest, without the line of YARF_calibrate().");
   }
 }
 
@@ -273,6 +351,9 @@ Value predict_native(const Core& core, std::vector<double> y_hats, int n, int nu
 // --- checks ---
 
 void predict_check_standard_errors(const Core& core, const Corrections& corrections, const std::string& type, const std::string& method, bool calibrate) {
+  if (has_line(corrections) && type == "response") {
+    refuse("The predictions were corrected by YARF_calibrate(), and nothing is known about the standard errors of the line. Those before the correction have some: remove it with YARF_calibrate(model, method = \"none\").");
+  }
   const char* const only = " standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".";
   if (type == "shap") {
     refuse("SHAP values have no", only);
@@ -302,7 +383,7 @@ void predict_check_standard_errors(const Core& core, const Corrections& correcti
   }
 }
 
-void predict_check_quantiles(const Core& core, const std::vector<double>& quantiles, const Caller& caller) {
+void predict_check_quantiles(const Core& core, const Corrections& corrections, const std::vector<double>& quantiles, const Caller& caller) {
   if (quantiles.empty()) {
     refuse("'quantiles' must have at least one number.");
   }
@@ -318,6 +399,9 @@ void predict_check_quantiles(const Core& core, const std::vector<double>& quanti
   }
   if (!core.forest->settings().monotone.empty()) {
     unused.push_back("the bounds of 'monotone' on the predictions");
+  }
+  if (has_line(corrections)) {
+    unused.push_back("the line of YARF_calibrate()");
   }
   if (!unused.empty()) {
     warn(caller, "The quantiles are those of the training responses in the leaves. They do not use " + joined(unused, " and ") + ".");
@@ -350,8 +434,8 @@ std::vector<double> predict_standard_errors(const Core& core, const PredictRows&
   return std::move(errors.values);
 }
 
-Value predict_oob_intervals(const Core& core, const PredictRows& rows, double level, const Caller& caller) {
-  OobIntervals found = oob_intervals(*core.forest, rows.x.data(), rows.n, level, caller.num_threads, poll_of(caller));
+Value predict_oob_intervals(const Core& core, const Calibration& line, const PredictRows& rows, double level, const Caller& caller) {
+  OobIntervals found = oob_intervals(*core.forest, rows.x.data(), rows.n, level, caller.num_threads, poll_of(caller), line);
   const OobErrorQuantiles& errors = found.errors;
   if (errors.num_missing > 0) {
     warn(caller, concat(errors.num_missing, " of ", errors.num_missing + errors.num_errors, " observations have no out-of-bag prediction, mostly as they are in the samples of all trees. Their errors are unknown and do not count in the "
@@ -364,10 +448,10 @@ Value predict_oob_intervals(const Core& core, const PredictRows& rows, double le
   return predict_matrix(std::move(found.values), rows.n, {"fit", "lwr", "upr"});
 }
 
-// The out-of-bag errors of similar observations, with warnings for observations without an error and for rows without similar ones. fit: the predictions
-LocalErrors predict_similar_errors(const Core& core, const PredictRows& rows, const std::vector<double>& probabilities, std::vector<double>& fit, const Caller& caller) {
+// The out-of-bag errors of similar observations, with warnings for observations without an error and for rows without similar ones. fit: the predictions. line: NONE, or that on which the predictions are, also those out of bag
+LocalErrors predict_similar_errors(const Core& core, const Calibration& line, const PredictRows& rows, const std::vector<double>& probabilities, std::vector<double>& fit, const Caller& caller) {
   ForestModel& forest = *core.forest;
-  const LocalErrors errors = local_errors(forest, rows.x.data(), rows.n, probabilities, caller.num_threads, poll_of(caller));
+  const LocalErrors errors = local_errors(forest, rows.x.data(), rows.n, probabilities, caller.num_threads, poll_of(caller), line.method == CalibrationMethod::LINE);
   if (errors.num_missing > 0) {
     warn(caller, concat(errors.num_missing, " of ", errors.num_missing + errors.num_errors, " observations have no out-of-bag prediction, mostly as they are in the samples of all trees. Their errors are unknown and do not count. More trees help: see YARF_add_trees()."));
   }
@@ -376,12 +460,13 @@ LocalErrors predict_similar_errors(const Core& core, const PredictRows& rows, co
     warn(caller, concat("There is no out-of-bag error of a similar observation for ", num_without, " of ", rows.n, " rows, so what is made from them is NA. More trees help: see YARF_add_trees()."));
   }
   fit = forest.predict(rows.x.data(), rows.n, caller.num_threads, poll_of(caller));
+  put_on_line(line, fit);
   return errors;
 }
 
-Value predict_local_intervals(const Core& core, const PredictRows& rows, double level, const Caller& caller) {
+Value predict_local_intervals(const Core& core, const Calibration& line, const PredictRows& rows, double level, const Caller& caller) {
   std::vector<double> values;
-  const LocalErrors errors = predict_similar_errors(core, rows, {(1 - level) / 2, (1 + level) / 2}, values, caller);
+  const LocalErrors errors = predict_similar_errors(core, line, rows, {(1 - level) / 2, (1 + level) / 2}, values, caller);
   // with fewer, each end needs an error of its own, as for interval = "oob"
   const double needed = std::ceil(2 / (1 - level) - 1 - 1e-6);
   const auto num_few = std::count_if(errors.num_units.begin(), errors.num_units.end(), [needed](int units) { return units > 0 && units < needed; });
@@ -396,9 +481,9 @@ Value predict_local_intervals(const Core& core, const PredictRows& rows, double 
   return predict_matrix(std::move(values), rows.n, {"fit", "lwr", "upr"});
 }
 
-Value predict_local_error_sizes(const Core& core, const PredictRows& rows, const Caller& caller) {
+Value predict_local_error_sizes(const Core& core, const Calibration& line, const PredictRows& rows, const Caller& caller) {
   std::vector<double> values;
-  const LocalErrors errors = predict_similar_errors(core, rows, {}, values, caller);
+  const LocalErrors errors = predict_similar_errors(core, line, rows, {}, values, caller);
   values.insert(values.end(), errors.bias.begin(), errors.bias.end());
   values.insert(values.end(), errors.mean_square.begin(), errors.mean_square.end());
   return predict_matrix(std::move(values), rows.n, {"fit", "bias", "mse"});
@@ -424,6 +509,9 @@ Value predict_conformal(const Core& core, const Corrections& corrections, const 
     num_never_out = sets.num_never_out;
     too_few = sets.too_few;
   } else {
+    if (has_line(corrections)) {
+      refuse("There are no conformal intervals for predictions that were corrected by YARF_calibrate(): the line of each observation was fitted to predictions of trees that know its response, so nothing would be guaranteed. Take interval = \"oob\", or remove the line with YARF_calibrate(model, method = \"none\").");
+    }
     const ConformalIntervals intervals = conformal_intervals(*core.forest, rows.x.data(), rows.n, level, caller.num_threads, poll_of(caller));
     values = intervals.lower;
     values.insert(values.end(), intervals.upper.begin(), intervals.upper.end());
@@ -449,10 +537,13 @@ Value predict_conformal(const Core& core, const Corrections& corrections, const 
   return predict_matrix(std::move(all), rows.n, {"fit", "lwr", "upr"});
 }
 
-Value predict_contributions(const Core& core, const PredictRows& rows, bool shap, const Caller& caller) {
+Value predict_contributions(const Core& core, const Calibration& line, const PredictRows& rows, bool shap, const Caller& caller) {
   std::vector<double> values, baseline;
   if (shap) {
     ShapValues found = shap_values(*core.forest, rows.x.data(), rows.n, core.num_classes(), caller.num_threads, poll_of(caller));
+    // they are linear in the predictions
+    put_on_line(line, found.values, true);
+    put_on_line(line, found.baseline);
     values = std::move(found.values);
     baseline = std::move(found.baseline);
   } else {
@@ -526,7 +617,7 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
     refuse("type = \"local_error\" is for regressions only: a class has no bias or squared error. type = \"prob\" tells how sure the forest is.");
   }
   if (type == "quantiles") {
-    predict_check_quantiles(core, quantiles, caller);
+    predict_check_quantiles(core, corrections, quantiles, caller);
   } else if (read.given("quantiles")) {
     refuse("'quantiles' has no effect without type = \"quantiles\".");
   }
@@ -541,19 +632,19 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
     return predict_matrix(forest.quantiles(rows.x.data(), rows.n, quantiles, caller.num_threads, poll), rows.n, names);
   }
   if (type == "shap" || type == "mdi_plus") {
-    if (corrections.calibration.method != CalibrationMethod::NONE) {
-      warn(caller, std::string(type == "shap" ? "The SHAP values explain" : "Local MDI+ explains") + " the probabilities before their correction by YARF_calibrate().");
+    if (corrections.calibration.method != CalibrationMethod::NONE && !(has_line(corrections) && type == "shap")) {
+      warn(caller, std::string(type == "shap" ? "The SHAP values explain" : "Local MDI+ explains") + (has_line(corrections) ? " the predictions" : " the probabilities") + " before their correction by YARF_calibrate().");
     }
-    return predict_contributions(core, rows, type == "shap", caller);
+    return predict_contributions(core, line_of(core, corrections), rows, type == "shap", caller);
   }
   if (type == "local_error") {
-    return predict_local_error_sizes(core, rows, caller);
+    return predict_local_error_sizes(core, line_of(core, corrections), rows, caller);
   }
   if (interval == "local") {
-    return predict_local_intervals(core, rows, level, caller);
+    return predict_local_intervals(core, line_of(core, corrections), rows, level, caller);
   }
   if (interval == "oob") {
-    return predict_oob_intervals(core, rows, level, caller);
+    return predict_oob_intervals(core, line_of(core, corrections), rows, level, caller);
   }
   if (interval == "conformal") {
     return predict_conformal(core, corrections, rows, level, caller);
@@ -576,6 +667,7 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
   }
   int num_outputs = 1;
   std::vector<double> y_hats = forest.predict(rows.x.data(), rows.n, caller.num_threads, poll, &num_outputs);
+  put_on_line(line_of(core, corrections), y_hats);
   Value fit = predict_native(core, std::move(y_hats), rows.n, num_outputs);
   if (!se) {
     return fit;
@@ -599,6 +691,10 @@ Value Model::predict_if(const Arguments& arguments, const Caller& caller) const 
     if (calibrated) {
       warn(caller, "The probabilities are not corrected: the correction of YARF_calibrate() is for those of all trees together.");
     }
+  }
+  if (has_line(corrections)) {
+    line_of(core, corrections);  // or an error
+    warn(caller, "The predictions are not corrected: the line of YARF_calibrate() is for those of all trees together.");
   }
   const std::vector<double> shares = type == "response" ? shares_of(*core_, corrections, false) : std::vector<double>();
   if (!shares.empty() && calibrated) {
@@ -696,18 +792,31 @@ Value Model::node_ids(const Arguments& arguments, const Caller& caller) const {
 Model Model::calibrate(const Arguments& arguments, const Caller& caller) const {
   Core& core = this->core();
   const Reader read(arguments, "YARF_calibrate()");
-  const std::string method = read.choice("method", "logistic", {"logistic", "isotonic", "none"});
+  const bool regression = core.is_a_regression();
+  const std::string method = read.choice("method", regression ? "line" : "logistic", {"logistic", "isotonic", "line", "none"});
   read.finish();
-  check_probabilities(core, caller);
+  if (regression && (method == "logistic" || method == "isotonic")) {
+    refuse("method = \"", method, "\" corrects the class probabilities of a classification, and this model is a regression. Take \"line\".");
+  }
+  if (!regression && method == "line") {
+    refuse("method = \"line\" corrects the predictions of a regression, and this model is a classification. Take \"logistic\" or \"isotonic\".");
+  }
+  if (!regression) {
+    check_probabilities(core, caller);
+  }
   completed_trees(core);  // or an error
   Corrections corrections = *corrections_;
   if (method == "none") {
     corrections = Corrections();
     corrections.threshold = corrections_->threshold;
-    corrections.probabilities = true;
+    corrections.probabilities = !regression;
     return ModelAccess::make(core_, corrections);
   }
   corrections = fit_corrections(core, method, corrections, caller);
+  if (regression) {
+    predict_warn_of_line(core, corrections, caller);
+    return ModelAccess::make(core_, corrections);
+  }
   corrections.probabilities = true;
   const std::vector<double>& scores = corrections.scores.numbers();
   if (scores[1] >= scores[0] && scores[3] >= scores[2]) {
@@ -770,7 +879,14 @@ namespace {
 
 Results predict_corrections_as_value(const Corrections& corrections) {
   Value calibration;
-  if (corrections.calibration.method != CalibrationMethod::NONE) {
+  if (has_line(corrections)) {
+    calibration = Value::list()
+                      .add("method", Value::text("line"))
+                      .add("line", Value::numbers_of(corrections.calibration.curves[0].numbers).set_names({"intercept", "slope"}))
+                      .add("scores", corrections.scores)
+                      .add("num_prunings", Value::whole(corrections.num_prunings))
+                      .add("aggregation", corrections.aggregation.empty() ? Value() : Value::text(corrections.aggregation));
+  } else if (corrections.calibration.method != CalibrationMethod::NONE) {
     Value curves = Value::list();
     for (const CalibrationCurve& curve : corrections.calibration.curves) {
       curves.append(Value::numbers_of(curve.numbers));
@@ -800,12 +916,16 @@ void Model::set_corrections(const Results& corrections) {
   if (corrections.has("calibration")) {
     const Value& from = corrections.at("calibration");
     changed.calibration_method = from.at("method").as_text();
-    if (changed.calibration_method != "logistic" && changed.calibration_method != "isotonic") {
+    if (changed.calibration_method == "line") {
+      changed.calibration = Calibration{CalibrationMethod::LINE, {CalibrationCurve{from.at("line").numbers()}}};
+      changed.aggregation = from.has("aggregation") ? from.at("aggregation").as_text() : "";
+    } else if (changed.calibration_method == "logistic" || changed.calibration_method == "isotonic") {
+      changed.calibration.method = changed.calibration_method == "logistic" ? CalibrationMethod::LOGISTIC : CalibrationMethod::ISOTONIC;
+      for (const Value& curve : from.at("curves").items()) {
+        changed.calibration.curves.push_back(CalibrationCurve{curve.numbers()});
+      }
+    } else {
       refuse("There is no calibration called \"", changed.calibration_method, "\".");
-    }
-    changed.calibration.method = changed.calibration_method == "logistic" ? CalibrationMethod::LOGISTIC : CalibrationMethod::ISOTONIC;
-    for (const Value& curve : from.at("curves").items()) {
-      changed.calibration.curves.push_back(CalibrationCurve{curve.numbers()});
     }
     check_calibration(changed.calibration, core.num_classes());
     changed.scores = from.has("scores") ? from.at("scores") : Value();

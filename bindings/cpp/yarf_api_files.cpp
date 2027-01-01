@@ -575,10 +575,13 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   Corrections corrections;
   if (file.calibration.method != CalibrationMethod::NONE) {
     check_calibration(file.calibration, core->num_classes());
-    corrections.calibration_method = file.calibration.method == CalibrationMethod::LOGISTIC ? "logistic" : "isotonic";
+    corrections.calibration_method = file.calibration.method == CalibrationMethod::LINE ? "line" : file.calibration.method == CalibrationMethod::LOGISTIC ? "logistic" : "isotonic";
     corrections.calibration = file.calibration;
     const Value scores = option("calibration_scores");
-    corrections.scores = Value::numbers_of(scores.numbers().size() == 4 ? scores.numbers() : std::vector<double>(4, MISSING)).set_dim({2, 2}, {{"before", "after"}, {"log_score", "brier_score"}});
+    corrections.scores = Value::numbers_of(scores.numbers().size() == 4 ? scores.numbers() : std::vector<double>(4, MISSING))
+                             .set_dim({2, 2}, {{"before", "after"}, core->is_a_regression() ? std::vector<std::string>{"rmse", "mae"} : std::vector<std::string>{"log_score", "brier_score"}});
+    const auto aggregation = core->scripts.find("aggregation");
+    corrections.aggregation = has_line(corrections) && aggregation != core->scripts.end() ? aggregation->second : "";
   }
   Value threshold = option("threshold");
   if (threshold.is_numeric()) {

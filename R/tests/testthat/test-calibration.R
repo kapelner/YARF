@@ -25,7 +25,8 @@ test_that("the curves are fitted to the out-of-bag probabilities and used for pr
 	expect_null(plain$calibration)
 	expect_identical(predict(logistic, X_two), predict(plain, X_two))
 	expect_identical(prob(YARF_calibrate(logistic, "none")), prob(plain))
-	expect_error(YARF_calibrate(fit(X_reg, y_reg)), "classification")
+	expect_error(YARF_calibrate(fit(X_reg, y_reg), "logistic"), "classification")
+	expect_error(YARF_calibrate(plain, "line"), "regression")
 	expect_error(YARF_calibrate(plain, "platt"), "method")
 })
 

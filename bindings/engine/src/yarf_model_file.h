@@ -21,7 +21,7 @@ struct ModelFile {
   std::vector<std::string> y_levels;  // the classes; empty: a regression
   Settings settings;                  // but strata and clusters are in the next two
   std::vector<DataColumn> strata, clusters;  // one factor each, or none
-  Calibration calibration;                   // of the probabilities of a classification
+  Calibration calibration;                   // of the probabilities of a classification, or of the predictions of a regression
   std::int64_t seed = 0;
   std::vector<std::int64_t> tree_seeds;
   std::vector<std::vector<int>> bootstrap_indices, other_indices;  // for each tree; other_indices may be empty

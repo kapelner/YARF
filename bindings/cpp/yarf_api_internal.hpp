@@ -93,10 +93,11 @@ class Reader {
 // --- models ---
 
 struct Corrections {
-  std::string calibration_method;  // "logistic" or "isotonic"; "": none
+  std::string calibration_method;  // "logistic" or "isotonic", for a regression "line"; "": none
   Calibration calibration;
-  Value scores;                    // of the probabilities before and after
-  int num_prunings = 0;            // of the forest, when the curves were fitted
+  Value scores;                    // of the probabilities before and after, or the errors of a regression
+  std::string aggregation;         // the custom function whose predictions a line was fitted to; "": the mean
+  int num_prunings = 0;            // that of the forest, when the curves were fitted
   // "prevalence", or a number for each class; NONE: the trees vote
   Value threshold;
   // for finish()
@@ -120,7 +121,7 @@ struct Core {
   std::vector<std::string> output_names;
   Value used;                                // the arguments as describe() returns them
   double started = 0;                        // in seconds since 1970
-  int num_prunings = 0;
+  int num_prunings = 0;                      // how often the trees were changed, by prune() and shrink(), so that a correction that was fitted before is noticed
   Value pruning, shrinkage;                  // of the last prune() with alpha and shrink(); NONE: not done
 
   bool is_a_regression() const { return y_levels.empty(); }
@@ -197,12 +198,14 @@ double seconds_since_1970();
 double draw_seed(const Caller& caller);
 
 // --- corrections, as in YARF_threshold() and YARF_calibrate() ---
-const Calibration& calibration_of(const Core& core, const Corrections& corrections);  // throws if the trees were pruned since
+const Calibration& calibration_of(const Core& core, const Corrections& corrections);  // throws if the trees were changed since
+const Calibration& line_of(const Core& core, const Corrections& corrections);  // of a regression, as calibration_of(); NONE for a classification
+inline bool has_line(const Corrections& corrections) { return corrections.calibration.method == CalibrationMethod::LINE; }
 std::vector<double> shares_of(Core& core, const Corrections& corrections, bool corrected);
 ClassThreshold threshold_of(Core& core, const Corrections& corrections);
 Corrections fit_corrections(Core& core, const std::string& method, Corrections corrections, const Caller& caller);
 void check_probabilities(const Core& core, const Caller& caller);
-void warn_of_votes(const Corrections& corrections, const std::string& what, const Caller& caller);
+void warn_of_votes(const Corrections& corrections, const std::string& what, const Caller& caller);  // of a threshold, or a line, that plays no role
 
 Value limits_or_none(double low, double high);
 

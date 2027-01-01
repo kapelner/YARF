@@ -443,6 +443,21 @@ Here the two settings gain nothing, and this is so for most data. On the data se
 
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
 
+## A line through the predictions
+<!-- part line -->
+
+An average draws predictions towards the middle, so a forest is too low for expensive homes and too high for cheap ones. The cheapest remedy takes no second fit: `YARF_calibrate()` puts the predictions on the straight line that fits the prices best, given the out-of-bag predictions, and `predict()` uses it from then on.
+
+```{r line}
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+on_line = YARF_calibrate(usual)
+on_line$calibration$line
+on_line$calibration$scores                          # out of bag
+c(usual = rmse(usual), on_line = rmse(on_line))     # for the homes of the next year
+```
+
+The slope of 1.08 stretches the predictions away from the middle. For the most expensive homes, one in twenty, the forest is 71 too low on average, and 38 on the line. The errors after the correction are honest: each home is judged by the line that was fitted without it. On 22 simulated and real data sets, the line was clearly better than the forest on 17 and clearly worse on none, see [the benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/calibrate_regression). Two things to know: a line can leave the range of the prices, even below zero, and there are no standard errors or conformal intervals for the corrected predictions.
+
 ## A second forest for what the first one misses
 <!-- part boosted -->
 

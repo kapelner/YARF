@@ -168,6 +168,20 @@ static void test_regression(void) {
   OK(yarf_model_describe(model, &described));
   CHECK(yarf_value_numbers(yarf_value_find(described, "num_trees"))[0] == 30);
 
+  {
+    yarf_model* on_line = NULL;
+    yarf_value *corrected = NULL, *corrections = NULL;
+    const double* line;
+    OK(yarf_model_calibrate(model, NULL, NULL, &on_line));
+    OK(yarf_model_corrections(on_line, &corrections));
+    line = yarf_value_numbers(yarf_value_find(yarf_value_find(corrections, "calibration"), "line"));
+    corrected = predictions(on_line, NULL);
+    CHECK(line != NULL && fabs(yarf_value_numbers(corrected)[3] - (line[0] + line[1] * yarf_value_numbers(y_hat)[3])) < 1e-12);
+    yarf_value_free(corrected);
+    yarf_value_free(corrections);
+    yarf_model_free(on_line);
+  }
+
   OK(yarf_model_oob_results(model, NULL, NULL, &oob));
   CHECK(yarf_value_find(oob, "pseudo_rsq_oob") != NULL && yarf_value_numbers(yarf_value_find(oob, "pseudo_rsq_oob"))[0] > 0.5);
   OK(yarf_model_summary(model, oob, &text));

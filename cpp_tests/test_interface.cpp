@@ -86,6 +86,36 @@ TEST_CASE("copies share the trees but not the corrections") {
   CHECK(&plain.core() == &corrected.core());
 }
 
+TEST_CASE("the line of a regression belongs to a copy, and to the trees that it was fitted to") {
+  std::string warned;
+  Caller caller;
+  caller.warn = [&warned](const std::string& text) { warned += text; };
+  const Model plain = Model::fit(arguments_for(), caller);
+  const Model corrected = plain.calibrate(Arguments(), caller);
+  const std::vector<double> line = corrected.corrections().at("calibration").at("line").numbers();
+  REQUIRE(line.size() == 2);
+  const std::vector<double> before = plain.predict(with(table()), caller).numbers(), after = corrected.predict(with(table()), caller).numbers();
+  for (std::size_t i = 0; i < before.size(); i++) {
+    CHECK(after[i] == line[0] + line[1] * before[i]);
+  }
+  CHECK_FALSE(plain.corrections().has("calibration"));
+  CHECK(corrected.oob_results(Arguments(), caller).at("rmse_oob") != plain.oob_results(Arguments(), caller).at("rmse_oob"));
+  CHECK_THROWS_WITH(plain.calibrate(Arguments().set("method", "logistic"), caller), Catch::Matchers::ContainsSubstring("regression"));
+  CHECK_THROWS_WITH(corrected.predict(with(table()).set("interval", "conformal"), caller), Catch::Matchers::ContainsSubstring("conformal"));
+
+  // as a language does it that keeps the corrections
+  Model again = plain;
+  again.set_corrections(corrected.corrections());
+  CHECK(again.predict(with(table()), caller).numbers() == after);
+  const std::vector<unsigned char> bytes = corrected.export_bytes();
+  CHECK(Model::import_bytes(bytes.data(), bytes.size(), Arguments(), caller).predict(with(table()), caller).numbers() == after);
+
+  const Results shrunk = corrected.shrink(Arguments().set("lambda", 50), caller);
+  CHECK_THROWS_WITH(corrected.predict(with(table()), caller), Catch::Matchers::ContainsSubstring("changed after"));
+  again.set_corrections(shrunk.at("corrections"));
+  CHECK(again.predict(with(table()), caller).numbers() != after);
+}
+
 TEST_CASE("missing levels are replaced by the most frequent one, also of ordered factors") {
   Value X = table();
   std::vector<double> codes(N, 2);

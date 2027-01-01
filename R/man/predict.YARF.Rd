@@ -55,6 +55,7 @@ With \code{type = "prob"}, a matrix with a row for each observation and a column
 }
 \description{
 The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+After \code{\link{YARF_calibrate}}, those of a regression are corrected by a straight line, as a forest predicts too close to the middle.
 If classes are rare, \code{\link{YARF_threshold}} makes a model predict them more often.
 An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
 }
@@ -160,7 +161,7 @@ one observation of each leaf, drawn at random, and interpolate between those of 
 \emph{Rows of the training data} are in the leaves of the trees that have seen them, so \bold{their quantiles include their own response}, and intervals for them hold it too often. Judge them with new data. This also holds
 with \code{clusters}, for new rows of a cluster that is in the training data.
 
-They depend on the trees, their observations and the responses only. So a \code{node_assign_script}, a \code{leaf_predict_script}, a custom aggregation, \code{\link{YARF_shrink}} and the bounds of \code{monotone}, which change the predictions of
+They depend on the trees, their observations and the responses only. So a \code{node_assign_script}, a \code{leaf_predict_script}, a custom aggregation, \code{\link{YARF_shrink}}, the line of \code{\link{YARF_calibrate}} and the bounds of \code{monotone}, which change the predictions of
 the leaves or of the forest, play no role, and there is a warning if the model has one. The average of the distribution is then not the prediction. Neither is it with \code{split_rule = "absolute"}, whose leaves predict medians. Quantiles are of the
 responses \code{y}, also if a \code{prepare_tree_script} gives the trees others. Observations in \code{other_indices} do not count, but with \code{honest = TRUE} the weights are those of the observations that estimate the leaves. Missing responses do not count either, and a leaf without a known one is left out: \code{NA} if all are.
 }
@@ -192,7 +193,7 @@ rows of \code{new_data}, and none is negative. Rows for which all trees predict 
 model. This helps if there are few trees for the observations. It does not replace more trees, and with many of them it changes little.
 
 With \code{clusters}, whole clusters are what would be drawn again. Forests without a known formula are errors: those with an \code{aggregation_script} (for a regression), a \code{prepare_tree_script}, a \code{feature_penalty},
-\code{strata} or \code{sample_sizes}, trees pruned by a \code{prune_if_script}, several numbers for each observation, probabilities corrected by \code{\link{YARF_calibrate}}, one tree, and trees that all have the
+\code{strata} or \code{sample_sizes}, trees pruned by a \code{prune_if_script}, several numbers for each observation, predictions or probabilities corrected by \code{\link{YARF_calibrate}}, one tree, and trees that all have the
 same observations, as from \code{\link{YARFCART}}. With \code{bootstrap_indices}, it is up to you that each sample was drawn at random and independently of the others, with the same probability for each observation. If none of
 the samples has an observation twice, they are taken to be drawn without replacement. With \code{other_indices} and a custom function, they and the sample of a tree must have nothing in common and nothing twice,
 as for honest trees (Wager and Athey, 2018).
@@ -287,6 +288,7 @@ Three limits matter:
 random part. A class is left out if its score is larger than that of the training observations for their own classes, for as many of them as the level says. The most probable class has the score 0, sets are larger where the forest is
 less sure, and nothing is random. A set is never empty: in the rare case that all classes are left out, the one with the fewest observations against it is taken. The price is that sets of one class can cover more often than the level says: if 98\% of the predictions are right, 98\% is what sets for the level 0.9 have. The sets use the probabilities of \code{type = "prob"}, and before
 \code{\link{YARF_calibrate}}, with a warning, since the correction knows the responses of all observations. \code{\link{YARF_threshold}} plays no role for them, also with a warning. The class with the most votes, which \code{predict} gives without \code{interval}, may not be in the set.
+For the same reason, a regression that was corrected by \code{YARF_calibrate()} has no conformal intervals: this is an error. \code{interval = "oob"} and \code{"local"} use the errors after the correction.
 
 \bold{If the limits are infinite} or all classes are in the set, there are too few observations for the level, fewer than \eqn{(1 - \alpha) / \alpha}{(1 - alpha) / alpha}, which is 19 for 0.95, or too few trees: an observation that is in the samples of all trees counts as if its error could have any size.
 There is a warning in both cases. With 100 trees or more and the default samples, the second does not happen.

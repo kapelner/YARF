@@ -27,7 +27,7 @@ no_others = function(...){
 ##private: calls the function `what` of a model
 engine = function(what, yarf_mod, arguments = list(), on_step = NULL) cpp_of_model(what, forest_pointer(yarf_mod), corrections_of(yarf_mod), with_factors(arguments), caller_for(arguments, on_step))
 ##private: calls a function that needs no model, or several
-engine_function = function(what, arguments = list(), on_step = NULL, models = list()) cpp_of_engine(what, lapply(models, forest_pointer), with_factors(arguments), caller_for(arguments, on_step))
+engine_function = function(what, arguments = list(), on_step = NULL, models = list()) cpp_of_engine(what, lapply(models, forest_pointer), lapply(models, corrections_of), with_factors(arguments), caller_for(arguments, on_step))
 ##private: calls a function that makes a model, and returns the pointer to it
 engine_model = function(what, arguments = list(), models = list()){
 	scripts = unlist(lapply(models, function(yarf_mod) as.list(yarf_mod$forest$scripts)))
@@ -252,6 +252,8 @@ labels_of = function(labels) Filter(function(text) !is.null(text) && nzchar(text
 ##private: the model after its leaves have changed. The saved form is kept up to date
 with_new_leaves = function(yarf_mod, component, found){
 	if (!is.null(found$results)) found$results = as_table(found$results)
+	if (!is.null(found$corrections)) yarf_mod = with_corrections(yarf_mod, found$corrections)
+	found$corrections = NULL
 	yarf_mod[[component]] = found
 	with_results(save_again(yarf_mod), engine("finish", yarf_mod, list(calculate_oob_error = TRUE)))
 }
