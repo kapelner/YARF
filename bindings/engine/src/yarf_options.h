@@ -40,6 +40,9 @@ std::vector<int> bootstrap_sample(int n, int size, std::int64_t tree_seed);
 // Online bagging and boosting, https://proceedings.mlr.press/r3/oza01a.html). So `size` is only the expected size. The rows are in ascending order. A sample
 // without any row is drawn again. Otherwise, with the same seed and size / n, more rows do not change how often the first ones are in the sample.
 std::vector<int> poisson_bootstrap_sample(int n, int size, std::int64_t tree_seed);
+// The same, but how often a row is in the sample depends only on the seed, on size / n and on the number of the row, which need not be its place: ascending numbers, one for each of the n rows, or none for 0, 1, ...
+// So rows that come or go do not change how often the others are in the sample.
+std::vector<int> numbered_bootstrap_sample(const std::vector<int>& numbers, int n, int size, std::int64_t tree_seed);
 std::vector<std::vector<int>> bootstrap(int n, int size, const std::vector<std::int64_t>& tree_seeds, bool poisson = false);
 
 // Checks groups such as strata: a number from 0 for each of n rows. Throws std::invalid_argument, which begins with `what`.
@@ -60,7 +63,8 @@ class Sampler {
 
  private:
   int n_, size_;
-  bool replace_, poisson_, whole_groups_;
+  bool replace_, poisson_, whole_groups_, numbered_;
+  std::vector<int> row_numbers_;
   std::vector<std::vector<int>> groups_;  // the rows of each stratum or cluster; empty: neither
   std::vector<int> group_sizes_;          // how many rows to draw from each stratum
 };

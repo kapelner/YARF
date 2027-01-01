@@ -65,6 +65,7 @@ reference:
   - YARF_convergence
   - YARF_stop
   - YARF_wait
+  - YARF_update
   - YARF_add_trees
   - YARF_merge
   - set_YARF_num_cores

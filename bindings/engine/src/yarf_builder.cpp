@@ -18,11 +18,13 @@
 #include <iterator>
 #include <numeric>
 
-// For what only some forests need: kept out of the functions that all of them spend their time in
+// YARF_COLD: for what only some forests need, kept out of the functions that all of them spend their time in. YARF_INLINE: for what is called so often in several places that a call would cost too much
 #if defined(__GNUC__)
 #define YARF_COLD __attribute__((noinline))
+#define YARF_INLINE inline __attribute__((always_inline))
 #else
 #define YARF_COLD
+#define YARF_INLINE inline
 #endif
 
 namespace yarf {
@@ -288,6 +290,19 @@ void check_weights(const std::vector<double>& weights, int n, const std::string&
   }
 }
 
+// some features at a time, so that a thread need not be woken up for each
+void FeatureRanks::for_features(const TrainingData& data, int num_threads, const std::function<void(int)>& f) {
+  const int at_a_time = 16, num_parts = (data.p + at_a_time - 1) / at_a_time;
+  if (static_cast<double>(data.n) * data.p < 50000) {
+    num_threads = 1;  // starting threads would take longer
+  }
+  ForestModel::parallel_for(num_parts, num_threads, [] {}, [&](int part) {
+    for (int j = part * at_a_time; j < std::min(data.p, (part + 1) * at_a_time); j++) {
+      f(j);
+    }
+  });
+}
+
 void FeatureRanks::compute(const TrainingData& data, int num_threads) {
   features_.resize(data.p);
   // some features at a time, so that the memory to sort them is allocated once for all of these
@@ -320,6 +335,76 @@ void FeatureRanks::compute(const TrainingData& data, int num_threads) {
       feature.num_values = static_cast<int>(values.size());
     }
   });
+}
+
+void FeatureRanks::compute_from(const FeatureRanks& old, const TrainingData& old_data, const std::vector<int>& new_rows, const TrainingData& data, int num_threads) {
+  features_.resize(static_cast<std::size_t>(data.p));
+  const int num_kept = static_cast<int>(std::count_if(new_rows.begin(), new_rows.end(), [](int row) { return row >= 0; }));
+  for_features(data, num_threads, [&](int j) {
+    const Feature& before = old.features_[static_cast<std::size_t>(j)];
+    Feature& feature = features_[static_cast<std::size_t>(j)];
+    const double *old_column = old_data.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(old_data.n), *column = data.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data.n);
+    // the old values that are still there, by their rank
+    const std::size_t num_old = static_cast<std::size_t>(before.num_values);
+    std::vector<double> values(num_old);
+    std::vector<char> stays(num_old, 0);
+    for (std::size_t i = 0; i < new_rows.size(); i++) {
+      if (new_rows[i] >= 0) {
+        const std::uint32_t rank = before.ranks[i];
+        values[rank] = old_column[i];
+        stays[rank] = 1;
+      }
+    }
+    std::vector<double> added(column + num_kept, column + data.n);
+    std::sort(added.begin(), added.end());
+    added.erase(std::unique(added.begin(), added.end()), added.end());
+    // both in ascending order give the new ranks
+    std::vector<std::uint32_t> new_rank(num_old, 0), rank_of_added(added.size());
+    std::uint32_t num = 0;
+    double last = 0;
+    bool touching = false;
+    const auto next = [&](double value) {
+      touching = touching || (num > 0 && between(last, value) >= value);
+      last = value;
+      return num++;
+    };
+    std::size_t a = 0;
+    for (std::size_t r = 0; r < num_old; r++) {
+      if (!stays[r]) {
+        continue;
+      }
+      for (; a < added.size() && added[a] < values[r]; a++) {
+        rank_of_added[a] = next(added[a]);
+      }
+      new_rank[r] = next(values[r]);
+      if (a < added.size() && added[a] == values[r]) {
+        rank_of_added[a++] = new_rank[r];
+      }
+    }
+    for (; a < added.size(); a++) {
+      rank_of_added[a] = next(added[a]);
+    }
+    feature.ranks.resize(static_cast<std::size_t>(data.n));
+    for (std::size_t i = 0; i < new_rows.size(); i++) {
+      if (new_rows[i] >= 0) {
+        feature.ranks[static_cast<std::size_t>(new_rows[i])] = new_rank[before.ranks[i]];
+      }
+    }
+    for (int i = num_kept; i < data.n; i++) {
+      feature.ranks[static_cast<std::size_t>(i)] = rank_of_added[static_cast<std::size_t>(std::lower_bound(added.begin(), added.end(), column[i]) - added.begin())];
+    }
+    feature.num_values = static_cast<int>(num);
+    feature.missing = false;
+    feature.touching = touching;
+  });
+}
+
+std::size_t FeatureRanks::bytes() const {
+  std::size_t bytes = 0;
+  for (const Feature& feature : features_) {
+    bytes += sizeof(Feature) + feature.ranks.capacity() * sizeof(std::uint32_t);
+  }
+  return bytes;
 }
 
 namespace {
@@ -442,6 +527,78 @@ class TreeBuilder {
 
   // false: stopped
   bool build() {
+    begin_draws();
+    const bool done = grow();
+    end_draws();
+    return done;
+  }
+
+  // The same tree from an old one: see "Updates" in yarf_forest.h
+  bool update(const OldTree& old, TreeArrays& arrays, TreeBlocks& blocks, UpdateCounts& counts, TakenOver* taken_over) {
+    if (!in_arrays_) {
+      throw std::logic_error("only trees without anything special can be updated");
+    }
+    taken_over_ = taken_over;
+    if (taken_over_ != nullptr) {
+      taken_over_->new_ids.assign(old.nodes->size(), TakenOver::NONE);
+    }
+    begin_draws();
+    begin();
+    const bool done = grow_from(old, arrays, blocks, counts);
+    end_draws();
+    arrays.rows = std::move(memory_.rows);  // those of the leaves, from left to right
+    memory_.rows.clear();
+    tree_.root = nullptr;
+    spare_.insert(spare_.end(), std::make_move_iterator(tree_.nodes.rbegin()), std::make_move_iterator(tree_.nodes.rend()));
+    std::vector<std::unique_ptr<Node>>().swap(tree_.nodes);
+    return done;
+  }
+
+ private:
+  // --- The random numbers of a node, if they do not depend on the nodes before: see Settings::draws_by_node ---
+
+  std::uint64_t draws_of_tree_ = 0;
+  std::vector<std::uint64_t> places_of_nodes_;  // for each node of the tree, by its id: a number for where it is
+
+  static std::uint64_t place_of_daughter(std::uint64_t place, bool right) {
+    std::uint64_t state = 2 * place + (right ? 1 : 0);
+    return split_mix(state);
+  }
+
+  void begin_draws() {
+    if (settings_.draws_by_node) {
+      draws_of_tree_ = tree_.rng.next();
+      places_of_nodes_.assign(1, 1);  // the root
+    }
+  }
+
+  // Whoever asks for more random numbers later gets the same ones whatever the last node was
+  void end_draws() {
+    if (settings_.draws_by_node) {
+      tree_.rng.set_seed(static_cast<std::int64_t>(~draws_of_tree_));
+    }
+  }
+
+  // for the daughters of a node, which have just been adopted
+  void place_daughters(const Node& node) {
+    if (settings_.draws_by_node) {
+      const std::uint64_t place = places_of_nodes_[static_cast<std::size_t>(node.id)];
+      places_of_nodes_.resize(static_cast<std::size_t>(node.right->id) + 1);
+      places_of_nodes_[static_cast<std::size_t>(node.left->id)] = place_of_daughter(place, false);
+      places_of_nodes_[static_cast<std::size_t>(node.right->id)] = place_of_daughter(place, true);
+    }
+  }
+
+  // what: the numbers for looking for a split, for making a leaf and for what follows a split are different ones
+  enum class Draws { SPLIT, LEAF, DAUGHTERS };
+  void draw_for(const Node& node, Draws what) {
+    if (settings_.draws_by_node) {
+      std::uint64_t state = places_of_nodes_[static_cast<std::size_t>(node.id)] + static_cast<std::uint64_t>(what);
+      tree_.rng.set_seed(static_cast<std::int64_t>(draws_of_tree_ ^ split_mix(state)));
+    }
+  }
+
+  void begin() {
     tree_.root = adopt(make_node());
     tree_.root->tree = &tree_;
     memory_.rows.clear();
@@ -471,6 +628,10 @@ class TreeBuilder {
     tree_.num_leaves = 1;  // custom functions may look at it from the cost of the root on
     compute_cost(*tree_.root);
     after_birth(*tree_.root);
+  }
+
+  bool grow() {
+    begin();
     if (hooks_.split_priority != nullptr || settings_.max_leaves > 0) {
       return build_best_first();
     }
@@ -492,7 +653,6 @@ class TreeBuilder {
     return !stop_;
   }
 
- private:
   // a node whose split is known but not made
   struct OpenNode {
     double priority;
@@ -551,6 +711,7 @@ class TreeBuilder {
   }
 
   void make_leaf(Node& node) {
+    draw_for(node, Draws::LEAF);
     node.is_leaf = true;
     assign_prediction(node);
     if (in_arrays_ && node.depth % 2 == 0) {
@@ -587,6 +748,7 @@ class TreeBuilder {
   const bool any_grouped_ = !data_.levels.empty();  // is there a factor whose levels are split in groups?
 
   std::vector<int> all_features_;  // in the order that the last draw left
+  std::vector<std::pair<int, int>> swaps_;  // with draws_by_node, what that draw has swapped, to take it back
   // Features of which some are drawn and others always tried: all of them, or those that are allowed in a node
   struct Choice {
     std::vector<int> features, always;
@@ -647,6 +809,7 @@ class TreeBuilder {
   double lowest_ = 0;  // score in the node
   double to_beat_ = 0;  // the score of the node itself
   double tolerance_ = 0;  // how far the scores can be off
+  double node_mean_ = 0;  // regression: that of the responses in the node
   int num_classes_ = 0;  // with 0 for a missing response
   std::vector<std::int64_t> left_counts_, right_counts_;
   // for custom costs: the daughters being tried, and the best ones so far
@@ -717,9 +880,11 @@ class TreeBuilder {
   std::vector<CustomSplit> custom_splits_;
   std::vector<std::vector<char>> custom_sides_;
 
+  int next_id_ = 0;  // the number of nodes so far. In an update, not all of them are objects
+
   // makes a node part of the tree, which owns it from now on
   Node* adopt(std::unique_ptr<Node> node) {
-    node->id = static_cast<int>(tree_.nodes.size());
+    node->id = next_id_++;
     tree_.nodes.push_back(std::move(node));
     return tree_.nodes.back().get();
   }
@@ -942,7 +1107,7 @@ class TreeBuilder {
   }
 
   // From 0, in random order, so that ties between features are broken at random. By default mtry of them without replacement (Breiman 2001)
-  std::vector<int> features_to_try(Node& node) {
+  YARF_INLINE std::vector<int> features_to_try(Node& node) {
     if (hooks_.mtry != nullptr) {
       std::vector<int> features;
       call_hook("mtry_script", hooks_.mtry, node, features);
@@ -977,10 +1142,22 @@ class TreeBuilder {
         all_features_[j] = j;
       }
     }
+    for (; !swaps_.empty(); swaps_.pop_back()) {
+      std::swap(all_features_[swaps_.back().first], all_features_[swaps_.back().second]);
+    }
     for (int i = 0; i < settings_.mtry; i++) {
-      std::swap(all_features_[i], all_features_[i + tree_.rng.rand_int(data_.p - i)]);
+      draw_feature(i);
     }
     return std::vector<int>(all_features_.begin(), all_features_.begin() + settings_.mtry);
+  }
+
+  // one step of the shuffle: which feature is at place i
+  YARF_INLINE void draw_feature(int i) {
+    const int from = i + tree_.rng.rand_int(data_.p - i);
+    std::swap(all_features_[i], all_features_[from]);
+    if (settings_.draws_by_node) {
+      swaps_.emplace_back(i, from);
+    }
   }
 
   // features: ascending
@@ -1099,7 +1276,7 @@ class TreeBuilder {
       return;
     }
     for (int i = settings_.mtry; i < data_.p; i++) {
-      std::swap(all_features_[i], all_features_[i + tree_.rng.rand_int(data_.p - i)]);
+      draw_feature(i);
       if (!constant(all_features_[i])) {
         features.push_back(all_features_[i]);
         return;
@@ -1127,6 +1304,7 @@ class TreeBuilder {
   // Looks for the best split and makes the daughters, which do not belong to the tree yet
   // for all nodes: false if it must be a leaf, no split is better, or the tree is stopped
   bool find_split(Node& node, FoundSplit& found) {
+    draw_for(node, Draws::SPLIT);
     if (must_be_leaf(node)) {
       return false;
     }
@@ -1166,6 +1344,9 @@ class TreeBuilder {
         continue;
       }
       sort_on(node, j);
+      if (collected_) {
+        collect_blocks(j);
+      }
       if (weighted) {
         score_with_weights(j, first_direction);
       } else if (by_scores_) {
@@ -1292,6 +1473,7 @@ class TreeBuilder {
 
   // Splits the node for good
   void carry_out(Node& node, FoundSplit& found) {
+    draw_for(node, Draws::DAUGHTERS);
     node.split_attribute = found.rule.feature;
     node.custom_split = std::move(found.custom);
     node.split_value = found.rule.value;
@@ -1300,6 +1482,7 @@ class TreeBuilder {
     node.send_missing_data_right = found.rule.missing_right;
     node.left = adopt(std::move(found.left));
     node.right = adopt(std::move(found.right));
+    place_daughters(node);
     tree_.num_leaves++;
     // the daughters know the observations now
     if (in_arrays_) {
@@ -1315,6 +1498,593 @@ class TreeBuilder {
     }
     after_birth(*node.left);
     after_birth(*node.right);
+  }
+
+  // --- Updates: see yarf_forest.h ---
+
+  // An observation that comes, goes, or is there another number of times in a node. Its place in the old data matters only if it is not in the new ones.
+  struct Change {
+    int row, old_row;
+    int before, after;  // how often
+  };
+
+  static constexpr int SMALLEST_WITH_BLOCKS = 256;  // observations in a node: smaller ones are searched as fast without
+  static constexpr int BLOCK_SIZE = 64;             // observations in a block, more or less
+  // The bounds are only computed and tried in a node with at least so many observations for each one that comes or goes. Between 25 and 400 it makes hardly any difference; without a limit, updates with many new observations
+  // took up to 9% longer than building
+  static constexpr std::size_t FOR_EACH_CHANGE = 200;
+  static bool changes_little(const Node& node, const std::vector<Change>& changes) { return changes.size() * FOR_EACH_CHANGE < static_cast<std::size_t>(node.nodeSize()); }
+  std::unique_ptr<NodeBlocks> collected_;           // of the node that find_split() looks at; nullptr: not wanted
+
+  // A node of the new tree that is still to be split
+  struct Todo {
+    Node* node;
+    int old;                      // the node of the old tree at the same place; -1: there is none with nearly the same observations, so it is grown from scratch
+    std::size_t first;            // where the observations of the old one begin in OldTree::rows
+    std::vector<Change> changes;  // against the old one. None: all below is the same
+  };
+
+  double x_of(const Change& c, int j, const OldTree& old) const { return c.row >= 0 ? data_.X(c.row, j) : old.data->X(c.old_row, j); }
+  double y_of(const Change& c, const OldTree& old) const { return c.row >= 0 ? y_[c.row] : old.data->y[c.old_row]; }
+
+  // As the loop in grow(), and in the same order, so that the nodes get the same ids
+  bool grow_from(const OldTree& old, TreeArrays& arrays, TreeBlocks& new_blocks, UpdateCounts& counts) {
+    const std::size_t about = old.nodes->size() + old.nodes->size() / 8 + 16;
+    arrays.nodes.reserve(about);
+    arrays.y_preds.reserve(about);
+    arrays.costs.reserve(about);
+    arrays.sizes.reserve(about);
+    const auto finish_leaf = [&](Node& node) {
+      make_leaf(node);
+      write(arrays, node);
+    };
+    std::vector<Todo> todo(1);
+    todo[0].node = tree_.root;
+    todo[0].old = 0;
+    todo[0].first = 0;
+    todo[0].changes = changes_of_sample(old);
+    while (!todo.empty()) {
+      if (stop_) {
+        return false;
+      }
+      Todo next = std::move(todo.back());
+      todo.pop_back();
+      Node& node = *next.node;
+      if (next.old >= 0 && next.changes.empty()) {
+        copy_below(node, old, next.old, next.first, arrays, new_blocks);
+        continue;
+      }
+      if (next.old < 0 || (*old.nodes)[static_cast<std::size_t>(next.old)].left == static_cast<std::uint32_t>(next.old)) {
+        counts.searched += node.nodeSize();
+        if (split(node)) {
+          write(arrays, node);
+          todo.push_back(Todo{node.right, -1, 0, {}});
+          todo.push_back(Todo{node.left, -1, 0, {}});
+        } else if (!stop_) {
+          finish_leaf(node);
+        }
+        continue;
+      }
+      counts.nodes++;
+      const FlatNode& was = (*old.nodes)[static_cast<std::size_t>(next.old)];
+      const int was_on = static_cast<int>(was.attribute_and_missing >> 1);
+      FoundSplit found;
+      std::shared_ptr<const NodeBlocks> blocks;
+      bool is_split = false, same_sides = false;
+      const auto known = old.blocks == nullptr ? TreeBlocks::const_iterator() : old.blocks->find(next.old);
+      if (old.blocks != nullptr && known != old.blocks->end() && changes_little(node, next.changes)) {
+        std::unique_ptr<NodeBlocks> changed(new NodeBlocks(*known->second));
+        change_blocks(node, next.changes, old, *changed);
+        if (confirm(node, was_on, was.split_value, *changed, found)) {
+          blocks = std::move(changed);
+          is_split = same_sides = true;
+          counts.confirmed++;
+        } else {
+          counts.in_vain += node.nodeSize();
+        }
+      }
+      if (!is_split) {
+        counts.searched += node.nodeSize();
+        if (node.nodeSize() >= SMALLEST_WITH_BLOCKS && changes_little(node, next.changes)) {
+          collected_.reset(new NodeBlocks());
+        }
+        is_split = find_split(node, found);
+        blocks = std::move(collected_);
+        collected_.reset();
+      }
+      if (stop_) {
+        return false;
+      }
+      if (!is_split) {
+        finish_leaf(node);
+        continue;
+      }
+      Todo left{nullptr, -1, 0, {}}, right{nullptr, -1, 0, {}};
+      if (found.rule.feature == was_on && pass_down(node, next, was.split_value, found.rule.value, same_sides, old, left.changes, right.changes)) {
+        left.old = static_cast<int>(was.left);
+        right.old = left.old + 1;
+        left.first = next.first;
+        right.first = next.first + static_cast<std::size_t>((*old.sizes)[static_cast<std::size_t>(left.old)]);
+      }
+      carry_out(node, found);
+      write(arrays, node);
+      if (blocks != nullptr && !blocks->of_features.empty()) {
+        new_blocks[node.id] = blocks;
+      }
+      left.node = node.left;
+      right.node = node.right;
+      todo.push_back(std::move(right));
+      todo.push_back(std::move(left));
+    }
+    return !stop_;
+  }
+
+  // Both samples are in ascending order
+  std::vector<Change> changes_of_sample(const OldTree& old) const {
+    std::vector<int> before(static_cast<std::size_t>(data_.n), 0), after = before;
+    std::vector<Change> changes;
+    for (std::size_t i = 0; i < old.sample->size();) {
+      const int row = (*old.sample)[i], to = (*old.new_rows)[static_cast<std::size_t>(row)];
+      int num = 0;
+      for (; i < old.sample->size() && (*old.sample)[i] == row; i++) {
+        num++;
+      }
+      if (to < 0) {
+        changes.push_back(Change{-1, row, num, 0});
+      } else {
+        before[static_cast<std::size_t>(to)] = num;
+      }
+    }
+    for (int row : tree_.bootstrap_indices) {
+      after[static_cast<std::size_t>(row)]++;
+    }
+    for (int row = 0; row < data_.n; row++) {
+      const std::size_t r = static_cast<std::size_t>(row);
+      if (before[r] != after[r]) {
+        changes.push_back(Change{row, -1, before[r], after[r]});
+      }
+    }
+    return changes;
+  }
+
+  // the entries of a node that is a leaf, or has just been split
+  static void write(TreeArrays& arrays, const Node& node) {
+    const std::size_t i = static_cast<std::size_t>(node.id);
+    make_room(arrays, i);
+    arrays.nodes[i] = node.is_leaf ? FlatNode{std::numeric_limits<double>::infinity(), static_cast<std::uint32_t>(i), 0}
+                                   : FlatNode{node.split_value, static_cast<std::uint32_t>(node.left->id), 2 * static_cast<std::uint32_t>(node.split_attribute) + (node.send_missing_data_right ? 1 : 0)};
+    arrays.y_preds[i] = node.y_pred;
+    arrays.costs[i] = node.node_cost;
+    arrays.sizes[i] = static_cast<std::uint32_t>(node.nodeSize());
+  }
+  static void make_room(TreeArrays& arrays, std::size_t i) {
+    if (i >= arrays.nodes.size()) {
+      arrays.nodes.resize(i + 1);
+      arrays.y_preds.resize(i + 1);
+      arrays.costs.resize(i + 1);
+      arrays.sizes.resize(i + 1);
+    }
+  }
+
+  // Copies a node that has the same observations as an old one, and all below it
+  void copy_below(const Node& top, const OldTree& old, int old_top, std::size_t first, TreeArrays& arrays, TreeBlocks& new_blocks) {
+    copies_.assign(1, std::make_pair(static_cast<std::uint32_t>(old_top), static_cast<std::uint32_t>(top.id)));
+    const std::uint32_t first_below = static_cast<std::uint32_t>(next_id_);
+    std::size_t last = first;
+    while (!copies_.empty()) {
+      const std::size_t i = copies_.back().first, to = copies_.back().second;
+      copies_.pop_back();
+      if (taken_over_ != nullptr) {
+        taken_over_->new_ids[i] = static_cast<std::uint32_t>(to);
+      }
+      make_room(arrays, to);
+      FlatNode& node = arrays.nodes[to] = (*old.nodes)[i];
+      arrays.y_preds[to] = (*old.y_preds)[i];
+      arrays.costs[to] = (*old.costs)[i];
+      const std::uint32_t size = arrays.sizes[to] = (*old.sizes)[i];
+      if (node.left == i) {
+        node.left = static_cast<std::uint32_t>(to);
+        last += size;
+        continue;
+      }
+      if (old.blocks != nullptr && size >= static_cast<std::uint32_t>(SMALLEST_WITH_BLOCKS)) {
+        const auto known = old.blocks->find(static_cast<int>(i));
+        if (known != old.blocks->end()) {
+          new_blocks[static_cast<int>(to)] = known->second;
+        }
+      }
+      const std::uint32_t was_left = node.left;
+      node.left = static_cast<std::uint32_t>(next_id_);
+      next_id_ += 2;
+      tree_.num_leaves++;
+      copies_.emplace_back(was_left + 1, node.left + 1);
+      copies_.emplace_back(was_left, node.left);
+    }
+    if (taken_over_ != nullptr) {
+      taken_over_->subtrees.push_back(TakenOver::Subtree{static_cast<std::uint32_t>(top.id), first_below, static_cast<std::uint32_t>(next_id_) - 1});
+    }
+    // the leaves are in the same order there, and get their row numbers where make_leaf() would put them
+    std::transform(old.rows->begin() + static_cast<std::ptrdiff_t>(first), old.rows->begin() + static_cast<std::ptrdiff_t>(last), memory_.rows.begin() + first_row_[top.id],
+                   [&](int row) { return (*old.new_rows)[static_cast<std::size_t>(row)]; });
+    first_row_.resize(static_cast<std::size_t>(next_id_));  // those of the copied nodes are not needed, but the next ones come after them
+  }
+  TakenOver* taken_over_ = nullptr;
+  std::vector<std::pair<std::uint32_t, std::uint32_t>> copies_;  // nodes of the old tree, and their numbers in the new one
+
+  // Which observations come and go in the daughters, if a split at was_at moves to `at`. same_sides: is it known that no others than those that have changed are between the two? False if there are so many that both
+  // daughters are better grown from scratch
+  bool pass_down(const Node& node, const Todo& todo, double was_at, double at, bool same_sides, const OldTree& old, std::vector<Change>& left, std::vector<Change>& right) {
+    const int j = static_cast<int>((*old.nodes)[static_cast<std::size_t>(todo.old)].attribute_and_missing >> 1);
+    const auto pass = [&](Change c, bool was_right, bool is_right) {
+      if (was_right == is_right) {
+        if (c.before != c.after) {
+          (is_right ? right : left).push_back(c);
+        }
+        return;
+      }
+      if (c.before > 0) {
+        (was_right ? right : left).push_back(Change{c.row, c.old_row, c.before, 0});
+      }
+      if (c.after > 0) {
+        (is_right ? right : left).push_back(Change{c.row, c.old_row, 0, c.after});
+      }
+    };
+    for (const Change& c : todo.changes) {
+      const double x = x_of(c, j, old);
+      pass(c, !(x <= was_at), !(x <= at));
+    }
+    if (same_sides || was_at == at) {
+      return true;
+    }
+    has_changed_.resize(static_cast<std::size_t>(data_.n), 0);
+    for (const Change& c : todo.changes) {
+      if (c.row >= 0) {
+        has_changed_[static_cast<std::size_t>(c.row)] = 1;
+      }
+    }
+    const double low = std::min(was_at, at), high = std::max(was_at, at);
+    const double* column = data_.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data_.n);
+    std::vector<Change> moved;
+    std::size_t num_moved = 0;
+    for (int row : rows_of(node)) {
+      const double x = column[row];
+      if (x > low && x <= high && !has_changed_[static_cast<std::size_t>(row)]) {
+        num_moved++;
+        if (!moved.empty() && moved.back().row == row) {  // the same row several times: they are neighbors
+          moved.back().before++;
+          moved.back().after++;
+        } else {
+          moved.push_back(Change{row, -1, 1, 1});
+        }
+      }
+    }
+    for (const Change& c : todo.changes) {
+      if (c.row >= 0) {
+        has_changed_[static_cast<std::size_t>(c.row)] = 0;
+      }
+    }
+    if (num_moved * 8 >= static_cast<std::size_t>(node.nodeSize())) {
+      left.clear();
+      right.clear();
+      return false;
+    }
+    for (const Change& c : moved) {
+      const double x = column[c.row];
+      pass(c, !(x <= was_at), !(x <= at));
+    }
+    return true;
+  }
+  std::vector<char> has_changed_;  // for each row; all 0 outside of pass_down()
+
+  static std::size_t block_of(const std::vector<SplitBlock>& blocks, double x) {
+    return static_cast<std::size_t>(std::lower_bound(blocks.begin(), blocks.end(), x, [](const SplitBlock& block, double value) { return block.end < value; }) - blocks.begin());
+  }
+
+  // Widens the strips for these changes. Without looking at any other observation
+  void change_blocks(Node& node, const std::vector<Change>& changes, const OldTree& old, NodeBlocks& blocks) {
+    // the random numbers in the order in which find_split() takes them
+    draw_for(node, Draws::SPLIT);
+    tried_ = features_to_try(node);
+    first_direction_ = tree_.rng.rand() > 0.5;
+    if (settings_.redraw_constant) {
+      draw_until_one_varies(node, tried_);
+    }
+    if (tried_ != blocks.features) {
+      blocks.of_features.clear();
+      return;
+    }
+    for (const Change& c : changes) {
+      const double num = c.after - c.before, y = y_of(c, old) - blocks.center;
+      blocks.spread += std::abs(num * y);
+      blocks.num_added += std::abs(num);
+      for (std::size_t k = 0; k < tried_.size(); k++) {
+        const double x = x_of(c, tried_[k], old);
+        SplitBlock& block = blocks.of_features[k][block_of(blocks.of_features[k], x)];
+        if (block.size <= 0 && num > 0) {
+          block.only_value = x;
+        } else if (block.only_value != x) {  // also if it is NaN
+          block.only_value = MISSING;
+        }
+        block.size += num;
+        block.sum += num * y;
+        const double step = num * (y - block.slope);
+        block.low = std::min(block.low, block.low + step);
+        block.high = std::max(block.high, block.high + step);
+      }
+    }
+  }
+  std::vector<int> tried_;  // the features of the node
+  bool first_direction_ = false;
+
+  // the sorted observations begin, ..., end - 1 of `sorted` as a block; ys: their responses less the center, by position
+  template <class Response>
+  SplitBlock summary(const SortedFeature& sorted, int j, int begin, int end, double last, Response y_at) const {
+    SplitBlock block;
+    block.end = last;
+    block.size = end - begin;
+    for (int i = begin; i < end; i++) {
+      block.sum += y_at(sorted.position(i));
+    }
+    block.slope = end > begin ? block.sum / block.size : 0;
+    if (end > begin && sorted.rank(begin) == sorted.rank(end - 1)) {
+      block.only_value = value_at(sorted, j, begin);
+    }
+    double n = 0, s = 0;
+    for (int i = begin; i < end; i++) {
+      n++;
+      s += y_at(sorted.position(i));
+      if (i + 1 == end || sorted.rank(i) != sorted.rank(i + 1)) {
+        block.low = std::min(block.low, s - block.slope * n);
+        block.high = std::max(block.high, s - block.slope * n);
+      }
+    }
+    return block;
+  }
+
+  // The same divided into blocks of about BLOCK_SIZE observations. Equal values are in the same one. The last one ends at `last`
+  template <class Response>
+  void add_blocks(const SortedFeature& sorted, int j, int begin, int end, double last, Response y_at, std::vector<SplitBlock>& blocks) const {
+    while (begin < end) {
+      int next = begin + 1;
+      while (next < end && (sorted.rank(next) == sorted.rank(next - 1) || (next - begin < BLOCK_SIZE && !starts_long_run(sorted, next, end)))) {
+        next++;
+      }
+      blocks.push_back(summary(sorted, j, begin, next, next == end ? last : value_at(sorted, j, next - 1), y_at));
+      begin = next;
+    }
+  }
+  // So many equal values get a block of their own, whose bound is exact
+  static bool starts_long_run(const SortedFeature& sorted, int i, int end) { return i + BLOCK_SIZE <= end && sorted.rank(i) == sorted.rank(i + BLOCK_SIZE - 1) && sorted.rank(i) != sorted.rank(i - 1); }
+
+  // in find_split(), after prepare() and sort_on()
+  void collect_blocks(int j) {
+    if (collected_->of_features.empty()) {
+      collected_->center = node_mean_;
+      collected_->num_added = static_cast<double>(node_centered_ys_.size());
+      for (double y : node_centered_ys_) {
+        collected_->spread += std::abs(y);
+      }
+    }
+    collected_->features.push_back(j);
+    collected_->of_features.emplace_back();
+    add_blocks(current_, j, 0, current_.size(), std::numeric_limits<double>::infinity(), [this](int position) { return node_centered_ys_[static_cast<std::size_t>(position)]; }, collected_->of_features.back());
+  }
+
+  // Of a node with N observations and the sum S: by how much a split with n on the left, whose sum is s up to `error`, lowers the squared error at most, rounding included
+  struct Reductions {
+    double N, S, error;
+    double unsplit() const { return S * S / N; }
+    double at_most(double n, double s) const {
+      const double left = std::abs(s) + error, right = std::abs(S - s) + 2 * error;
+      const double top = left * left / n + right * right / (N - n), base = unsplit();
+      return top - base + 1e-13 * (top + base);
+    }
+  };
+
+  // The most that a split of the block can lower the squared error, if n0 observations with the sum s0 are left of the block; -infinity: it has no split
+  static double most_in(const SplitBlock& block, double n0, double s0, const Reductions& r) {
+    const double none = -std::numeric_limits<double>::infinity();
+    if (block.size <= 0) {
+      return none;
+    }
+    const double last = std::min(n0 + block.size, r.N - 1);
+    if (!is_missing(block.only_value)) {
+      return n0 + block.size < r.N ? r.at_most(n0 + block.size, s0 + block.sum) : none;
+    }
+    const double first = n0 + 1;
+    if (first > last) {
+      return none;
+    }
+    double most = none;
+    for (double n : {first, last}) {
+      for (double off : {block.low, block.high}) {
+        most = std::max(most, r.at_most(n, s0 + block.slope * (n - n0) + off));
+      }
+    }
+    return most;
+  }
+
+  // Is the split of feature f at was_at still the best one, by a clear margin? If so, `found` is it, with a value in the middle between its present neighbors, as find_split() would return it. `blocks`, which have had
+  // the changes, are made narrow again where the observations were looked at. If not, nothing is known, and `blocks` are of no use.
+  bool confirm(Node& node, int f, double was_at, NodeBlocks& blocks, FoundSplit& found) {
+    if (blocks.of_features.empty() || must_be_leaf(node)) {
+      return false;
+    }
+    const std::vector<int>& features = blocks.features;
+    if (std::find(features.begin(), features.end(), f) == features.end()) {
+      return false;
+    }
+    prepare(node);
+    sort_on(node, f);
+    const int m = current_.size();
+    int num_left = 0;
+    for (int step = m; step > 0; step /= 2) {
+      while (num_left + step <= m && value_at(current_, f, num_left + step - 1) <= was_at) {
+        num_left += step;
+      }
+    }
+    if (num_left == 0 || num_left == m) {
+      return false;
+    }
+    // how much the present split lowers the squared error
+    double left_sum = 0, right_sum = 0;
+    for (int i = 0; i < m; i++) {
+      (i < num_left ? left_sum : right_sum) += node_centered_ys_[static_cast<std::size_t>(current_.position(i))];
+    }
+    const double N = m, sum = left_sum + right_sum;
+    const double reduction = left_sum * left_sum / num_left + right_sum * right_sum / (N - num_left) - sum * sum / N;
+    // The scores of find_split() are within tolerance_, and it computes those within 2 tolerance_ of the lowest from scratch. So a split that is this much worse can neither win there nor tie.
+    const double target = reduction - 8 * tolerance_;
+    if (!(target > 0)) {
+      return false;
+    }
+    // Everything in the blocks is relative to their center
+    const double shift = node_mean_ - blocks.center;
+    const auto y_at = [&](int position) { return node_ys_[static_cast<std::size_t>(position)] - blocks.center; };
+    Reductions r;
+    r.N = N;
+    r.S = sum + N * shift;
+    r.error = 1e-15 * (blocks.num_added + 16) * blocks.spread;  // more than what so many additions can be off
+    // Where are the splits that come near? Each block that may have one is opened: its observations are looked at.
+    is_open_.resize(features.size());
+    bool on_f = true;
+    std::swap(sorted_on_f_, current_);
+    for (std::size_t k = 0; k < features.size(); k++) {
+      std::vector<SplitBlock>& of_feature = blocks.of_features[k];
+      const int j = features[k];
+      std::vector<char>& open = is_open_[k];
+      open.assign(of_feature.size(), 0);
+      bool any = false;
+      double n0 = 0, s0 = 0;
+      for (std::size_t b = 0; b < of_feature.size(); b++) {
+        const SplitBlock& block = of_feature[b];
+        if (most_in(block, n0, s0, r) >= target) {
+          const bool present = j == f && !is_missing(block.only_value) && n0 + block.size == num_left;
+          if (!is_missing(block.only_value) && !present) {
+            return false;  // this is a split
+          }
+          open[b] = present ? 0 : 1;
+          any = any || !present;
+        }
+        n0 += block.size;
+        s0 += block.sum;
+      }
+      if (n0 != N) {
+        return false;  // cannot be
+      }
+      if (!any) {
+        continue;
+      }
+      on_f = j == f;
+      const SortedFeature& sorted = on_f ? sorted_on_f_ : sort_in(node, j, of_feature, open);
+      std::vector<SplitBlock>& tighter = tighter_;
+      tighter.clear();
+      n0 = s0 = 0;
+      int at = 0;
+      for (std::size_t b = 0; b < of_feature.size(); b++) {
+        const SplitBlock& block = of_feature[b];
+        if (!open[b]) {
+          tighter.push_back(block);
+          n0 += block.size;
+          s0 += block.sum;
+          at += on_f ? static_cast<int>(block.size) : 0;
+          continue;
+        }
+        const int begin = at, end = at + static_cast<int>(block.size);
+        if (end > sorted.size()) {
+          return false;  // cannot be
+        }
+        double n = n0, s = s0;
+        for (int i = begin; i < end; i++) {
+          n++;
+          s += y_at(sorted.position(i));
+          const bool is_split = n < N && (i + 1 == end || sorted.rank(i) != sorted.rank(i + 1));
+          if (is_split && !(on_f && n == num_left) && r.at_most(n, s) >= target) {
+            return false;
+          }
+        }
+        if (end - begin >= 2 * BLOCK_SIZE) {
+          add_blocks(sorted, j, begin, end, block.end, y_at, tighter);
+        } else {
+          tighter.push_back(summary(sorted, j, begin, end, block.end, y_at));
+        }
+        at = end;
+        n0 = n;
+        s0 = s;
+      }
+      std::swap(of_feature, tighter);
+    }
+    std::swap(sorted_on_f_, current_);
+
+    Split best;
+    best.attribute = f;
+    best.num_left = num_left;
+    best.missing_right = first_direction_;
+    ys_.clear();
+    for (std::uint64_t key : current_.present) {
+      ys_.push_back(node_ys_[key & 0xFFFFFFFFu]);
+    }
+    exact_sses(num_left, m, 0, first_direction_, best.left_cost, best.right_cost);
+    best.cost = best.left_cost + best.right_cost;
+    if (!(best.cost < node.node_cost)) {
+      return false;
+    }
+    best.value = midpoint(current_, f, num_left - 1);
+    make_daughters(node, current_, best, found);
+    return true;
+  }
+  std::vector<std::vector<char>> is_open_;
+  std::vector<SplitBlock> tighter_;
+  SortedFeature sorted_on_f_;
+
+  // the observations of the node that are in open blocks, sorted on feature j. The others are left out.
+  const SortedFeature& sort_in(const Node& node, int j, const std::vector<SplitBlock>& blocks, const std::vector<char>& open) {
+    // neighboring open blocks are one range of values (above, up to]
+    ranges_.clear();
+    for (std::size_t b = 0; b < blocks.size(); b++) {
+      if (open[b]) {
+        if (b > 0 && open[b - 1]) {
+          ranges_.back().second = blocks[b].end;
+        } else {
+          ranges_.emplace_back(b == 0 ? -std::numeric_limits<double>::infinity() : blocks[b - 1].end, blocks[b].end);
+        }
+      }
+    }
+    const bool from_the_first = open[0] != 0;  // -infinity can be a value too
+    const Rows rows = rows_of(node);
+    const double* column = data_.X.data() + static_cast<std::size_t>(j) * static_cast<std::size_t>(data_.n);
+    const std::uint32_t* ranks = ranks_.ranks(j);
+    current_.present.clear();
+    current_.missing.clear();
+    sorted_rows_ = rows.data();
+    for (std::size_t i = 0; i < rows.size(); i++) {
+      const double x = column[rows[i]];
+      bool in = from_the_first && x <= ranges_[0].second;
+      for (std::size_t k = 0; !in && k < ranges_.size() && x > ranges_[k].first; k++) {
+        in = x <= ranges_[k].second;
+      }
+      if (in) {
+        current_.present.push_back((static_cast<std::uint64_t>(ranks[rows[i]]) << 32) | i);
+      }
+    }
+    sort_on_ranks(current_.present, sort_buffer_, ranks_.num_values(j));
+    return current_;
+  }
+  std::vector<std::pair<double, double>> ranges_;
+
+  // the daughters of a split that is chosen by scores
+  void make_daughters(Node& node, const SortedFeature& sorted, const Split& best, FoundSplit& found) {
+    found.left = make_daughter(node);
+    found.right = make_daughter(node);
+    distribute_in_arrays(node, sorted, best, *found.left, *found.right);
+    found.left->node_cost = best.left_cost;
+    found.right->node_cost = best.right_cost;
+    found.rule = rule_of(best);
+    found.rule.cost = best.cost;
+    found.rule.left_cost = best.left_cost;
+    found.rule.right_cost = best.right_cost;
+    found.rule.num_left = found.left->nodeSize();
+    found.rule.num_right = found.right->nodeSize();
   }
 
   // --- Constraints ---
@@ -2548,7 +3318,7 @@ class TreeBuilder {
       largest = std::max(largest, std::abs(node_ys_[i]));
     }
     const double total = weights_ == nullptr ? static_cast<double>(n) : total_of(node_weights_);
-    const double mean = sum / total;
+    const double mean = node_mean_ = sum / total;
     double sum_sq = 0;
     for (std::size_t i = 0; i < n; i++) {
       node_centered_ys_[i] = node_ys_[i] - mean;
@@ -2625,7 +3395,7 @@ class TreeBuilder {
   }
 
   // the same in the other array
-  void distribute_in_arrays(const Node& node, const SortedFeature& sorted, const Split& split, Node& left, Node& right) {
+  YARF_INLINE void distribute_in_arrays(const Node& node, const SortedFeature& sorted, const Split& split, Node& left, Node& right) {
     const int* rows = rows_of(node).data();
     int* const begin = (node.depth % 2 == 1 ? memory_.other_rows : memory_.rows).data() + first_row_[node.id];
     int* to = begin;
@@ -3393,6 +4163,11 @@ bool needs_ranks(const Settings& settings, const Hooks& hooks) {
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
                 const std::atomic<bool>& stop, BuildMemory& memory, const std::vector<char>& used) {
   return TreeBuilder(tree, ranks, settings, hooks, stop, memory, used).build();
+}
+
+bool update_tree(Tree& tree, const OldTree& old, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks, const std::atomic<bool>& stop, BuildMemory& memory, TreeArrays& arrays, TreeBlocks& blocks,
+                 UpdateCounts& counts, TakenOver* taken_over) {
+  return TreeBuilder(tree, ranks, settings, hooks, stop, memory, {}).update(old, arrays, blocks, counts, taken_over);
 }
 
 }  // namespace yarf

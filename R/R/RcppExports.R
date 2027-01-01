@@ -293,6 +293,18 @@ cpp_forest_copy_trees <- function(forest, from, which, to) {
     invisible(.Call(`_YARF_cpp_forest_copy_trees`, forest, from, which, to))
 }
 
+cpp_forest_is_plain <- function(forest) {
+    .Call(`_YARF_cpp_forest_is_plain`, forest)
+}
+
+cpp_forest_update_from <- function(forest, from, kept) {
+    .Call(`_YARF_cpp_forest_update_from`, forest, from, kept)
+}
+
+cpp_forest_update_counts <- function(forest) {
+    .Call(`_YARF_cpp_forest_update_counts`, forest)
+}
+
 cpp_forest_wait <- function(forest) {
     invisible(.Call(`_YARF_cpp_forest_wait`, forest))
 }

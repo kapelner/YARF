@@ -247,7 +247,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		num_trees = if (status$out_of_time) status$num_trees_completed else num_trees
 	}
 	#with the same seed the same samples are drawn again
-	draw = samples_are_drawn(yarf_mod) && !is.null(yarf_mod$seed) && nrow(X) == yarf_mod$n
+	draw = samples_are_drawn(yarf_mod) && !is.null(yarf_mod$seed) && nrow(X) == yarf_mod$n && is.null(yarf_mod$row_numbers)
 	copy = YARF(X = X, y = y,
 		Xother = yarf_mod$Xother,
 		allow_missingness_in_y = yarf_mod$allow_missingness_in_y,		
@@ -291,6 +291,8 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		feature_weights = yarf_mod$feature_weights,
 		always_try = yarf_mod$always_try,
 		redraw_constant = isTRUE(yarf_mod$redraw_constant),
+		draws_by_node = isTRUE(yarf_mod$draws_by_node),
+		stream_max_memory_cache = cache_limit_of(yarf_mod),
 		leaf_predict_script = yarf_mod$leaf_predict_script,
 		output_names = yarf_mod$output_names,
 		split_direction_script = yarf_mod$split_direction_script,
@@ -310,6 +312,9 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		verbose = FALSE, #no way 
 		debug_log = FALSE #no way
 	)
+	if (draw){ #how the size of the samples was chosen, on which it depends for other observations: see YARF_update()
+		for (name in c("n_max_per_tree", "balanced_sample_sizes", "sample_fraction")) copy[name] = list(yarf_mod[[name]])
+	}
 	copy["formula"] = list(yarf_mod$formula)
 	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
 	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait

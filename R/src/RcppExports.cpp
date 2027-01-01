@@ -1030,6 +1030,38 @@ BEGIN_RCPP
     return R_NilValue;
 END_RCPP
 }
+// cpp_forest_is_plain
+bool cpp_forest_is_plain(SEXP forest);
+RcppExport SEXP _YARF_cpp_forest_is_plain(SEXP forestSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_is_plain(forest));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_forest_update_from
+bool cpp_forest_update_from(SEXP forest, SEXP from, std::vector<int> kept);
+RcppExport SEXP _YARF_cpp_forest_update_from(SEXP forestSEXP, SEXP fromSEXP, SEXP keptSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< SEXP >::type from(fromSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type kept(keptSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_update_from(forest, from, kept));
+    return rcpp_result_gen;
+END_RCPP
+}
+// cpp_forest_update_counts
+Rcpp::List cpp_forest_update_counts(SEXP forest);
+RcppExport SEXP _YARF_cpp_forest_update_counts(SEXP forestSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::traits::input_parameter< SEXP >::type forest(forestSEXP);
+    rcpp_result_gen = Rcpp::wrap(cpp_forest_update_counts(forest));
+    return rcpp_result_gen;
+END_RCPP
+}
 // cpp_forest_wait
 void cpp_forest_wait(SEXP forest);
 RcppExport SEXP _YARF_cpp_forest_wait(SEXP forestSEXP) {
@@ -1443,6 +1475,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_forest_set_hooks", (DL_FUNC) &_YARF_cpp_forest_set_hooks, 3},
     {"_YARF_cpp_forest_build", (DL_FUNC) &_YARF_cpp_forest_build, 3},
     {"_YARF_cpp_forest_copy_trees", (DL_FUNC) &_YARF_cpp_forest_copy_trees, 4},
+    {"_YARF_cpp_forest_is_plain", (DL_FUNC) &_YARF_cpp_forest_is_plain, 1},
+    {"_YARF_cpp_forest_update_from", (DL_FUNC) &_YARF_cpp_forest_update_from, 3},
+    {"_YARF_cpp_forest_update_counts", (DL_FUNC) &_YARF_cpp_forest_update_counts, 1},
     {"_YARF_cpp_forest_wait", (DL_FUNC) &_YARF_cpp_forest_wait, 1},
     {"_YARF_cpp_forest_status", (DL_FUNC) &_YARF_cpp_forest_status, 1},
     {"_YARF_cpp_forest_stop", (DL_FUNC) &_YARF_cpp_forest_stop, 1},

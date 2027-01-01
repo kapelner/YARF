@@ -59,6 +59,10 @@ void copy_rows(const double* X, int n, int p, int begin, int end, std::vector<do
 
 ReplicateLimits replicate_limits;
 
+namespace {
+const std::uint32_t ON_MISSING = 0x80000000u;  // the highest bit of FlatTree::sizes
+}  // namespace
+
 // The mean as Apache Commons Math computes it: with a second pass that corrects the rounding of the first
 double commons_mean(const double* values, int n) {
   double sum = 0;
@@ -143,6 +147,10 @@ void ForestModel::check_settings() const {
   }
   if (settings_.max_depth < 0 || settings_.min_leaf_size < 1) {
     throw std::invalid_argument("max_depth must not be negative, and min_leaf_size at least 1");
+  }
+  const std::vector<int>& numbers = settings_.row_numbers;
+  if (!numbers.empty() && (numbers.size() != static_cast<std::size_t>(n()) || numbers.front() < 0 || std::adjacent_find(numbers.begin(), numbers.end(), std::greater_equal<int>()) != numbers.end())) {
+    throw std::invalid_argument("the numbers of the rows must be ascending and not negative, one for each");
   }
   const std::vector<int>& always = settings_.always_try;
   for (std::size_t k = 0; k < always.size(); k++) {
@@ -244,9 +252,85 @@ ForestModel::~ForestModel() {
   join();
 }
 
+void ForestModel::change_rows(const OtherRows& rows, TrainingData& data, Settings& settings) const {
+  const TrainingData& old = forest_.data;
+  const auto fail = [](const std::string& what) { throw std::invalid_argument("refit: " + what); };
+  if (settings_.sample_size <= 0 || std::any_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return !tree->other_indices.empty(); })) {
+    fail("the samples or other indices of the trees were given, so there are none for other observations");
+  }
+  const std::size_t num_new = static_cast<std::size_t>(std::max(0, rows.num_new));
+  if (rows.num_new < 0 || rows.X.size() != num_new * static_cast<std::size_t>(old.X.cols()) || rows.y.size() != num_new || rows.Xother.size() != num_new * static_cast<std::size_t>(old.Xother.cols())) {
+    fail("the new observations have another size than those of the training data");
+  }
+  if (rows.weights.size() != (old.weights.empty() ? 0 : num_new) || rows.strata.size() != (settings_.strata.empty() ? 0 : num_new) || rows.clusters.size() != (settings_.clusters.empty() ? 0 : num_new)) {
+    fail("the new observations need a weight, a stratum or a cluster each if the others have one, and only then");
+  }
+  for (std::size_t k = 0; k < rows.kept.size(); k++) {
+    if (rows.kept[k] < 0 || rows.kept[k] >= old.n || (k > 0 && rows.kept[k] <= rows.kept[k - 1])) {
+      fail("the observations that are kept must exist and be in ascending order");
+    }
+  }
+  const Eigen::Index num_kept = static_cast<Eigen::Index>(rows.kept.size()), added = static_cast<Eigen::Index>(num_new);
+  if (num_kept + added == 0) {
+    fail("no observations are left");
+  }
+  data.n = static_cast<int>(num_kept + added);
+  const auto stack = [&](const MatrixXd& from, const std::vector<double>& more, MatrixXd& to) {
+    to.resize(num_kept + added, from.cols());
+    for (Eigen::Index j = 0; j < from.cols(); j++) {
+      for (Eigen::Index i = 0; i < num_kept; i++) {
+        to(i, j) = from(rows.kept[static_cast<std::size_t>(i)], j);
+      }
+      std::copy_n(more.begin() + j * added, added, to.col(j).data() + num_kept);
+    }
+  };
+  stack(old.X, rows.X, data.X);
+  stack(old.Xother, rows.Xother, data.Xother);
+  data.y.resize(num_kept + added);
+  for (Eigen::Index i = 0; i < num_kept; i++) {
+    data.y[i] = old.y[rows.kept[static_cast<std::size_t>(i)]];
+  }
+  std::copy(rows.y.begin(), rows.y.end(), data.y.data() + num_kept);
+  const auto join = [&](const auto& from, const auto& more, auto& to) {
+    to.clear();
+    if (!from.empty()) {
+      for (int row : rows.kept) {
+        to.push_back(from[static_cast<std::size_t>(row)]);
+      }
+      to.insert(to.end(), more.begin(), more.end());
+    }
+  };
+  join(old.weights, rows.weights, data.weights);
+  join(settings_.strata, rows.strata, settings.strata);
+  join(settings_.clusters, rows.clusters, settings.clusters);
+  if (settings_.draws_by_node && settings_.poisson_bootstrap) {  // the rows keep their numbers, and those of the new ones go on from the last one
+    std::vector<int> numbers;
+    for (int row : rows.kept) {
+      numbers.push_back(settings_.row_numbers.empty() ? row : settings_.row_numbers[static_cast<std::size_t>(row)]);
+    }
+    const int next = settings_.row_numbers.empty() ? old.n : settings_.row_numbers.back() + 1;
+    if (rows.num_new > std::numeric_limits<int>::max() - next) {
+      fail("the numbers of the rows are used up");
+    }
+    for (int k = 0; k < rows.num_new; k++) {
+      numbers.push_back(next + k);
+    }
+    settings.row_numbers = std::move(numbers);
+  }
+  // the same share of the rows. In whole numbers, so that it is the same everywhere
+  settings.sample_size = static_cast<int>(std::max<std::int64_t>(1, (2 * static_cast<std::int64_t>(settings_.sample_size) * data.n + old.n) / (2 * static_cast<std::int64_t>(old.n))));
+}
+
 // A tree that prepareTree() has changed starts from the sample that was given, since the hook changes it again
 std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) const {
   TrainingData data = forest_.data;
+  Settings settings = settings_;
+  if (change.rows) {
+    if (!change.X.empty() || !change.y.empty() || !change.bootstrap_indices.empty()) {
+      throw std::invalid_argument("refit: with other observations, neither X, y nor the samples can be given for all");
+    }
+    change_rows(*change.rows, data, settings);
+  }
   if (!change.X.empty()) {
     if (change.X.size() != static_cast<std::size_t>(data.X.size())) {
       throw std::invalid_argument("refit: X has another size than the training data");
@@ -266,7 +350,6 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
   std::size_t num_trees = change.num_trees > 0 ? std::min<std::size_t>(change.num_trees, all) : all;
   std::vector<std::int64_t> seeds = change.tree_seeds.empty() ? tree_seeds_ : change.tree_seeds;
   std::vector<std::vector<int>> samples = change.bootstrap_indices, others;
-  Settings settings = settings_;
   settings.mtry = change.mtry >= 0 ? change.mtry : settings.mtry;
   settings.nodesize = change.nodesize >= 0 ? change.nodesize : settings.nodesize;
   settings.max_leaves = change.max_leaves >= 0 ? change.max_leaves : settings.max_leaves;
@@ -508,7 +591,11 @@ void ForestModel::set_hooks(const std::function<void(Hooks&)>& change) {
   check_constraints(changed);
   hooks_ = std::move(changed);
   keep_nodes_ = keep_nodes_ || any_hook(hooks_);
+  const bool any = any_hook(hooks_);
   lock.unlock();
+  if (any) {
+    forget_for_updates();
+  }
   if (keep_nodes_) {
     for (int t = 0; t < forest_.num_trees; t++) {
       { std::lock_guard<std::mutex> wait_for_drop_nodes(node_mutexes_[t]); }
@@ -584,12 +671,29 @@ void ForestModel::build(int num_threads, int num_trees) {
   }
   limit_ = num_trees > 0 ? std::max(limit_, std::min(num_trees, forest_.num_trees)) : forest_.num_trees;
   if (ranks_.empty() && needs_ranks(settings_, hooks_)) {
-    ranks_.compute(forest_.data, num_threads);
+    if (old_ != nullptr && !old_->ranks_.empty() && !old_->ranks_.any_missing() && !new_rows_missing_) {
+      ranks_.compute_from(old_->ranks_, old_->forest_.data, new_rows_, forest_.data, num_threads);
+    } else {
+      ranks_.compute(forest_.data, num_threads);
+    }
+  }
+  for (int j = 0; old_ != nullptr && j < p(); j++) {
+    if (ranks_.has_missing(j) || ranks_.has_touching_values(j)) {  // only now it is known
+      old_ = nullptr;
+    }
+  }
+  if (!is_plain() || ranks_.any_missing() || ranks_.any_touching()) {
+    keeps_ranks_ = false;
+  } else if (!keeps_ranks_) {  // or they were counted when the first trees were built
+    keeps_ranks_ = may_keep(ranks_.bytes());
   }
   num_threads = std::max(1, std::min(num_threads, forest_.num_trees));
   num_running_ = num_threads;
   // all threads grow trees with the custom functions of now, for which the ranks are there, also if others are set before a thread begins
   const Hooks hooks = this->hooks();
+  if (any_hook(hooks)) {  // set after update_from()
+    old_ = nullptr;
+  }
   for (int i = 0; i < num_threads; i++) {
     try {
       threads_.emplace_back([this, hooks] {
@@ -705,8 +809,9 @@ void ForestModel::run_worker(const Hooks& hooks) {
         break;
       }
       draw_sample(*forest_.trees[t]);
-      bool is_completed = build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, memory, used);
-      if (is_completed) {
+      const bool updates = can_update(t);
+      bool is_completed = updates ? update(t, hooks, memory) && tree_completed(t) : build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, memory, used);
+      if (is_completed && !updates) {
         change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda}, settings_.monotone);
         flatten(t);
         if (in_rounds) {
@@ -747,13 +852,329 @@ void ForestModel::run_worker(const Hooks& hooks) {
     if (out_of_time_) {
       stop_ = true;
     }
-    if (limit_ >= forest_.num_trees || stop_) {
+    if ((limit_ >= forest_.num_trees || stop_) && !keeps_ranks_) {
       ranks_ = FeatureRanks();  // only needed to build trees
     }
     std::vector<std::unique_ptr<OobOfTree>>(oob_of_trees_.size()).swap(oob_of_trees_);  // of trees after the last one that counts
   }
   num_running_--;
   finished_.notify_all();
+}
+
+// --- Updates from another forest: see update_tree() ---
+
+namespace {
+
+std::size_t bytes_of(const TreeBlocks& blocks) {
+  std::size_t bytes = 0;
+  for (const auto& of_node : blocks) {
+    bytes += 64 + sizeof(NodeBlocks);
+    for (const std::vector<SplitBlock>& of_feature : of_node.second->of_features) {
+      bytes += sizeof(of_feature) + of_feature.capacity() * sizeof(SplitBlock);
+    }
+  }
+  return bytes;
+}
+
+std::size_t bytes_of(const std::vector<std::uint32_t>& leaves) { return sizeof(leaves) + leaves.capacity() * sizeof(std::uint32_t); }
+
+}  // namespace
+
+bool ForestModel::is_plain() const {
+  const Settings& s = settings_;
+  const TrainingData& d = forest_.data;
+  return d.is_a_regression && s.draws_by_node && s.poisson_bootstrap && s.sample_size > 0 && s.split_rule == SplitRule::USUAL && s.mtry > 0 && !s.missing_by_quantile && s.max_leaves == 0 && s.min_leaf_size <= 1 &&
+         s.feature_weights.empty() && s.always_try.empty() && s.monotone.empty() && s.interaction_groups.empty() && s.feature_penalties.empty() && s.trim_alpha <= 0 && s.shrink_lambda <= 0 &&
+         d.weights.empty() && d.class_weights.empty() && d.levels.empty() && !pruned_by_hand_ && !any_hook(hooks()) &&
+         std::all_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return tree->other_indices.empty() && tree->y.empty() && tree->weights.empty(); });
+}
+
+bool ForestModel::update_from(const ForestModel& from, const std::vector<int>& kept) {
+  if (is_building() || progress() > 0 || from.is_building()) {
+    throw std::logic_error("only a forest without trees can be updated from another one that is complete");
+  }
+  const TrainingData &now = forest_.data, &before = from.forest_.data;
+  if (kept.size() > static_cast<std::size_t>(now.n) || before.p != now.p) {
+    return false;
+  }
+  const Settings &a = settings_, &b = from.settings_;
+  if (!is_plain() || !from.is_plain() || a.mtry != b.mtry || a.nodesize != b.nodesize || a.max_depth != b.max_depth || a.redraw_constant != b.redraw_constant) {
+    return false;
+  }
+  std::vector<int> new_rows(static_cast<std::size_t>(before.n), -1);
+  for (std::size_t k = 0; k < kept.size(); k++) {
+    if (kept[k] < 0 || kept[k] >= before.n || (k > 0 && kept[k] <= kept[k - 1])) {
+      throw std::invalid_argument("the rows that are kept must exist and be in ascending order");
+    }
+    new_rows[static_cast<std::size_t>(kept[k])] = static_cast<int>(k);
+  }
+  const auto is_finite = [](double value) { return std::isfinite(value); };
+  if (!std::all_of(now.y.data(), now.y.data() + now.n, is_finite) || !std::all_of(before.y.data(), before.y.data() + before.n, is_finite)) {
+    return false;
+  }
+  for (std::size_t k = 0; k < kept.size(); k++) {
+    if (now.y[static_cast<Eigen::Index>(k)] != before.y[kept[k]]) {
+      return false;
+    }
+  }
+  for (Eigen::Index j = 0; j < now.p; j++) {
+    for (std::size_t k = 0; k < kept.size(); k++) {
+      if (now.X(static_cast<Eigen::Index>(k), j) != before.X(kept[k], j)) {  // also if one is missing
+        return false;
+      }
+    }
+    for (int i = 0; i < before.n; i++) {
+      if (is_missing(before.X(i, j))) {
+        return false;
+      }
+    }
+  }
+  old_ = &from;
+  new_rows_ = std::move(new_rows);
+  new_rows_missing_ = now.X.bottomRows(now.n - static_cast<Eigen::Index>(kept.size())).array().isNaN().any();
+  blocks_.assign(static_cast<std::size_t>(forest_.num_trees), nullptr);
+  oob_leaves_.assign(static_cast<std::size_t>(forest_.num_trees), {});
+  return true;
+}
+
+bool ForestModel::can_update(int t) const {
+  return old_ != nullptr && t < old_->forest_.num_trees && old_->completed(t) && old_->tree_seeds_[static_cast<std::size_t>(t)] == tree_seeds_[static_cast<std::size_t>(t)] && old_->given_[t] == nullptr;
+}
+
+bool ForestModel::update(int t, const Hooks& hooks, BuildMemory& memory) {
+  TreeArrays arrays;
+  std::shared_ptr<TreeBlocks> blocks(new TreeBlocks());
+  TakenOver taken_over;
+  const bool has_leaves = !old_->oob_leaves_.empty() && !old_->oob_leaves_[static_cast<std::size_t>(t)].empty();
+  Tree& tree = *forest_.trees[t];
+  {
+    const FlatTree& flat = old_->flat_[t];
+    std::lock_guard<std::mutex> lock(old_->node_mutexes_[t]);
+    OldTree old;
+    old.nodes = &flat.nodes;
+    old.y_preds = &flat.y_preds;
+    old.costs = &flat.costs;
+    old.sizes = &flat.sizes;
+    old.rows = &flat.rows;
+    TreeArrays gathered;
+    if (!old_->dropped_[t]) {  // the tree has its nodes as objects, and these arrays are empty
+      gathered.costs.resize(flat.nodes.size());
+      gathered.sizes.resize(flat.nodes.size());
+      visit_nodes(old_->forest_.trees[t]->root, [&](Node& node) {
+        gathered.costs[static_cast<std::size_t>(node.id)] = node.node_cost;
+        gathered.sizes[static_cast<std::size_t>(node.id)] = static_cast<std::uint32_t>(node.nodeSize());
+        if (node.is_leaf) {
+          gathered.rows.insert(gathered.rows.end(), node.own_indices.begin(), node.own_indices.end());
+        }
+      });
+      old.costs = &gathered.costs;
+      old.sizes = &gathered.sizes;
+      old.rows = &gathered.rows;
+    }
+    old.sample = &old_->forest_.trees[t]->bootstrap_indices;
+    old.data = &old_->forest_.data;
+    old.new_rows = &new_rows_;
+    const std::shared_ptr<const TreeBlocks> known = old_->blocks_.empty() ? nullptr : old_->blocks_[static_cast<std::size_t>(t)];
+    old.blocks = known.get();
+    if (!update_tree(tree, old, ranks_, settings_, hooks, stop_, memory, arrays, *blocks, update_counts_, has_leaves ? &taken_over : nullptr)) {
+      return false;
+    }
+  }
+  int known = 0;
+  num_leaf_values_.compare_exchange_strong(known, 1);  // as in flatten()
+  {
+    std::lock_guard<std::mutex> lock(node_mutexes_[t]);
+    FlatTree flat;
+    flat.nodes = std::move(arrays.nodes);
+    flat.y_preds = std::move(arrays.y_preds);
+    flat.costs = std::move(arrays.costs);
+    flat.sizes = std::move(arrays.sizes);
+    flat.rows = std::move(arrays.rows);
+    flat_[t] = std::move(flat);
+    dropped_[t] = true;
+  }
+  if (has_leaves) {
+    std::vector<std::uint32_t> leaves = updated_oob_leaves(t, taken_over);
+    if (keeps_ranks_ && may_keep(bytes_of(leaves))) {
+      oob_leaves_[static_cast<std::size_t>(t)] = std::move(leaves);
+    }
+  }
+  if (keeps_ranks_ && may_keep(bytes_of(*blocks))) {  // after the leaves, which are smaller
+    blocks_[static_cast<std::size_t>(t)] = blocks;
+  }
+  if (keep_nodes_) {  // a custom function was set in the meantime
+    restore_nodes(t);
+  }
+  return true;
+}
+
+std::size_t ForestModel::bytes_of_blocks() const {
+  std::size_t bytes = 0;
+  for (const std::shared_ptr<const TreeBlocks>& of_tree : blocks_) {
+    if (of_tree != nullptr) {
+      bytes += bytes_of(*of_tree);
+    }
+  }
+  return bytes;
+}
+
+bool ForestModel::may_keep(std::size_t bytes) {
+  std::size_t before = bytes_for_updates_;
+  do {
+    if (static_cast<double>(before) + static_cast<double>(bytes) > settings_.max_bytes_for_updates) {
+      return false;
+    }
+  } while (!bytes_for_updates_.compare_exchange_weak(before, before + bytes));
+  return true;
+}
+
+// An observation goes down from the root only until it comes to a subtree that was taken over and has the leaf in which it was before. It must have come through the highest node of this subtree in the old tree too, and all
+// below it is the same, so it is in this leaf again. This needs no knowledge of which splits have changed, or how.
+std::vector<std::uint32_t> ForestModel::updated_oob_leaves(int t, const TakenOver& taken_over) {
+  const std::vector<FlatNode>& nodes = flat_[t].nodes;
+  const std::vector<char> &was_oob = old_->forest_.trees[t]->is_oob, &is_oob = forest_.trees[t]->is_oob;
+  const std::vector<std::uint32_t>& before = old_->oob_leaves_[static_cast<std::size_t>(t)];
+  std::vector<std::uint32_t> subtree_at(nodes.size(), 0);  // 1 + its place in taken_over.subtrees, for the highest node of each
+  for (std::size_t s = 0; s < taken_over.subtrees.size(); s++) {
+    subtree_at[taken_over.subtrees[s].top] = static_cast<std::uint32_t>(s) + 1;
+  }
+  const double* X = forest_.data.X.data();
+  const std::size_t rows = static_cast<std::size_t>(n());
+  std::vector<std::uint32_t> leaves;
+  leaves.reserve(static_cast<std::size_t>(std::count(is_oob.begin(), is_oob.end(), 1)) + 1);
+  long long walked = 0;
+  const auto find = [&](std::size_t row, std::uint32_t known) {
+    std::uint32_t at = 0;
+    while (nodes[at].left != at) {
+      if (known != TakenOver::NONE && subtree_at[at] != 0) {
+        if (taken_over.subtrees[subtree_at[at] - 1].has(known)) {
+          leaves.push_back(known);
+          return;
+        }
+        known = TakenOver::NONE;  // it is below no other one that comes later
+      }
+      const FlatNode& node = nodes[at];
+      at = node.left + (X[(node.attribute_and_missing >> 1) * rows + row] <= node.split_value ? 0 : 1);
+    }
+    walked++;
+    leaves.push_back(at);
+  };
+  std::size_t k = 0, num_kept = 0;
+  for (std::size_t i = 0; i < was_oob.size(); i++) {
+    const std::uint32_t leaf = was_oob[i] ? taken_over.new_ids[before[k++]] : TakenOver::NONE;
+    if (new_rows_[i] >= 0) {
+      const std::size_t row = static_cast<std::size_t>(new_rows_[i]);  // ascending, like i
+      num_kept = row + 1;
+      if (is_oob[row]) {
+        find(row, leaf);
+      }
+    }
+  }
+  for (std::size_t row = num_kept; row < rows; row++) {
+    if (is_oob[row]) {
+      find(row, TakenOver::NONE);
+    }
+  }
+  leaves.push_back(0);
+  update_counts_.walked += walked;
+  return leaves;
+}
+
+// What predict_rows() gives for the training data out of bag, for a forest that is_plain() and complete: for each row the mean of the predictions of the trees that have not seen it, added up in the order of the trees. Only
+// the leaves need not be looked for if they are known. Those that are looked for are kept, if the forest can be updated.
+std::vector<double> ForestModel::predict_plain_out_of_bag(int num_threads, const Poll& poll) {
+  const std::size_t B = static_cast<std::size_t>(forest_.num_trees), rows = static_cast<std::size_t>(n()), width = static_cast<std::size_t>(p());
+  const std::size_t at_a_time = std::max<std::size_t>(16, std::min<std::size_t>(BLOCK, (std::size_t(1) << 18) / B)), num_parts = (rows + at_a_time - 1) / at_a_time;
+  std::vector<std::vector<std::uint32_t>> all_leaves = std::move(oob_leaves_);
+  oob_leaves_.clear();
+  for (const std::vector<std::uint32_t>& leaves : all_leaves) {  // counted again below, if they are kept
+    bytes_for_updates_ -= leaves.empty() ? 0 : bytes_of(leaves);
+  }
+  all_leaves.resize(B);
+  std::vector<char> known(B);
+  std::vector<std::size_t> begins(B * num_parts);  // for each tree, how many rows before each part are out of bag
+  parallel_for(static_cast<int>(B), num_threads, poll, [&](int t) {
+    const std::vector<char>& is_oob = forest_.trees[t]->is_oob;
+    std::size_t num = 0;
+    for (std::size_t part = 0; part < num_parts; part++) {
+      begins[static_cast<std::size_t>(t) * num_parts + part] = num;
+      for (std::size_t i = part * at_a_time; i < std::min(rows, (part + 1) * at_a_time); i++) {
+        num += is_oob[i] ? 1 : 0;
+      }
+    }
+    std::vector<std::uint32_t>& leaves = all_leaves[static_cast<std::size_t>(t)];
+    known[static_cast<std::size_t>(t)] = !leaves.empty();
+    if (leaves.empty()) {
+      leaves.resize(num + 1, 0);
+    }
+  });
+  std::vector<double> result(rows, MISSING);
+  parallel_for(static_cast<int>(num_parts), num_threads, poll, [&](int part) {
+    const std::size_t begin = static_cast<std::size_t>(part) * at_a_time, size = std::min(rows, begin + at_a_time) - begin;
+    std::vector<double> of_part, some, y_hats(size * B);
+    std::vector<std::size_t> num(size, 0);
+    std::vector<std::uint32_t> found(size + 1);
+    for (std::size_t t = 0; t < B; t++) {
+      const char* is_oob = forest_.trees[t]->is_oob.data() + begin;
+      std::uint32_t* const own = all_leaves[t].data() + begins[t * num_parts + static_cast<std::size_t>(part)];
+      const std::uint32_t* leaves = own;
+      if (!known[t]) {
+        if (of_part.empty()) {
+          copy_rows(forest_.data.X.data(), n(), p(), static_cast<int>(begin), static_cast<int>(begin + size), of_part);
+          some.resize(of_part.size());
+        }
+        int num_oob = 0;
+        for (std::size_t i = 0; i < size; i++) {
+          if (is_oob[i]) {
+            std::copy_n(of_part.begin() + static_cast<std::ptrdiff_t>(i * width), width, some.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(num_oob++) * width));
+          }
+        }
+        locate(static_cast<int>(t), some.data(), num_oob, found.data());
+        found[static_cast<std::size_t>(num_oob)] = 0;
+        std::copy_n(found.begin(), num_oob, own);
+        leaves = found.data();  // the number after the last one may just be written by another thread there
+      }
+      const double* y_preds = flat_[t].y_preds.data();
+      for (std::size_t i = 0; i < size; i++) {  // without a branch, as nobody can predict it. After the last one, leaves[k] is the number that is there for this
+        const std::size_t oob = is_oob[i] ? 1 : 0;
+        y_hats[i * B + num[i]] = y_preds[*leaves];
+        num[i] += oob;
+        leaves += oob;
+      }
+    }
+    for (std::size_t i = 0; i < size; i++) {
+      if (num[i] > 0) {
+        result[begin + i] = commons_mean(y_hats.data() + i * B, static_cast<int>(num[i]));
+      }
+    }
+  });
+  if (keeps_ranks_) {
+    for (std::vector<std::uint32_t>& leaves : all_leaves) {
+      if (!may_keep(bytes_of(leaves))) {
+        std::vector<std::uint32_t>().swap(leaves);
+      }
+    }
+    oob_leaves_ = std::move(all_leaves);
+  }
+  return result;
+}
+
+std::size_t ForestModel::bytes_of_oob_leaves() const {
+  std::size_t bytes = 0;
+  for (const std::vector<std::uint32_t>& leaves : oob_leaves_) {
+    bytes += leaves.empty() ? 0 : bytes_of(leaves);
+  }
+  return bytes;
+}
+
+void ForestModel::forget_for_updates() {
+  if (!is_building()) {
+    ranks_ = FeatureRanks();
+    keeps_ranks_ = false;
+    blocks_.clear();
+    oob_leaves_.clear();
+    bytes_for_updates_ = 0;
+  }
 }
 
 void ForestModel::stop_all() {
@@ -898,6 +1319,8 @@ void ForestModel::wait(const Poll& poll) {
     }
   }
   join();
+  old_ = nullptr;  // it need not stay
+  std::vector<int>().swap(new_rows_);
   if (!error().empty()) {
     throw std::runtime_error(error());
   }
@@ -959,8 +1382,6 @@ void ForestModel::flatten(int t) {
 }
 
 namespace {
-
-const std::uint32_t ON_MISSING = 0x80000000u;
 
 // calls visit(position, depth) for all nodes, in the order of visit_nodes()
 template <class Visit>
@@ -2284,6 +2705,12 @@ std::vector<double> ForestModel::predict(const double* X, int n_star, int num_th
 }
 
 std::vector<double> ForestModel::predict_out_of_bag(int num_threads, const Poll& poll, int* num_outputs) {
+  if (!is_building() && progress() == forest_.num_trees && is_plain()) {
+    if (num_outputs != nullptr) {
+      *num_outputs = 1;
+    }
+    return predict_plain_out_of_bag(num_threads, poll);
+  }
   return predict_rows(forest_.data.X.data(), n(), true, num_threads, poll, num_outputs);
 }
 
@@ -2516,6 +2943,7 @@ void ForestModel::change_all_leaves(double alpha, double lambda, int num_threads
   });
   settings_.trim_alpha = alpha > 0 ? alpha : settings_.trim_alpha;
   settings_.shrink_lambda = lambda;
+  forget_for_updates();
 }
 
 // Turns the nodes into leaves for which the custom function says so. about_to_prune(node) is called before a node is changed.

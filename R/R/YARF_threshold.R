@@ -22,7 +22,7 @@
 #' @section What changes in the model:
 #' The threshold belongs to the model, so that all that predicts classes agrees: \code{predict()} and \code{\link{predict_if}} with \code{type = "response"}, \code{y_oob}, the confusion matrix, the errors and costs of
 #' \code{\link{YARF_update_with_oob_results}}, \code{print()}, \code{plot()} and \code{\link{plot_boundaries}}. \code{\link{YARF_add_trees}}, \code{\link{YARF_merge}} (if all models have the same threshold), \code{\link{yarf_duplicate}},
-#' \code{\link{prune_YARF_model}} and files keep it. The probabilities, their scores and \code{predict(type = "shap")} stay as they are.
+#' \code{\link{prune_YARF_model}} and files keep it, and so does \code{\link{YARF_update}}, for which the shares in the data are computed again. The probabilities, their scores and \code{predict(type = "shap")} stay as they are.
 #'
 #' \code{\link{YARF_importance}} and \code{\link{YARF_select}} with a type that permutes, \code{\link{cov_importance_test}} and \code{\link{YARF_convergence}} still judge the votes of the trees, and say so in a warning. So do single trees, as in \code{\link{YARF_predict_all_trees}}.
 #'

@@ -20,7 +20,7 @@
 #' @param other_indices 		The same for the other indices, if the model has them
 #' @return 					A new model with all trees and its out-of-bag results
 #'
-#' @seealso \code{\link{YARF_merge}} for models that were built apart
+#' @seealso \code{\link{YARF_merge}} for models that were built apart, and \code{\link{YARF_update}} for more observations
 #' @examples
 #' fit = YARF(iris[, 2:4], iris$Sepal.Length, num_trees = 50, seed = 1, verbose = FALSE)
 #' more = YARF_add_trees(fit, 50)
@@ -124,10 +124,10 @@ YARF_merge = function(...){
 			"mtry" = settings$mtry, "nodesize" = settings$nodesize, "max_leaves" = or_zero(mod$max_leaves), "max_depth" = or_zero(mod$max_depth),
 			"min_leaf_size" = if (is.null(mod$min_leaf_size)) 1 else as.numeric(mod$min_leaf_size), "class_weights" = as.numeric(settings$class_weights),
 			"feature_weights" = as.numeric(settings$feature_weights), "always_try" = as.integer(settings$always_try), "no_missing_data_split_rule" = mod$no_missing_data_split_rule,
-			"samples" = c(sampling[c("replace", "poisson", "by_class", "strata", "stratum_sizes")], drawn = samples_are_drawn(mod), size = settings$sample_size), 
+			"samples" = c(sampling[c("replace", "poisson", "by_class", "strata", "stratum_sizes", "row_numbers")], drawn = samples_are_drawn(mod), size = settings$sample_size), 
 			"other_indices" = is.null(mod$other_indices), "custom functions" = scripts[order(names(scripts))], "shared_scripts" = mod$shared_scripts, "output_names" = mod$output_names,
 			"factors" = identical(mod$factors, "ordered"), "split_rule" = splitting_of(mod)$split_rule, "num_random_splits" = splitting_of(mod)$num_random_splits, "monotone" = splitting_of(mod)$monotone,
-			"interaction_constraints" = lapply(splitting_of(mod)$interaction_groups, as.integer), "feature_penalty" = splitting_of(mod)$feature_penalties, "redraw_constant" = splitting_of(mod)$redraw_constant,
+			"interaction_constraints" = lapply(splitting_of(mod)$interaction_groups, as.integer), "feature_penalty" = splitting_of(mod)$feature_penalties, "redraw_constant" = splitting_of(mod)$redraw_constant, "draws_by_node" = sampling$draws_by_node,
 			"alpha of prune_YARF_model()" = or_zero(settings$trim_alpha), "lambda of YARF_shrink()" = or_zero(settings$shrink_lambda),
 			"method of YARF_calibrate()" = mod$calibration$method, "threshold of YARF_threshold()" = mod$threshold
 		)
@@ -163,6 +163,12 @@ YARF_merge = function(...){
 
 ##private: the numbers of the trees that there are
 completed_trees = function(yarf_mod){
+	status_with_trees(yarf_mod)
+	which(!is.na(cpp_forest_tree_sizes(forest_pointer(yarf_mod))$num_nodes))
+}
+
+##private: the status of a model, which must have trees and not be under construction
+status_with_trees = function(yarf_mod){
 	status = cpp_forest_status(forest_pointer(yarf_mod))
 	if (status$building){
 		stop("The model is still being built. Wait for it with YARF_wait(), or halt it with YARF_stop().")
@@ -170,7 +176,7 @@ completed_trees = function(yarf_mod){
 	if (nzchar(status$error) || status$num_trees_completed == 0){
 		stop("The model has no trees", if (nzchar(status$error)) paste0(", as its construction failed: ", status$error), ".")
 	}
-	which(!is.na(cpp_forest_tree_sizes(forest_pointer(yarf_mod))$num_nodes))
+	status
 }
 
 ##private: a model like yarf_mod with copies of trees of other forests, and those built that are missing then.

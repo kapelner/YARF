@@ -50,6 +50,8 @@ YARFBAG(
   feature_weights = NULL,
   always_try = NULL,
   redraw_constant = FALSE,
+  draws_by_node = poisson_bootstrap,
+  stream_max_memory_cache = 2,
   prepare_tree_script = NULL,
   trees_per_round = NULL,
   convergence_script = NULL,
@@ -388,6 +390,19 @@ never tried. The default is \code{NULL} for none.}
 \item{always_try}{Has no effect here, which a warning says, as all features are always tried}
 
 \item{redraw_constant}{Has no effect here, as all features are always tried}
+
+\item{draws_by_node}{If \code{TRUE}, the random numbers of a node, such as which features are tried in it, depend only on the \code{seed}, the tree and where the node is in it. If \code{FALSE}, all nodes
+of a tree take theirs from one sequence, so that a change in one node gives all nodes after it others. The forests are as good either way, but not the same ones. With
+\code{poisson_bootstrap = TRUE}, how often an observation is in the sample of a tree depends only on the \code{seed}, the tree and the number of the observation too, which it keeps if
+\code{\link{YARF_update}} takes out others. With both, many regressions can be updated without building all trees again. So the default is
+\code{TRUE} with \code{poisson_bootstrap = TRUE}, and otherwise \code{FALSE}.}
+
+\item{stream_max_memory_cache}{How much memory a model may keep to be updated faster, in gigabytes (10^9 bytes). It has no effect on the forest, its predictions or how long \code{YARF} takes, only on the time of
+\code{\link{YARF_update}}. Only models that it can update tree by tree keep anything (see there; they need \code{poisson_bootstrap = TRUE}); all others keep nothing. They keep the order of the values
+of each feature, the leaf of each out-of-bag observation in each tree and, after an update, bounds on how good other splits of the large nodes could be. In our tests that was less than 0.1 gigabytes for
+100 trees on 16,000 observations, and 1 gigabyte for 500 trees on 64,000. If there is no room for all, the model keeps this for some trees only. \code{YARF_update} then takes longer for the
+others, but it still reuses what has not changed in them, and its result is the same. \code{0} keeps nothing and \code{Inf} everything. This memory is not saved with the model, and is free again
+when the model is removed. The default is \code{2}.}
 
 \item{prepare_tree_script}{A custom C++ function (code or a file, see \code{\link{YARF_custom_functions}}) that is called for each tree before it is built and may set its responses (\code{tree.y}), weights 
                                             (\code{tree.weights}), observations (\code{tree.bootstrap_indices}) and other observations (\code{tree.other_indices}). It can use the trees of the rounds before,

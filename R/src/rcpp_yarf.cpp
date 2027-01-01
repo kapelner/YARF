@@ -42,11 +42,14 @@ void set_sampling(yarf::Settings& settings, int sample_size, const Rcpp::List& s
   settings.sample_size = sample_size;
   settings.replace = Rcpp::as<bool>(sampling["replace"]);
   settings.poisson_bootstrap = Rcpp::as<bool>(sampling["poisson"]);
+  settings.draws_by_node = Rcpp::as<bool>(sampling["draws_by_node"]);
+  settings.row_numbers = Rcpp::as<std::vector<int>>(sampling["row_numbers"]);
+  settings.max_bytes_for_updates = Rcpp::as<double>(sampling["max_bytes_for_updates"]);
   settings.stratify_by_class = Rcpp::as<bool>(sampling["by_class"]);
   settings.strata = Rcpp::as<std::vector<int>>(sampling["strata"]);
   settings.stratum_sizes = Rcpp::as<std::vector<int>>(sampling["stratum_sizes"]);
   settings.clusters = Rcpp::as<std::vector<int>>(sampling["clusters"]);
-  for (std::vector<int>* groups : {&settings.strata, &settings.clusters}) {
+  for (std::vector<int>* groups : {&settings.strata, &settings.clusters, &settings.row_numbers}) {
     for (int& group : *groups) {
       group--;
     }
@@ -211,6 +214,29 @@ void cpp_forest_copy_trees(SEXP forest, SEXP from, std::vector<int> which, std::
   for (std::size_t k = 0; k < which.size(); k++) {
     get(forest).copy_tree(get(from), which[k] - 1, to.at(k) - 1);
   }
+}
+
+// Can the trees of such a forest be updated for other observations, as far as its settings and custom functions say?
+// [[Rcpp::export(rng = false)]]
+bool cpp_forest_is_plain(SEXP forest) { return get(forest).is_plain(); }
+
+// Before the forest is built: its trees are updated from those of `from` where that is possible. kept: the rows (from 1) of `from` that are the first ones of this one. Is it possible?
+// [[Rcpp::export(rng = false)]]
+bool cpp_forest_update_from(SEXP forest, SEXP from, std::vector<int> kept) {
+  for (int& row : kept) {
+    row--;
+  }
+  return get(forest).update_from(get(from), kept);
+}
+
+// What was done then: see yarf::UpdateCounts. All are 0 if the trees were built. bytes: what the bounds for the next update take
+// [[Rcpp::export(rng = false)]]
+Rcpp::List cpp_forest_update_counts(SEXP forest) {
+  const yarf::UpdateCounts& counts = get(forest).update_counts();
+  return Rcpp::List::create(Rcpp::_["nodes"] = static_cast<double>(counts.nodes), Rcpp::_["confirmed"] = static_cast<double>(counts.confirmed),
+                            Rcpp::_["searched"] = static_cast<double>(counts.searched), Rcpp::_["in_vain"] = static_cast<double>(counts.in_vain), Rcpp::_["bytes"] = static_cast<double>(get(forest).bytes_of_blocks()),
+                            Rcpp::_["bytes_of_ranks"] = static_cast<double>(get(forest).ranks().bytes()), Rcpp::_["bytes_of_leaves"] = static_cast<double>(get(forest).bytes_of_oob_leaves()),
+                            Rcpp::_["walked"] = static_cast<double>(counts.walked));
 }
 
 // waits until a forest that is being built is finished

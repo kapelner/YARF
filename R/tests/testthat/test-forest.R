@@ -476,7 +476,7 @@ test_that("a Poisson bootstrap draws how often each observation is in a sample",
 	expect_lt(abs(mean(lengths(samples)) - n), 4 * sqrt(n / 300))
 	#the engine grew the trees on these samples
 	expect_equal(sort(YARF:::cpp_node_indices(mod$forest$pointer, 3L, 0L)), sort(samples[[4]]))
-	given = fit(X_miss, y_reg, num_trees = 300, bootstrap_indices = samples)
+	given = fit(X_miss, y_reg, num_trees = 300, bootstrap_indices = samples, draws_by_node = TRUE) #not the default for given samples
 	expect_identical(all_trees(given), all_trees(mod))
 	expect_identical(given$y_oob, mod$y_oob)
 	expect_identical(with_cores(4, fit(X_miss, y_reg, num_trees = 300, poisson_bootstrap = TRUE))$y_oob, mod$y_oob)

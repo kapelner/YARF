@@ -18,9 +18,13 @@
 #include "YARF.h"
 #include "yarf_kernels.h"
 
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <limits>
+#include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -95,6 +99,13 @@ struct Settings {
   // How they are drawn: see Sampler. All but `clusters` have no effect if the samples are given.
   bool replace = true;
   bool poisson_bootstrap = false;  // the samples that are drawn have this size only on average, see poisson_bootstrap_sample()
+  // The random numbers of a node come from the seed of the tree and from where the node is in it, not from those that the nodes before have used up. So what happens in one node does not change the others. In a
+  // Poisson bootstrap, how often a row is in the sample comes from the seed of the tree and from the number of the row: see numbered_bootstrap_sample().
+  bool draws_by_node = false;
+  // These numbers, ascending, not negative and one for each row; empty: 0, 1, ... The rows keep them if others are taken out: see change_rows(). Without draws_by_node and poisson_bootstrap they have no effect.
+  std::vector<int> row_numbers;
+  // At most so many bytes are kept in a forest that can be updated, besides its trees, for the next ForestModel::update_from(). The rest is computed again when it is needed, so this changes only the time.
+  double max_bytes_for_updates = 2e9;
   std::vector<int> strata;         // for each row its stratum 0, 1, ...; empty: none
   bool stratify_by_class = false;  // the strata are the classes instead. A refit for other responses then has other samples.
   std::vector<int> stratum_sizes;  // how many rows of each stratum, or class 1, 2, ...; empty: their shares of sample_size
@@ -115,11 +126,18 @@ class FeatureRanks {
 
   // must be done before a tree is built; then it is only read, by all threads
   void compute(const TrainingData& data, int num_threads = 1);
+  // The same result from the ranks of other data, without sorting: rows that come or go only insert or take out values. new_rows: for each row of the old data its place in the new ones, -1 if it is gone; the rows
+  // that stay are the first ones of the new data, in their order. Neither data may have missing values.
+  void compute_from(const FeatureRanks& old, const TrainingData& old_data, const std::vector<int>& new_rows, const TrainingData& data, int num_threads = 1);
+  bool operator==(const FeatureRanks& other) const { return features_ == other.features_; }
+  std::size_t bytes() const;
   bool empty() const { return features_.empty(); }
   // of feature j for each row, from 0; MISSING_RANK where the value is missing
   const std::uint32_t* ranks(int j) const { return features_[j].ranks.data(); }
   int num_values(int j) const { return features_[j].num_values; }
   bool has_missing(int j) const { return features_[j].missing; }
+  bool any_missing() const { return std::any_of(features_.begin(), features_.end(), [](const Feature& feature) { return feature.missing; }); }
+  bool any_touching() const { return std::any_of(features_.begin(), features_.end(), [](const Feature& feature) { return feature.touching; }); }
   // are there neighbors so close that their midpoint is rounded to the larger one?
   bool has_touching_values(int j) const { return features_[j].touching; }
 
@@ -129,7 +147,10 @@ class FeatureRanks {
     int num_values = 0;                // distinct ones
     bool missing = false;
     bool touching = false;
+    bool operator==(const Feature& o) const { return ranks == o.ranks && num_values == o.num_values && missing == o.missing && touching == o.touching; }
   };
+  // f(j) for each feature, some at a time for each thread
+  static void for_features(const TrainingData& data, int num_threads, const std::function<void(int)>& f);
   std::vector<Feature> features_;
 };
 
@@ -157,6 +178,80 @@ int num_known_trees(int t);
 // The row numbers of the leaves can be in memory.rows afterwards, and are for ForestModel::drop_nodes() then.
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
                 const std::atomic<bool>& stop, BuildMemory& memory, const std::vector<char>& used = {});
+
+// --- Updates: the tree for other observations from the tree that there is. The result is the same, bit for bit, as that of build_tree(), but only what has changed is grown again.
+//
+// The random numbers of a node must not depend on the nodes before (Settings::draws_by_node). Then a node of the new tree at the same place tries the same features, and as long as the splits above are on the same
+// features, it has its observations in the same order as in the old one: sorted on the features of these splits, the last one first, and then by row. So if none of its observations has come or gone, all that
+// is below stays as it is. If some have, its split is looked for again as in build_tree(). If it is on the same feature, the few observations that are on another side now come and go in the daughters, and otherwise both
+// daughters are grown from scratch.
+//
+// Large nodes would take long to be searched each time. So they keep bounds for all splits, in blocks: see SplitBlock. If these show that no split comes near the present one, that is the best one and need not be
+// compared with the others. If many of the observations of a node have changed, this is rarely so, and the bounds are not even tried. So there is nothing to choose between updating a forest and building it: where little has
+// changed an update is faster, and at worst it does what build_tree() does, and a few percent more (benchmarking/updates). "Near" is several times the rounding error that build_tree() allows for itself, which computes all splits within it from scratch. If there is any doubt, the node is searched as there. ---
+
+// The splits of a node after the values in (end of the block before, end] of a feature. A split after some of these, with n observations and the sum s of their responses in the block, is
+// in the strip low <= s - slope * n <= high. As the reduction of the squared error is convex in n and s, it is largest at a corner of a region that has all splits.
+// An observation that comes or goes shifts the splits after it by the same step, so it is enough to widen the strip by this step: no other observation is looked at.
+struct SplitBlock {
+  double end = std::numeric_limits<double>::infinity();
+  double size = 0, sum = 0;  // of all observations in the block; the responses less NodeBlocks::center
+  double slope = 0, low = 0, high = 0;
+  double only_value = MISSING;  // if all observations in the block have this value. There is one split then, after all of them.
+};
+struct NodeBlocks {
+  double center = 0;
+  double spread = 0;    // at least the sum of |response - center| over all observations that have ever been in the sums
+  double num_added = 0;  // how many these are
+  std::vector<int> features;  // that are tried in the node, in this order. With redraw_constant they can change with the observations
+  std::vector<std::vector<SplitBlock>> of_features;  // for each of these
+};
+typedef std::map<int, std::shared_ptr<const NodeBlocks>> TreeBlocks;  // by the id of the node
+
+// The nodes of a tree without missing values and without Node objects: see ForestModel::FlatTree. A node is at the place of its id.
+struct TreeArrays {
+  std::vector<FlatNode> nodes;
+  std::vector<double> y_preds, costs;
+  std::vector<std::uint32_t> sizes;
+  std::vector<int> rows;  // the observations, leaf by leaf from left to right
+};
+// A tree of a forest for other observations
+struct OldTree {
+  const std::vector<FlatNode>* nodes = nullptr;  // the arrays are those of TreeArrays
+  const std::vector<double>*y_preds = nullptr, *costs = nullptr;
+  const std::vector<std::uint32_t>* sizes = nullptr;
+  const std::vector<int>* rows = nullptr;
+  const std::vector<int>* sample = nullptr;  // in ascending order
+  const TrainingData* data = nullptr;
+  const std::vector<int>* new_rows = nullptr;  // for each row of `data` the one in the new data, or -1 if it is not there. Ascending
+  const TreeBlocks* blocks = nullptr;
+};
+
+// Which parts of an old tree are in the new one as they were
+struct TakenOver {
+  static constexpr std::uint32_t NONE = 0xFFFFFFFFu;
+  struct Subtree {
+    std::uint32_t top, first, last;  // the ids in the new tree: of the highest node and of those below it, which follow each other; first > last: there are none
+    bool has(std::uint32_t id) const { return id == top || (id >= first && id <= last); }
+  };
+  std::vector<Subtree> subtrees;
+  std::vector<std::uint32_t> new_ids;  // for each node of the old tree; NONE: it is in none of them
+};
+
+// What was done
+struct UpdateCounts {
+  std::atomic<long long> nodes{0};      // that had other observations than in the old tree, without those below ones that were grown from scratch
+  std::atomic<long long> confirmed{0};  // for how many of them the bounds were enough
+  std::atomic<long long> searched{0};   // observations in nodes that were searched as in build_tree(), counted once for each node
+  std::atomic<long long> in_vain{0};    // those of them where the bounds were tried before
+  std::atomic<long long> walked{0};     // out-of-bag observations whose leaf had to be looked for from a node that was taken over on, or in what is new
+};
+
+// For a regression with the usual splits without any missing values, weights, custom functions, constraints, max_leaves or min_leaf_size, and draws_by_node. All settings must be those of the old tree, and so must the seed
+// of the tree, whose sample must be in ascending order too. The new tree is written to `arrays`, and `tree` has no nodes afterwards, as creating objects for all that stays the same would take longer than the rest.
+// blocks: those of the new tree. taken_over: what of the old tree it has, if that is wanted
+bool update_tree(Tree& tree, const OldTree& old, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks, const std::atomic<bool>& stop, BuildMemory& memory, TreeArrays& arrays, TreeBlocks& blocks,
+                 UpdateCounts& counts, TakenOver* taken_over = nullptr);
 
 // The default costs, predictions and aggregations. No vector may be empty and no response missing.
 // The sum of squared errors around the mean, the cost of a regression as in CART (Breiman, Friedman, Olshen and Stone 1984, Classification and regression
@@ -264,8 +359,19 @@ inline std::vector<int> features_of(const Node& node) {
   return features;
 }
 
+// Other observations for a model that is fitted again: some of its own, in their order, and new ones after them
+struct OtherRows {
+  std::vector<int> kept;              // rows of the training data, from 0, ascending
+  int num_new = 0;
+  std::vector<double> X, y, Xother;   // of the new rows, column-major
+  std::vector<double> weights;        // of the new rows, if the model has some
+  std::vector<int> strata, clusters;  // of the new rows, if the model has some. Numbers go on from those of the model; the classes as strata follow from y.
+};
+
 // What is different when a model is fitted again. What is empty stays as it is.
 struct Refit {
+  // nullptr: the same rows. Otherwise X, y and bootstrap_indices are for all rows and must be empty. Only if the samples are drawn; they are the same share of the rows, unless sample_size says how large they are.
+  std::shared_ptr<const OtherRows> rows;
   std::vector<double> X;  // n x p, column-major
   std::vector<double> y;  // n
   std::vector<std::vector<int>> bootstrap_indices;  // for each tree
@@ -331,6 +437,17 @@ class ForestModel {
   // Copies a completed tree of another forest for the same data, with the same settings and custom functions, to the place `to`, where none is yet. Its seed there must be that
   // of the tree, and so must its sample if they are given. build() then builds only the trees that are missing, as if it had built all.
   void copy_tree(const ForestModel& from, int t, int to);
+
+  // Before build(): the trees are updated from those of another forest where that is possible, which gives the same trees as building them. `from` must be the same forest for other rows: its rows `kept`
+  // (ascending) are the first ones of this one, in their order. It must stay as it is until this one is built. Returns whether trees can be updated; if not, they are all built.
+  bool update_from(const ForestModel& from, const std::vector<int>& kept);
+  // Is this a forest whose trees update_tree() can make, as far as the settings say? Only such a forest keeps what the next update can use besides its trees, and never in files or copies
+  bool is_plain() const;
+  const UpdateCounts& update_counts() const { return update_counts_; }
+  // what is kept for that, at most Settings::max_bytes_for_updates in all
+  std::size_t bytes_of_blocks() const;  // the bounds
+  const FeatureRanks& ranks() const { return ranks_; }
+  std::size_t bytes_of_oob_leaves() const;
 
   // Starts the threads and returns. Only once for a model, unless num_trees > 0: then they build the trees up to this number, and after wait() the next call
   // goes on from there. The trees are the same as if all were built at once.
@@ -486,11 +603,22 @@ class ForestModel {
   Settings settings_;
   std::unique_ptr<const Sampler> sampler_;  // nullptr: the samples were given
   FeatureRanks ranks_;
+  bool keeps_ranks_ = false;  // after building too, for update_from()
+  std::atomic<std::size_t> bytes_for_updates_{0};  // of ranks_, blocks_ and oob_leaves_, if they are kept
+  bool may_keep(std::size_t bytes);  // Is there room for so many bytes more? Then they are counted. Several threads can ask at the same time
   std::vector<FlatTree> flat_;  // for each tree, set before it is completed
   // Does the tree have no Node objects now? They are made again for whoever asks for them. A mutex for each tree.
   std::unique_ptr<std::atomic<bool>[]> dropped_;
   std::unique_ptr<std::mutex[]> node_mutexes_;
   std::atomic<bool> keep_nodes_{false};  // there is, or was, a custom function
+  // of update_from()
+  const ForestModel* old_ = nullptr;
+  std::vector<int> new_rows_;  // for each row of the old forest
+  bool new_rows_missing_ = false;  // does one of the rows that come have a missing value?
+  std::vector<std::shared_ptr<const TreeBlocks>> blocks_;  // for each tree; nullptr: none
+  // For each tree the leaves (positions in flat_) of the rows that are out of bag, in the order of the rows, and one number more: see predict_plain_out_of_bag(). Empty: not known
+  std::vector<std::vector<std::uint32_t>> oob_leaves_;
+  UpdateCounts update_counts_;
   Hooks hooks_;  // use a copy: hooks()
   const std::int64_t seed_;
   const std::vector<std::int64_t> tree_seeds_;
@@ -567,6 +695,11 @@ class ForestModel {
   void check_split_rule(const Hooks& hooks) const;  // throws std::invalid_argument if it does not fit the data or the custom functions
   void check_constraints(const Hooks& hooks) const;  // the same for monotone features, groups of features and penalties
   void run_worker(const Hooks& hooks);    // what each thread does. Throws nothing.
+  std::vector<std::uint32_t> updated_oob_leaves(int t, const TakenOver& taken_over);  // from those of the old forest
+  std::vector<double> predict_plain_out_of_bag(int num_threads, const Poll& poll);
+  void forget_for_updates();  // what the next update could have used, as the trees are changed now
+  bool can_update(int t) const;
+  bool update(int t, const Hooks& hooks, BuildMemory& memory);  // the tree from that of the old forest, all but tree_completed(). false: stopped
   int take_tree();      // the number of the next tree to build; limit_ or more: none
   void prune_nodes(Tree& tree, const Hooks& hooks, const std::function<void(Node&)>& about_to_prune);
   void stop_all();                                 // the threads stop as soon as they notice
@@ -642,6 +775,7 @@ class ForestModel {
   ValuesOfGroups regression_decreases(const std::vector<std::vector<int>>& groups, int num_threads, const Poll& poll);
   double squared_error_out_of_bag(int num_threads, const Poll& poll);
   void check_drawn_and_unpruned() const;
+  void change_rows(const OtherRows& rows, TrainingData& data, Settings& settings) const;  // both are those of this model before
   std::unique_ptr<ForestModel> with_samples(TrainingData data, std::vector<std::vector<int>> samples, std::vector<std::vector<int>> others, const std::vector<std::int64_t>& seeds, std::int64_t seed) const;
   std::unique_ptr<ForestModel> on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed, const std::vector<double>& feature_weights = {}) const;
   std::vector<double> predict_rows_from_leaves(const double* X, int num_rows, bool only_oob, const std::vector<int>& trees, int num_threads,

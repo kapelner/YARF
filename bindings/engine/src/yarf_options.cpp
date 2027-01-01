@@ -109,8 +109,8 @@ std::vector<int> bootstrap_sample(int n, int size, std::int64_t tree_seed) {
 namespace {
 
 // The smallest number whose distribution function is above a uniform number. Needs exp(-mean) as p_0, so the mean must not be large.
-int poisson(double mean, double p_0, Random& rng) {
-  const double u = rng.rand();
+// u: this uniform number
+int poisson(double mean, double p_0, double u) {
   int k = 0;
   double p = p_0, cumulative = p_0;
   while (u >= cumulative) {
@@ -140,7 +140,30 @@ std::vector<int> poisson_bootstrap_sample(int n, int size, std::int64_t tree_see
   while (sample.empty()) {
     for (int row = 0; row < n; row++) {
       for (int part = 0; part < num_parts; part++) {
-        sample.insert(sample.end(), poisson(mean_of_part, p_0, rng), row);
+        sample.insert(sample.end(), poisson(mean_of_part, p_0, rng.rand()), row);
+      }
+    }
+  }
+  return sample;
+}
+
+std::vector<int> numbered_bootstrap_sample(const std::vector<int>& numbers, int n, int size, std::int64_t tree_seed) {
+  if (n <= 0 || size <= 0) {
+    throw std::invalid_argument("a Poisson bootstrap needs rows and a positive size");
+  }
+  const double mean = static_cast<double>(size) / n;
+  const int num_parts = static_cast<int>(std::ceil(mean / 16));
+  const double mean_of_part = mean / num_parts, p_0 = exp_of(-mean_of_part);
+  Random rng = sampling_rng(tree_seed);
+  std::vector<int> sample;
+  sample.reserve(static_cast<std::size_t>(size + 4 * std::sqrt(static_cast<double>(size))));
+  while (sample.empty()) {
+    const std::uint64_t base = rng.next();
+    for (int row = 0; row < n; row++) {
+      std::uint64_t state = base + static_cast<std::uint64_t>(numbers.empty() ? row : numbers[static_cast<std::size_t>(row)]) * 0xD1342543DE82EF95ULL;
+      state = split_mix(state);  // so that the numbers of a row are not those of the next one
+      for (int part = 0; part < num_parts; part++) {
+        sample.insert(sample.end(), poisson(mean_of_part, p_0, static_cast<double>(split_mix(state) >> 11) * 0x1.0p-53), row);
       }
     }
   }
@@ -192,7 +215,11 @@ std::vector<int> numbers_below(int n) {
 }  // namespace
 
 Sampler::Sampler(const TrainingData& data, const Settings& settings)
-    : n_(data.n), size_(settings.sample_size), replace_(settings.replace), poisson_(settings.poisson_bootstrap), whole_groups_(!settings.clusters.empty()) {
+    : n_(data.n), size_(settings.sample_size), replace_(settings.replace), poisson_(settings.poisson_bootstrap), whole_groups_(!settings.clusters.empty()),
+      numbered_(settings.poisson_bootstrap && settings.draws_by_node) {
+  if (numbered_) {
+    row_numbers_ = settings.row_numbers;
+  }
   const bool has_strata = settings.stratify_by_class || !settings.strata.empty();
   if (!settings.stratum_sizes.empty() && !has_strata) {
     throw std::invalid_argument("the sizes of the strata need strata");
@@ -249,6 +276,9 @@ Sampler::Sampler(const TrainingData& data, const Settings& settings)
 }
 
 std::vector<int> Sampler::draw(std::int64_t tree_seed) const {
+  if (numbered_) {
+    return numbered_bootstrap_sample(row_numbers_, n_, size_, tree_seed);
+  }
   if (poisson_) {
     return poisson_bootstrap_sample(n_, size_, tree_seed);
   }
