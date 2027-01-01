@@ -1,0 +1,5 @@
+# pinned: coverforest 0.0.3 uses parts of scikit-learn that are not for users, and does not start with 1.10
+coverforest==0.0.3
+numpy==2.2.6
+scikit-learn==1.6.1
+scipy==1.15.3

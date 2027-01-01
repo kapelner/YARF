@@ -1,0 +1,146 @@
+# Newer functions of YARF against the packages that do the same: Boruta, sirus, sobolMDA, iRF, RRF, ranger, coverforest, rfinterval and MixRF. Are they as good, and as fast?
+# Scripts, design and the versions of the packages: benchmarking/competitors (see its README.md).
+#
+#   - By hand, for any branch, tag or commit of the package, all comparisons or some of them.
+#   - Every month, for master.
+#   - The run fails only if a script or a fit of YARF does: that YARF loses is a result, and a package that cannot be installed is "not available" in the report. The report is on the summary page of the run, and with the plots and
+#     the single fits in the artifact competitors-benchmark-report.
+on:
+  schedule:
+    - cron: '27 2 9 * *'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit of the package to measure (default: that of the workflow)'
+        default: ''
+        type: string
+      reps:
+        description: 'Repetitions, from 1 to 999 (default: those of the design)'
+        default: ''
+        type: string
+      comparisons:
+        description: 'all, or some of: conformal, interactions, mixed, oob, penalty, rules, select, sobol, with commas between them'
+        default: 'all'
+        type: string
+
+name: competitors-benchmark
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      comparisons: ${{ steps.plan.outputs.comparisons }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: plan
+        env:
+          COMPARISONS: ${{ inputs.comparisons || 'all' }}
+          REPS: ${{ inputs.reps }}
+        run: |
+          comparisons=$(python3 benchmarking/competitors/plan.py)
+          echo "comparisons=$comparisons" >> "$GITHUB_OUTPUT"
+
+  fit:
+    needs: plan
+    name: fit (${{ matrix.comparison }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      matrix:
+        comparison: ${{ fromJSON(needs.plan.outputs.comparisons) }}
+    env:
+      COMPARISON: ${{ matrix.comparison }}
+      REPS: ${{ inputs.reps }}
+    steps:
+      # the benchmark
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # the package that it measures
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          path: measured
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        env:
+          GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          working-directory: measured/R
+          dependencies: '"hard"'
+          extra-packages: local::.
+
+      - uses: actions/setup-python@v6
+        if: matrix.comparison == 'conformal'
+        with:
+          python-version: '3.12'
+
+      # It does not fail if a package cannot be installed. The packages get a library of their own, outside of the cache
+      - name: Install the competitors
+        timeout-minutes: 40
+        run: |
+          echo "COMPETITORS_LIB=$RUNNER_TEMP/competitors" >> "$GITHUB_ENV"
+          COMPETITORS_LIB="$RUNNER_TEMP/competitors" Rscript benchmarking/competitors/install.R --comparison "$COMPARISON"
+
+      - name: Fit
+        run: Rscript benchmarking/competitors/compare.R --comparison "$COMPARISON" --reps "$REPS" --cores "$(nproc)" --minutes 100 --out results
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: competitors-benchmark-fits-${{ matrix.comparison }}
+          path: results/
+
+  report:
+    needs: fit
+    # also if a fit of YARF failed: the others are of interest then
+    if: ${{ !cancelled() && needs.fit.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          packages: any::ggplot2
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: competitors-benchmark-fits-*
+          path: results
+
+      - name: Report
+        run: Rscript benchmarking/competitors/summarize.R --out report results
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report/summary.md ]; then cat report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: competitors-benchmark-report
+          path: report/
