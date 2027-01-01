@@ -13,6 +13,7 @@ YARFCART(
   allow_missingness_in_y = FALSE,
   bootstrap_indices = NULL,
   other_indices = NULL,
+  honest = FALSE,
   mtry = NULL,
   nodesize = NULL,
   mtry_script = NULL,
@@ -74,7 +75,9 @@ handle it then: the built-in costs and predictions do not, and YARF may crash. D
 
 \item{bootstrap_indices}{A list with one element: the indices of the observations to build the tree from. The default, \code{NULL}, is for each observation once.}
 
-\item{other_indices}{A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. The default is \code{NULL} for none.}
+\item{other_indices}{A list with one element: the indices of observations that your custom functions use in some other way: see \code{\link{YARF}}. With \code{honest = TRUE}, they estimate the leaves. The default is \code{NULL} for none.}
+
+\item{honest}{If \code{TRUE}, one half of the observations, drawn at random, chooses the splits, and the other one estimates the leaves: see \code{\link{YARF}}. The default is \code{FALSE}.}
 
 \item{mtry}{The number of features tried at each split, drawn at random. The default, \code{NULL}, is for all of them, as is \code{"all"}.}
 
@@ -235,7 +238,7 @@ at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \co
 
 \item{min_leaf_size}{The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
-\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.}
+\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}. With \code{honest = TRUE}, it counts for each half of the sample.}
 
 \item{factors}{How factors and characters are split. With \code{"dummies"}, the default, each level is a feature of its own, 0 or 1, so a node can split off only one level at a time, and a factor with many levels has
 many chances to be tried. With \code{"ordered"}, a factor is one feature, and its levels are split into two groups: they are put in the order of their mean response and

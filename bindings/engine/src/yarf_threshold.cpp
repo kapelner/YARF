@@ -11,6 +11,9 @@ namespace {
 
 // Does each tree have all rows equally often, as a single tree that is grown with all of them?
 bool samples_have_all_rows(const ForestModel& model) {
+  if (model.settings().honest) {
+    return false;  // the leaves are estimated from a part of them
+  }
   for (int t = 0; t < model.num_trees(); t++) {
     std::vector<int> counts(static_cast<std::size_t>(model.n()), 0);
     for (int row : model.sample_of(t)) {

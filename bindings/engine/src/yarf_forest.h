@@ -116,6 +116,9 @@ struct Settings {
   // what is done to the leaves of each tree when it was grown: see yarf_leaves.h. 0: nothing
   double trim_alpha = 0, shrink_lambda = 0;
   int trees_per_round = 1;  // with a hook prepare_tree: the trees that are prepared together, when all before them are completed
+  // One half of the sample of each tree chooses the splits, and the other one estimates the leaves: see yarf_honest.h. If samples are given without other_indices, they are divided; with other_indices, the
+  // sample chooses and these estimate. nodesize counts the observations that choose, min_leaf_size those of each half.
+  bool honest = false;
 };
 
 // The place of each value among the distinct values of its feature. Sorting the observations of a node is then sorting small
@@ -188,10 +191,14 @@ bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings,
 //
 // Large nodes would take long to be searched each time. So they keep bounds for all splits, in blocks: see SplitBlock. If these show that no split comes near the present one, that is the best one and need not be
 // compared with the others. If many of the observations of a node have changed, this is rarely so, and the bounds are not even tried. So there is nothing to choose between updating a forest and building it: where little has
-// changed an update is faster, and at worst it does what build_tree() does, and a few percent more (benchmarking/updates). "Near" is several times the rounding error that build_tree() allows for itself, which computes all splits within it from scratch. If there is any doubt, the node is searched as there. ---
+// changed an update is faster, and at worst it does what build_tree() does, and a few percent more (benchmarking/updates). "Near" is several times the rounding error that build_tree() allows for itself, which computes all splits within it from scratch. If there is any doubt, the node is searched as there.
+//
+// What this builds on: growing again only what has changed, and bounds for a block of splits from its corners: Gehrke, Ganti, Ramakrishnan and Loh (1999), BOAT, https://doi.org/10.1145/304182.304197. Opening only the blocks that
+// could have the best split: Alsabti, Ranka and Singh (1998), CLOUDS; Jin and Agrawal (2003), https://doi.org/10.1145/956750.956821. Moving a cut by moving the observations between: Utgoff (1994),
+// https://doi.org/10.1016/B978-1-55860-335-6.50046-5. Random forests with exact insertion and deletion: Brophy and Lowd (2020), https://arxiv.org/abs/2009.05567v1; Wang et al. (2025), DynFrs, https://arxiv.org/abs/2410.01588. ---
 
 // The splits of a node after the values in (end of the block before, end] of a feature. A split after some of these, with n observations and the sum s of their responses in the block, is
-// in the strip low <= s - slope * n <= high. As the reduction of the squared error is convex in n and s, it is largest at a corner of a region that has all splits.
+// in the strip low <= s - slope * n <= high. As the reduction of the squared error is convex in n and s, it is largest at a corner of a region that has all splits (as in BOAT).
 // An observation that comes or goes shifts the splits after it by the same step, so it is enough to widen the strip by this step: no other observation is looked at.
 struct SplitBlock {
   double end = std::numeric_limits<double>::infinity();
@@ -480,7 +487,7 @@ class ForestModel {
   bool poisson_bootstrap() const { return settings_.poisson_bootstrap; }
   bool samples_were_changed() const;                          // by the hook prepare_tree, of any completed tree
   // of a completed tree, without making its nodes again, as tree() does
-  const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }
+  const std::vector<int>& sample_of(int t) const { return forest_.trees[t]->bootstrap_indices; }  // of an honest tree, the observations that choose the splits; other_indices_of() estimate
   const std::vector<int>& other_indices_of(int t) const { return forest_.trees[t]->other_indices; }
   const std::vector<char>& out_of_bag(int t) const { return forest_.trees[t]->is_oob; }  // for each row
   std::int64_t seed() const { return seed_; }  // that of the model, not of a tree
@@ -708,6 +715,7 @@ class ForestModel {
   bool wait_for_known_trees(int t, std::vector<char>& used);  // sets which features they use. false: stopped
   void tree_done();                                // counts a tree of the round
   void draw_sample(Tree& tree) const;    // if it has none yet
+  void divide_sample(Tree& tree) const;  // of an honest tree, unless it is divided
   void check_samples(Tree& tree) const;  // and set is_oob
   void check_settings() const;           // throws if one cannot be
   double class_weight_of(int row) const;  // only if there are class weights

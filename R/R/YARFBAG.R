@@ -11,6 +11,7 @@
 #' @param redraw_constant	Has no effect here, as all features are always tried
 #' @inherit YARF return
 #' @inheritSection YARF Missing values
+#' @inheritSection YARF Honest trees
 #' @inheritSection YARF Formulas
 #' @inheritSection YARF Building in the background
 #'
@@ -50,13 +51,14 @@ YARFBAG = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
-		replace = TRUE,
+		replace = !honest,
 		sample_fraction = NULL,
 		strata = NULL,
 		sample_sizes = NULL,
 		clusters = NULL,
 		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
+		honest = FALSE, #one half of the sample of a tree chooses the splits, the other one estimates the leaves
 		nodesize = NULL,
 		#all custom scripts/functions
 		mtry_script = NULL,
@@ -126,6 +128,7 @@ YARFBAG = function(
 		clusters = clusters,
 		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices, #other indices you pass to the tree which will NOT be included in the OOB
+		honest = honest,
 		mtry = "all",
 		nodesize = nodesize,
 		#all custom scripts/functions

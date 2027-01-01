@@ -44,6 +44,9 @@ forests = list(
 		halves = replicate(20, sample(n, 100), simplify = FALSE)
 		fit(X_all, y_all, bootstrap_indices = lapply(halves, head, 50), other_indices = lapply(halves, tail, 50))
 	},
+	honest_trees = function() fit(X_all, y_all, honest = TRUE),
+	updated = function() YARF_update(fit(X_all[1 : 140, ], y_all[1 : 140]), X_all[141 : 150, ], y_all[141 : 150], remove = 1 : 5),
+	updated_trees = function() YARF_update(fit(X_reg[1 : 140, ], y_all[1 : 140], poisson_bootstrap = TRUE), X_reg[141 : 150, ], y_all[141 : 150], remove = 1 : 5),
 	custom_splits = function() fit(X_all[, c("b", "a", "c")], y_all, split_candidates_script = script$thresholds, split_direction_script = script$sides),
 	custom_aggregation = function() fit(X_all, y_all, aggregation_script = js("function aggregateYhatsIntoOneYhat(y_hats, yarf) { return y_hats[0]; }")),
 	custom_cost = function() fit(X_all, y_all, oob_cost_calculation_script = js("function oobCost(y_hat, y) { return Math.abs(y_hat - y); }")),

@@ -1,6 +1,7 @@
 // The importance of features: see yarf_importance.h
 #include "yarf_forest.h"
 
+#include "yarf_honest.h"
 #include "yarf_importance.h"
 #include "yarf_linear.h"
 #include "yarf_math.h"
@@ -342,6 +343,10 @@ class Responses {
 
   double weight(int row) const { return weights_ == nullptr ? 1 : (*weights_)[row]; }
   bool counts(int row) const { return !is_missing(y_[row]) && weight(row) > 0; }
+  bool differ(const std::vector<int>& rows) const {
+    const auto first = std::find_if(rows.begin(), rows.end(), [this](int row) { return counts(row); });
+    return std::any_of(first, rows.end(), [&](int row) { return counts(row) && y_[row] != y_[*first]; });
+  }
   // the weighted sums of the K numbers and the sum of the weights
   std::vector<double> sums(const std::vector<int>& rows) const {
     std::vector<Sum> sums(K + 1);
@@ -388,6 +393,8 @@ class Responses {
 }  // namespace
 
 // The observations go down each tree together, those of its sample and those that are out of bag. One pass, so it takes about as long as predicting them.
+// Honest trees also split where the observations that choose have equal responses: see cut_off_lowest() in yarf_builder.cpp. Such a split is made on any feature, and lowers the impurity of the others only by chance, but never
+// raises it, so without `out_of_bag` it would count for features that explain nothing. It does not count then. Out of bag, chance adds up to about 0.
 ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<std::vector<int>>& groups, bool out_of_bag, int num_threads, const Poll& poll) {
   const Hooks hooks = this->hooks();
   const std::size_t G = groups.size();
@@ -403,10 +410,15 @@ ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<st
     struct Step {
       const Node* node = nullptr;
       std::vector<int> sample, judges;  // of the node
+      std::vector<int> choosing;        // the same of an honest tree, without `out_of_bag`: those that choose the splits
       std::vector<double> sums, judged;  // of both. Without `out_of_bag`, the sample is the judge
     };
     Step start;
-    start.sample = tree.bootstrap_indices;
+    start.sample = sample_of_leaves(tree, settings_);
+    const bool only_chosen = settings_.honest && !out_of_bag;
+    if (only_chosen) {
+      start.choosing = tree.bootstrap_indices;
+    }
     for (int i = 0; out_of_bag && i < n(); i++) {
       if (tree.is_oob[i]) {
         start.judges.push_back(i);
@@ -439,6 +451,7 @@ ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<st
         right.node = step.node->right;
         way.divide(*step.node, step.sample, left.sample, right.sample);
         way.divide(*step.node, step.judges, left.judges, right.judges);
+        way.divide(*step.node, step.choosing, left.choosing, right.choosing);
         Sum decrease;
         for (Step* side : {&left, &right}) {
           side->sums = y.sums(side->sample);
@@ -448,8 +461,10 @@ ForestModel::ValuesOfGroups ForestModel::impurity_decreases(const std::vector<st
             decrease.add((to - from) * (side->judged[k] - side->judged[K] * (step.judged[k] / step.judged[K])));
           }
         }
-        for (int g : groups_of_split(*step.node, groups_of)) {
-          values[g].add(decrease.value());
+        if (!only_chosen || y.differ(step.choosing)) {
+          for (int g : groups_of_split(*step.node, groups_of)) {
+            values[g].add(decrease.value());
+          }
         }
         todo.push_back(std::move(right));
         todo.push_back(std::move(left));
@@ -527,7 +542,7 @@ ForestModel::ValuesOfGroups ForestModel::projected_losses(const std::vector<std:
       std::vector<int> sample, judges;
     };
     Step start;
-    for (int row : tree.bootstrap_indices) {
+    for (int row : sample_of_leaves(tree, settings_)) {
       if (y.counts(row)) {
         start.sample.push_back(row);
       }
@@ -966,8 +981,13 @@ struct RegressionOfTree {
   std::vector<Column> columns;
 };
 
-// clusters: Settings::clusters
-RegressionOfTree regression_of(const Tree& tree, const Node& root, const TrainingData& data, const std::vector<int>& clusters, const Hooks& hooks) {
+// With all observations, but for an honest tree without those that chose its splits
+RegressionOfTree regression_of(const Tree& tree, const Node& root, const TrainingData& data, const Settings& settings, const Hooks& hooks) {
+  const std::vector<int>& clusters = settings.clusters;
+  std::vector<char> chose(static_cast<std::size_t>(data.n), 0);
+  if (settings.honest) {
+    std::for_each(tree.bootstrap_indices.begin(), tree.bootstrap_indices.end(), [&chose](int row) { chose[row] = 1; });
+  }
   RegressionOfTree result;
   const Responses y(tree);
   TreeRegression& regression = result.regression;
@@ -976,7 +996,7 @@ RegressionOfTree regression_of(const Tree& tree, const Node& root, const Trainin
   std::vector<int> known;
   Sum total;
   for (int i = 0; i < data.n; i++) {
-    if (y.counts(i)) {
+    if (y.counts(i) && chose[i] == 0) {
       place[i] = static_cast<int>(known.size());
       known.push_back(i);
       total.add(y.weight(i));
@@ -1016,7 +1036,7 @@ RegressionOfTree regression_of(const Tree& tree, const Node& root, const Trainin
     std::vector<int> sample, all;
   };
   std::vector<Step> todo;
-  todo.push_back(Step{&root, tree.bootstrap_indices, known});
+  todo.push_back(Step{&root, sample_of_leaves(tree, settings), known});
   while (!todo.empty()) {
     const Step step = std::move(todo.back());
     todo.pop_back();
@@ -1090,7 +1110,7 @@ ForestModel::ValuesOfGroups ForestModel::regression_decreases(const std::vector<
     std::vector<std::vector<int>> sets(G);
     TreeRegression regression;
     with_nodes(t, [&](Node& root) {
-      RegressionOfTree of_tree = regression_of(*forest_.trees[t], root, forest_.data, settings_.clusters, hooks);
+      RegressionOfTree of_tree = regression_of(*forest_.trees[t], root, forest_.data, settings_, hooks);
       for (std::size_t c = 0; c < of_tree.columns.size(); c++) {
         for (int g : groups_with(of_tree.columns[c].features, groups_of)) {
           sets[g].push_back(static_cast<int>(c));
@@ -1161,7 +1181,7 @@ LocalImportance ForestModel::regression_contributions(const double* X, int n_sta
     }
     LocalTree local;
     local.root = tree.root;
-    RegressionOfTree of_tree = regression_of(tree, *tree.root, data, settings_.clusters, hooks);
+    RegressionOfTree of_tree = regression_of(tree, *tree.root, data, settings_, hooks);
     TreeRegression& regression = of_tree.regression;
     if (regression.rows.empty()) {
       throw std::invalid_argument("Local MDI+: a tree has no observation with a known response and a weight");
@@ -1566,7 +1586,7 @@ double ForestModel::squared_error_out_of_bag(int num_threads, const Poll& poll) 
 // The rows keep their order. The trees have samples of these rows, as large in proportion as before, also of each stratum.
 std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, int num_trees, std::int64_t seed, const std::vector<double>& feature_weights) const {
   const bool any_other = std::any_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return !tree->other_indices.empty(); });
-  if (settings_.sample_size <= 0 || (any_other && hooks().prepare_tree == nullptr)) {
+  if (settings_.sample_size <= 0 || (any_other && !settings_.honest && hooks().prepare_tree == nullptr)) {
     throw std::invalid_argument("the samples or other indices of the trees were given, so no forest can be built on a part of the observations");
   }
   const TrainingData& all = forest_.data;
@@ -1640,7 +1660,7 @@ std::unique_ptr<ForestModel> ForestModel::on_rows(const std::vector<int>& rows, 
       settings.stratum_sizes.push_back(size == 0 || now[s] == 0 ? 0 : std::max(1, static_cast<int>(static_cast<double>(size) * now[s] / before[s] + 0.5)));
     }
   }
-  settings.sample_size = std::max(1, static_cast<int>(static_cast<double>(settings_.sample_size) * data.n / all.n + 0.5));
+  settings.sample_size = std::max(settings_.honest ? 2 : 1, static_cast<int>(static_cast<double>(settings_.sample_size) * data.n / all.n + 0.5));
   std::unique_ptr<ForestModel> model(new ForestModel(std::move(data), settings, {}, {}, yarf::tree_seeds(seed, num_trees), seed));
   const Hooks same = hooks();
   model->set_hooks([&same](Hooks& own) { own = same; });

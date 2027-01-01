@@ -168,6 +168,9 @@ YARF_tune = function(X = NULL, y = NULL, Xy = NULL, tune = c("mtry", "nodesize")
 	if ("redraw_constant" %in% tune && !is.null(others$redraw_constant)){
 		stop("'redraw_constant' is in 'tune', so both TRUE and FALSE are tried, and it cannot be given.")
 	}
+	if ("sample_fraction" %in% tune && isTRUE(others$honest)){
+		stop("'honest = TRUE' draws samples without replacement, which changes how often an observation is out of bag, and tuning 'sample_fraction' must know that. So 'sample_fraction' cannot be tuned: leave it out of 'tune'.")
+	}
 	if ("sample_fraction" %in% tune && isFALSE(others$replace)){
 		stop("'replace = FALSE' changes how often an observation is out of bag, which tuning 'sample_fraction' must know. So 'sample_fraction' cannot be tuned: leave it out of 'tune'.")
 	}

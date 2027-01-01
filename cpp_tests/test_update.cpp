@@ -628,6 +628,7 @@ TEST_CASE("what cannot be updated is built") {
   tries([](Settings& s, TrainingData&) { s.draws_by_node = false; }, false);
   tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = false; }, false);
   tries([](Settings& s, TrainingData&) { s.max_leaves = 7; }, false);
+  tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = s.replace = false; s.sample_size = 100; s.honest = true; }, false);
   tries([](Settings& s, TrainingData&) { s.min_leaf_size = 3; }, false);
   tries([](Settings& s, TrainingData&) { s.split_rule = SplitRule::EXTRATREES; }, false);
   tries([](Settings& s, TrainingData&) { s.split_rule = SplitRule::ABSOLUTE; }, false);
@@ -675,4 +676,90 @@ TEST_CASE("what cannot be updated is built") {
   build(more, 2);
   build(all, 2);
   CHECK((bytes_of(more) == bytes_of(all)));
+}
+
+TEST_CASE("honest forests for other observations are those that are built from them") {
+  const TrainingData pool = pool_of(500, 4, TIES, 3);
+  std::vector<int> first(300), now, added;
+  std::iota(first.begin(), first.end(), 0);
+  std::vector<int> kept;
+  for (int i = 0; i < 300; i++) {
+    if (i % 7 != 2) {
+      kept.push_back(i);
+    }
+  }
+  for (int i = 300; i < 343; i++) {  // as many as are gone, so that the samples keep their size
+    added.push_back(i);
+  }
+  now = kept;
+  now.insert(now.end(), added.begin(), added.end());
+  for (int variant = 0; variant < 4; variant++) {
+    Settings settings = plain(150, 2);
+    settings.honest = true;
+    settings.replace = settings.poisson_bootstrap = false;
+    settings.draws_by_node = variant % 2 == 1;
+    TrainingData data = rows_of(pool, first), all = rows_of(pool, now);
+    if (variant >= 2) {  // the responses are classes
+      for (TrainingData* d : {&data, &all}) {
+        d->is_a_regression = false;
+        d->y = (d->X.col(1).array() * 0.1).floor() + 1;
+      }
+    }
+    ForestModel old(data, settings, {}, {}, tree_seeds(4, 5), 4);
+    build(old, 2);
+    Refit change = change_to(kept, pool, added);
+    std::shared_ptr<OtherRows> rows(new OtherRows(*change.rows));
+    rows->y.assign(all.y.data() + kept.size(), all.y.data() + all.n);
+    change.rows = rows;
+    REQUIRE(all.n == data.n);
+    const std::unique_ptr<ForestModel> changed = old.prepare_refit(change);
+    CHECK_FALSE(changed->update_from(old, kept));
+    build(*changed, 3);
+    ForestModel expected(all, settings, {}, {}, tree_seeds(4, 5), 4);
+    build(expected, 1);
+    CHECK((bytes_of(*changed) == bytes_of(expected)));
+    CHECK(same_numbers(changed->predict_out_of_bag(2, no_poll), expected.predict_out_of_bag(1, no_poll)));
+  }
+}
+
+TEST_CASE("with draws_by_node, ties in the leaves of an honest tree are broken by where the leaf is, not by what is in the others") {
+  const int n = 400, num_trees = 10;
+  TrainingData data = example_data(n, 3, 0, 5);
+  data.is_a_regression = false;
+  Random rng(6);
+  for (int i = 0; i < n; i++) {
+    data.X(i, 0) = i % 2;
+    data.y[i] = 1 + 2 * (i % 2) + rng.rand_int(2);
+  }
+  TrainingData other = data;
+  for (int i = 0; i < n; i += 2) {  // only the classes on one side of the first split
+    other.y[i] = 1 + rng.rand_int(2);
+  }
+  Settings settings = plain(200, 3);
+  settings.replace = settings.poisson_bootstrap = false;
+  settings.honest = true;
+  int num_same = 0, num = 0;
+  for (bool by_node : {true, false}) {
+    settings.draws_by_node = by_node;
+    ForestModel a(data, settings, {}, {}, tree_seeds(7, num_trees), 7), b(other, settings, {}, {}, tree_seeds(7, num_trees), 7);
+    build(a, 2);
+    build(b, 2);
+    std::vector<double> of_a(static_cast<std::size_t>(n * num_trees)), of_b = of_a;
+    a.predict_all_trees(data.X.data(), n, false, of_a.data(), 1, no_poll);
+    b.predict_all_trees(data.X.data(), n, false, of_b.data(), 1, no_poll);
+    num_same = num = 0;
+    for (int t = 0; t < num_trees; t++) {
+      REQUIRE(a.tree(t).root->split_attribute == 0);
+      REQUIRE(b.tree(t).root->split_attribute == 0);
+      for (int i = 1; i < n; i += 2) {
+        num_same += of_a[static_cast<std::size_t>(t * n + i)] == of_b[static_cast<std::size_t>(t * n + i)];
+        num++;
+      }
+    }
+    if (by_node) {
+      CHECK(num_same == num);
+    } else {
+      CHECK(num_same < num);
+    }
+  }
 }

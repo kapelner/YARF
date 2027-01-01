@@ -17,7 +17,7 @@
 #' In general, the forest is built again, which takes as long as \code{\link{YARF}}. For models with \code{poisson_bootstrap = TRUE} (and \code{draws_by_node = TRUE}, which is then the default), only what changes in the trees is, which is faster if there are
 #' few changes and takes about as long if there are many. The result is the same to the last digit, and you need not choose. Data, out-of-bag results and
 #' levels of factors are only gone through again where they change, too. The first update after the model was built or loaded takes longer than the next ones, for which something is kept: see the next section. This is for regressions with squared errors and numbers, 0/1 columns or \code{factors = "dummies"} as features, without missing values, \code{weights}, custom functions,
-#' \code{max_leaves}, \code{min_leaf_size}, \code{split_rule}, constraints, \code{feature_weights}, \code{always_try}, pruning or shrinking. \code{nodesize}, \code{mtry}, \code{max_depth}, \code{sample_fraction} and
+#' \code{honest}, \code{max_leaves}, \code{min_leaf_size}, \code{split_rule}, constraints, \code{feature_weights}, \code{always_try}, pruning or shrinking. \code{nodesize}, \code{mtry}, \code{max_depth}, \code{sample_fraction} and
 #' \code{redraw_constant} can be chosen.
 #'
 #' @section Memory:
@@ -31,6 +31,8 @@
 #' It is an error if the settings of a model do not say what its trees would be for other observations: if you gave the samples (\code{bootstrap_indices}, as \code{\link{YARFCART}} does too, or \code{other_indices}), if you
 #' pruned the trees with a function of your own, or if missing values were replaced by averages (\code{replace_missing_data_with_x_j_bar = TRUE}), as the model does not know any more which values these are. The same holds if a class comes or goes and you gave \code{\link{YARF_threshold}} numbers for the classes. If the model has
 #' \code{weights}, \code{strata}, \code{clusters} or \code{Xother}, those of the new observations are needed.
+#'
+#' Models of \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}} and \code{\link{YARF_mixed}} cannot be updated yet, nor can the forests in them that are fitted to what another part leaves over. Fit them again with all observations.
 #'
 #' With a formula that learns something from the data, such as \code{y ~ scale(x)}, the new observations are transformed as those of the model were, as in predictions.
 #'
@@ -49,6 +51,21 @@
 #' @param stream_max_memory_cache 	How much memory the new model may keep for its next update, in gigabytes: see the section on memory. \code{NULL}: as much as \code{yarf_mod}. The new model remembers it
 #' @return 				A new model with its out-of-bag results
 #'
+#' @references Gehrke, J., Ganti, V., Ramakrishnan, R. and Loh, W.-Y. (1999). BOAT: optimistic decision tree construction. Proceedings of the 1999 ACM SIGMOD International Conference on Management of Data, 169-180,
+#'   \doi{10.1145/304182.304197}, for growing again only what has changed, and the bounds that tell where the best split can be.
+#'
+#'   Alsabti, K., Ranka, S. and Singh, V. (1998). CLOUDS: a decision tree classifier for large datasets. Proceedings of the 4th International Conference on Knowledge Discovery and Data Mining, 2-8, and
+#'
+#'   Jin, R. and Agrawal, G. (2003). Efficient decision tree construction on streaming data. Proceedings of the 9th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, 571-576,
+#'   \doi{10.1145/956750.956821}, for looking only at the splits that these bounds leave.
+#'
+#'   Utgoff, P. E. (1994). An improved algorithm for incremental induction of decision trees. Machine Learning Proceedings 1994, 318-325, \doi{10.1016/B978-1-55860-335-6.50046-5}, for moving a cut.
+#'
+#'   Brophy, J. and Lowd, D. (2020). DART: data addition and removal trees. \href{https://arxiv.org/abs/2009.05567v1}{arXiv:2009.05567v1}, and
+#'
+#'   Wang, S., Shen, Z., Qiao, X., Zhang, T. and Zhang, M. (2025). DynFrs: an efficient framework for machine unlearning in random forest. International Conference on Learning Representations,
+#'   \href{https://arxiv.org/abs/2410.01588}{arXiv:2410.01588}, for random forests with exact insertion and deletion.
+#'
 #' @seealso \code{\link{YARF_add_trees}} for more trees instead of more observations
 #' @examples
 #' fit = YARF(iris[1:100, 2:4], iris$Sepal.Length[1:100], num_trees = 50, seed = 1, verbose = FALSE)
@@ -64,6 +81,7 @@
 #' @author Adam Kapelner
 #' @export
 YARF_update = function(yarf_mod, X_new = NULL, y_new = NULL, remove = NULL, weights_new = NULL, strata_new = NULL, clusters_new = NULL, Xother_new = NULL, stream_max_memory_cache = NULL){
+	check_is_a_forest(yarf_mod)
 	assertClass(yarf_mod, "YARF")
 	assertDataFrame(X_new, null.ok = TRUE)
 	assertDataFrame(Xother_new, null.ok = TRUE)
@@ -154,7 +172,7 @@ YARF_update = function(yarf_mod, X_new = NULL, y_new = NULL, remove = NULL, weig
 		X = X, y = y, Xother = Xother, allow_missingness_in_y = yarf_mod$allow_missingness_in_y,
 		num_trees = if (is_partial) status$num_trees_completed else yarf_mod$num_trees,
 		n_max_per_tree = n_max_per_tree_of(yarf_mod), replace = !isFALSE(yarf_mod$replace), sample_fraction = yarf_mod$sample_fraction, strata = strata, sample_sizes = sample_sizes, clusters = clusters,
-		poisson_bootstrap = isTRUE(yarf_mod$poisson_bootstrap),
+		poisson_bootstrap = isTRUE(yarf_mod$poisson_bootstrap), honest = isTRUE(yarf_mod$honest),
 		mtry = if (!is.null(yarf_mod$mtry) && yarf_mod$mtry == yarf_mod$p) "all" else yarf_mod$mtry, #the number of features can change with the levels of factors
 		nodesize = yarf_mod$nodesize,
 		max_leaves = yarf_mod$max_leaves, max_depth = yarf_mod$max_depth, min_leaf_size = yarf_mod$min_leaf_size, factors = if (is.null(yarf_mod$factors)) "dummies" else yarf_mod$factors,
@@ -234,14 +252,25 @@ prepare_quickly = function(yarf_mod, X, y, kept, num_new){
 	updated$forest = new.env(parent = emptyenv())
 	updated$forest$components = forest$components
 	updated$forest$scripts = forest$scripts
-	settings$sample_size = sample_size_of(n, n_max_per_tree_of(yarf_mod), yarf_mod$sample_fraction, TRUE, NULL)
+	settings$sample_size = sample_size_of(n, n_max_per_tree_of(yarf_mod), yarf_mod$sample_fraction, TRUE, NULL, FALSE) #the engine has said that it is not honest
 	updated$forest$settings = settings
 	class(updated) = "YARF"
 	updated
 }
 
+##private: stops for models that have a forest but are more than that
+check_is_a_forest = function(yarf_mod){
+	made_by = c(YARF_boosted_once = "YARF_boost_once", YARF_offset = "YARF_offset", YARF_mixed = "YARF_mixed")[class(yarf_mod)[1]]
+	if (!is.na(made_by)){
+		stop("YARF_update() is for models of YARF(), not for those of ", made_by, "(). Fit the model again with all observations.", call. = FALSE)
+	}
+}
+
 ##private: stops if the settings of a model do not say what its trees would be for other observations
 check_can_be_updated = function(yarf_mod){
+	if (!is.null(yarf_mod$part_of)){
+		stop("This forest is a part of a model of ", yarf_mod$part_of, "(). Its responses are what the other part leaves over, which would be something else with other observations, so YARF_update() cannot update it. Fit the whole model again.", call. = FALSE)
+	}
 	if (cpp_forest_status(forest_pointer(yarf_mod))$pruned_by_hand){
 		stop("The trees were pruned by a function of your own, and those for other observations would not be. Update the model first, and prune then.", call. = FALSE)
 	}
@@ -271,7 +300,7 @@ n_max_per_tree_of = function(yarf_mod){
 		return(yarf_mod$n_max_per_tree)
 	}
 	settings = yarf_mod$forest$settings
-	usual = sample_size_of(yarf_mod$n, NULL, yarf_mod$sample_fraction, !isFALSE(yarf_mod$replace), if (length(settings$stratum_sizes) > 0) settings$stratum_sizes)
+	usual = sample_size_of(yarf_mod$n, NULL, yarf_mod$sample_fraction, !isFALSE(yarf_mod$replace), if (length(settings$stratum_sizes) > 0) settings$stratum_sizes, isTRUE(yarf_mod$honest))
 	if (settings$sample_size != usual) settings$sample_size
 }
 

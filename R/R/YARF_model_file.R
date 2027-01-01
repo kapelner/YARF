@@ -124,6 +124,7 @@ YARF_import = function(file, custom_functions = FALSE){
 	}
 	yarf_mod["sample_sizes"] = list(if (length(model$stratum_sizes) > 0) sizes_of_strata(model, yarf_mod$strata))
 	yarf_mod["other_indices"] = list(if (length(model$other_indices) > 0) model$other_indices)
+	yarf_mod$honest = model$splitting$honest
 	yarf_mod[c("mtry", "nodesize")] = list(options$mtry, options$nodesize)
 	for (hook in names(specs)){
 		if (!(hook %in% c("prune_if", "prox_single_node", "print_at_split_node", "print_at_leaf", "predict_if"))){
@@ -208,7 +209,7 @@ YARF_import = function(file, custom_functions = FALSE){
 
 ##private: components of a model that only R needs
 model_file_options = c("allow_missingness_in_y", "num_trees", "sample_fraction", "mtry", "nodesize", "use_missing_data", "replace_missing_data_with_x_j_bar", 
-	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices", "poisson_bootstrap", "factors", "redraw_constant", "n_max_per_tree", "balanced_sample_sizes", "draws_by_node", "row_numbers", "stream_max_memory_cache")
+	"serialize", "seed", "wait", "verbose", "debug_log", "validation_test_indices", "poisson_bootstrap", "factors", "redraw_constant", "n_max_per_tree", "balanced_sample_sizes", "draws_by_node", "row_numbers", "stream_max_memory_cache", "part_of")
 
 ##private: the argument sample_sizes of a model in a file, whose numbers belong to the levels of y if these are the strata
 sizes_of_strata = function(model, strata){

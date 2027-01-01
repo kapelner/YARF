@@ -27,6 +27,48 @@
 #' The remedies are a larger \code{nodesize}, or smaller samples: \code{replace = FALSE} with a small \code{sample_fraction} or \code{n_max_per_tree}. How much is right depends on the data, and too much makes the forest worse, so
 #' let \code{\link{YARF_tune}} choose \code{nodesize}: it also tries up to a tenth of n. A tuned forest predicts better, but this does not make confidence intervals valid.
 #'
+#' @section Honest trees:
+#' An ordinary tree uses each response twice: to choose its splits, and to predict in the leaves. It splits off large responses because they are large, and then predicts that they are. An honest tree uses each response for one of
+#' the two only. With \code{honest = TRUE}, YARF builds the double-sample trees of Wager and Athey (2018, procedure 1), as in algorithm 1 of Athey et al. (2019):
+#' \enumerate{
+#'   \item A sample is drawn \bold{without replacement}: the share \code{sample_fraction} of the observations, by default 0.5, as in the package grf. It is divided at random into two halves.
+#'   \item One half chooses the splits, in the usual way. \code{nodesize} counts its observations.
+#'   \item The other half goes down the tree and is what its leaves are made of: predictions, class probabilities and everything else that looks at them.
+#' }
+#' Every tree divides its sample anew, so each observation takes part in both in some trees.
+#'
+#' \emph{Splits without a gain.} If the choosing observations of a node all have the same response, or no split lowers their cost, an ordinary tree has a leaf there. But the estimating observations can still differ, and a leaf that is wider than \code{nodesize} asks for adds bias. So
+#' an honest tree goes on until a node has fewer than \code{nodesize} choosing observations, within \code{max_depth}, \code{max_leaves} and \code{min_leaf_size}, as grf does. It cuts off the lowest values of the first of the \code{mtry} features that varies: as few as there are, but at least 5\% of the
+#' observations. A missing value counts as the lowest one. This matters for classes and for responses that are often equal, such as counts, and it makes trees larger there. A custom cost function or \code{choose_split_script} decides itself whether a node is split. See
+#' \code{\link{YARF_importance}} and \code{\link{query_variable_counts}} for what these splits count.
+#'
+#' \emph{Leaves without estimating observations} are removed: the sibling takes the place of the node above, as if that had not been split. The package grf does the same. This looks only at the features of
+#' these observations, not at their responses, so the tree stays honest. \code{min_leaf_size} counts in both halves: no split leaves fewer choosing observations on a side, and leaves with fewer estimating ones are removed too. The paper asks for the latter;
+#' the default is 1.
+#'
+#' \emph{Out of bag} for a tree are the observations in neither half. So out-of-bag errors, and all that is made from them, are as usual, from trees that have not seen the observation at all.
+#'
+#' \emph{Other samples.} \code{clusters}: whole clusters are on one side, and half of those drawn estimate. \code{strata} and \code{sample_sizes}: each stratum is divided into halves. \code{replace = TRUE} and
+#' \code{poisson_bootstrap} are errors. With \code{bootstrap_indices} alone, the samples that you give are divided (all copies of an observation go to the same side). With \code{other_indices} too, \code{bootstrap_indices} choose the splits and \code{other_indices} estimate;
+#' they must have no observation or cluster in common. The halves follow from the \code{seed}, as the samples do. \code{\link{YARFROC}}, which draws samples with replacement, divides these in the same way.
+#'
+#' \emph{Custom functions} all work. While a tree grows, they see both halves apart, as with \code{other_indices}: \code{node.node_ys()} etc. are the choosing half and \code{node.other_ys()} etc. the estimating one. The leaves are estimated afterwards, and from then on \bold{both are
+#' the estimating half}. So a \code{node_assign_script}, \code{leaf_predict_script} or \code{aggregation_script} is honest, whether it was written for ordinary trees or for \code{other_indices}: see \code{\link{YARF_custom_functions}}.
+#'
+#' \emph{What is an error}, as it would not be honest: a \code{feature_penalty}, with which the splits of a tree depend on other trees, and \code{\link{YARF_rules}}, which estimates rules from the observations that chose them. With \code{monotone}, the bounds are
+#' found anew from the estimating half, so the predictions are monotone.
+#'
+#' \emph{What the theory needs} for predictions that vary around the true mean like a normal distribution: honest trees, samples that are a smaller and smaller part of the data as n grows, splits that leave at least a certain share of the observations on each side, and
+#' a chance for every feature to be split on in every node. YARF gives the first. The second is up to you, with \code{sample_fraction}. For the third, it only has \code{min_leaf_size}, a number and not a share (grf has \code{alpha}). For the fourth, \code{mtry} below the number of features gives every feature
+#' a chance to be tried, but one that never lowers the cost most is never split on.
+#'
+#' \emph{When to use them.} \bold{Not for the best predictions}: on 21 data sets, honest forests had errors that were 14\% larger for regressions and 18\% for classifications than those of the default forest, since each tree has a quarter of the data for the splits and a quarter for the leaves.
+#' They were better only where there is hardly any signal. Use them if the true mean itself is the question, above all with outliers or much noise. In a simulation where 5\% of the responses are outliers and no feature matters, ordinary forests predicted that outliers are common in some places, and more data did not help, while honest forests had nearly no bias and,
+#' with 2,400 observations, a tenth of the error. Give \code{mtry = "all"} if there are up to 20 features or so, as the defaults of \code{\link{YARF}} try few of them and so have a large bias, honest or not.
+#'
+#' \emph{They do not make the prediction plus and minus two standard errors a confidence interval for the true mean by themselves.} The bias from leaves that are too wide remains, and it is larger than in ordinary trees. For a smooth function of two among five features, such intervals had the true mean in them in 75\% of the cases with 150 observations and in 89\% with 2,400
+#' (with \code{mtry = "all"}), but for one of five among ten features in only 35 to 40\% at any size. The package grf did as well. All of this is in \code{benchmarking/honest} in the repository.
+#'
 #' @section Building in the background:
 #' With \code{wait = FALSE}, or \code{fit_until_convergence = TRUE}, the function returns at once and the trees are built in the background. The completed trees can be used at any time.
 #' \code{\link{YARF_progress}} and \code{\link{YARF_convergence}} tell how far the model is, \code{\link{YARF_stop}} halts it, and \code{\link{YARF_wait}} waits until it is complete and calculates the out-of-bag
@@ -66,10 +108,10 @@
 #' @param n_max_per_tree					The number of observations drawn, with replacement, for each tree. If this parameter is specified,
 #' 											\code{bootstrap_indices} cannot be given. Default is \code{NULL} for the entire dataset, \code{n}.
 #' 											With \code{replace = FALSE}, they are drawn without replacement.
-#' @param replace							Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
+#' @param replace							Are the observations of a tree drawn with replacement? The default is \code{TRUE}, the bootstrap, and \code{FALSE} for \code{honest} trees, which cannot have the bootstrap. With \code{FALSE}, no observation comes twice, and a tree gets
 #' 											the share \code{sample_fraction} of them, by default 0.632. The part that a bootstrap sample has at least once is as large on average.
 #' @param sample_fraction					The number of observations of each tree, as a share of \code{n}. It may be above 1 if they are drawn with replacement. The best value depends on the data
-#' 											(Probst et al., 2019). The default is \code{NULL} for 1, and for 0.632 with \code{replace = FALSE}. Near 1 without replacement, few observations are out of bag, and with 1 none.
+#' 											(Probst et al., 2019). The default is \code{NULL} for 1, for 0.632 with \code{replace = FALSE}, and for 0.5 with \code{honest = TRUE}, where it is the share of both halves together. Near 1 without replacement, few observations are out of bag, and with 1 none.
 #' @param strata							A vector or factor that puts each observation into a group. Each tree gets the same number of observations from a group: \code{sample_sizes}, or by default the
 #' 											share \code{sample_fraction} (at least one). The default is \code{NULL} for no groups, or for the classes if there are \code{sample_sizes} and \code{y} is a factor.
 #' @param sample_sizes						How many observations each tree gets of each of the \code{strata}: a number for each, in the order of the levels or with their names. \code{"balanced"} takes as
@@ -86,10 +128,12 @@
 #' @param other_indices						An optional list with keys 1,2,..., num_trees where each value is indices of the training data
 #' 											you wish to use in some custom way for each tree using a custom function, for example to estimate its leaves
 #' 											from other observations than those that chose its splits ("honest" trees: Wager and Athey, 2018). If no custom function
-#' 											makes use of this, it does not change the trees. However, indices specified here will not be part of 
+#' 											makes use of this, it does not change the trees, unless \code{honest = TRUE}: then they estimate the leaves. However, indices specified here will not be part of 
 #' 											the out-of-bag collection of indices. If this is not your wish, the elements in the vectors
 #' 											specified in this list's values should be a subset of those in the values of \code{bootstrap_indices}.
 #' 											The default is \code{NULL} indicating you do not wish to specify any "other" data records. 
+#' @param honest							If \code{TRUE}, one half of the sample of each tree chooses its splits, and the other one estimates its leaves (Wager and Athey, 2018): see the section on honest trees. The samples are
+#' 											then drawn without replacement, by default half of the observations. The default is \code{FALSE}.
 #' @param mtry 								The number of variables tried at every split. The default is \code{NULL} which indicates
 #' 											the out-of-box RF default which is floor(p / 3) for regression and floor(sqrt(p)) for
 #' 											classification. If you want to use all possible features, set this parameter to "all".
@@ -240,7 +284,7 @@
 #' 											at most \code{max_depth - 1} splits. (The \code{max.depth} of ranger and the \code{max_depth} of scikit-learn count these splits, so theirs is one lower.) The default is \code{NULL} for no limit.
 #' @param min_leaf_size						The smallest number of observations in a leaf. Splits that leave fewer on a side are not tried, custom ones neither. Like \code{nodesize}, it counts the observations of the sample of the
 #' 											tree, so one that was drawn twice counts twice, and not their weights. The default is \code{NULL} for no limit, which is 1: \code{nodesize} only says which nodes are still split. A
-#' 											\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}.
+#' 											\code{make_node_to_leaf_script} replaces \code{nodesize}, but not this and \code{max_depth}. With \code{honest = TRUE}, it counts for each half of the sample.
 #' @param factors							How factors and characters are split. With \code{"dummies"}, the default, each level is a feature of its own, 0 or 1, so a node can split off only one level at a time, and a factor with many levels has
 #' 											many chances to be tried. With \code{"ordered"}, a factor is one feature, and its levels are split into two groups: they are put in the order of their mean response and
 #' 											split as if they were numbers. This is done once for each tree, with the observations of its sample only, so the out-of-bag errors stay honest. In this order, the first split of a tree is the best of
@@ -629,6 +673,18 @@
 #'       return (ys.array() - median(ys)).abs().sum();
 #'     }",
 #'   node_assign_script = "double assignYhatToNode(Node& node) { return median(node.node_ys()); }")
+#'
+#' # honest trees: outliers that no feature explains move the predictions of ordinary trees
+#' set.seed(1)
+#' noise = data.frame(matrix(runif(500 * 4), 500))
+#' y = 2 * (runif(500) < 0.05) # its mean is 0.1 everywhere
+#' honest = YARF(noise, y, honest = TRUE, mtry = "all", num_trees = 1000, seed = 1,
+#'   verbose = FALSE)
+#' ordinary = YARF(noise, y, mtry = "all", num_trees = 1000, seed = 1, verbose = FALSE)
+#' places = data.frame(matrix(runif(1000 * 4), 1000))
+#' # 0 would be right
+#' c(honest = sd(predict(honest, places)), ordinary = sd(predict(ordinary, places)))
+#' predict(honest, places[1:3, ], se = TRUE)
 #' }
 #' 
 #' @author Adam Kapelner
@@ -643,13 +699,14 @@ YARF = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
-		replace = TRUE,
+		replace = !honest,
 		sample_fraction = NULL,
 		strata = NULL,
 		sample_sizes = NULL,
 		clusters = NULL,
 		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
+		honest = FALSE, #one half of the sample of a tree chooses the splits, the other one estimates the leaves
 		mtry = NULL,
 		nodesize = NULL,
 		#all custom scripts/functions
@@ -721,6 +778,7 @@ YARF = function(
 		clusters = clusters,
 		poisson_bootstrap = poisson_bootstrap,
 		other_indices = other_indices,
+		honest = honest,
 		mtry = mtry,
 		nodesize = nodesize,
 		mtry_script = mtry_script,
@@ -828,13 +886,14 @@ prepare_YARF = function(
 		#customizable bootstrap
 		bootstrap_indices = NULL, #if you want to specify data indices for the trees
 		n_max_per_tree = NULL,
-		replace = TRUE,
+		replace = !honest,
 		sample_fraction = NULL,
 		strata = NULL,
 		sample_sizes = NULL,
 		clusters = NULL,
 		poisson_bootstrap = FALSE,
 		other_indices = NULL, #other indices you pass to the tree which will NOT be included in the OOB
+		honest = FALSE, #one half of the sample of a tree chooses the splits, the other one estimates the leaves
 		mtry = NULL,
 		nodesize = NULL,
 		#all custom scripts/functions
@@ -920,7 +979,11 @@ prepare_YARF = function(
 	assertNumber(max_seconds, lower = .Machine$double.xmin, finite = TRUE, null.ok = TRUE)
 	assertList(bootstrap_indices, null.ok = TRUE)
 	assertCount(n_max_per_tree, positive = TRUE, null.ok = TRUE)
+	assertFlag(honest)
 	assertFlag(replace)
+	if (honest){
+		check_honest(replace, poisson_bootstrap, bootstrap_indices, other_indices, feature_penalty)
+	}
 	assertNumber(sample_fraction, lower = .Machine$double.xmin, finite = TRUE, null.ok = TRUE)
 	assertFlag(poisson_bootstrap)
 	#mtry assert handled later
@@ -1129,10 +1192,10 @@ prepare_YARF = function(
 			stop("'poisson_bootstrap' draws each observation independently of the others, so it cannot be used together with '", fixed[1], "'.")
 		}
 	}
-	groups = sampling_groups(y, n, strata, sample_sizes, clusters, sample_fraction, replace)
+	groups = sampling_groups(y, n, strata, sample_sizes, clusters, sample_fraction, replace, honest)
 	if (is.null(bootstrap_indices)){
 		#the engine draws the sample of a tree when it builds the tree: see `$.YARF`
-		sample_size = sample_size_of(n, n_max_per_tree, sample_fraction, replace, groups$stratum_sizes)
+		sample_size = sample_size_of(n, n_max_per_tree, sample_fraction, replace, groups$stratum_sizes, honest)
 	} else {
 		sample_size = NULL
 		#ensure the indicies is the correct format
@@ -1145,7 +1208,7 @@ prepare_YARF = function(
 				stop("The bootstrap_indicies values must all be vectors whose elements are all in {1,...,n}")
 			}
 		}
-		without_effect = c("n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "poisson_bootstrap")[c(!is.null(n_max_per_tree), !replace, !is.null(sample_fraction), !is.null(strata), !is.null(sample_sizes), poisson_bootstrap)]
+		without_effect = c("n_max_per_tree", "replace", "sample_fraction", "strata", "sample_sizes", "poisson_bootstrap")[c(!is.null(n_max_per_tree), !replace && !honest, !is.null(sample_fraction), !is.null(strata), !is.null(sample_sizes), poisson_bootstrap)]
 		if (length(without_effect) > 0){
 			stop("'", without_effect[1], "' says how samples are drawn, but 'bootstrap_indices' gives them.")
 		}
@@ -1295,6 +1358,7 @@ prepare_YARF = function(
 		other_indices = other_indices,
 		n_max_per_tree = n_max_per_tree,
 		balanced_sample_sizes = identical(sample_sizes, "balanced"), #then sample_sizes has the numbers
+		honest = honest,
 		mtry = mtry,
 		nodesize = nodesize,
 		mtry_script = custom_functions$mtry,
@@ -1451,7 +1515,7 @@ set_YARF_num_cores = function(num_cores){
 #' The trees are kept in C++, where R cannot save them. This function puts a copy of them into the model, so that \code{save()}, \code{saveRDS()} and \code{save.image()} write them too. With
 #' \code{serialize = TRUE}, \code{\link{YARF}} does it itself. Without either, a model that is loaded in another session has no trees.
 #'
-#' @param yarf_mod 	The YARF model object. It is changed itself, so there is nothing to assign.
+#' @param yarf_mod 	The YARF model object, or one from \code{\link{YARF_boost_once}}. It is changed itself, so there is nothing to assign.
 #' @return 			\code{NULL}, invisibly
 #'
 #' @seealso \code{\link{YARF_export}} writes a file that depends neither on R nor on this function.
@@ -1467,6 +1531,9 @@ set_YARF_num_cores = function(num_cores){
 #' @author Adam Kapelner
 #' @export
 YARF_serialize = function(yarf_mod){
+	if (inherits(yarf_mod, "YARF_boosted_once")){
+		return(invisible(lapply(yarf_mod$forests, YARF_serialize)))
+	}
 	assertClass(yarf_mod, "YARF")
 	
 	cat("serializing so that the YARF model could potentially be saved and transported to future R sessions...")
@@ -1482,7 +1549,7 @@ samples_are_drawn = function(yarf_mod) is.null(.subset2(yarf_mod, "bootstrap_ind
 #' A model is a list, and its components are read as those of any list. Only the bootstrap samples, \code{bootstrap_indices}, are not kept in it
 #' unless they were given to \code{\link{YARF}}: they are drawn again from the seeds of the trees whenever they are asked for. This gives the same samples
 #' each time, but takes time and memory if there are many trees. It has a sample for each of the \code{num_trees} trees that the model may have, even if
-#' fewer were built because it converged.
+#' fewer were built because it converged. With \code{honest = TRUE}, these are both halves of each sample together.
 #' 
 #' @param x 			A YARF model object
 #' @param name,i 		The name of the component (or for \code{[[} also its number)
@@ -1536,7 +1603,7 @@ sampling_of = function(yarf_mod){
 }
 
 ##private: how many observations a tree gets. With strata or clusters, about so many: the engine takes this share of each stratum, or of the clusters
-sample_size_of = function(n, n_max_per_tree, sample_fraction, replace, stratum_sizes){
+sample_size_of = function(n, n_max_per_tree, sample_fraction, replace, stratum_sizes, honest){
 	if (!is.null(stratum_sizes)){
 		if (!is.null(n_max_per_tree)){
 			stop("Give either 'n_max_per_tree' or 'sample_sizes', not both.")
@@ -1548,7 +1615,7 @@ sample_size_of = function(n, n_max_per_tree, sample_fraction, replace, stratum_s
 		}
 		size = n_max_per_tree
 	} else {
-		size = max(1, round(fraction_or_default(sample_fraction, replace) * n))
+		size = max(1, round(fraction_or_default(sample_fraction, replace, honest) * n))
 	}
 	if (!replace && size > n){
 		stop("Without replacement, a tree cannot have more than all ", n, " observations: 'sample_fraction' must be at most 1, and 'n_max_per_tree' at most ", n, ".")
@@ -1559,12 +1626,28 @@ sample_size_of = function(n, n_max_per_tree, sample_fraction, replace, stratum_s
 	as.integer(size)
 }
 
-##private: without replacement as many as there are different ones in a bootstrap sample, on average: 1 - 1 / e
-fraction_or_default = function(sample_fraction, replace) if (!is.null(sample_fraction)) sample_fraction else if (replace) 1 else 0.632
+##private: without replacement as many as there are different ones in a bootstrap sample, on average: 1 - 1 / e. For honest trees half of them, as in grf
+fraction_or_default = function(sample_fraction, replace, honest) if (!is.null(sample_fraction)) sample_fraction else if (honest) 0.5 else if (replace) 1 else 0.632
+
+##private: stops if other arguments do not fit honest trees
+check_honest = function(replace, poisson_bootstrap, bootstrap_indices, other_indices, feature_penalty){
+	if (replace || poisson_bootstrap){
+		stop("The samples of honest trees are drawn without replacement, so 'honest = TRUE' cannot be used together with '", if (replace) "replace = TRUE" else "poisson_bootstrap", "'.", call. = FALSE)
+	}
+	if (is.null(bootstrap_indices) && !is.null(other_indices)){
+		stop("With 'honest = TRUE', the observations in 'other_indices' estimate the leaves, and must not be among those that choose the splits. So give these too, as 'bootstrap_indices', or neither.", call. = FALSE)
+	}
+	if (any(lengths(other_indices) == 0)){
+		stop("With 'honest = TRUE', the observations in 'other_indices' estimate the leaves, so there must be some for each tree.", call. = FALSE)
+	}
+	if (!is.null(feature_penalty)){
+		stop("With a 'feature_penalty', the splits of a tree depend on the trees before it, which have seen the observations that estimate its leaves. So its trees cannot be honest.", call. = FALSE)
+	}
+}
 
 ##private: checks strata, sample_sizes and clusters. Strata and clusters become factors. stratum_sizes has a number for each stratum, or for each level of y if
 ##the strata are the classes (by_class); NULL: the strata get their shares.
-sampling_groups = function(y, n, strata, sample_sizes, clusters, sample_fraction, replace){
+sampling_groups = function(y, n, strata, sample_sizes, clusters, sample_fraction, replace, honest){
 	as_groups = function(groups, name){
 		if (is.null(groups)){
 			return(NULL)
@@ -1597,7 +1680,7 @@ sampling_groups = function(y, n, strata, sample_sizes, clusters, sample_fraction
 	stratum_sizes = NULL
 	if (!is.null(sample_sizes)){
 		if (identical(sample_sizes, "balanced")){
-			fraction = fraction_or_default(sample_fraction, replace)
+			fraction = fraction_or_default(sample_fraction, replace, honest)
 			if (!replace && fraction > 1){
 				stop("Without replacement, 'sample_fraction' must be at most 1.")
 			}
@@ -1753,6 +1836,7 @@ splitting_of = function(yarf_mod){
 		monotone = if (is.null(monotone)) integer() else ifelse(names_of_columns %in% names(monotone), monotone[names_of_columns], 0L)[of_column],
 		interaction_groups = lapply(groups, function(group) which(of_column %in% match(group, names_of_columns)) - 1L),
 		feature_penalties = if (is.null(penalties)) numeric() else rep_len(unname(penalties), length(columns))[of_column],
-		redraw_constant = isTRUE(.subset2(yarf_mod, "redraw_constant"))
+		redraw_constant = isTRUE(.subset2(yarf_mod, "redraw_constant")),
+		honest = isTRUE(.subset2(yarf_mod, "honest"))
 	)
 }

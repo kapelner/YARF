@@ -13,6 +13,12 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1201/9781315139470](https://doi.org/10.1201/9781315139470) (of the reprint)
   — the split criteria, `YARFCART()`, `prune_YARF_model()`
 
+## Boosting
+
+- Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502.
+  [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345), [arXiv:1803.08000](https://arxiv.org/abs/1803.08000)
+  — `YARF_boost_once()`
+
 ## Rare classes
 
 - Menon, A. K., Jayasumana, S., Rawat, A. S., Jain, H., Veit, A. and Kumar, S. (2021). Long-tail learning via logit adjustment. *ICLR*.
@@ -21,6 +27,33 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249.
   [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
   — `YARF_threshold()`
+
+## Clusters
+
+- Hajjem, A. (2010). Mixed effects trees and forests for clustered data. Thesis, HEC Montréal. [biblos.hec.ca](http://biblos.hec.ca/biblio/theses/003002.PDF)
+  — its chapter 3 is the paper below: the formulas of `YARF_mixed()`
+- Hajjem, A., Bellavance, F. and Larocque, D. (2014). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84, 1313-1328.
+  [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
+  — `YARF_mixed()`
+
+## Updates
+
+- Alsabti, K., Ranka, S. and Singh, V. (1998). CLOUDS: a decision tree classifier for large datasets. *Proceedings of the 4th International Conference on Knowledge Discovery and Data Mining*, 2-8.
+  — looking only at the blocks of splits that could have the best one, in `yarf_builder.cpp`
+- Brophy, J. and Lowd, D. (2020). DART: data addition and removal trees. Preprint. [arXiv:2009.05567v1](https://arxiv.org/abs/2009.05567v1)
+  — random forests with exact insertion and deletion, as in `YARF_update()`
+- Gehrke, J., Ganti, V., Ramakrishnan, R. and Loh, W.-Y. (1999). BOAT: optimistic decision tree construction. *Proceedings of the 1999 ACM SIGMOD International Conference on Management of Data*, 169-180.
+  [doi:10.1145/304182.304197](https://doi.org/10.1145/304182.304197)
+  — growing only what has changed, and bounds for blocks of splits from their corners: `YARF_update()`, in `yarf_forest.h` and `yarf_builder.cpp`
+- Jin, R. and Agrawal, G. (2003). Efficient decision tree construction on streaming data. *Proceedings of the 9th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining*, 571-576.
+  [doi:10.1145/956750.956821](https://doi.org/10.1145/956750.956821)
+  — the same as Alsabti, Ranka and Singh (1998)
+- Utgoff, P. E. (1994). An improved algorithm for incremental induction of decision trees. *Machine Learning Proceedings 1994*, 318-325.
+  [doi:10.1016/B978-1-55860-335-6.50046-5](https://doi.org/10.1016/B978-1-55860-335-6.50046-5)
+  — moving a cut by moving the observations, in `yarf_builder.cpp`
+- Wang, S., Shen, Z., Qiao, X., Zhang, T. and Zhang, M. (2025). DynFrs: an efficient framework for machine unlearning in random forest. *ICLR*.
+  [arXiv:2410.01588](https://arxiv.org/abs/2410.01588)
+  — exact insertion and deletion in forests of extremely randomized trees, as `YARF_update()` does it for the usual ones
 
 ## Missing values
 
@@ -62,7 +95,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 
 - Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. *The Annals of Statistics* 47(2), 1148-1178.
   [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
-  — forest weights: `query.weights()` in an `aggregation_script`
+  — forest weights: `query.weights()` in an `aggregation_script`; how `honest = TRUE` divides the samples (algorithm 1)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232.
   [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
   — the example of boosting with `prepare_tree_script`
@@ -71,7 +104,7 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   — `predict(type = "quantiles")`, and the example of quantiles with an `aggregation_script`
 - Wager, S. and Athey, S. (2018). Estimation and inference of heterogeneous treatment effects using random forests. *Journal of the American Statistical Association* 113(523), 1228-1242.
   [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
-  — honest trees, with `other_indices`, and standard errors for samples without replacement
+  — honest trees, with `honest = TRUE` (procedure 1) or `other_indices`, and standard errors for samples without replacement
 
 ## Standard errors of predictions
 
@@ -104,6 +137,12 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
 - Zhang, H., Zimmerman, J., Nettleton, D. and Nordman, D. J. (2020). Random forest prediction intervals. *The American Statistician* 74(4), 392-406.
   [doi:10.1080/00031305.2019.1585288](https://doi.org/10.1080/00031305.2019.1585288)
   — `predict(interval = "oob")`
+
+## Linear parts
+
+- Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science.
+  [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
+  — `YARF_offset()`, with a ridge regression instead of the lasso
 
 ## Importance, tests, proximity and ROC curves
 

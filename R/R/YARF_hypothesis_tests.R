@@ -255,13 +255,14 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 		max_seconds = NULL, #the copy has as many trees as the model, however long they take
 		bootstrap_indices = if (!draw) yarf_mod$bootstrap_indices,
 		n_max_per_tree = if (draw && is.null(yarf_mod$sample_sizes) && is.null(yarf_mod$sample_fraction)) yarf_mod$forest$settings$sample_size,
-		replace = !draw || sampling_of(yarf_mod)$replace,
+		replace = if (draw) sampling_of(yarf_mod)$replace else !isTRUE(yarf_mod$honest),
 		sample_fraction = if (draw && is.null(yarf_mod$sample_sizes)) yarf_mod$sample_fraction,
 		strata = if (draw) yarf_mod$strata,
 		sample_sizes = if (draw) yarf_mod$sample_sizes,
 		clusters = yarf_mod$clusters,
 		poisson_bootstrap = draw && isTRUE(yarf_mod$poisson_bootstrap),
 		other_indices = yarf_mod$other_indices,
+		honest = isTRUE(yarf_mod$honest),
 		mtry = yarf_mod$mtry,
 		nodesize = yarf_mod$nodesize,
 		mtry_script = yarf_mod$mtry_script,
@@ -317,6 +318,7 @@ yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
 	}
 	copy["formula"] = list(yarf_mod$formula)
 	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
+	copy$part_of = yarf_mod$part_of
 	cpp_forest_wait(forest_pointer(copy)) #a model that is fitted until convergence does not wait
 	settings = yarf_mod$forest$settings
 	if (or_zero(settings$trim_alpha) > 0 || or_zero(settings$shrink_lambda) > 0){

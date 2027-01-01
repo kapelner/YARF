@@ -25,6 +25,10 @@ test_that("a model with new observations, without some, or both is that of these
 		list(y_reg, X = X_split, feature_weights = c(a = 3), always_try = "c", monotone = c(a = 1), max_leaves = 9, max_depth = 6, min_leaf_size = 2),
 		list(y_count, split_rule = "poisson"), list(y_reg, split_rule = "extratrees", num_random_splits = 2), list(y_reg, X = X_split, interaction_constraints = list(c("a", "b")), feature_penalty = 0.3, redraw_constant = TRUE)
 	)
+	settings = c(settings, list(
+		list(y_reg, honest = TRUE), list(y_cls, X = X_miss, honest = TRUE, draws_by_node = TRUE), list(y_reg, honest = TRUE, n_max_per_tree = 60, min_leaf_size = 3), list(y_cls, honest = TRUE, sample_sizes = "balanced"),
+		list(y_reg, X = X_split, honest = TRUE, factors = "ordered", sample_fraction = 0.7, monotone = c(a = 1)), list(y_reg, honest = TRUE, draws_by_node = TRUE, split_rule = "extratrees")
+	))
 	for (arguments in settings){
 		y = arguments[[1]]
 		X = if (is.null(arguments$X)) X_reg else arguments$X
@@ -52,6 +56,8 @@ test_that("weights, strata, clusters and other data of the new observations are 
 	expect_same_forest(YARF_update(fit(X_reg[old, ], y_reg[old], clusters = people[old]), X_reg[new, ], y_reg[new], gone, clusters_new = people[new]), fit(X_reg[now, ], y_reg[now], clusters = people[now]))
 	expect_same_forest(YARF_update(fit(X_reg[old, ], y_reg[old], Xother = other[old, , drop = FALSE]), X_reg[new, ], y_reg[new], gone, Xother_new = other[new, , drop = FALSE]),
 		fit(X_reg[now, ], y_reg[now], Xother = other[now, , drop = FALSE]))
+	expect_same_forest(YARF_update(fit(X_reg[old, ], y_reg[old], clusters = people[old], weights = w[old], honest = TRUE), X_reg[new, ], y_reg[new], gone, clusters_new = people[new], weights_new = w[new]),
+		fit(X_reg[now, ], y_reg[now], clusters = people[now], weights = w[now], honest = TRUE))
 	expect_error(YARF_update(fit(X_reg[old, ], y_reg[old], weights = w[old]), X_reg[new, ], y_reg[new]), "'weights_new' is needed")
 	expect_error(YARF_update(fit(X_reg[old, ], y_reg[old], strata = groups[old]), X_reg[new, ], y_reg[new]), "'strata_new' is needed")
 	expect_error(YARF_update(fit(X_reg[old, ], y_reg[old], clusters = people[old]), X_reg[new, ], y_reg[new], clusters_new = 1), "'clusters_new' is needed")
@@ -227,8 +233,42 @@ test_that("what cannot be updated says so", {
 	expect_error(YARF_update(fit(X_reg, y_reg, num_trees = 1e5, wait = FALSE), remove = 1), "still being built")
 })
 
+test_that("models that are more than a forest are refused, and so are their forests for what another part leaves over", {
+	data = data.frame(X_reg, y = y_reg)
+	boosted = quiet(YARF_boost_once(y ~ ., data = data, num_trees = 20, seed = 1, calculate_oob_error = FALSE, verbose = FALSE))
+	offset = quiet(YARF_offset(y ~ ., data = data, penalty = 1, num_trees = 20, seed = 1, verbose = FALSE))
+	mixed = quiet(suppressWarnings(YARF_mixed(X_reg, y_reg, clusters = rep(1 : 30, 5), num_trees = 20, max_iterations = 3, min_iterations = 2, num_folds = 0, seed = 1, verbose = FALSE)))
+	expect_error(YARF_update(boosted, data[1 : 3, ]), "YARF_boost_once\\(\\)")
+	expect_error(YARF_update(offset, data[1 : 3, ]), "YARF_offset\\(\\)")
+	expect_error(YARF_update(mixed, X_reg[1 : 3, ], y_reg[1 : 3]), "YARF_mixed\\(\\)")
+	#with a formula, the response of the new data would be taken for a residual
+	expect_error(YARF_update(boosted$forests$second, data[1 : 3, ]), "part of a model of YARF_boost_once")
+	expect_error(YARF_update(offset$forest, data[1 : 3, ]), "part of a model of YARF_offset")
+	expect_error(YARF_update(mixed$forest, X_reg[1 : 3, ], y_reg[1 : 3]), "part of a model of YARF_mixed")
+	for (changed in list(round_trip(offset$forest), quiet(yarf_duplicate(offset$forest)), quiet(YARF_add_trees(offset$forest, 5)), YARF_shrink(offset$forest, 2))){
+		expect_error(YARF_update(changed, data[1 : 3, ]), "part of a model of YARF_offset")
+	}
+	#the first forest is an ordinary one
+	expect_same_forest(YARF_update(boosted$forests$first, data[1 : 3, ]), quiet(YARF(y ~ ., data = data[c(1 : 150, 1 : 3), ], num_trees = 20, seed = 1, verbose = FALSE)))
+})
+
+test_that("these models can have Poisson bootstrap samples and random numbers by node", {
+	#the forests without a part of the data draw in the same way as those with all of them
+	boosted = quiet(YARF_boost_once(X_reg, y_reg, num_trees = 20, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE))
+	expect_true(boosted$forests$second$draws_by_node)
+	planned = YARF:::without_observations(list(poisson_bootstrap = TRUE), boosted$forests$first, 1 : 3)
+	expect_true(planned$draws_by_node)
+	expect_null(planned$poisson_bootstrap)
+	offset = quiet(YARF_offset(X_reg, y_reg, num_trees = 20, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE))
+	mixed = quiet(suppressWarnings(YARF_mixed(X_reg, y_reg, clusters = rep(1 : 30, 5), num_trees = 20, max_iterations = 3, min_iterations = 2, seed = 1, poisson_bootstrap = TRUE, verbose = FALSE)))
+	for (mod in list(boosted$forests$first, boosted$forests$second, offset$forest, mixed$forest)){
+		expect_true(mod$draws_by_node)
+		expect_same_forest(mod, fit(mod$X, mod$y, seed = mod$forest$settings$seed, poisson_bootstrap = TRUE))
+	}
+})
+
 test_that("random numbers by node are an option that a model keeps", {
-	for (arguments in list(list(X_miss, y_reg), list(X_split, y_cls, factors = "ordered"), list(X_reg, y_reg, poisson_bootstrap = TRUE), list(X_reg, y_reg, split_rule = "extratrees"), list(X_reg, y_reg, max_leaves = 9))){
+	for (arguments in list(list(X_reg, y_reg, honest = TRUE), list(X_miss, y_cls, honest = TRUE), list(X_miss, y_reg), list(X_split, y_cls, factors = "ordered"), list(X_reg, y_reg, poisson_bootstrap = TRUE), list(X_reg, y_reg, split_rule = "extratrees"), list(X_reg, y_reg, max_leaves = 9))){
 		make = function(...) do.call(fit, utils::modifyList(c(arguments, draws_by_node = TRUE), list(...)))
 		mod = make()
 		expect_true(mod$draws_by_node)
@@ -395,6 +435,7 @@ test_that("all others are built again", {
 	is_built = function(mod, X, ...) expect_equal(counts_of_update(YARF_update(mod, X[new, ], ...))$searched, 0)
 	is_built(fit(X_reg[old, ], y_reg[old], poisson_bootstrap = TRUE, draws_by_node = FALSE), X_reg, y_reg[new])
 	is_built(fit(X_reg[old, ], y_reg[old], draws_by_node = TRUE), X_reg, y_reg[new])
+	is_built(fit(X_reg[old, ], y_reg[old], draws_by_node = TRUE, honest = TRUE), X_reg, y_reg[new])
 	is_built(both(X_reg[old, ], y_cls[old]), X_reg, y_cls[new])
 	is_built(both(X_miss[old, ], y_reg[old]), X_miss, y_reg[new])
 	is_built(both(X_split[old, ], y_reg[old], factors = "ordered"), X_split, y_reg[new])

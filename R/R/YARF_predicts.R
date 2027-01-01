@@ -18,7 +18,8 @@
 #' out-of-bag probabilities.
 #'
 #' They depend on the trees, their observations and responses only. So a \code{node_assign_script}, a \code{leaf_predict_script} and a custom aggregation, which replace the predictions of
-#' the leaves or of the forest, play no role, and there is a warning if the model has one. Such a function can give probabilities of its own with \code{type = "response"}. Observations in \code{other_indices} do not count.
+#' the leaves or of the forest, play no role, and there is a warning if the model has one. Such a function can give probabilities of its own with \code{type = "response"}. Observations in \code{other_indices} do not count, unless \code{honest = TRUE}: then only
+#' those count that estimate the leaves.
 #' With \code{\link{predict_if}}, only the trees that pass its test are averaged.
 #'
 #' @section SHAP values:
@@ -96,13 +97,14 @@
 #'
 #' They depend on the trees, their observations and the responses only. So a \code{node_assign_script}, a \code{leaf_predict_script}, a custom aggregation, \code{\link{YARF_shrink}} and the bounds of \code{monotone}, which change the predictions of
 #' the leaves or of the forest, play no role, and there is a warning if the model has one. The average of the distribution is then not the prediction. Neither is it with \code{split_rule = "absolute"}, whose leaves predict medians. Quantiles are of the
-#' responses \code{y}, also if a \code{prepare_tree_script} gives the trees others. Observations in \code{other_indices} do not count. Missing responses do not count either, and a leaf without a known one is left out: \code{NA} if all are.
+#' responses \code{y}, also if a \code{prepare_tree_script} gives the trees others. Observations in \code{other_indices} do not count, but with \code{honest = TRUE} the weights are those of the observations that estimate the leaves. Missing responses do not count either, and a leaf without a known one is left out: \code{NA} if all are.
 #'
 #' @section Standard errors:
 #' With \code{se = TRUE}, there is a standard error for each prediction: about how much the prediction of the forest would vary if it was built again from other training data of the same size.
 #' They are \bold{not} for an interval that a new response falls into, which also varies around its mean and so is much wider: see \code{interval} for that. They also leave out the bias, and that
 #' of a forest is often larger than its standard error, above all if many features have an effect and \code{mtry} is small. So \bold{the prediction plus and minus two standard errors is no 95\% confidence interval for the true mean}:
 #' in our simulations it had the mean prediction of such forests in it in 80 to 95\% of the cases, but the true mean in only 15 to 70\%.
+#' \code{honest = TRUE} (see \code{\link{YARF}}) takes away the bias from choosing splits and predicting with the same responses, but not that from wide leaves: the true mean was in 89\% of such intervals for a smooth function of two among five features with 2,400 observations, and in 35 to 40\% for one of five among ten.
 #'
 #' They come from the forest itself, from how the predictions of its trees vary with the observations in their samples, so nothing is fitted again:
 #' \itemize{
@@ -127,6 +129,8 @@
 #' same observations, as from \code{\link{YARFCART}}. With \code{bootstrap_indices}, it is up to you that each sample was drawn at random and independently of the others, with the same probability for each observation. If none of
 #' the samples has an observation twice, they are taken to be drawn without replacement. With \code{other_indices} and a custom function, they and the sample of a tree must have nothing in common and nothing twice,
 #' as for honest trees (Wager and Athey, 2018).
+#'
+#' With \code{honest = TRUE}, an observation counts as in the sample of a tree if it is in either half of it (footnote 3 of Wager and Athey, 2018): which half it is in is a part of the randomness of the tree.
 #'
 #' @section Prediction intervals from out-of-bag errors:
 #' With \code{interval = "oob"}, a regression gives an interval that a new response falls into with a probability of about \code{level} (Zhang et al., 2020). The out-of-bag predictions tell how far the forest is off for
@@ -410,12 +414,17 @@ prediction_intervals = function(yarf_mod, new_data, interval, level, num_cores){
 oob_intervals = function(yarf_mod, new_data, level, num_cores){
 	storage.mode(new_data) = "double"
 	found = cpp_oob_intervals(forest_pointer(yarf_mod), new_data, level, num_cores)
+	intervals_of_errors(found, level, !is.null(.subset2(yarf_mod, "clusters")))
+}
+
+##private: the matrix with the columns fit, lwr and upr, with warnings if the errors that it is made from are few or incomplete. found: as from cpp_oob_intervals()
+intervals_of_errors = function(found, level, has_clusters){
 	if (found$num_missing > 0){
 		warning(found$num_missing, " of ", found$num_missing + found$num_errors, " observations have no out-of-bag prediction, mostly as they are in the samples of all trees. Their errors are unknown and do not count in the intervals. More trees help: see YARF_add_trees().", call. = FALSE)
 	}
 	#with fewer, a new error is above the largest or below the smallest one with a higher probability than (1 - level) / 2
 	if ((found$num_units + 1) * (1 - level) / 2 < 1 - 1e-9){
-		warning("The intervals are too narrow for level = ", level, ": there are out-of-bag errors of only ", found$num_units, if (is.null(.subset2(yarf_mod, "clusters"))) " observations" else " clusters", ", and ", 
+		warning("The intervals are too narrow for level = ", level, ": there are out-of-bag errors of only ", found$num_units, if (has_clusters) " clusters" else " observations", ", and ", 
 			ceiling(2 / (1 - level) - 1 - 1e-6), " are needed.", call. = FALSE)
 	}
 	found$values[is.nan(found$values)] = NA

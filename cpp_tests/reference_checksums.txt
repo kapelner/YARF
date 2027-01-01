@@ -16,6 +16,7 @@ cc7a8d132986f3dc a regression
 dbf4029955283287 a regression with limits and feature weights
 6bfbb87a0ccee64d a regression with weights
 0229a3232bb6afb7 a regression without replacement
+2f5e0dda2850e6d4 a ridge regression and a forest for its residuals
 545da07f85e6f68a a tree as an HTML file
 a1d8411a32c314f2 absolute errors
 ae51c6515772db5c absolute errors as the split rule
@@ -34,6 +35,8 @@ e2f25cf184f9855a feature selection
 1ae54c8351468108 groups of features
 b6bdae99bea8fb13 groups of levels
 c8197cfa0cf3db24 groups of levels in a classification with weights
+3915651364af313b honest trees
+b35e19ae551eda62 honest trees of a classification
 dab54edb9d84c7c4 importance conditional
 014673ad320c1d38 importance for single observations
 143f5643e89a7655 importance impurity

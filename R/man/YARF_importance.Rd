@@ -73,6 +73,12 @@ The trees are not built again, unless you ask for standard errors. Around 0, the
 that of the loss: for a squared error, the root of the importance is in units of the response.
 }
 
+\section{Honest trees}{
+
+With \code{honest = TRUE}, "the sample" is always the half that estimates the leaves. So \code{"impurity"} judges the splits by observations that did not choose them, which takes most of its preference for noise with many values away, though it still cannot be negative. It leaves out the splits where all choosing observations have the same response, as these were made on any feature. The regressions of
+\code{"mdi_plus"} leave out the observations that chose the splits. The other types are measured out of bag, as always.
+}
+
 \section{MDI+}{
 
 For each tree, the value of a variable is by how much the squared error of the regression is lower than that of the mean, if only the columns of this variable are used; so it is an \eqn{R^2} times the variance of the response, averaged over the trees. The penalty is the one of 14 with the lowest error. Observations of a

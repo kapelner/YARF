@@ -30,6 +30,7 @@ struct ModelFile {
   std::vector<std::string> output_names;         // of the numbers of a prediction; may be empty
   std::map<std::string, std::string> r_options;  // what only the R package needs
   std::vector<unsigned char> trees;              // of ForestModel::serialize()
+  // Settings::honest is the last part of the file, and only there if it is true
 };
 
 // The checksum of the file: the hash FNV-1a (Fowler, Noll and Vo) with 64 bits. It finds damage, not changes made on purpose.

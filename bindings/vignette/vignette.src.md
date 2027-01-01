@@ -19,7 +19,7 @@ YARF is "Yet Another Random Forests" package. It fits the random forests of Brei
 - **It knows when there are enough trees.** YARF can build trees in the background until the estimated distance to a forest of infinitely many trees is as small as you ask for. You need not guess the number of trees, and can watch, use or stop the forest at any time. See [How many trees?](#how-many-trees) and [Asynchronous Building](#asynchronous-building)
 - **The ROC curve is yours to choose.** YARF traces the curve of any two of eight error rates against each other, such as precision against recall, by growing forests with different shares of the classes. So you can pick the balance between the two kinds of errors that your problem needs, and get the forest that has it. See [Classification](#classification).
 
-Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
+Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, standard errors and prediction intervals, honest trees, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
 
 One data set runs through all of it: [the homes that were sold in a town](#the-data-homes-in-a-town). Each section asks something else about the same homes, as one would with data of one's own.
 
@@ -178,10 +178,12 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 - `num_trees` is the number of trees, `mtry` the number of features tried at each node (`"all"` for all of them), and `nodesize` the smallest node that is still split.
 - `max_leaves` limits the size of the trees. The splits that help most are made first. `max_depth` limits their depth, where the root has depth 1, and `min_leaf_size` is the smallest number of observations in a leaf.
 - `feature_weights` say how likely each feature is to be among the `mtry` that are tried, and the features in `always_try` are tried at every node besides them.
-- `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself.
+- `redraw_constant = TRUE` is for data with many factors or 0/1 columns. If all features that were drawn at a node are constant in it, others are drawn until one varies. By default the node becomes a leaf. A larger `mtry` usually helps more.
+- `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself. With `poisson_bootstrap = TRUE`, how often a home is in a sample is a Poisson random number, independent of the other homes, so the size of the samples is random (Oza and Russell, 2001).
 - `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
 - `max_seconds` ends the building after some time, with the trees that there are.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors. `class_weights` are for a classification: see [below](#classification).
+- `honest = TRUE` lets one half of the sample of a tree choose the splits and the other half estimate the leaves: see [Honest trees](#honest-trees).
 - `seed` makes the forest reproducible. The result does not depend on the number of cores or on the computer. {{r: Without it, `set.seed()` works too.}}
 
 Data can also come as one table whose last column is the response{{r:, the argument `Xy`, or with a formula, which can also transform columns, as in `log(price) ~ size + I(size / rooms)`}}. Two special cases have functions of their own: {{bag}} tries all features at every node, which is bagging, and {{cart}} grows a single tree on all the data.
@@ -430,7 +432,7 @@ Three more things are good to know:
 
 The usual forest is good for most data without any choice of yours. But sometimes other settings are better, above all when only a few of many features matter. Then a split often gets no useful feature to choose from, and a larger `mtry` helps. With noisy responses, a larger `nodesize` can help.
 
-{{tune}} looks for good values. It takes any of five settings: `mtry`, `nodesize` and the number of trees, and also the size of the bootstrap samples and the largest number of leaves. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
+{{tune}} looks for good values. It takes any of eight settings: `mtry`, `nodesize` and the number of trees, which matter most, and also the size of the bootstrap samples, the largest number of leaves, `max_depth`, `min_leaf_size` and `redraw_constant`. There is no cross-validation, as every tree already has observations that it has not seen. The search is a race (successive halving: Jamieson and Talwalkar, 2016): a small forest is built for each combination, the worse half drops out, the others get twice as many trees, and so on. The best one grows to its full size.
 
 For the homes, size and area matter most, while the photos do not matter at all.
 
@@ -467,7 +469,7 @@ unlist(all_three$best)
 ```
 <!-- end only -->
 
-The size of the samples (`"sample_fraction"`, as a part of the number of observations, which may exceed 1) and the largest number of leaves (`"max_leaves"`) can be tuned too. All combinations of four settings would be about 1,000, so 60 of them are drawn at random (Bergstra and Bengio, 2012), and the usual forest is always among them. The larger the samples, the fewer trees have not seen an observation. For a fair comparison, forests with larger samples get more trees in the race, so that all predictions out of bag come from equally many.
+The size of the samples (`"sample_fraction"`, as a part of the number of observations, which may exceed 1) and the largest number of leaves (`"max_leaves"`) can be tuned too. All combinations of four settings would be about 1,000, so 60 of them (`num_combinations`) are drawn at random (Bergstra and Bengio, 2012), and the usual forest is always among them. The larger the samples, the fewer trees have not seen an observation. For a fair comparison, forests with larger samples get more trees in the race, so that all predictions out of bag come from equally many.
 
 <!-- only r -->
 ```{r tuning-more}
@@ -478,9 +480,74 @@ c(tuned = rmse(tuned$model), more = rmse(more$model))
 ```
 <!-- end only -->
 
-Here the two settings gain nothing, and this is so for most data. On the data sets of the benchmark below, tuning the size of the samples lowered the RMSE of regressions by another half a percent on average, in twice the time, and made no clear difference for classifications. Tuning the number of leaves did not help, probably because `nodesize` already limits the size of the trees. This is why {{tune}} tunes neither unless you ask for it.
+Here the two settings gain nothing, and this is so for most data. On the data sets of the benchmark below, tuning the size of the samples lowered the RMSE of regressions by another half a percent on average, in twice the time, and made no clear difference for classifications. Tuning the number of leaves did not help, probably because `nodesize` already limits the size of the trees. Nor did tuning `max_depth` or `min_leaf_size`, and `redraw_constant` made no clear difference on data with many factors. This is why {{tune}} tunes none of these unless you ask for it.
 
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
+
+<!-- only r -->
+## A second forest for what the first one misses
+<!-- part boosted -->
+
+An average draws predictions towards the middle, so a forest is too low for the most expensive homes and too high for the cheapest ones. It makes this error again and again, so another forest can learn it. `YARF_boost_once()` fits a second forest to the out-of-bag residuals of the first and adds the two predictions (Ghosal and Hooker, 2020):
+
+```{r boosted-once}
+boosted = YARF_boost_once(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+boosted
+c(one = rmse(boosted$forests$first), both = rmse(boosted))   # for the homes of the next year
+expensive = new_homes$price > quantile(new_homes$price, 0.95)
+c(one = mean((predict(boosted$forests$first, new) - new_homes$price)[expensive]), both = mean((predict(boosted, new) - new_homes$price)[expensive]))
+```
+
+For the most expensive homes, one in twenty, the first forest is 71 too low on average, and both together are 34 too low. The errors in the table come from forests that had not seen the homes. Adding the out-of-bag predictions of the two forests would not give an honest error, as the residuals of the second one know the prices through the first. So both forests are fitted again without each fifth of the homes, which takes most of the time.
+
+This is not for every data set: the second forest removes bias and adds variance. Where the noise is much larger than the signal, it makes predictions worse. The table tells, so look at it before you use the model. The second forest can have settings of its own, as in `second = list(nodesize = 20)`, and `predict(boosted, new, interval = "oob")` gives [ranges](#a-range-for-the-price) for the sum.
+<!-- end only -->
+
+## A line first, and a forest for the rest
+<!-- part offset -->
+
+A forest predicts means of prices that it has seen. So a home that is larger than all of these is worth no more to it than a large one. `YARF_offset()` first fits a ridge regression, which takes all that is a line in the features, then a forest to what the regression leaves over, and adds both (Zhang, Nettleton and Zhu, 2017).
+
+<!-- only r -->
+```{r offset}
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+with_line = YARF_offset(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+with_line
+c(usual = rmse(usual), with_line = rmse(with_line))     # for the homes of the next year
+
+max(homes$size)
+villa = data.frame(size = 400, rooms = 14, built = 2010, distance = 1, energy = 80, garden = 1, photos = 20, staged = 0,
+  area = factor("center", levels(homes$area)))          # larger than all homes that were sold
+round(c(usual = predict(usual, villa), with_line = predict(with_line, villa), truth = value(villa)))
+```
+<!-- end only -->
+
+The penalty of the regression is the one with the lowest out-of-bag error of the sum, and these errors come from regressions and trees that have not seen the home. But they are for homes like those that were sold. For the villa, it all depends on whether the line goes on, and **no data can tell**: if the truth bends where the data end, the line is wrong without a limit, and the forest is the safer choice. Here it does go on. The prediction is still too low, as the regression has one price of a square meter for all areas, and it is higher in the center.{{r:  `predict()` with `type = "linear"` or `type = "forest"` gives the two parts of the sum, and with `interval = "oob"` a [range](#a-range-for-the-price).}}
+
+## Homes that belong together
+<!-- part clusters -->
+
+<!-- only r -->
+Every home is sold by one of 40 agents, and some agents get higher prices than others for the same home. A forest cannot know this from the features of the homes. `YARF_mixed()` adds a random effect for each agent to the forest (Hajjem et al., 2014). It fits several forests, each to the prices without the effects of the agents that are known so far, and estimates these from the out-of-bag errors. `random` can name features with a slope of its own for each cluster.
+
+```{r clusters}
+agent = sample(1:40, 1000, replace = TRUE)
+more = rnorm(40, sd = 40)                         # what each agent gets more, or less
+price = homes$price + more[agent]
+fit = YARF_mixed(X, price, clusters = agent, num_trees = 300, seed = 1, verbose = FALSE)
+fit
+round(cor(fit$random_effects[, 1], more), 2)      # are the agents recognized?
+
+new_agent = sample(1:40, 2000, replace = TRUE)
+new_price = new_homes$price + more[new_agent]
+plain = YARF(X, price, num_trees = 300, seed = 1, verbose = FALSE)
+error = function(predicted) round(sqrt(mean((predicted - new_price)^2)), 1)
+c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters = new_agent)),
+  agents_unknown = error(predict(fit, new, clusters = NA)))
+```
+
+There are two errors, as homes of an agent that we know can be predicted better than those of a new one. Both are of models that did not see the home. They are a little too large, as each of these models has only about 60% of the homes. For new agents, such a model has no advantage over a plain forest. `predict()` with `random_effects = FALSE` gives the price with a typical agent. The `clusters` of `YARF()` are something else: they only keep the homes of an agent together, in or out of bag.
+<!-- end only -->
 
 ## Missing values
 <!-- part missing -->
@@ -541,7 +608,7 @@ even$confusion_matrix
 ```
 <!-- end only -->
 
-{{roc}} does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and {{auc}} gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.9 has an area of at most 0.9. The rates can also be others, such as precision (`"ppv"`) against recall (`"tpr"`).
+{{roc}} does this for many proportions and so traces the whole curve of one error rate against another, here the ROC curve, and {{auc}} gives the area under it. The area is only over the rates that the curve reaches, so one that ends at a false positive rate of 0.9 has an area of at most 0.9. The rates can also be others, such as precision against recall{{r:, with `x_axis = "tpr"` and `y_axis = "ppv"`}}.
 
 <!-- only r -->
 ```{r roc, fig.width=4.5, fig.height=4.5, fig.alt="The ROC curve of the forest for homes that go above the asking price, far above the diagonal."}
@@ -598,7 +665,7 @@ round(corrected$calibration$scores, 3)
 round(c(before = distance(small_leaves), after = distance(corrected)), 3)
 ```
 
-The log score is much better, as no home is called impossible any more. But the probabilities are no closer to the truth: a curve can only move them all together, while larger leaves make each of them better. So a correction does not replace good settings.
+The log score is much better, as no home is called impossible any more. But the probabilities are no closer to the truth: a curve can only move them all together, while larger leaves make each of them better. So a correction does not replace good settings. The curve is a logistic one. With a thousand observations or more, `method = "isotonic"` can fit any curve that does not fall.
 
 `plot_calibration(corrected)` draws how often homes go above against how likely the forest says it is.
 
@@ -609,7 +676,7 @@ YARF_update_with_oob_results(corrected)$confusion_matrix
 YARF_threshold(corrected)$confusion_matrix
 ```
 
-More of the homes that go above are found, for more false hopes, and no tree was built again.
+More of the homes that go above are found, for more false hopes, and no tree was built again. With `threshold = c(above = 0.2)` you decide yourself how likely is likely enough: 0.2 is best if a missed chance costs four times as much as a false hope.
 <!-- end only -->
 
 ## How sure is a prediction?
@@ -655,7 +722,7 @@ c(mean_prediction = inside(rowMeans(others)), true_mean = inside((value(new_home
 ```
 <!-- end only -->
 
-Two standard errors to each side hold the average prediction of the other years for most homes. They hold the true mean price less often, as a forest is also *biased*: it makes expensive homes too cheap and cheap ones too expensive, and it would do so again with other sales. And they hold only half of the prices, which also depend on hidden faults and on luck. So do not use them as confidence or prediction intervals. For a range of prices, {{r: ask `predict()` for one with `interval = "oob"` or `interval = "conformal"`, or with `type = "quantiles"` if some prices are harder to tell than others: its help compares them. Or }}see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
+Two standard errors to each side hold the average prediction of the other years for most homes. They hold the true mean price less often, as a forest is also *biased*: it makes expensive homes too cheap and cheap ones too expensive, and it would do so again with other sales. And they hold only half of the prices, which also depend on hidden faults and on luck. So do not use them as confidence or prediction intervals. For a range of prices, see [below](#a-range-for-the-price).
 
 With too few trees, the standard errors are mostly noise. There is a warning, and where the estimated variance is negative, the standard error is `NA`:
 
@@ -672,6 +739,68 @@ round(sapply(list(trees_5000 = sure$se.fit, trees_500 = noisy, calibrated = cali
 A third of the standard errors are missing, and those that are left are too large. More trees are the remedy{{r:, and `YARF_add_trees()` adds them to a finished forest}}. If that takes too long, {{r: `se_calibrate = TRUE`}} estimates the noise and takes it out of all standard errors together. The typical size is then right, and none is missing. But they are now nearly the same for most homes, and each depends on which other homes are predicted with it.
 
 {{r: `se_method = "jack"` is the jackknife after bootstrap (Efron, 1992), for regressions only. Both methods and the calibration are also in the package ranger, whose standard errors are calibrated unless there are 20 rows or fewer. For other samples than full bootstrap samples, such as the halves above, the jackknife of YARF differs from that of ranger on purpose, as its correction for the number of trees fits the size of the samples.}} For a classification, {{r: `type = "prob"` with `se = TRUE`}} gives the standard errors of the probabilities.
+
+### A range for the price
+
+A seller asks between which two prices the home will be sold. There are three ways to answer, all from a forest that is built already:
+
+- `interval = "oob"` adds the quantiles of the out-of-bag errors to the prediction (Zhang et al., 2020). This is the simplest, and all ranges have the same width.
+- `interval = "conformal"` compares the predictions for a home with those that the trees make for each home that they have not seen (Kim, Xu and Barber, 2020). It has a guarantee that does not depend on the distribution of the data, and suits few observations. For a classification it gives a set of classes: more than one if the forest is not sure.
+- `type = "quantiles"` takes the quantiles of the prices of the homes that share leaves with the new one (Meinshausen, 2006). These ranges are wider where the prices vary more.
+
+<!-- only r -->
+```{r intervals}
+forest = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+quantiles = predict(forest, new, type = "quantiles", quantiles = c(0.05, 0.95))
+ranges = list(oob = predict(forest, new, interval = "oob", level = 0.9),
+  conformal = predict(forest, new, interval = "conformal", level = 0.9),
+  quantiles = cbind(lwr = quantiles[, 1], upr = quantiles[, 2]))
+round(ranges$oob[1:3, ])
+
+large = new$size > 120
+t(sapply(ranges, function(range) {
+  inside = new_homes$price >= range[, "lwr"] & new_homes$price <= range[, "upr"]
+  width = range[, "upr"] - range[, "lwr"]
+  round(c(inside = mean(inside), inside_large_homes = mean(inside[large]), width = mean(width), width_large_homes = mean(width[large])), 2)
+}))
+```
+<!-- end only -->
+
+All were asked for 90%. The first two hold it on average over all homes, but not for each kind of home: the prices of large homes are harder to tell, and fewer of them are inside. The quantiles are wider for these homes, and hold them. But they are also wider than needed on average, as homes that share a leaf do not all have the same mean price. So take the out-of-bag errors first, and the quantiles if the spread differs much between observations.
+
+An aggregation of your own can give ranges too: see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
+
+## Honest trees
+<!-- part honest -->
+
+An ordinary tree uses each price twice: to choose its splits and to predict in its leaves. So it splits off a lucky sale because it was lucky, and then predicts that luck for others. With `honest = TRUE`, one half of the sample of a tree chooses the splits, and the other half estimates the leaves (Wager and Athey, 2018). The samples are then drawn without replacement, by default half of the observations.
+
+Suppose that each buyer leaves a tip, and that one in twenty leaves 20 more, by pure luck. The mean tip is 1 for every home, whatever its features:
+
+<!-- only r -->
+```{r honest}
+set.seed(2)
+tip = rnorm(1000) + ifelse(runif(1000) < 0.05, 20, 0)
+tips = function(...) {
+  predicted = predict(YARF(X, tip, num_trees = 500, mtry = "all", seed = 1, verbose = FALSE, ...), new)
+  c(error = sqrt(mean((predicted - 1)^2)), highest = max(predicted))
+}
+round(rbind(usual = tips(), same_samples = tips(replace = FALSE, sample_fraction = 0.5), honest = tips(honest = TRUE)), 2)
+```
+<!-- end only -->
+
+The usual forest believes that some homes bring large tips. The honest one comes much closer to the truth, and this is not because of its smaller samples, as the second row shows.
+
+**Honest trees are not for the best predictions.** Each tree has only a quarter of the homes for its splits and a quarter for its leaves. Where the features do matter, as for the prices, this costs more than it gains:
+
+<!-- only r -->
+```{r honest-prices}
+prices = function(...) rmse(YARF(X, homes$price, num_trees = 500, mtry = "all", seed = 1, verbose = FALSE, ...))
+c(usual = prices(), honest = prices(honest = TRUE))
+```
+<!-- end only -->
+
+So use them if the true mean itself is the question, above all with outliers or much noise. Nor do they turn two standard errors into a confidence interval by themselves: the bias of leaves that are too wide remains. Everything that reads the leaves uses the estimating half, such as probabilities, quantiles, SHAP values and importance. So do functions of your own for the leaves, without a change.
 
 ## Understanding a forest
 <!-- part understanding -->
@@ -768,6 +897,19 @@ round(cbind(baseline = attr(shap, "baseline"), shap, prediction = predict(fit, n
 new[1:3, ]
 ```
 <!-- end only -->
+
+With `type = "mdi_plus"`, the values come from the regressions of [MDI+](#other-kinds-of-importance) instead (Liang et al., 2026). They have the same form, but add up to what these regressions predict, not to the prediction of the forest. They can rank the variables better where effects are linear, variables are correlated and there is little noise. The time depends on the number of leaves and hardly on that of the homes, so this forest has larger leaves and fewer trees:
+
+<!-- only r -->
+```{r local-mdi-plus}
+larger = YARF(X, homes$price, num_trees = 100, mtry = "all", min_leaf_size = 10, seed = 1, verbose = FALSE)
+local = predict(larger, new[1:3, ], type = "mdi_plus")
+baseline = attr(local, "baseline")
+round(cbind(baseline, local, sum = baseline + rowSums(local), forest = predict(larger, new[1:3, ])))
+```
+<!-- end only -->
+
+Both methods agree on what matters most: the area for the first and the third home, and the size for the second. The last two columns are close, but not the same.
 
 ### Does a variable matter?
 
@@ -997,7 +1139,7 @@ The ranges are made to hold 80% of the prices. They hold more, so they are on th
 
 Furniture for the visitors costs money. The agency staged every other home, by the toss of a coin. The question is not which homes are expensive, but for which the *difference* between staged and not is large. No home shows this difference, so there is nothing to compute a squared error with. But a split can be scored by how far apart the effects in its two daughters are.
 
-Two more things are needed. The price depends on much else, which would drown the effect. So a first forest predicts the price without knowing about the staging, and we look at what it leaves over, out of bag. And if the same homes choose the splits and estimate the effects, the leaves with the largest effects are those with the luckiest noise. *Honest* trees (Wager and Athey, 2018) use one half of a sample for the splits and the other half, the `other_indices`, for the leaves.
+Two more things are needed. The price depends on much else, which would drown the effect. So a first forest predicts the price without knowing about the staging, and we look at what it leaves over, out of bag. And if the same homes choose the splits and estimate the effects, the leaves with the largest effects are those with the luckiest noise. *[Honest](#honest-trees)* trees (Wager and Athey, 2018) use one half of a sample for the splits and the other half, the `other_indices`, for the leaves.
 
 <!-- custom staging -->
 
@@ -1554,17 +1696,22 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Friedman, J. H. (1991). Multivariate adaptive regression splines. *The Annals of Statistics* 19(1), 1-67. [doi:10.1214/aos/1176347963](https://doi.org/10.1214/aos/1176347963)
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
+- Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502. [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
+- Hajjem, A., Bellavance, F. and Larocque, D. (2014). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84, 1313-1328. [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
 - Jamieson, K. and Talwalkar, A. (2016). Non-stochastic best arm identification and hyperparameter optimization. *Proceedings of the 19th International Conference on Artificial Intelligence and Statistics*, PMLR 51, 240-248. [proceedings.mlr.press](https://proceedings.mlr.press/v51/jamieson16.html)
 - Kapelner, A. and Bleich, J. (2015). Prediction with missing data via Bayesian additive regression trees. *Canadian Journal of Statistics* 43(2), 224-239. [doi:10.1002/cjs.11248](https://doi.org/10.1002/cjs.11248)
 - Ke, G., Meng, Q., Finley, T., Wang, T., Chen, W., Ma, W., Ye, Q. and Liu, T.-Y. (2017). LightGBM: a highly efficient gradient boosting decision tree. *Advances in Neural Information Processing Systems* 30, 3146-3154.
+- Kim, B., Xu, C. and Barber, R. F. (2020). Predictive inference is free with the jackknife+-after-bootstrap. *Advances in Neural Information Processing Systems* 33. [arXiv:2002.09025](https://arxiv.org/abs/2002.09025)
 - Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13. [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
+- Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
+- Oza, N. C. and Russell, S. (2001). Online bagging and boosting. *Proceedings of the Eighth International Workshop on Artificial Intelligence and Statistics*, PMLR R3, 229-236. [proceedings.mlr.press](https://proceedings.mlr.press/r3/oza01a.html)
 - Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *Journal of Machine Learning Research* 12, 2825-2830.
 - Rhodes, J. S., Cutler, A. and Moon, K. R. (2023). Geometry- and accuracy-preserving random forest proximities. *IEEE Transactions on Pattern Analysis and Machine Intelligence* 45(9), 10947-10959. [doi:10.1109/TPAMI.2023.3263774](https://doi.org/10.1109/TPAMI.2023.3263774)
 - Shi, T. and Horvath, S. (2006). Unsupervised learning with random forest predictors. *Journal of Computational and Graphical Statistics* 15(1), 118-138. [doi:10.1198/106186006X94072](https://doi.org/10.1198/106186006X94072)
@@ -1575,3 +1722,5 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Wager, S., Hastie, T. and Efron, B. (2014). Confidence intervals for random forests: the jackknife and the infinitesimal jackknife. *Journal of Machine Learning Research* 15, 1625-1651. [jmlr.org](https://www.jmlr.org/papers/v15/wager14a.html)
 - Wright, M. N. and König, I. R. (2019). Splitting on categorical predictors in random forests. *PeerJ* 7, e6339. [doi:10.7717/peerj.6339](https://doi.org/10.7717/peerj.6339)
 - Wright, M. N. and Ziegler, A. (2017). ranger: a fast implementation of random forests for high dimensional data in C++ and R. *Journal of Statistical Software* 77(1), 1-17. [doi:10.18637/jss.v077.i01](https://doi.org/10.18637/jss.v077.i01)
+- Zhang, H., Nettleton, D. and Zhu, Z. (2017). Regression-enhanced random forests. *JSM Proceedings*, Section on Statistical Learning and Data Science. [arXiv:1904.10416](https://arxiv.org/abs/1904.10416)
+- Zhang, H., Zimmerman, J., Nettleton, D. and Nordman, D. J. (2020). Random forest prediction intervals. *The American Statistician* 74(4), 392-406. [doi:10.1080/00031305.2019.1585288](https://doi.org/10.1080/00031305.2019.1585288)

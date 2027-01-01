@@ -12,6 +12,7 @@
 // - with candidates, if a custom function must see all splits, or with weights: find_candidate()
 #include "yarf_forest.h"
 #include "yarf_custom_functions.h"
+#include "yarf_honest.h"
 #include "yarf_math.h"
 
 #include <deque>
@@ -236,7 +237,8 @@ double value_of_leaf(const Tree& tree, const std::vector<int>& rows, SplitRule r
 void separate_bounds(const Node& node, const std::vector<int>& monotone, double left_value, double right_value, Bounds& left, Bounds& right) {
   const int sign = node.split_on_missing || node.custom_split ? 0 : monotone[static_cast<std::size_t>(node.split_attribute)];
   if (sign != 0) {
-    const double middle = left_value / 2 + right_value / 2;
+    // Within the bounds of the node (left and right still are these), or a prediction below could not be within its own. Only the estimating half of an honest tree, which did not choose the split, can have daughters outside of them.
+    const double middle = left.clip(left_value / 2 + right_value / 2);
     Bounds &lower = sign > 0 ? left : right, &upper = sign > 0 ? right : left;
     lower.high = std::min(lower.high, middle);
     upper.low = std::max(upper.low, middle);
@@ -554,6 +556,39 @@ class TreeBuilder {
     return done;
   }
 
+  // For an honest tree that is grown: see estimate_nodes() in yarf_honest.h
+  void estimate() {
+    if (has_own_cost(settings_.split_rule)) {
+      prepare_responses(tree_.other_indices);
+    }
+    for (const std::unique_ptr<Node>& node : tree_.nodes) {  // parents before their daughters
+      if (!node->is_leaf) {
+        node->own_indices = node->indices();
+      }
+      compute_cost(*node);
+      if (!node->is_leaf) {
+        std::vector<int>().swap(node->own_indices);
+      }
+    }
+    begin_draws();
+    // The bounds of monotone features are those of these observations, not of the ones that chose the splits
+    const std::vector<double> bounded = monotone_ ? bounded_values(*tree_.root, tree_.nodes.size(), settings_.monotone, settings_.split_rule) : std::vector<double>();
+    for (const std::unique_ptr<Node>& node : tree_.nodes) {
+      if (!node->is_leaf) {
+        place_daughters(*node);  // where they are now: leaves may have been removed
+        continue;
+      }
+      draw_for(*node, Draws::LEAF);
+      if (monotone_) {
+        const double value = bounded[static_cast<std::size_t>(node->id)];
+        node->y_pred = regression_ ? value : vote_of_share(tree_, value);
+      } else {
+        assign_prediction(*node);
+      }
+    }
+    end_draws();
+  }
+
  private:
   // --- The random numbers of a node, if they do not depend on the nodes before: see Settings::draws_by_node ---
 
@@ -620,7 +655,7 @@ class TreeBuilder {
         throw std::runtime_error(std::string("the split rule is for a ") + (regression_ ? "classification" : "regression") + ", and tree " + std::to_string(tree_.tree_num + 1) + " is a " +
                                  (regression_ ? "regression" : "classification"));
       }
-      prepare_responses();
+      prepare_responses(tree_.bootstrap_indices);
     }
     if (monotone_) {
       check_monotone_responses();
@@ -713,7 +748,9 @@ class TreeBuilder {
   void make_leaf(Node& node) {
     draw_for(node, Draws::LEAF);
     node.is_leaf = true;
-    assign_prediction(node);
+    if (!settings_.honest) {  // see estimate_leaves()
+      assign_prediction(node);
+    }
     if (in_arrays_ && node.depth % 2 == 0) {
       const Rows rows = rows_of(node);
       std::copy(rows.begin(), rows.end(), memory_.rows.begin() + first_row_[node.id]);
@@ -733,6 +770,7 @@ class TreeBuilder {
   SpareNodes& spare_;
   const bool default_costs_;
   const bool by_scores_;  // the fast way for the usual splits
+  const bool splits_without_gain_ = settings_.honest && default_costs_ && hooks_.choose_split == nullptr;  // see cut_off_lowest(). Custom functions that judge or choose splits decide themselves
   const bool monotone_;    // are predictions monotone in some features?
   const bool grouped_features_ = !settings_.interaction_groups.empty();  // may only some features be split below one another?
   // is there any of the constraints: monotone features, groups of features, penalties?
@@ -918,13 +956,13 @@ class TreeBuilder {
   // --- Other costs ---
 
   // for each row of the training data what the costs need
-  void prepare_responses() {
-    if (std::any_of(tree_.bootstrap_indices.begin(), tree_.bootstrap_indices.end(), [this](int row) { return is_missing(y_[row]); })) {
+  void prepare_responses(const std::vector<int>& sample) {
+    if (std::any_of(sample.begin(), sample.end(), [this](int row) { return is_missing(y_[row]); })) {
       throw std::runtime_error("this split rule needs all responses, and the sample of tree " + std::to_string(tree_.tree_num + 1) + " has a missing one");
     }
     if (settings_.split_rule == SplitRule::POISSON) {
       y_log_y_.assign(static_cast<std::size_t>(data_.n), 0);
-      for (int row : tree_.bootstrap_indices) {
+      for (int row : sample) {
         const double y = y_[row];
         if (y < 0) {
           throw std::runtime_error("the Poisson deviance is for counts, so no response may be negative");
@@ -935,7 +973,7 @@ class TreeBuilder {
       ranks_in_node_.assign(static_cast<std::size_t>(data_.n), 0);
     } else if (settings_.split_rule == SplitRule::ENTROPY && weights_ == nullptr) {
       n_log_n_.assign(1, 0);
-      for (std::size_t n = 1; n <= tree_.bootstrap_indices.size(); n++) {
+      for (std::size_t n = 1; n <= sample.size(); n++) {
         n_log_n_.push_back(static_cast<double>(n) * log_of(static_cast<double>(n)));
       }
     }
@@ -1244,7 +1282,7 @@ class TreeBuilder {
   // such nodes, so a forest without any is the same as without the setting.
   void draw_until_one_varies(const Node& node, std::vector<int>& features) {
     const auto constant = [&](int j) { return is_constant(node, j); };
-    if (settings_.mtry <= 0 || !std::all_of(features.begin(), features.end(), constant) || all_equal(node)) {
+    if (settings_.mtry <= 0 || !std::all_of(features.begin(), features.end(), constant) || (!splits_without_gain_ && all_equal(node))) {
       return;
     }
     if (grouped_features_ || choice_) {
@@ -1311,7 +1349,8 @@ class TreeBuilder {
     ordered_node_ = nullptr;
     std::vector<int> features = features_to_try(node);
     const bool first_direction = tree_.rng.rand() > 0.5;  // of the observations with a missing value; true: right
-    if (default_costs_ && regression_ && hooks_.choose_split == nullptr && all_equal(node)) {
+    const bool equal = default_costs_ && (regression_ || splits_without_gain_) && hooks_.choose_split == nullptr && all_equal(node);
+    if (equal && !splits_without_gain_) {
       return false;
     }
     if (settings_.redraw_constant) {
@@ -1320,6 +1359,11 @@ class TreeBuilder {
     if (constrained_) {
       prepare_constraints(node);
     }
+    return (!equal && find_gain(node, features, first_direction, found)) || (splits_without_gain_ && !stop_ && !is_missing(node.node_cost) && cut_off_lowest(node, features, equal, first_direction, found));
+  }
+
+  // The split with the lowest cost, if it is lower than that of the node
+  bool find_gain(Node& node, const std::vector<int>& features, bool first_direction, FoundSplit& found) {
     if (uses_candidates()) {
       return find_candidate(node, features, first_direction, found);
     }
@@ -1404,7 +1448,108 @@ class TreeBuilder {
     return true;
   }
 
-  // the same for a factor whose levels are split in groups
+  // --- Honest trees: splits without a gain ---
+  // If the observations that choose the splits have the same response, or no split lowers their cost, those that estimate the leaf can still differ. In an ordinary tree both daughters would predict the same as
+  // the node, but here a leaf that is wider than nodesize asks for has a larger bias. So the node is split all the same, as in the package grf (Athey, Tibshirani and Wager 2019), at a place that says nothing
+  // about the responses: the lowest values of the first of the drawn features that varies are cut off, at least LEAST_SHARE of the observations, which is the default of alpha there. A missing value
+  // counts as the lowest one. Without such a share, trees could be as deep as there are observations, and the time quadratic. If one value is so frequent that no cut leaves this share on both sides, the most even one is made.
+  static constexpr int LEAST_SHARE = 20;  // 1 / 20
+
+  // equal: do all observations have the same response? Then the predictions of the daughters are in any order.
+  YARF_COLD bool cut_off_lowest(Node& node, const std::vector<int>& features, bool equal, bool first_direction, FoundSplit& found) {
+    const int num = node.nodeSize(), enough = (num + LEAST_SHARE - 1) / LEAST_SHARE;
+    for (int j : features) {
+      if (stop_) {
+        return false;
+      }
+      const std::vector<int>& orders = orders_of(node, j);
+      if (orders.empty()) {
+        continue;  // no response is known
+      }
+      const int order_class = orders[0];
+      const bool grouped = any_grouped_ && data_.is_grouped(j);
+      if (grouped) {
+        sort_levels(node, j, order_class);
+      } else {
+        sort_on(node, j);
+      }
+      if (monotone_ && !equal) {
+        find_allowed(j);
+      }
+      if (weights_ != nullptr) {
+        count_weighted(node);
+      }
+      const int num_missing = static_cast<int>(current_.missing.size());
+      Split best;
+      int most_even = 0;
+      // is this one large enough, so that no other is needed?
+      const auto consider = [&](double value, int num_left, bool on_missing, bool missing_right) {
+        const int left = num_left + (missing_right ? 0 : num_missing), smaller = std::min(left, num - left);
+        if (smaller <= most_even || !(equal ? large_enough(left, num) : may_split(num_left, missing_right, on_missing))) {
+          return false;
+        }
+        if (weights_ != nullptr) {
+          const int with_weight = num_weighted_[static_cast<std::size_t>(num_left)] + (missing_right ? 0 : num_weighted_missing_);
+          if (with_weight == 0 || with_weight == num_weighted_.back() + num_weighted_missing_) {
+            return false;
+          }
+        }
+        most_even = smaller;
+        best.attribute = j;
+        best.value = value;
+        best.num_left = num_left;
+        best.on_missing = on_missing;
+        best.missing_right = missing_right;
+        return smaller >= enough;
+      };
+      if (num_missing == 0 || !consider(MISSING, current_.size(), true, true)) {
+        std::vector<double> values = split_values(node, j, false);
+        values.erase(std::remove_if(values.begin(), values.end(), is_missing), values.end());  // of a custom function
+        std::sort(values.begin(), values.end());
+        for (double value : values) {
+          const bool missing_right = num_missing > 0 && hooks_.missing_direction != nullptr && missing_direction(node, j, value) > 0;
+          if (consider(value, num_at_or_below(j, value), false, missing_right)) {
+            break;
+          }
+        }
+      }
+      if (best.attribute < 0) {
+        continue;
+      }
+      Candidate& rule = found.rule = rule_of(best);
+      rule.num_left = best.num_left + (best.missing_right ? 0 : num_missing);
+      rule.num_right = num - rule.num_left;
+      if (num_missing == 0) {
+        rule.missing_right = first_direction;
+        settle_side(node, rule);
+      }
+      found.left = make_daughter(node);
+      found.right = make_daughter(node);
+      distribute(node, current_, best, *found.left, *found.right);
+      if (grouped && !best.on_missing) {
+        found.left_levels = left_levels_of(j, order_class, best.value, rule.num_left >= rule.num_right);
+        rule.value = MISSING;
+        rule.left_levels = &found.left_levels;
+      }
+      send_others(node, rule, *found.left, *found.right);
+      if (settings_.split_rule == SplitRule::RANK) {  // see find_split()
+        rank_in(node.own_indices);
+        rule.left_cost = cost_on_trial(found.left->own_indices);
+        rule.right_cost = cost_on_trial(found.right->own_indices);
+        rule.cost = rule.left_cost + rule.right_cost;
+        compute_cost(*found.left);
+        compute_cost(*found.right);
+      } else {
+        rule.cost = daughters_cost(*found.left, *found.right);
+        rule.left_cost = found.left->node_cost;
+        rule.right_cost = found.right->node_cost;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  // Tries the splits of a factor whose levels are split in groups
   YARF_COLD void try_grouped(Node& node, int j, bool first_direction, Split& best) {
     for (int order_class : orders_of(node, j)) {
       if (stop_) {
@@ -1712,7 +1857,7 @@ class TreeBuilder {
   std::vector<std::pair<std::uint32_t, std::uint32_t>> copies_;  // nodes of the old tree, and their numbers in the new one
 
   // Which observations come and go in the daughters, if a split at was_at moves to `at`. same_sides: is it known that no others than those that have changed are between the two? False if there are so many that both
-  // daughters are better grown from scratch
+  // daughters are better grown from scratch. (Utgoff 1994 calls it slewing to move a cut in this way.)
   bool pass_down(const Node& node, const Todo& todo, double was_at, double at, bool same_sides, const OldTree& old, std::vector<Change>& left, std::vector<Change>& right) {
     const int j = static_cast<int>((*old.nodes)[static_cast<std::size_t>(todo.old)].attribute_and_missing >> 1);
     const auto pass = [&](Change c, bool was_right, bool is_right) {
@@ -1945,7 +2090,7 @@ class TreeBuilder {
     r.N = N;
     r.S = sum + N * shift;
     r.error = 1e-15 * (blocks.num_added + 16) * blocks.spread;  // more than what so many additions can be off
-    // Where are the splits that come near? Each block that may have one is opened: its observations are looked at.
+    // Where are the splits that come near? Each block that may have one is opened: its observations are looked at (Alsabti, Ranka and Singh 1998; Jin and Agrawal 2003).
     is_open_.resize(features.size());
     bool on_f = true;
     std::swap(sorted_on_f_, current_);
@@ -3009,14 +3154,14 @@ class TreeBuilder {
     return regression_ ? left_cost + right_cost : (n_left * left_cost + n_right * right_cost) / (n_left + n_right);
   }
 
-  // the values that are tried for the sorted feature
-  std::vector<double> split_values(Node& node, int j) {
+  // the values that are tried for the sorted feature. random: with split_rule EXTRATREES, only random ones
+  std::vector<double> split_values(Node& node, int j, bool random = true) {
     std::vector<double> values;
     if (hooks_.split_vals != nullptr) {
       call_hook("split_vals_script", hooks_.split_vals, node, j, values);
       return values;
     }
-    if (settings_.split_rule == SplitRule::EXTRATREES) {
+    if (random && settings_.split_rule == SplitRule::EXTRATREES) {
       int first = 0, last = current_.size() - 1;
       const auto has_no_weight = [&](int i) { return weights_ != nullptr && !((*weights_)[node.own_indices[current_.position(i)]] > 0); };
       while (first <= last && has_no_weight(first)) {
@@ -4157,7 +4302,7 @@ class TreeBuilder {
 
 bool needs_ranks(const Settings& settings, const Hooks& hooks) {
   // missing_by_quantile: with weights and other indices, needs_candidates() lists all splits
-  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks) || lists_random_splits(settings) || settings.missing_by_quantile;
+  return settings.split_rule != SplitRule::EXTRATREES || any_hook(hooks) || lists_random_splits(settings) || settings.missing_by_quantile || settings.honest;  // honest: see cut_off_lowest()
 }
 
 bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks,
@@ -4168,6 +4313,13 @@ bool build_tree(Tree& tree, const FeatureRanks& ranks, const Settings& settings,
 bool update_tree(Tree& tree, const OldTree& old, const FeatureRanks& ranks, const Settings& settings, const Hooks& hooks, const std::atomic<bool>& stop, BuildMemory& memory, TreeArrays& arrays, TreeBlocks& blocks,
                  UpdateCounts& counts, TakenOver* taken_over) {
   return TreeBuilder(tree, ranks, settings, hooks, stop, memory, {}).update(old, arrays, blocks, counts, taken_over);
+}
+
+void estimate_nodes(Tree& tree, const Settings& settings, const Hooks& hooks) {
+  const FeatureRanks no_ranks;
+  const std::atomic<bool> stop{false};
+  BuildMemory memory;
+  TreeBuilder(tree, no_ranks, settings, hooks, stop, memory, {}).estimate();
 }
 
 }  // namespace yarf

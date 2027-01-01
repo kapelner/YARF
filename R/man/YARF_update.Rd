@@ -57,7 +57,7 @@ a limit.
 In general, the forest is built again, which takes as long as \code{\link{YARF}}. For models with \code{poisson_bootstrap = TRUE} (and \code{draws_by_node = TRUE}, which is then the default), only what changes in the trees is, which is faster if there are
 few changes and takes about as long if there are many. The result is the same to the last digit, and you need not choose. Data, out-of-bag results and
 levels of factors are only gone through again where they change, too. The first update after the model was built or loaded takes longer than the next ones, for which something is kept: see the next section. This is for regressions with squared errors and numbers, 0/1 columns or \code{factors = "dummies"} as features, without missing values, \code{weights}, custom functions,
-\code{max_leaves}, \code{min_leaf_size}, \code{split_rule}, constraints, \code{feature_weights}, \code{always_try}, pruning or shrinking. \code{nodesize}, \code{mtry}, \code{max_depth}, \code{sample_fraction} and
+\code{honest}, \code{max_leaves}, \code{min_leaf_size}, \code{split_rule}, constraints, \code{feature_weights}, \code{always_try}, pruning or shrinking. \code{nodesize}, \code{mtry}, \code{max_depth}, \code{sample_fraction} and
 \code{redraw_constant} can be chosen.
 }
 
@@ -75,6 +75,8 @@ old one too, it has its own.
 It is an error if the settings of a model do not say what its trees would be for other observations: if you gave the samples (\code{bootstrap_indices}, as \code{\link{YARFCART}} does too, or \code{other_indices}), if you
 pruned the trees with a function of your own, or if missing values were replaced by averages (\code{replace_missing_data_with_x_j_bar = TRUE}), as the model does not know any more which values these are. The same holds if a class comes or goes and you gave \code{\link{YARF_threshold}} numbers for the classes. If the model has
 \code{weights}, \code{strata}, \code{clusters} or \code{Xother}, those of the new observations are needed.
+
+Models of \code{\link{YARF_boost_once}}, \code{\link{YARF_offset}} and \code{\link{YARF_mixed}} cannot be updated yet, nor can the forests in them that are fitted to what another part leaves over. Fit them again with all observations.
 
 With a formula that learns something from the data, such as \code{y ~ scale(x)}, the new observations are transformed as those of the model were, as in predictions.
 }
@@ -97,6 +99,22 @@ fit = YARF(iris[1:100, 2:4], iris$Sepal.Length[1:100], num_trees = 50, seed = 1,
 moved = YARF_update(fit, iris[101:120, 2:4], iris$Sepal.Length[101:120], remove = 1:20)
 moved$n
 
+}
+\references{
+Gehrke, J., Ganti, V., Ramakrishnan, R. and Loh, W.-Y. (1999). BOAT: optimistic decision tree construction. Proceedings of the 1999 ACM SIGMOD International Conference on Management of Data, 169-180,
+  \doi{10.1145/304182.304197}, for growing again only what has changed, and the bounds that tell where the best split can be.
+
+  Alsabti, K., Ranka, S. and Singh, V. (1998). CLOUDS: a decision tree classifier for large datasets. Proceedings of the 4th International Conference on Knowledge Discovery and Data Mining, 2-8, and
+
+  Jin, R. and Agrawal, G. (2003). Efficient decision tree construction on streaming data. Proceedings of the 9th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, 571-576,
+  \doi{10.1145/956750.956821}, for looking only at the splits that these bounds leave.
+
+  Utgoff, P. E. (1994). An improved algorithm for incremental induction of decision trees. Machine Learning Proceedings 1994, 318-325, \doi{10.1016/B978-1-55860-335-6.50046-5}, for moving a cut.
+
+  Brophy, J. and Lowd, D. (2020). DART: data addition and removal trees. \href{https://arxiv.org/abs/2009.05567v1}{arXiv:2009.05567v1}, and
+
+  Wang, S., Shen, Z., Qiao, X., Zhang, T. and Zhang, M. (2025). DynFrs: an efficient framework for machine unlearning in random forest. International Conference on Learning Representations,
+  \href{https://arxiv.org/abs/2410.01588}{arXiv:2410.01588}, for random forests with exact insertion and deletion.
 }
 \seealso{
 \code{\link{YARF_add_trees}} for more trees instead of more observations

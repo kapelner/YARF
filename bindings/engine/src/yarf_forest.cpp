@@ -4,6 +4,7 @@
 #include "yarf_options.h"
 
 #include "yarf_bytes.h"
+#include "yarf_honest.h"
 #include "yarf_javascript.h"
 #include "yarf_leaves.h"
 
@@ -115,6 +116,7 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
     }
     if (given) {
       tree->bootstrap_indices = std::move(bootstrap_indices[t]);
+      divide_sample(*tree);
       check_samples(*tree);
     }
     forest_.trees.push_back(std::move(tree));
@@ -144,6 +146,9 @@ void ForestModel::check_settings() const {
         }
       }
     }
+  }
+  if (settings_.honest) {
+    check_honest_settings(settings_);
   }
   if (settings_.max_depth < 0 || settings_.min_leaf_size < 1) {
     throw std::invalid_argument("max_depth must not be negative, and min_leaf_size at least 1");
@@ -214,7 +219,16 @@ double ForestModel::null_model_cost(const Tree& tree) const {
 void ForestModel::draw_sample(Tree& tree) const {
   if (sampler_ != nullptr && tree.bootstrap_indices.empty()) {
     tree.bootstrap_indices = sampler_->draw(tree_seeds_[tree.tree_num]);
+    divide_sample(tree);
     check_samples(tree);
+  }
+}
+
+void ForestModel::divide_sample(Tree& tree) const {
+  if (settings_.honest && tree.other_indices.empty() && !tree.bootstrap_indices.empty()) {
+    HonestHalves halves = honest_halves(tree.bootstrap_indices, forest_.data, settings_, tree_seeds_[tree.tree_num]);
+    tree.bootstrap_indices = std::move(halves.splits);
+    tree.other_indices = std::move(halves.estimates);
   }
 }
 
@@ -232,6 +246,9 @@ void ForestModel::check_samples(Tree& tree) const {
   }
   if (tree.bootstrap_indices.empty()) {
     throw std::invalid_argument(name + " has no observations");
+  }
+  if (settings_.honest) {
+    check_honest_halves(tree, settings_);
   }
   const std::vector<int>& clusters = settings_.clusters;
   if (!clusters.empty()) {
@@ -255,7 +272,8 @@ ForestModel::~ForestModel() {
 void ForestModel::change_rows(const OtherRows& rows, TrainingData& data, Settings& settings) const {
   const TrainingData& old = forest_.data;
   const auto fail = [](const std::string& what) { throw std::invalid_argument("refit: " + what); };
-  if (settings_.sample_size <= 0 || std::any_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return !tree->other_indices.empty(); })) {
+  // of an honest tree, the other indices are a half of its sample
+  if (settings_.sample_size <= 0 || (!settings_.honest && std::any_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return !tree->other_indices.empty(); }))) {
     fail("the samples or other indices of the trees were given, so there are none for other observations");
   }
   const std::size_t num_new = static_cast<std::size_t>(std::max(0, rows.num_new));
@@ -318,7 +336,7 @@ void ForestModel::change_rows(const OtherRows& rows, TrainingData& data, Setting
     settings.row_numbers = std::move(numbers);
   }
   // the same share of the rows. In whole numbers, so that it is the same everywhere
-  settings.sample_size = static_cast<int>(std::max<std::int64_t>(1, (2 * static_cast<std::int64_t>(settings_.sample_size) * data.n + old.n) / (2 * static_cast<std::int64_t>(old.n))));
+  settings.sample_size = static_cast<int>(std::max<std::int64_t>(settings_.honest ? 2 : 1, (2 * static_cast<std::int64_t>(settings_.sample_size) * data.n + old.n) / (2 * static_cast<std::int64_t>(old.n))));
 }
 
 // A tree that prepareTree() has changed starts from the sample that was given, since the hook changes it again
@@ -377,19 +395,27 @@ std::unique_ptr<ForestModel> ForestModel::prepare_refit(const Refit& change) con
     const Sampler sampler(data, settings);
     for (std::int64_t seed : tree_seeds_) {
       samples.push_back(sampler.draw(seed));
+      if (settings.honest) {
+        HonestHalves halves = honest_halves(samples.back(), data, settings, seed);
+        samples.back() = std::move(halves.splits);
+        others.push_back(std::move(halves.estimates));
+      }
     }
   }
   if (!samples.empty()) {
     settings.sample_size = 0;
   }
-  bool any_other = false;
+  bool any_other = !others.empty();
+  const bool divide_again = settings.honest && (drawn || !change.bootstrap_indices.empty());  // the two halves of an honest tree follow from its sample and seed
   for (std::size_t t = 0; t < all; t++) {
     const Tree& tree = *forest_.trees[t];
     if (!drawn && change.bootstrap_indices.empty()) {
       samples.push_back(given_[t] ? given_[t]->bootstrap_indices : tree.bootstrap_indices);
     }
-    others.push_back(given_[t] ? given_[t]->other_indices : tree.other_indices);
-    any_other = any_other || !others.back().empty();
+    if (!divide_again) {
+      others.push_back(given_[t] ? given_[t]->other_indices : tree.other_indices);
+      any_other = any_other || !others.back().empty();
+    }
   }
   if ((settings.sample_size <= 0 && samples.size() != forest_.trees.size()) || seeds.size() != forest_.trees.size()) {
     throw std::invalid_argument("refit: there must be a sample and a seed for each tree");
@@ -439,7 +465,23 @@ std::unique_ptr<ForestModel> ForestModel::prepare_with_part(const std::vector<in
       row = rows[row];
     }
   }
-  return with_samples(forest_.data, std::move(samples), std::vector<std::vector<int>>(num_trees, rows), part->tree_seeds_, seed);
+  if (!settings_.honest) {
+    return with_samples(forest_.data, std::move(samples), std::vector<std::vector<int>>(num_trees, rows), part->tree_seeds_, seed);
+  }
+  std::vector<std::vector<int>> others;  // of honest trees, these are the observations that estimate, so the rows that the trees have seen are marked here
+  for (int t = 0; t < num_trees; t++) {
+    HonestHalves halves = honest_halves(part->sampler_->draw(part->tree_seeds_[t]), part->forest_.data, part->settings_, part->tree_seeds_[t]);
+    for (std::vector<int>* of_part : {&halves.splits, &halves.estimates}) {
+      std::for_each(of_part->begin(), of_part->end(), [&rows](int& row) { row = rows[row]; });
+    }
+    samples[t] = std::move(halves.splits);
+    others.push_back(std::move(halves.estimates));
+  }
+  std::unique_ptr<ForestModel> model = with_samples(forest_.data, std::move(samples), std::move(others), part->tree_seeds_, seed);
+  for (const std::unique_ptr<Tree>& tree : model->forest_.trees) {
+    std::for_each(rows.begin(), rows.end(), [&tree](int row) { tree->is_oob[row] = 0; });
+  }
+  return model;
 }
 
 std::unique_ptr<ForestModel> ForestModel::prepare_with_features(const std::vector<double>& X, const std::vector<int>& from, const std::vector<std::vector<int>>& groups, int num_trees, std::int64_t seed,
@@ -559,11 +601,16 @@ std::unique_ptr<ForestModel> ForestModel::prepare_with_small_samples(const std::
   settings.sample_size = sample_size;
   const Sampler sampler(data, settings);
   const std::vector<std::int64_t> seeds = yarf::tree_seeds(seed, num_trees);
-  std::vector<std::vector<int>> samples;
+  std::vector<std::vector<int>> samples, others;
   for (std::int64_t of_tree : seeds) {
     samples.push_back(sampler.draw(of_tree));
+    if (settings.honest) {
+      HonestHalves halves = honest_halves(samples.back(), data, settings, of_tree);
+      samples.back() = std::move(halves.splits);
+      others.push_back(std::move(halves.estimates));
+    }
   }
-  return with_samples(std::move(data), std::move(samples), {}, seeds, seed);
+  return with_samples(std::move(data), std::move(samples), std::move(others), seeds, seed);
 }
 
 std::unique_ptr<ForestModel> ForestModel::refit(const Refit& change, int num_threads, const Poll& poll) const {
@@ -743,6 +790,9 @@ void ForestModel::check_constraints(const Hooks& hooks) const {
   }
   const std::vector<double>& penalties = settings_.feature_penalties;
   if (!penalties.empty()) {
+    if (settings_.honest) {
+      throw std::invalid_argument("with penalties for features that are not used yet, the splits of a tree depend on the trees before it, which were grown with the observations that estimate its leaves. So it is not honest");
+    }
     if (penalties.size() != static_cast<std::size_t>(p()) || !std::all_of(penalties.begin(), penalties.end(), [](double penalty) { return penalty >= 0 && penalty < 1; })) {
       throw std::invalid_argument("there must be a penalty for each feature, which is at least 0 and below 1");
     }
@@ -812,6 +862,9 @@ void ForestModel::run_worker(const Hooks& hooks) {
       const bool updates = can_update(t);
       bool is_completed = updates ? update(t, hooks, memory) && tree_completed(t) : build_tree(*forest_.trees[t], ranks_, settings_, hooks, stop_, memory, used);
       if (is_completed && !updates) {
+        if (settings_.honest) {
+          estimate_leaves(*forest_.trees[t], settings_, hooks);
+        }
         change_leaves(*forest_.trees[t], LeafSettings{settings_.trim_alpha, settings_.shrink_lambda}, settings_.monotone);
         flatten(t);
         if (in_rounds) {
@@ -883,7 +936,7 @@ std::size_t bytes_of(const std::vector<std::uint32_t>& leaves) { return sizeof(l
 bool ForestModel::is_plain() const {
   const Settings& s = settings_;
   const TrainingData& d = forest_.data;
-  return d.is_a_regression && s.draws_by_node && s.poisson_bootstrap && s.sample_size > 0 && s.split_rule == SplitRule::USUAL && s.mtry > 0 && !s.missing_by_quantile && s.max_leaves == 0 && s.min_leaf_size <= 1 &&
+  return d.is_a_regression && s.draws_by_node && s.poisson_bootstrap && !s.honest && s.sample_size > 0 && s.split_rule == SplitRule::USUAL && s.mtry > 0 && !s.missing_by_quantile && s.max_leaves == 0 && s.min_leaf_size <= 1 &&
          s.feature_weights.empty() && s.always_try.empty() && s.monotone.empty() && s.interaction_groups.empty() && s.feature_penalties.empty() && s.trim_alpha <= 0 && s.shrink_lambda <= 0 &&
          d.weights.empty() && d.class_weights.empty() && d.levels.empty() && !pruned_by_hand_ && !any_hook(hooks()) &&
          std::all_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return tree->other_indices.empty() && tree->y.empty() && tree->weights.empty(); });
@@ -1421,7 +1474,7 @@ void ForestModel::drop_nodes(int t, BuildMemory* memory) {
   Tree& tree = *forest_.trees[t];
   FlatTree& flat = flat_[t];
   const bool has_rows = memory != nullptr && !memory->rows.empty();  // the leaves have none then
-  if (keep_nodes_ || flat.nodes.empty() || !tree.other_indices.empty() ||
+  if (keep_nodes_ || flat.nodes.empty() || (!tree.other_indices.empty() && !settings_.honest) ||
       std::any_of(tree.nodes.begin(), tree.nodes.end(), [](const std::unique_ptr<Node>& node) { return !node->other_info.empty() || !node->y_preds.empty(); })) {
     if (has_rows) {  // a custom function was set while the tree grew
       give_rows(*tree.root, memory->rows);
@@ -1489,6 +1542,9 @@ std::vector<std::unique_ptr<Node>> ForestModel::make_nodes(int t) const {
     node.left->depth = node.right->depth = node.depth + 1;
     todo.push_back(f.left + 1);
     todo.push_back(f.left);
+  }
+  if (settings_.honest) {
+    show_estimates_twice(nodes);
   }
   return nodes;
 }
@@ -3371,6 +3427,9 @@ void ForestModel::read_tree(int t, Reader& in, const Hooks& hooks) {
     in_order.back()->id = static_cast<int>(in_order.size()) - 1;
   }
   tree.nodes = std::move(in_order);
+  if (settings_.honest) {
+    show_estimates_twice(tree.nodes);
+  }
   flatten(t);
   if (hooks.prepare_tree != nullptr) {  // other custom functions may ask for the fitted values
     compute_fitted(t, hooks);

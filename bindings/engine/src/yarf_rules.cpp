@@ -378,6 +378,9 @@ RuleList extract_rules(ForestModel& model, const RuleOptions& options, int num_t
   if (!data.levels.empty()) {
     throw std::invalid_argument("rules need factors = \"dummies\", as groups of levels differ from tree to tree");
   }
+  if (model.settings().honest) {
+    throw std::invalid_argument("rules are chosen and estimated from the same observations, so they are not honest: there are none for a forest with honest trees");
+  }
   if (!model.draws_samples()) {
     throw std::invalid_argument("the samples of the trees were given, so YARF cannot draw others");
   }
