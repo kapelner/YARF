@@ -5,6 +5,7 @@
 #include "yarf_conformal.h"
 #include "yarf_importance.h"
 #include "yarf_oob.h"
+#include "yarf_local_errors.h"
 #include "yarf_oob_intervals.h"
 #include "yarf_shap.h"
 #include "yarf_standard_errors.h"
@@ -279,6 +280,9 @@ void predict_check_standard_errors(const Core& core, const Corrections& correcti
   if (type == "mdi_plus") {
     refuse("Local MDI+ has no", only);
   }
+  if (type == "local_error") {
+    refuse("Biases and squared errors have no standard errors: 'se = TRUE' is for type = \"response\" and \"prob\".");
+  }
   if (type == "quantiles") {
     refuse("Quantiles have no", only);
   }
@@ -358,6 +362,46 @@ Value predict_oob_intervals(const Core& core, const PredictRows& rows, double le
     warn(caller, concat("The intervals are too narrow for level = ", level, ": there are out-of-bag errors of only ", errors.num_units, " ", core.units(), ", and ", std::ceil(2 / (1 - level) - 1 - 1e-6), " are needed."));
   }
   return predict_matrix(std::move(found.values), rows.n, {"fit", "lwr", "upr"});
+}
+
+// The out-of-bag errors of similar observations, with warnings for observations without an error and for rows without similar ones. fit: the predictions
+LocalErrors predict_similar_errors(const Core& core, const PredictRows& rows, const std::vector<double>& probabilities, std::vector<double>& fit, const Caller& caller) {
+  ForestModel& forest = *core.forest;
+  const LocalErrors errors = local_errors(forest, rows.x.data(), rows.n, probabilities, caller.num_threads, poll_of(caller));
+  if (errors.num_missing > 0) {
+    warn(caller, concat(errors.num_missing, " of ", errors.num_missing + errors.num_errors, " observations have no out-of-bag prediction, mostly as they are in the samples of all trees. Their errors are unknown and do not count. More trees help: see YARF_add_trees()."));
+  }
+  const auto num_without = std::count(errors.num_units.begin(), errors.num_units.end(), 0);
+  if (num_without > 0) {
+    warn(caller, concat("There is no out-of-bag error of a similar observation for ", num_without, " of ", rows.n, " rows, so what is made from them is NA. More trees help: see YARF_add_trees()."));
+  }
+  fit = forest.predict(rows.x.data(), rows.n, caller.num_threads, poll_of(caller));
+  return errors;
+}
+
+Value predict_local_intervals(const Core& core, const PredictRows& rows, double level, const Caller& caller) {
+  std::vector<double> values;
+  const LocalErrors errors = predict_similar_errors(core, rows, {(1 - level) / 2, (1 + level) / 2}, values, caller);
+  // with fewer, each end needs an error of its own, as for interval = "oob"
+  const double needed = std::ceil(2 / (1 - level) - 1 - 1e-6);
+  const auto num_few = std::count_if(errors.num_units.begin(), errors.num_units.end(), [needed](int units) { return units > 0 && units < needed; });
+  if (num_few > 0) {
+    warn(caller, concat("The intervals of ", num_few, " of ", rows.n, " rows are probably too narrow for level = ", level, ": they come from the out-of-bag errors of fewer than ", needed, " ", core.units(),
+                        " that are similar. More trees, larger leaves or a lower level help, and interval = \"oob\" uses the errors of all."));
+  }
+  const std::size_t n = values.size();
+  for (std::size_t i = 0; i < 2 * n; i++) {
+    values.push_back(values[i % n] + errors.quantiles[i]);
+  }
+  return predict_matrix(std::move(values), rows.n, {"fit", "lwr", "upr"});
+}
+
+Value predict_local_error_sizes(const Core& core, const PredictRows& rows, const Caller& caller) {
+  std::vector<double> values;
+  const LocalErrors errors = predict_similar_errors(core, rows, {}, values, caller);
+  values.insert(values.end(), errors.bias.begin(), errors.bias.end());
+  values.insert(values.end(), errors.mean_square.begin(), errors.mean_square.end());
+  return predict_matrix(std::move(values), rows.n, {"fit", "bias", "mse"});
 }
 
 Value predict_conformal(const Core& core, const Corrections& corrections, const PredictRows& rows, double level, const Caller& caller) {
@@ -443,11 +487,11 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
   const Corrections& corrections = *corrections_;
   const Reader read(arguments, "predict() for a YARF model");
   const Value* new_data = read.find("new_data");
-  const std::string type = read.choice("type", "response", {"response", "prob", "shap", "mdi_plus", "quantiles"});
+  const std::string type = read.choice("type", "response", {"response", "prob", "shap", "mdi_plus", "quantiles", "local_error"});
   const bool se = read.flag("se", false);
   const std::string se_method = read.choice("se_method", "infjack", {"infjack", "jack"});
   const bool se_calibrate = read.flag("se_calibrate", false);
-  const std::string interval = read.choice("interval", "none", {"none", "oob", "conformal"});
+  const std::string interval = read.choice("interval", "none", {"none", "oob", "conformal", "local"});
   const double level = read.number("level", 0.95, 0, 1);
   std::vector<double> quantiles = {0.1, 0.5, 0.9};
   if (read.given("quantiles")) {
@@ -469,14 +513,17 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
     if (se) {
       refuse("An 'interval' and 'se = TRUE' do not go together, as an interval for a new response is not made from standard errors. Ask for them in two calls.");
     }
-    if (interval == "oob" && !core.is_a_regression()) {
-      refuse("interval = \"oob\" is for regressions only: a class has no error to add to it. interval = \"conformal\" gives sets of classes, and type = \"prob\" their probabilities.");
+    if ((interval == "oob" || interval == "local") && !core.is_a_regression()) {
+      refuse("interval = \"", interval, "\" is for regressions only: a class has no error to add to it. interval = \"conformal\" gives sets of classes, and type = \"prob\" their probabilities.");
     }
   } else if (read.given("level")) {
     refuse("'level' has no effect without an 'interval'.");
   }
   if (type == "prob") {
     check_probabilities(core, caller);
+  }
+  if (type == "local_error" && !core.is_a_regression()) {
+    refuse("type = \"local_error\" is for regressions only: a class has no bias or squared error. type = \"prob\" tells how sure the forest is.");
   }
   if (type == "quantiles") {
     predict_check_quantiles(core, quantiles, caller);
@@ -498,6 +545,12 @@ Value Model::predict(const Arguments& arguments, const Caller& caller) const {
       warn(caller, std::string(type == "shap" ? "The SHAP values explain" : "Local MDI+ explains") + " the probabilities before their correction by YARF_calibrate().");
     }
     return predict_contributions(core, rows, type == "shap", caller);
+  }
+  if (type == "local_error") {
+    return predict_local_error_sizes(core, rows, caller);
+  }
+  if (interval == "local") {
+    return predict_local_intervals(core, rows, level, caller);
   }
   if (interval == "oob") {
     return predict_oob_intervals(core, rows, level, caller);

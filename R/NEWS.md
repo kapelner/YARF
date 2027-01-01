@@ -78,6 +78,9 @@ constant nodes below. Only then were the random numbers and the regression split
 * `predict(interval = "conformal", level = 0.95)` gives an interval that a new response falls into, or for a classification a set of classes, from the trees without each training observation: the jackknife+-after-bootstrap (Kim, Xu and
   Barber, 2020). At the level 0.95, new responses are mostly in them in about 95% of the cases. At least 90% on average are guaranteed whatever the distribution of the data is, which is proved in full if the number of trees is drawn at random, see the help. Whole clusters are left out together.
   `benchmarking/conformal` compares them with simpler ones.
+* `predict(interval = "local", level = 0.95)` gives prediction intervals of a regression from the out-of-bag errors of observations that are similar to the row (Lu and Hardin, 2021), so their width differs between rows. `predict(type = "local_error")` gives the bias and the mean squared
+  error of each prediction from the same errors. In `benchmarking/local_errors`, the intervals were better than those of `interval = "oob"` on 10 of 15 data sets and worse on 2,
+  and predictions without their bias had a lower error on 13 and a higher one with pure noise. There is no guarantee, and intervals are still too narrow where the noise depends on a feature that the mean does not depend on.
 * `YARF_proximity()` gives the proximities of observations as a matrix, computed in the engine: the usual ones, those out of bag, and those of RF-GAP (Rhodes et al., 2023), with which the average of the
   responses is exactly the out-of-bag prediction. `YARF_outliers()` finds observations that are far from their class, and `YARF_map()` gives each observation a place, such that those that are alike to the forest are close.
 * The samples of the trees can be drawn in other ways (`?YARF`). The default is still the bootstrap, and default models do not change:

@@ -57,22 +57,27 @@ OobErrorQuantiles quantiles_of_errors(const std::vector<double>& y, const std::v
   return result;
 }
 
+std::vector<double> predictions_for_errors(ForestModel& model, const std::string& what, int num_threads, const Poll& poll) {
+  if (!model.data().is_a_regression) {
+    throw std::invalid_argument(what + " are for regressions only");
+  }
+  if (model.current_hooks().prepare_tree != nullptr) {
+    throw std::invalid_argument("there are no " + what + " with a 'prepare_tree_script', which can make trees depend on each other, so that a tree without an observation still knows its response");
+  }
+  int num_outputs = 1;
+  std::vector<double> y_hat = model.predict_out_of_bag(num_threads, poll, &num_outputs);
+  if (num_outputs > 1) {
+    throw std::invalid_argument(what + " need one prediction for each observation, but the model predicts " + std::to_string(num_outputs) + " numbers");
+  }
+  return y_hat;
+}
+
 OobErrorQuantiles oob_error_quantiles(ForestModel& model, double level, int num_threads, const Poll& poll) {
   if (!(level > 0 && level < 1)) {
     throw std::invalid_argument("the level of the intervals must be between 0 and 1");
   }
+  const std::vector<double> y_hat = predictions_for_errors(model, "intervals from out-of-bag errors", num_threads, poll);
   const TrainingData& data = model.data();
-  if (!data.is_a_regression) {
-    throw std::invalid_argument("intervals from out-of-bag errors are for regressions only");
-  }
-  if (model.current_hooks().prepare_tree != nullptr) {
-    throw std::invalid_argument("there are no intervals from out-of-bag errors with a 'prepare_tree_script', which can make trees depend on each other, so that a tree without an observation still knows its response");
-  }
-  int num_outputs = 1;
-  const std::vector<double> y_hat = model.predict_out_of_bag(num_threads, poll, &num_outputs);
-  if (num_outputs > 1) {
-    throw std::invalid_argument("intervals from out-of-bag errors need one prediction for each observation, but the model predicts " + std::to_string(num_outputs) + " numbers");
-  }
   return quantiles_of_errors(std::vector<double>(data.y.data(), data.y.data() + data.n), y_hat, data.weights, model.settings().clusters, level);
 }
 
