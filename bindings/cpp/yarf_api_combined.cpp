@@ -558,6 +558,9 @@ BoostedModel BoostedModel::fit(const Arguments& arguments, const Caller& caller)
   results.add("y", Value::numbers_of(y));
   results.add("weights", first.used.at("weights"));
   results.add("clusters", first.used.at("clusters"));
+  for (const Model* stage : {&boosted.first_, &boosted.second_}) {
+    stage->core().used.set("calculate_oob_error", Value::flag(calculate)).set("wait", Value::flag(true));
+  }
   if (!calculate) {
     return boosted;
   }
@@ -809,6 +812,7 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
   OffsetModel model;
   of_forest.set("seed", Value::number(seed));
   model.forest_ = forest_for(linear, of_forest, caller);
+  model.forest_.core().used.set("calculate_oob_error", Value::flag(calculate)).set("wait", Value::flag(true));
   if (verbose) {
     print(caller, "done.\n");
   }
@@ -1069,6 +1073,12 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
       all_kept = false;
     }
   }
+  std::vector<int> kept_rows;
+  for (std::size_t i = 0; i < n; i++) {
+    if (kept[i] != 0) {
+      kept_rows.push_back(static_cast<int>(i));
+    }
+  }
   if (!all_kept) {
     for (const char* name : {"bootstrap_indices", "other_indices"}) {
       if (arguments.has(name)) {
@@ -1140,6 +1150,7 @@ MixedModel MixedModel::fit(const Arguments& arguments, const Caller& caller) {
   std::vector<std::string> effects = {"(Intercept)"};
   effects.insert(effects.end(), random.begin(), random.end());
   Results& results = mixed.results_;
+  results.add("rows", Value::array(Value::Kind::INDEX, kept_rows));  // of the data, which the forest has: those with a response
   results.add("random_effects", comb_matrix(fit.effects.values, q, groups.levels, effects));
   results.add("covariance", comb_matrix(fit.effects.covariance, q, effects, effects));
   results.add("residual_variance", Value::number(fit.effects.residual_variance));

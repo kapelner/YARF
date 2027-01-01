@@ -746,7 +746,7 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   settings.missing_by_quantile = missing_rule == "CONDITIONAL_ON_QUANTILE";
   const bool until_convergence = settings.stop_at_convergence = read.flag("fit_until_convergence", false), verbose = read.flag("verbose", true), serialize = read.flag("serialize", false);
   const bool wait = read.flag("wait", true) && !until_convergence;
-  read.flag("calculate_oob_error", true);
+  const bool calculate_oob_error = read.flag("calculate_oob_error", true);
   const double tolerance = read.above_0("tolerance", 0);
   if (until_convergence && !script("converged") && !read.given("tolerance") && script("oob_cost")) {
     refuse("Please give a 'tolerance' in the units of your 'oob_cost_calculation_script': there is no default for a custom cost.");
@@ -1158,6 +1158,7 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   used.add("serialize", Value::flag(serialize));
   used.add("seed", as_given("seed"));
   used.add("wait", Value::flag(wait));
+  used.add("calculate_oob_error", Value::flag(calculate_oob_error));
   used.add("verbose", Value::flag(verbose));
   used.add("debug_log", Value::flag(read.flag("debug_log", false)));
   used.add("fit_until_convergence", Value::flag(until_convergence));
@@ -1188,7 +1189,7 @@ void Model::build(const Caller& caller) {
   if (wait) {
     check_output_names(core);
     if (verbose && core.forest->out_of_time()) {
-      print(caller, progress().at("text").as_text());
+      progress(Arguments().set("console_message", true), caller);
     }
   }
 }
@@ -1196,7 +1197,9 @@ void Model::build(const Caller& caller) {
 Model Model::fit(const Arguments& arguments, const Caller& caller) {
   Model model = prepare(arguments, caller);
   model.build(caller);
-  return model;
+  Corrections corrections;
+  corrections.tell = model.core().used.at("verbose").as_flag();
+  return ModelAccess::make(model.core_, corrections);
 }
 
 namespace {

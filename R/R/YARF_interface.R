@@ -61,6 +61,7 @@ caller_for = function(arguments, on_step = NULL, has_code = has_scripts(argument
 	list(
 		num_cores = as.integer(get("YARF_NUM_CORES", YARF_globals)),
 		print = function(text) cat(text),
+		note = function(text) message(text),
 		warn = function(text) warning(text, call. = FALSE),
 		draw_seed = function() floor(runif(1, 0, 2^31)), #so that set.seed() makes models reproducible
 		show = function(text) message(text, appendLF = FALSE),
@@ -89,8 +90,9 @@ as_table = function(columns){
 }
 
 ##private: the model in R. The forest is in an environment, so that all copies of the model share it. X: the features as the user knows them; formula: what data_from_formula() returned, or NULL
-as_yarf = function(pointer, X, from_formula = NULL){
+as_yarf = function(pointer, X, from_formula = NULL, bytes = NULL){
 	forest = new.env(parent = emptyenv())
+	forest$bytes = bytes
 	forest$pointer = pointer
 	yarf_mod = structure(list(forest = forest), class = "YARF")
 	about = engine("describe", yarf_mod)
@@ -110,6 +112,15 @@ as_yarf = function(pointer, X, from_formula = NULL){
 	corrections = cpp_of_model("corrections", pointer, NULL, list(), caller_for(list())) #its own, as R knows none yet
 	yarf_mod["calibration"] = list(as_calibration(corrections$calibration))
 	yarf_mod["threshold"] = list(corrections$threshold)
+	#what this copy knows of itself: R has told the engine nothing yet
+	with_results(yarf_mod, cpp_of_model("finish", pointer, NULL, list(), caller_for(list())), saved = !is.null(bytes))
+}
+##private: the model with what the engine has found out, such as its out-of-bag results. Those from before may be of other observations
+with_results = function(yarf_mod, found, saved = FALSE){
+	if (!is.null(found$y_oob)) yarf_mod[c("prob_oob", "log_score_oob", "brier_score_oob", "num_zero_prob_oob")] = NULL
+	if (!is.null(found$confusion_matrix)) found$confusion_matrix = as.data.frame(found$confusion_matrix)
+	for (name in names(found)) yarf_mod[name] = list(found[[name]])
+	if (isTRUE(yarf_mod$serialize) && !isTRUE(saved)) YARF_serialize(yarf_mod)
 	yarf_mod
 }
 ##private: the features with the types that they had, without unused levels, and with the missing values that the engine has filled in
@@ -149,8 +160,6 @@ forest_pointer = function(yarf_mod){
 	}
 	forest$pointer
 }
-##private: are the bootstrap samples drawn by the engine, tree by tree? Then the model does not hold them.
-samples_are_drawn = function(yarf_mod) is.null(.subset2(yarf_mod, "bootstrap_indices"))
 #' @export
 `$.YARF` = function(x, name){
 	value = .subset2(x, name, exact = FALSE)
@@ -194,21 +203,6 @@ set_custom_functions = function(yarf_mod, scripts){
 }
 
 
-##private: saves the trees and computes the out-of-bag results, if they are wanted
-finish_model = function(yarf_mod, calculate_oob_error, verbose = FALSE){
-	if (!is.null(yarf_mod$max_seconds) && yarf_mod$wait){
-		yarf_mod$num_trees_completed = engine("status", yarf_mod)$num_trees_completed
-	}
-	if (yarf_mod$serialize){
-		YARF_serialize(yarf_mod)
-	}
-	if (calculate_oob_error){
-		if (verbose) cat("Calculating OOB error...")
-		yarf_mod = YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script)
-		if (verbose) cat("done.\n")
-	}
-	yarf_mod
-}
 ##private: the arguments without a formula, with what it was
 on_known_data = function(arguments) without_formula(arguments)$arguments
 ##private: models of several forests in R. found: from cpp_of_engine(); arguments: those of the user
@@ -216,18 +210,12 @@ as_combined = function(found, arguments, class){
 	from_formula = without_formula(arguments)
 	X = features_in(from_formula$arguments)
 	results = found$results
-	kept = attr(results, "rows")
-	forests = lapply(found$models, function(pointer){
-		n = cpp_of_model("status", pointer, NULL, list(), caller_for(list()))
-		yarf_mod = as_yarf(pointer, rows_of_forest(X, results), from_formula)
-		finish_model(yarf_mod, !isFALSE(arguments$calculate_oob_error))
-	})
-	model = if (class == "YARF_boosted_once") list(forests = stats::setNames(forests, c("first", "second"))) else list(forest = forests[[1]])
+	if (!is.null(results$rows)) X = X[results$rows, , drop = FALSE]
+	forests = lapply(found$models, as_yarf, X, from_formula)
+	model = if (length(forests) == 2) list(forests = stats::setNames(forests, c("first", "second"))) else list(forest = forests[[1]])
 	if (is.list(results$y_oob)) results$y_oob = as_table(results$y_oob) #of known and of new clusters
-	structure(c(model, as_tables(results)), class = class)
+	structure(c(model, as_tables(results[setdiff(names(results), "rows")])), class = class)
 }
-##private: YARF_mixed() leaves out the rows without a response
-rows_of_forest = function(X, results) if (is.null(results$random_effects)) X else X[!is.na(results$y), , drop = FALSE]
 ##private: predictions and texts of such models
 of_combined = function(what, model, arguments = list()){
 	forests = if (is.null(model$forests)) list(model$forest) else unname(model$forests)
@@ -238,7 +226,11 @@ of_combined = function(what, model, arguments = list()){
 	engine_function(what, arguments, models = forests)
 }
 ##private: this copy of the model with the corrections that calibrate() or threshold() give it
-corrected_by = function(what, yarf_mod, arguments) with_corrections(yarf_mod, cpp_of_model("corrections", engine_model(what, arguments, list(yarf_mod)), NULL, list(), caller_for(list())))
+corrected_by = function(what, yarf_mod, arguments){
+	corrected = function(what, arguments = list()) cpp_of_model(what, pointer, NULL, arguments, caller_for(list()))
+	pointer = engine_model(what, arguments, list(yarf_mod))
+	with_results(with_corrections(yarf_mod, corrected("corrections")), corrected("finish", list(calculate_oob_error = TRUE)))
+}
 with_corrections = function(yarf_mod, corrections){
 	yarf_mod["calibration"] = list(as_calibration(corrections$calibration))
 	yarf_mod["threshold"] = list(corrections$threshold)
@@ -260,9 +252,8 @@ labels_of = function(labels) Filter(function(text) !is.null(text) && nzchar(text
 ##private: the model after its leaves have changed. The saved form is kept up to date
 with_new_leaves = function(yarf_mod, component, found){
 	if (!is.null(found$results)) found$results = as_table(found$results)
-	yarf_mod = YARF_update_with_oob_results(save_again(yarf_mod), yarf_mod$oob_cost_calculation_script)
 	yarf_mod[[component]] = found
-	yarf_mod
+	with_results(save_again(yarf_mod), engine("finish", yarf_mod, list(calculate_oob_error = TRUE)))
 }
 save_again = function(yarf_mod){
 	if (!is.null(yarf_mod$forest$bytes)){
@@ -279,10 +270,7 @@ show_results = function(picture_of_tables, what, results, arguments = list()){
 	invisible(picture)
 }
 ##private: the model in R for a forest with the data of another model
-like_model = function(pointer, yarf_mod){
-	result = as_yarf(pointer, yarf_mod$X, list(formula = yarf_mod$formula, predictors = yarf_mod$formula_predictors))
-	YARF_update_with_oob_results(result, result$oob_cost_calculation_script)
-}
+like_model = function(pointer, yarf_mod, X = yarf_mod$X) as_yarf(pointer, X, list(formula = yarf_mod$formula, predictors = yarf_mod$formula_predictors))
 ##private: the leaf of each observation (rows) in each tree (columns), NA for trees that are not completed and, if `only_oob`, whose sample has the row
 leaves_of = function(yarf_mod, X, only_oob){
 	arguments = list(only_oob = only_oob)
@@ -295,22 +283,13 @@ leaves_of = function(yarf_mod, X, only_oob){
 ##private: YARF() and its presets
 fit_yarf = function(what, arguments){
 	from_formula = without_formula(arguments)
-	arguments = from_formula$arguments
-	yarf_mod = as_yarf(engine_model(what, arguments), features_in(arguments), from_formula)
-	finish_model(yarf_mod, !isFALSE(arguments$calculate_oob_error) && yarf_mod$wait, yarf_mod$verbose)
+	as_yarf(engine_model(what, from_formula$arguments), features_in(from_formula$arguments), from_formula)
 }
 ##private: the result of a permutation test, with its plot
 show_test = function(result, plot){
 	result = as_tables(result)
 	if (plot) result$plot = show_results(permutation_picture, "plot_importance_test", result)
 	invisible(result[setdiff(names(result), c("covariates", "error_kind"))])
-}
-##private: the out-of-bag results of a part of the observations, printed
-show_part = function(yarf_mod, rows, probabilities, title){
-	yarf_mod = YARF_update_with_oob_results(yarf_mod, yarf_mod$oob_cost_calculation_script, rows, probabilities)
-	cat(title)
-	print(yarf_mod)
-	yarf_mod
 }
 ##private: prints results by the text of the engine
 show_summary = function(what, x, num_rows, digits){

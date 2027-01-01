@@ -73,6 +73,13 @@ std::string summary_of_selection(const Results& results, const Arguments& argume
                 tables::text_of(table, size.digits, false, size.num_rows), texts_more(table, size.num_rows));
 }
 
+std::string summary_of_node(const Results& node) {
+  const auto number = [&](const char* name) { return significant(node.at(name).as_number(), 7); };
+  const bool leaf = node.at("is_leaf").as_flag();
+  return concat("YARF node ", node.at("location").as_text(), " of tree ", number("tree"), ": ", leaf ? "leaf" : "split node", ", depth ", number("depth"), ", ", number("size"), " observations, cost ", number("cost"),
+                leaf ? ", prediction " + number("y_pred") : "", "\n");
+}
+
 std::string summary_of_rules(const Results& results, const Arguments& arguments) {
   const TextsSize size = texts_size(arguments);
   const Value& rules = results.at("rules");

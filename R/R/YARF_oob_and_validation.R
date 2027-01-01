@@ -74,20 +74,8 @@
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = NULL, indices = NULL, probabilities = FALSE){
-	oob = engine("oob_results", yarf_mod, list(oob_cost_calculation_script = if (is.null(oob_cost_calculation_script)) "" else oob_cost_calculation_script, indices = indices, probabilities = probabilities))
-	if (!is.null(oob$message)){
-		message(oob$message)
-	}
-	if (!is.null(oob$confusion_matrix)){
-		oob$confusion_matrix = as.data.frame(oob$confusion_matrix)
-	}
-	#those from before may be of other observations
-	yarf_mod[c("prob_oob", "log_score_oob", "brier_score_oob", "num_zero_prob_oob")] = NULL
-	for (name in setdiff(names(oob), "message")) yarf_mod[name] = list(oob[[name]])
-	if (isTRUE(yarf_mod$serialize)){ #if they did it before, do it now too
-		YARF_serialize(yarf_mod)
-	}
-	yarf_mod
+	#NULL is for none here, and not for the one that the model has
+	with_results(yarf_mod, engine("oob_results", yarf_mod, c(list(oob_cost_calculation_script = if (is.null(oob_cost_calculation_script)) "" else oob_cost_calculation_script), given(c("yarf_mod", "oob_cost_calculation_script")))))
 }
 
 #' Out-of-bag results for a validation part of the data
@@ -114,13 +102,7 @@ YARF_update_with_oob_results = function(yarf_mod, oob_cost_calculation_script = 
 #'
 #' @author Adam Kapelner
 #' @export
-YARF_update_with_oob_validation_results = function(yarf_mod, validation_proportion = 0.8, probabilities = FALSE){
-	part = engine("validation_rows", yarf_mod, list(validation_proportion = validation_proportion))
-	yarf_mod = show_part(yarf_mod, part$validation, probabilities, part$title_of_validation)
-	yarf_mod$validation_part = part #for the test results
-	yarf_mod$n_validation = length(part$validation)
-	yarf_mod
-}
+YARF_update_with_oob_validation_results = function(yarf_mod, validation_proportion = 0.8, probabilities = FALSE) with_results(yarf_mod, engine("validation_results", yarf_mod, given()))
 
 #' Out-of-bag results for the test part of the data
 #'
@@ -141,16 +123,7 @@ YARF_update_with_oob_validation_results = function(yarf_mod, validation_proporti
 #' @author Adam Kapelner
 #' @export
 YARF_update_with_oob_test_results = function(yarf_mod, probabilities = !is.null(yarf_mod$prob_oob)){
-	forest_pointer(yarf_mod) #or an error
-	if (is.null(yarf_mod$validation_part)){
-		stop("You must first run \"yarf_mod = YARF_update_with_oob_validation_results(yarf_mod, .)\" to establish a validation subset.")
-	}
-	if (!is.null(yarf_mod$test_data_revealed)){
-		warning("You have already peeked at the test data!!!")
-	}
-	yarf_mod = show_part(yarf_mod, yarf_mod$validation_part$test, probabilities, yarf_mod$validation_part$title_of_test)
-	yarf_mod$test_data_revealed = TRUE
-	yarf_mod
+	with_results(yarf_mod, engine("test_results", yarf_mod, list(n_validation = yarf_mod$n_validation, probabilities = probabilities, test_data_revealed = yarf_mod$test_data_revealed)))
 }
 
 #' Out-of-bag predictions of every tree

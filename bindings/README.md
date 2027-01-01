@@ -23,7 +23,8 @@ cmake -S bindings/c -B build && cmake --build build -j 4 && cmake --install buil
 - **Copies of a model** share the trees. The corrections by `calibrate()` and `threshold()` belong to one copy.
 - What only the language has: its data frames, formulas, classes and graphics.
 
-Do not check arguments, choose defaults or write messages in a language. If something is missing, it belongs into `cpp/`, and then into `c/`.
+- Do not check arguments, choose defaults or write messages in a language. If something is missing, it belongs into `cpp/`, and then into `c/`. For R, `scripts/check_r_is_thin.py` fails if a function there makes errors, warnings or calculations without a reason that only R has.
+- **After a function that returns a model or changes its trees**, and after `wait()`, call `Model::finish()`, and show what it returns with the model. It knows whether out-of-bag results are wanted.
 
 ## The files
 

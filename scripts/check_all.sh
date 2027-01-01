@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 build="${YARF_CPP_BUILD:-${TMPDIR:-/tmp}/yarf-cpp-build}"
 mkdir -p "$build"
 python3 scripts/check_core_no_r.py
+python3 scripts/check_r_is_thin.py
 python3 scripts/vignette/vignette_source.py check
 scripts/link_engine.sh --check
 scripts/check_unity.sh

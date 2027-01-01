@@ -139,9 +139,4 @@ model_fit_test = function(X, y, model_fit = NULL, num_permutation_samples = 100,
 #'
 #' @author Adam Kapelner
 #' @export
-yarf_duplicate = function(yarf_mod, X = NULL, y = NULL){
-	pointer = engine_model("duplicate", list(X = X, y = y), list(yarf_mod))
-	copy = as_yarf(pointer, if (is.null(X)) yarf_mod$X else X, yarf_mod[c("formula", "formula_predictors")])
-	copy["formula_predictors"] = list(yarf_mod$formula_predictors)
-	YARF_update_with_oob_results(copy, copy$oob_cost_calculation_script)
-}
+yarf_duplicate = function(yarf_mod, X = NULL, y = NULL) like_model(engine_model("duplicate", list(X = X, y = y), list(yarf_mod)), yarf_mod, if (is.null(X)) yarf_mod$X else X)

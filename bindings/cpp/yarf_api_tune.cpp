@@ -275,6 +275,8 @@ Tuned tune(const Arguments& arguments, const Caller& caller) {
     core.used.set("redraw_constant", Value::flag(best.redraw_constant == 1));
   }
   core.used.set("verbose", Value::flag(verbose));
+  core.used.set("calculate_oob_error", Value::flag(true));
+  core.used.set("wait", Value::flag(true));
   core.forest = std::move(tuning.model);
   check_output_names(core);
 

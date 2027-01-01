@@ -90,7 +90,7 @@ const std::vector<std::string>& file_components() {  // of Core::used
   return names;
 }
 bool file_option_is_ours(const std::string& name) {
-  static const std::set<std::string> others = {"t0", "balanced_classes", "calibration_scores", "threshold", "validation_test_indices"};
+  static const std::set<std::string> others = {"t0", "has_oob_results", "has_oob_probabilities", "balanced_classes", "calibration_scores", "threshold", "validation_test_indices"};
   const std::vector<std::string>& names = file_components();
   return others.count(name) > 0 || std::find(names.begin(), names.end(), name) != names.end();
 }
@@ -156,6 +156,7 @@ std::shared_ptr<Core> file_core_like(const Core& from) {
   core->started = seconds_since_1970();
   core->pruning = from.pruning;
   core->shrinkage = from.shrinkage;
+  core->used.set("calculate_oob_error", Value::flag(true));
   return core;
 }
 
@@ -319,6 +320,9 @@ std::vector<unsigned char> Model::export_bytes(const std::map<std::string, std::
     }
   }
   option("t0", Value::number(core.started));
+  if (for_language.count("has_oob_results") == 0) {
+    option("has_oob_results", core.used.at("calculate_oob_error"));
+  }
   const Value& class_weights = core.used.at("class_weights");
   option("balanced_classes", Value::flag(class_weights.is_text()));
   if (!corrections.calibration_method.empty()) {
@@ -552,6 +556,7 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   used.add("serialize", Value::flag(flag("serialize", false)));
   used.add("seed", option("seed"));
   used.add("wait", Value::flag(flag("wait", true)));
+  used.add("calculate_oob_error", Value::flag(flag("has_oob_results", false)));
   used.add("verbose", Value::flag(flag("verbose", true)));
   used.add("debug_log", Value::flag(flag("debug_log", false)));
   used.add("fit_until_convergence", Value::flag(settings.stop_at_convergence));
@@ -580,6 +585,7 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
     threshold.set_names(file.y_levels);
   }
   corrections.threshold = threshold;
+  corrections.probabilities = flag("has_oob_probabilities", false);
   return ModelAccess::make(core, corrections);
 }
 
@@ -792,6 +798,8 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
     // the copy got the samples as numbers and does not know that they were drawn whatever the class, so it gets the shares in the data as numbers too
     corrections.threshold = Value::numbers_of(shares_of(of_copy, corrections, true)).set_names(of_copy.y_levels);
   }
+  corrections.waited = true;
+  of_copy.used.set("calculate_oob_error", Value::flag(true));
   return ModelAccess::make(ModelAccess::share(copy), corrections);
 }
 

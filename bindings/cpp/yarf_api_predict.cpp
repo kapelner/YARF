@@ -704,9 +704,11 @@ Model Model::calibrate(const Arguments& arguments, const Caller& caller) const {
   if (method == "none") {
     corrections = Corrections();
     corrections.threshold = corrections_->threshold;
+    corrections.probabilities = true;
     return ModelAccess::make(core_, corrections);
   }
   corrections = fit_corrections(core, method, corrections, caller);
+  corrections.probabilities = true;
   const std::vector<double>& scores = corrections.scores.numbers();
   if (scores[1] >= scores[0] && scores[3] >= scores[2]) {
     warn(caller, concat("The correction did not make the probabilities better out of bag: the log score went from ", significant(scores[0], 4), " to ", significant(scores[1], 4), " and the Brier score from ",
@@ -746,12 +748,14 @@ Model Model::threshold(const Arguments& arguments, const Caller& caller) const {
   Core& core = this->core();
   const Reader read(arguments, "YARF_threshold()");
   const Value* given = read.find("threshold");
+  const bool probabilities = read.flag("probabilities", corrections_->probabilities);
   read.finish();
   if (core.is_a_regression()) {
     refuse("Only a classification has classes to predict, and this model is a regression.");
   }
   completed_trees(core);  // or an error
   Corrections corrections = *corrections_;
+  corrections.probabilities = probabilities;
   if (given != nullptr && given->is_numeric()) {
     corrections.threshold = predict_shares_of_classes(*given, read.numbers("threshold", 0, 1), core.y_levels);
   } else {

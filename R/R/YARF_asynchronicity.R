@@ -26,14 +26,8 @@
 #' @author Adam Kapelner
 #' @export
 YARF_progress = function(yarf_mod, console_message = TRUE){
-	progress = engine("progress", yarf_mod)
-	if (!is.null(progress$warning)){
-		warning(progress$warning, call. = FALSE)
-	}
-	if (console_message){
-		cat(progress$text)
-	}
-	invisible(progress[setdiff(names(progress), c("text", "warning"))])
+	progress = engine("progress", yarf_mod, list(console_message = console_message))
+	invisible(progress[setdiff(names(progress), "text")])
 }
 
 #' Plot the out-of-bag error against the number of trees
@@ -75,23 +69,13 @@ YARF_progress = function(yarf_mod, console_message = TRUE){
 YARF_convergence = function(yarf_mod, time_delay_in_seconds = 5, trail_pts = 50){
 	engine("track_oob_costs", yarf_mod, list(on = TRUE))
 	on.exit(engine("track_oob_costs", yarf_mod, list(on = FALSE)))
-	first = TRUE
 	repeat {
 		#whether the model is done comes first: the errors read after it are then those of all its trees
-		status = engine("status", yarf_mod)
-		finished = status$stopped || YARF_progress(yarf_mod, console_message = FALSE)$done
+		finished = engine("status", yarf_mod)$stopped || YARF_progress(yarf_mod, console_message = FALSE)$done
 		found = engine("convergence", yarf_mod, list(trail_pts = if (is.null(trail_pts)) 0 else trail_pts))
-		if (first && !is.null(found$warning)){
-			warning(found$warning, call. = FALSE)
-		}
-		first = FALSE
 		picture = function(curve) error_picture(list(points = data.frame(x = curve$x, y = curve$y), x_limits = curve$x_limits, y_limits = curve$y_limits, labels = labels_of(found$labels)))
-		if (length(found$num_trees) > 0){
-			if (length(found$recent$x) == 0) print(picture(found$all)) else grid.arrange(picture(found$all), picture(found$recent), ncol = 2)
-		} else if (!status$building){
-			cat("There are no errors to plot: with a custom aggregation they are only computed while this function runs, and the model is complete.\n")
-		}
-		if (status$stopped){
+		if (length(found$recent$x) > 0) grid.arrange(picture(found$all), picture(found$recent), ncol = 2) else if (!is.null(found$all)) print(picture(found$all))
+		if (engine("status", yarf_mod)$stopped){
 			break
 		}
 		YARF_progress(yarf_mod)
@@ -160,8 +144,5 @@ YARF_wait = function(yarf_mod, calculate_oob_error = TRUE){
 		Sys.sleep(0.02)
 	}
 	engine("wait", yarf_mod) #throws what went wrong
-	if (!is.null(yarf_mod$max_seconds)){
-		yarf_mod$num_trees_completed = engine("status", yarf_mod)$num_trees_completed
-	}
-	if (calculate_oob_error) YARF_update_with_oob_results(yarf_mod, oob_cost_calculation_script = yarf_mod$oob_cost_calculation_script) else yarf_mod
+	with_results(yarf_mod, engine("finish", yarf_mod, list(calculate_oob_error = calculate_oob_error)))
 }
