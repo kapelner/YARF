@@ -90,7 +90,7 @@ const std::vector<std::string>& file_components() {  // of Core::used
   return names;
 }
 bool file_option_is_ours(const std::string& name) {
-  static const std::set<std::string> others = {"t0", "has_oob_results", "has_oob_probabilities", "balanced_classes", "calibration_scores", "threshold", "validation_test_indices"};
+  static const std::set<std::string> others = {"t0", "has_oob_results", "has_oob_probabilities", "balanced_classes", "calibration_scores", "threshold", "num_prunings", "validation_test_indices"};
   const std::vector<std::string>& names = file_components();
   return others.count(name) > 0 || std::find(names.begin(), names.end(), name) != names.end();
 }
@@ -329,6 +329,9 @@ std::vector<unsigned char> Model::export_bytes(const std::map<std::string, std::
     option("calibration_scores", Value::numbers_of(file_all_numbers(corrections.scores)));
   }
   option("threshold", corrections.threshold);
+  if (core.num_prunings > 0) {
+    option("num_prunings", Value::whole(core.num_prunings));
+  }
   std::vector<int> order = validation_order(data.n, core.seed, groups_that_stay(core));
   for (int& row : order) {
     row++;  // from 1 in the file, as R has written them from the beginning
@@ -584,6 +587,8 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
     }
     threshold.set_names(file.y_levels);
   }
+  const Value num_prunings = option("num_prunings");
+  core->num_prunings = corrections.num_prunings = num_prunings.is_numeric() ? static_cast<int>(num_prunings.as_number()) : 0;
   corrections.threshold = threshold;
   corrections.probabilities = flag("has_oob_probabilities", false);
   return ModelAccess::make(core, corrections);

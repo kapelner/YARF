@@ -90,3 +90,12 @@ test_that("what does not correct says so, and the plots use the correction", {
 	expect_equal(sum(points$y[points$when == "corrected"] * points$count[points$when == "corrected"]), sum(y_two == "yes"))
 	expect_equal(nlevels(drawn_by(plot_calibration(fit(X_two, y_three)))$data$panel), 3)
 })
+
+test_that("a corrected model that was pruned can be saved", {
+	mod = suppressWarnings(YARF_calibrate(fit(X_two, y_two, num_trees = 40, serialize = TRUE)))
+	pruned = prune_YARF_model(mod, js("function pruneIf(node) { return node.depth > 3; }"))
+	file = tempfile(fileext = ".rds")
+	saveRDS(pruned, file)
+	expect_identical(prob(readRDS(file)), prob(pruned))
+	expect_identical(prob(round_trip(pruned, custom_functions = TRUE)), prob(pruned))
+})

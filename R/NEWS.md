@@ -235,6 +235,7 @@ constant nodes below. Only then were the random numbers and the regression split
 * `prune_YARF_model()` prunes the trees asked for, not the ones after them, and pruned forests can predict.
 * `prediction_nodes(oob_only = TRUE)`, the default, returned the trees where an observation is in the bag, not out of it.
 * `proximity_info()` sends missing values the way the trees do, and works for splits on missingness.
+* A model that was corrected by `YARF_calibrate()` and then pruned refused to predict after `saveRDS()` and `readRDS()`.
 * With missing responses, `rmse_oob`, `mae_oob` and `misclassification_error` were too small, as the observations without a response counted in the number that the errors are divided by.
 * `YARF_update_with_oob_validation_results()` and `YARF_update_with_oob_test_results()` stopped with an error. So they did for classification after that was fixed.
 * A class of the response without observations no longer stops a classification: it has zeros in the confusion matrix.
