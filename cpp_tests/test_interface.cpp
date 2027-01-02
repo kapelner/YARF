@@ -99,7 +99,7 @@ TEST_CASE("the line of a regression belongs to a copy, and to the trees that it 
   REQUIRE(line.size() == 2);
   const std::vector<double> before = plain.predict(with(table()), caller).numbers(), after = corrected.predict(with(table()), caller).numbers();
   for (std::size_t i = 0; i < before.size(); i++) {
-    CHECK(after[i] == line[0] + line[1] * before[i]);
+    CHECK_THAT(after[i], Catch::Matchers::WithinAbs(line[0] + line[1] * before[i], 1e-12));  // the compiler may round the product here, or not
   }
   CHECK_FALSE(plain.corrections().has("calibration"));
   CHECK(corrected.oob_results(Arguments(), caller).at("rmse_oob") != plain.oob_results(Arguments(), caller).at("rmse_oob"));
