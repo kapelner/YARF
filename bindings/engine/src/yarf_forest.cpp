@@ -1,13 +1,13 @@
 // ForestModel: threads, rounds of trees, convergence, predictions, queries and saving. See yarf_forest.h.
 #include "yarf_forest.h"
 
-#include "yarf_blocks.h"
 #include "yarf_options.h"
 
 #include "yarf_bytes.h"
 #include "yarf_honest.h"
 #include "yarf_javascript.h"
 #include "yarf_leaves.h"
+#include "yarf_oob_gap.h"
 
 #include <array>
 #include <chrono>
@@ -89,7 +89,7 @@ ForestModel::ForestModel(TrainingData data, const Settings& settings, std::vecto
   if (!settings_.clusters.empty()) {
     check_groups(settings_.clusters, forest_.data.n, "a cluster");
   }
-  check_blocks(settings_, forest_.data.n);
+  check_oob_gap(settings_, forest_.data.n);
   if (!given) {
     sampler_.reset(new Sampler(forest_.data, settings_));
   }
@@ -976,7 +976,7 @@ std::size_t bytes_of(const std::vector<std::uint32_t>& leaves) { return sizeof(l
 bool ForestModel::is_plain() const {
   const Settings& s = settings_;
   const TrainingData& d = forest_.data;
-  return d.is_a_regression && s.draws_by_node && s.poisson_bootstrap && !s.honest && s.block_length == 0 && s.sample_size > 0 && s.split_rule == SplitRule::USUAL && s.mtry > 0 && !s.missing_by_quantile && s.max_leaves == 0 && s.min_leaf_size <= 1 &&
+  return d.is_a_regression && s.draws_by_node && s.poisson_bootstrap && !s.honest && s.sample_size > 0 && s.split_rule == SplitRule::USUAL && s.mtry > 0 && !s.missing_by_quantile && s.max_leaves == 0 && s.min_leaf_size <= 1 &&
          s.feature_weights.empty() && s.always_try.empty() && s.monotone.empty() && s.interaction_groups.empty() && s.feature_penalties.empty() && s.trim_alpha <= 0 && s.shrink_lambda <= 0 &&
          d.weights.empty() && d.class_weights.empty() && d.levels.empty() && !pruned_by_hand_ && !any_hook(hooks()) &&
          std::all_of(forest_.trees.begin(), forest_.trees.end(), [](const std::unique_ptr<Tree>& tree) { return tree->other_indices.empty() && tree->y.empty() && tree->weights.empty(); });

@@ -124,7 +124,7 @@ Results Model::importance(const Arguments& arguments, const Caller& caller) cons
     refuse("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw samples from a part of the observations: there are no standard errors.");
   }
   if (options.num_subsamples > 0) {
-    refuse_in_time(core, "Standard errors of importances");
+    refuse_gap(core, "Standard errors of importances");
   }
   const StudiesGroups groups = studies_groups_of(core, covariates, read.first_index());
   if (permutes(options.type)) {  // the others have squared errors of the probabilities
@@ -278,7 +278,7 @@ Results Model::interactions(const Arguments& arguments, const Caller& caller) co
   const Value* of_class = read.find("class");
   read.finish();
   options.of_class = studies_class(core, of_class);
-  refuse_in_time(core, "Stable interactions");
+  refuse_gap(core, "Stable interactions");
   if (!studies_other_samples(*this)) {
     refuse("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot build forests on other samples.");
   }
@@ -399,7 +399,7 @@ Results Model::rules(const Arguments& arguments, const Caller& caller) const {
   if (core.forest->settings().honest) {
     refuse("The rules are chosen and estimated from the same observations, so they are not honest. Extract them from a forest with honest = FALSE.");
   }
-  refuse_in_time(core, "Rules");
+  refuse_gap(core, "Rules");
   if (!studies_other_samples(*this)) {
     refuse("The 'bootstrap_indices' or 'other_indices' of this model were given or come from a file, so YARF cannot draw others.");
   }

@@ -14,11 +14,15 @@
 
 using yarf::api::Arguments;
 using yarf::api::BoostedModel;
+using yarf::api::CountsModel;
 using yarf::api::Caller;
+using yarf::api::IsolationModel;
 using yarf::api::MixedModel;
 using yarf::api::Model;
+using yarf::api::CausalModel;
 using yarf::api::LocalLinearModel;
 using yarf::api::OffsetModel;
+using yarf::api::OrdinalModel;
 using yarf::api::Value;
 
 struct yarf_options {
@@ -41,11 +45,23 @@ struct yarf_boosted {
 struct yarf_offset {
   OffsetModel model;
 };
+struct yarf_ordinal {
+  OrdinalModel model;
+};
+struct yarf_causal {
+  CausalModel model;
+};
 struct yarf_local_linear {
   LocalLinearModel model;
 };
+struct yarf_isolation {
+  IsolationModel model;
+};
 struct yarf_mixed {
   MixedModel model;
+};
+struct yarf_counts {
+  CountsModel model;
 };
 
 namespace {
@@ -820,6 +836,22 @@ yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
 }
 
+yarf_status yarf_ordinal_fit(const yarf_options* options, const yarf_caller* caller, yarf_ordinal** out) {
+  return to_model(out, [&] { return OrdinalModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_ordinal_assemble(const yarf_model* forest, const yarf_value* results, yarf_ordinal** out) {
+  return to_model(out, [&] { return OrdinalModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_ordinal_free(yarf_ordinal* model) { delete model; }
+yarf_status yarf_ordinal_predict(const yarf_ordinal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &OrdinalModel::predict); }
+yarf_status yarf_ordinal_results(const yarf_ordinal* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_ordinal_summary(const yarf_ordinal* model, yarf_value** out) { return ask(model, out, &OrdinalModel::summary); }
+yarf_status yarf_ordinal_forest(const yarf_ordinal* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
 yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out) {
   return to_model(out, [&] { return LocalLinearModel::fit(need(forest, "forest").model, arguments_of(options), caller_of(caller)); });
 }
@@ -833,6 +865,42 @@ yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value
 }
 yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out) { return ask(model, out, &LocalLinearModel::summary); }
 yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_isolation_fit(const yarf_options* options, const yarf_caller* caller, yarf_isolation** out) {
+  return to_model(out, [&] { return IsolationModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_isolation_assemble(const yarf_model* forest, const yarf_value* results, yarf_isolation** out) {
+  return to_model(out, [&] { return IsolationModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_isolation_free(yarf_isolation* model) { delete model; }
+yarf_status yarf_isolation_predict(const yarf_isolation* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &IsolationModel::predict); }
+yarf_status yarf_isolation_results(const yarf_isolation* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_isolation_summary(const yarf_isolation* model, const yarf_options* options, yarf_value** out) {
+  return to_value(out, [&] { return Value::text(need(model, "model").model.summary(arguments_of(options))); });
+}
+yarf_status yarf_isolation_forest(const yarf_isolation* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_causal_fit(const yarf_options* options, const yarf_caller* caller, yarf_causal** out) {
+  return to_model(out, [&] { return CausalModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_causal_assemble(const yarf_model* forest, const yarf_value* results, yarf_causal** out) {
+  return to_model(out, [&] { return CausalModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_causal_free(yarf_causal* model) { delete model; }
+yarf_status yarf_causal_predict(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CausalModel::predict); }
+yarf_status yarf_causal_average_effect(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CausalModel::average_effect); }
+yarf_status yarf_causal_heterogeneity(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CausalModel::heterogeneity); }
+yarf_status yarf_causal_results(const yarf_causal* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_causal_summary(const yarf_causal* model, yarf_value** out) { return ask(model, out, &CausalModel::summary); }
+yarf_status yarf_causal_forest(const yarf_causal* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
 }
 
@@ -850,6 +918,29 @@ yarf_status yarf_mixed_results(const yarf_mixed* model, yarf_value** out) {
 yarf_status yarf_mixed_summary(const yarf_mixed* model, yarf_value** out) { return ask(model, out, &MixedModel::summary); }
 yarf_status yarf_mixed_forest(const yarf_mixed* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_counts_fit(const yarf_options* options, const yarf_caller* caller, yarf_counts** out) {
+  return to_model(out, [&] { return CountsModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_counts_assemble(const yarf_model* zero, const yarf_model* counts, const yarf_value* results, yarf_counts** out) {
+  return to_model(out, [&] { return CountsModel::assemble(zero == nullptr ? Model() : zero->model, need(counts, "counts").model, *from_c(&need(results, "results"))); });
+}
+void yarf_counts_free(yarf_counts* model) { delete model; }
+yarf_status yarf_counts_predict(const yarf_counts* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CountsModel::predict); }
+yarf_status yarf_counts_results(const yarf_counts* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_counts_summary(const yarf_counts* model, yarf_value** out) { return ask(model, out, &CountsModel::summary); }
+yarf_status yarf_counts_zero_forest(const yarf_counts* model, yarf_model** out) {
+  return to_model(out, [&] {
+    const Model zero = need(model, "model").model.zero();
+    zero.core();  // or an error
+    return zero;
+  });
+}
+yarf_status yarf_counts_forest(const yarf_counts* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.counts(); });
 }
 
 yarf_status yarf_tune(const yarf_options* options, const yarf_caller* caller, yarf_model** model, yarf_value** results) {

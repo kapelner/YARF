@@ -145,6 +145,9 @@ Calibration fit_calibration(CalibrationMethod method, const std::vector<double>&
   if (method == CalibrationMethod::NONE) {
     return result;
   }
+  if (method == CalibrationMethod::LINE) {
+    throw std::invalid_argument("calibration: a line is for the predictions of a regression, not for probabilities");
+  }
   for (int k = num_classes == 2 ? 1 : 0; k < num_classes; k++) {
     std::vector<Judged> rows;
     for (std::size_t i = 0; i < num; i++) {
@@ -191,6 +194,13 @@ void calibrate(const Calibration& calibration, std::vector<double>& probabilitie
 }
 
 void check_calibration(const Calibration& calibration, int num_classes) {
+  if (calibration.method == CalibrationMethod::LINE) {
+    const std::vector<double> line = calibration.curves.size() == 1 ? calibration.curves[0].numbers : std::vector<double>();
+    if (num_classes != 0 || line.size() != 2 || !std::isfinite(line[0]) || !std::isfinite(line[1]) || line[1] < 0) {
+      throw std::invalid_argument("the line that corrects the predictions does not fit the model or makes no sense");
+    }
+    return;
+  }
   const bool none = calibration.method == CalibrationMethod::NONE, logistic_one = calibration.method == CalibrationMethod::LOGISTIC;
   bool right = none ? calibration.curves.empty() : num_classes >= 2 && calibration.curves.size() == static_cast<std::size_t>(num_classes == 2 ? 1 : num_classes);
   for (const CalibrationCurve& curve : calibration.curves) {

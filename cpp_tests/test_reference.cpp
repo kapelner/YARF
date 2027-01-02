@@ -8,16 +8,20 @@
 #include "yarf_conformal.h"
 #include "yarf_data.h"
 #include "yarf_importance.h"
+#include "yarf_isolation.h"
 #include "yarf_javascript.h"
 #include "yarf_local_errors.h"
 #include "yarf_math.h"
 #include "yarf_oob.h"
 #include "yarf_options.h"
 #include "yarf_calibration.h"
+#include "yarf_extremes.h"
 #include "yarf_forest_plots.h"
 #include "yarf_linear.h"
+#include "yarf_causal.h"
 #include "yarf_local_linear.h"
 #include "yarf_offset.h"
+#include "yarf_ordinal.h"
 #include "yarf_oob_intervals.h"
 #include "yarf_plots.h"
 #include "yarf_rules.h"
@@ -557,6 +561,18 @@ TEST_CASE("errors of similar observations") {
   check("errors of similar observations", Checksum().add(errors.quantiles).add(errors.bias).add(errors.mean_square));
 }
 
+TEST_CASE("extreme quantiles") {
+  Example example;
+  example.num_classes = 0;
+  const auto model = build(example, 3);
+  Checksum checksum;
+  for (double penalty : {0.0, 0.01, std::numeric_limits<double>::infinity()}) {
+    const ExtremeQuantiles found = extreme_quantiles(*model, model->data().X.data(), model->n(), {0.99, 0.999}, {0.8, penalty}, 3, no_poll);
+    checksum.add(found.values).add(found.threshold).add(found.num_effective).add(found.of_all.shape);
+  }
+  check("extreme quantiles", checksum);
+}
+
 TEST_CASE("conformal intervals and sets") {
   Checksum checksum;
   for (bool clusters : {false, true}) {
@@ -600,14 +616,40 @@ TEST_CASE("honest trees") {
   }
 }
 
-TEST_CASE("samples of blocks") {
+TEST_CASE("a gap around the samples") {
   Example example;
   example.set = [](Settings& s) {
-    s.block_length = 12;
-    s.circular_blocks = true;
+    for (int i = 0; i < 300; i++) {
+      s.clusters.push_back(i / 12);
+    }
     s.oob_gap = 11;
   };
-  check_forest("samples of blocks", example);
+  check_forest("a gap around the samples", example);
+}
+
+TEST_CASE("an isolation forest") {
+  Example example;
+  example.num_trees = 100;
+  example.change_data = [](TrainingData& data) {
+    const std::vector<double> y = isolation_responses(data.n, 9);
+    std::copy(y.begin(), y.end(), data.y.data());
+  };
+  example.set = [](Settings& s) {
+    s.replace = false;
+    s.sample_size = 64;
+    s.nodesize = 2;
+    s.max_depth = 7;
+    s.split_rule = SplitRule::EXTRATREES;
+    s.redraw_constant = true;
+  };
+  const auto model = build(example, 3);
+  Checksum checksum;
+  for (bool only_oob : {true, false}) {
+    const PathLengths paths = model->path_lengths(model->data().X.data(), model->n(), only_oob, 3, no_poll);
+    checksum.add(paths.means).add(paths.scores).add(paths.num_trees);
+  }
+  checksum.add(average_path_lengths(1000)).add(isolation_donors({0, 1, 0, 1, 1}, 3, 9));
+  check("an isolation forest", checksum);
 }
 
 TEST_CASE("a ridge regression and a forest for its residuals") {
@@ -692,4 +734,75 @@ TEST_CASE("the residuals of a linear regression") {
   }
   checksum.add(least_squares_residuals(X, static_cast<std::size_t>(data.p), std::vector<double>(data.y.data(), data.y.data() + data.n)));
   check("the residuals of a linear regression", checksum);
+}
+
+TEST_CASE("cuts and probabilities for ordered classes") {
+  Checksum checksum;
+  TrainingData data = reference_data();
+  std::vector<double> y;
+  for (int i = 0; i < data.n; i++) {
+    y.push_back(1 + (data.y[i] > -1) + (data.y[i] > 0) + (data.y[i] > 2));
+    data.y[i] = y.back();
+  }
+  Settings settings;
+  settings.mtry = 2;
+  settings.nodesize = 5;
+  settings.sample_size = data.n;
+  ForestModel model(data, settings, {}, {}, tree_seeds(5, 40), 5);
+  model.build(3);
+  model.wait(no_poll);
+  const std::vector<int> fold = folds_of(data.n, 7, {}, 3);
+  OrdinalOptions options;
+  options.num_classes = 4;
+  const OrdinalScores scores = given_scores({1, 2, 3.5, 4}, classes_that_are_there(y, data.weights, 4));
+  for (OrdinalMeasure measure : {OrdinalMeasure::KAPPA_QUADRATIC, OrdinalMeasure::KAPPA_LINEAR, OrdinalMeasure::MAE, OrdinalMeasure::ACCURACY, OrdinalMeasure::YOUDEN}) {
+    options.measure = measure;
+    const OrdinalPredictions found = ordinal_out_of_bag(model, y, scores, options, fold, 3, no_poll);
+    checksum.add(found.cuts).add(found.classes).add(found.honest_classes).add(measure_classes(measure, y, found.honest_classes, data.weights, 4));
+  }
+  const std::vector<double> probabilities = probabilities_of_classes(model, y, 4, nullptr, 0, 3, no_poll);
+  checksum.add(probabilities).add(median_classes(probabilities, 4)).add(ranked_probability_scores(y, probabilities, 4));
+  check("cuts and probabilities for ordered classes", checksum);
+}
+
+TEST_CASE("causal forests") {
+  Checksum checksum;
+  const TrainingData data = reference_data();
+  std::vector<double> y, w, treatment;
+  for (int i = 0; i < data.n; i++) {
+    treatment.push_back(i % 5 < 2 ? 1 : 0);
+    w.push_back(treatment.back() - 0.4);
+    y.push_back(data.y[i]);
+  }
+  const SlopeResponses responses = slopes_as_responses(y, w, data.weights);
+  checksum.add(responses.y).add(responses.weights);
+  TrainingData of_slopes = data;
+  for (int i = 0; i < data.n; i++) {
+    of_slopes.y[i] = responses.y[static_cast<std::size_t>(i)];
+  }
+  of_slopes.weights = responses.weights;
+  Settings settings;
+  settings.mtry = data.p;
+  settings.nodesize = 10;
+  settings.min_leaf_size = 5;
+  settings.honest = true;
+  settings.replace = false;
+  settings.sample_size = data.n / 2;
+  ForestModel model(of_slopes, settings, {}, {}, tree_seeds(5, 60), 5);
+  model.build(3);
+  model.wait(no_poll);
+  CausalObservations observations;
+  observations.effects = causal_effects(model, data.X.data(), data.n, true, y, w, data.weights, 3, no_poll);
+  checksum.add(observations.effects).add(causal_effects(model, data.X.data(), data.n, false, y, w, data.weights, 3, no_poll));
+  checksum.add(causal_standard_errors(model, data.X.data(), 20, y, w, data.weights, StandardErrorOptions(), 3, no_poll).values);
+  observations.y = y;
+  observations.w = treatment;
+  observations.y_hat.assign(y.size(), 0);
+  observations.w_hat.assign(y.size(), 0.4);
+  for (const CausalTarget target : {CausalTarget::ALL, CausalTarget::TREATED, CausalTarget::CONTROL, CausalTarget::OVERLAP}) {
+    const AverageEffect average = average_effect(observations, target);
+    checksum.add(average.estimate).add(average.standard_error);
+  }
+  checksum.add(effect_differences(y, w, observations.effects, data.weights, {})).add(normal_tail(1.5)).add(normal_tail(5)).add(normal_quantile_of(0.9));
+  check("causal forests", checksum);
 }

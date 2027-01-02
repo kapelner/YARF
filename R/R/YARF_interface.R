@@ -27,7 +27,7 @@ no_others = function(...){
 ##private: calls the function `what` of a model
 engine = function(what, yarf_mod, arguments = list(), on_step = NULL) cpp_of_model(what, forest_pointer(yarf_mod), corrections_of(yarf_mod), with_factors(arguments), caller_for(arguments, on_step))
 ##private: calls a function that needs no model, or several
-engine_function = function(what, arguments = list(), on_step = NULL, models = list()) cpp_of_engine(what, lapply(models, forest_pointer), with_factors(arguments), caller_for(arguments, on_step))
+engine_function = function(what, arguments = list(), on_step = NULL, models = list()) cpp_of_engine(what, lapply(models, forest_pointer), lapply(models, corrections_of), with_factors(arguments), caller_for(arguments, on_step))
 ##private: calls a function that makes a model, and returns the pointer to it
 engine_model = function(what, arguments = list(), models = list()){
 	scripts = unlist(lapply(models, function(yarf_mod) as.list(yarf_mod$forest$scripts)))
@@ -52,6 +52,8 @@ with_factors = function(arguments){
 			arguments[[name]] = factor(arguments[[name]])
 		} else if (is.list(arguments[[name]]) && inherits(arguments[[name]], c("YARF_importance", "YARF_rules"))){
 			arguments[[name]] = unclass(arguments[[name]])
+		} else if (name %in% c("zero", "counts") && is.list(arguments[[name]])){ #arguments for one of two forests
+			arguments[[name]] = with_factors(arguments[[name]])
 		}
 	}
 	arguments
@@ -72,7 +74,7 @@ caller_for = function(arguments, on_step = NULL, has_code = has_scripts(argument
 }
 ##private: is there a custom function that may have to be compiled? The settings of the compiler take longer to read than a small forest takes to grow
 has_scripts = function(arguments) any(vapply(names(arguments), function(name)
-	if (grepl("_scripts?$", name)) is.character(arguments[[name]]) && any(nzchar(arguments[[name]])) else name == "second" && has_scripts(arguments[[name]]), logical(1)))
+	if (grepl("_scripts?$", name)) is.character(arguments[[name]]) && any(nzchar(arguments[[name]])) else name %in% c("second", "zero", "counts", "outcome_forest", "propensity_forest") && has_scripts(arguments[[name]]), logical(1)))
 ##private: tables as data frames, also those in lists
 table_names = c("table", "tried", "conditions", "penalties", "history", "points", "squares", "lines", "corners", "bars", "parts", "cells", "bins", "medians", "nodes", "panels", "marks", "items", "scores")
 as_tables = function(x, names = table_names){
@@ -238,7 +240,7 @@ of_combined = function(what, model, arguments = list()){
 	if (!is.null(arguments$new_data)){
 		arguments$new_data = features_from_formula(arguments$new_data, forests[[1]])
 	}
-	arguments$results = unclass(model)[setdiff(names(model), c("forest", "forests"))]
+	arguments$results = unclass(model)[setdiff(names(model), c("forest", "forests", "formula", "formula_predictors"))]
 	engine_function(what, arguments, models = forests)
 }
 ##private: this copy of the model with the corrections that calibrate() or threshold() give it
@@ -268,6 +270,8 @@ labels_of = function(labels) Filter(function(text) !is.null(text) && nzchar(text
 ##private: the model after its leaves have changed. The saved form is kept up to date
 with_new_leaves = function(yarf_mod, component, found){
 	if (!is.null(found$results)) found$results = as_table(found$results)
+	if (!is.null(found$corrections)) yarf_mod = with_corrections(yarf_mod, found$corrections)
+	found$corrections = NULL
 	yarf_mod[[component]] = found
 	with_results(save_again(yarf_mod), engine("finish", yarf_mod, list(calculate_oob_error = TRUE)))
 }

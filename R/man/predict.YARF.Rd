@@ -14,6 +14,8 @@
   interval = "none",
   level = 0.95,
   quantiles = c(0.1, 0.5, 0.9),
+  extreme_from = 0.8,
+  extreme_penalty = 1,
   ...
 )
 }
@@ -25,7 +27,8 @@ warning, and those of the training data are taken. Values may be missing if the 
 default; otherwise, rows with missing values are left out, with a message.}
 
 \item{type}{\code{"response"} for the predictions, \code{"prob"} for the probabilities of the classes of a classification, \code{"shap"} for how much each column has moved the predictions,
-\code{"mdi_plus"} for what each column adds by the regressions of Local MDI+, \code{"quantiles"} for quantiles of the response of a regression, or \code{"local_error"} for the bias and the mean squared error of its predictions (see below)}
+\code{"mdi_plus"} for what each column adds by the regressions of Local MDI+, \code{"quantiles"} for quantiles of the response of a regression,
+or \code{"extreme"} for those far out in the upper tail (see below)}
 
 \item{se}{If \code{TRUE}, standard errors too (see below): of the predictions of a regression, or of the probabilities of a classification with \code{type = "prob"}. The default is \code{FALSE}.}
 
@@ -33,19 +36,23 @@ default; otherwise, rows with missing values are left out, with a message.}
 
 \item{se_calibrate}{If \code{TRUE}, the noise that is due to the number of trees is taken out of the standard errors of all rows together. Only for \code{"infjack"}. The default is \code{FALSE}.}
 
-\item{interval}{\code{"oob"} for prediction intervals from the out-of-bag errors of a regression, \code{"local"} for those of similar observations only, or \code{"conformal"} for conformal intervals of a regression or sets of classes of a classification (see below). Only for \code{type = "response"}, and not together with
+\item{interval}{\code{"oob"} for prediction intervals from the out-of-bag errors of a regression, or \code{"conformal"} for conformal intervals of a regression or sets of classes of a classification (see below). Only for \code{type = "response"}, and not together with
 \code{se = TRUE}. The default is \code{"none"}.}
 
 \item{level}{How often new responses should be in their intervals or sets, above 0 and below 1, and at least 0.5 for \code{"conformal"}. The default is 0.95. Only with an \code{interval}.}
 
-\item{quantiles}{Which quantiles, for \code{type = "quantiles"} only: numbers between 0 and 1, in any order. The default is \code{c(0.1, 0.5, 0.9)}.}
+\item{quantiles}{Which quantiles, for \code{type = "quantiles"} and \code{"extreme"} only: numbers between 0 and 1, in any order. The default is \code{c(0.1, 0.5, 0.9)}, and \code{c(0.99, 0.995, 0.999)} for \code{"extreme"}, where they must be from \code{extreme_from} to below 1.}
+
+\item{extreme_from}{For \code{type = "extreme"} only: the quantile where the tail begins, above 0 and below 1. The default is 0.8. A higher one leaves fewer responses to learn from, and a lower one more that do not belong to the tail.}
+
+\item{extreme_penalty}{For \code{type = "extreme"} only: how much the shapes of the tails are drawn to that of all together, from 0 to \code{Inf}. The default is 1.}
 
 \item{...}{Not used. Any other argument is an error, so that a misspelled one is noticed.}
 }
 \value{
 With \code{type = "prob"}, a matrix with a row for each observation and a column for each class, in the order of the levels of the response. Its rows add up to 1. With \code{type = "shap"} or \code{"mdi_plus"}, for a regression a matrix with a row for each
-  observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. With \code{type = "quantiles"}, a matrix with a row for each
-  observation and a column for each of the \code{quantiles}, named as by \code{\link[stats]{quantile}}: \code{"10\%"}. With \code{type = "local_error"}, a matrix with the columns \code{fit}, \code{bias} and \code{mse}. Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
+  observation and a column for each column of the training data, and for a classification an array with the classes as the third dimension. The attribute \code{baseline} has the average prediction, or that of each class; for \code{"mdi_plus"} the average response, or the share of each class. With \code{type = "quantiles"} or \code{"extreme"}, a matrix with a row for each
+  observation and a column for each of the \code{quantiles}, named as by \code{\link[stats]{quantile}}: \code{"10\%"}; for \code{"extreme"} with an attribute \code{"tail"} (see above). Otherwise the predictions: a numeric vector for a regression, and a factor with the levels of the response for a classification. If the forest predicts several numbers for each observation
   (see \code{\link{YARF_custom_functions}}), a matrix with a column for each of them.
 
   With an \code{interval}, for a regression a matrix with a row for each observation and the columns \code{fit}, the usual prediction, \code{lwr} and \code{upr}, the limits, as from \code{\link[stats]{predict.lm}}. For a classification with
@@ -55,6 +62,7 @@ With \code{type = "prob"}, a matrix with a row for each observation and a column
 }
 \description{
 The predictions of the trees are aggregated: by default, to their average for a regression, and to the class that most of them predict for a classification.
+After \code{\link{YARF_calibrate}}, those of a regression are corrected by a straight line, as a forest predicts too close to the middle.
 If classes are rare, \code{\link{YARF_threshold}} makes a model predict them more often.
 An \code{aggregation_script} (see \code{\link{YARF}} and \code{\link{YARF_set_aggregation_method}}) can do something else.
 }
@@ -116,19 +124,18 @@ Models with several columns in a custom split have no Local MDI+: this is an err
 
 \section{Which intervals for new responses}{
 
-There are four kinds. On seven data sets with 20 repetitions each, for the level 0.9 and with the same forests (\code{benchmarking/local_errors} in the repository):
+There are three kinds. On seven data sets with 15 repetitions each, for the level 0.9 and with the same forests:
 \tabular{lrrr}{
   \tab responses inside \tab least and most of a data set \tab width \cr
-  \code{interval = "oob"} \tab 90\% \tab 87 to 90\% \tab 1 \cr
-  \code{interval = "local"} \tab 90\% \tab 86 to 93\% \tab 0.95 \cr
-  \code{interval = "conformal"} \tab 90\% \tab 90 to 91\% \tab 1.01 \cr
-  \code{type = "quantiles"} for 0.05 and 0.95 \tab 92\% \tab 83 to 98\% \tab 1.09
+  \code{interval = "oob"} \tab 90\% \tab 87 to 91\% \tab 1 \cr
+  \code{interval = "conformal"} \tab 90\% \tab 89 to 91\% \tab 1.01 \cr
+  \code{type = "quantiles"} for 0.05 and 0.95 \tab 92\% \tab 82 to 98\% \tab 1.09
 }
 \itemize{
-  \item \code{interval = "local"} was the best on average: by the interval score, which counts width and misses, 5\% better than \code{"oob"}. The widths follow the errors of similar observations. Take it if the errors differ between rows. It was 1 to 2\% worse where there was little to learn.
-  \item \code{interval = "oob"} is the simplest, with the same width for all rows, and as good if there is much noise that is the same everywhere.
+  \item \code{interval = "oob"} is the simplest, and nothing was better on average.
   \item \code{interval = "conformal"} is for few observations, for \code{clusters}, if a guarantee is needed, and for sets of classes.
-  \item \code{type = "quantiles"} is if the whole distribution matters. By the interval score, it was 12 to 16\% better than \code{"local"} on two data sets, red wine and triazine, and 3 to 37\% worse on the other five.
+  \item \code{type = "quantiles"} is for a noise that differs between observations, or if the whole distribution matters. The widths of the other two hardly depend on the row. By the interval score, which counts width and misses, it was 15 to 17\% better on two data
+    sets and up to 27\% worse on the other five.
 }
 The standard errors below are for none of this: they are about the prediction, not about a new response.
 }
@@ -149,7 +156,7 @@ intervals were 9 to 35\% narrower, and held 90\%.
 
 Between a \code{nodesize} of 1, the default 5 and 10, no difference was seen, and larger ones were worse. With fewer than 200 observations, 10 or 20 came closer to 90\%, as the forest then has few responses for a row.
 Extreme quantiles need much data for the same reason:
-those for 0.01 and 0.99 are often little more than the smallest and largest response near the row.
+those for 0.01 and 0.99 are often little more than the smallest and largest response near the row. See \code{type = "extreme"} below.
 \code{mtry} matters more if there are few features: with five of them, 2 instead of the default 1 lowered the pinball loss by 5 to 10\%.
 
 \emph{The weights.} They are those that make the prediction of the forest, as in the paper: the average over the trees of the shares of the observations in the leaf. In the paper the leaf is written
@@ -160,9 +167,40 @@ one observation of each leaf, drawn at random, and interpolate between those of 
 \emph{Rows of the training data} are in the leaves of the trees that have seen them, so \bold{their quantiles include their own response}, and intervals for them hold it too often. Judge them with new data. This also holds
 with \code{clusters}, for new rows of a cluster that is in the training data.
 
-They depend on the trees, their observations and the responses only. So a \code{node_assign_script}, a \code{leaf_predict_script}, a custom aggregation, \code{\link{YARF_shrink}} and the bounds of \code{monotone}, which change the predictions of
+They depend on the trees, their observations and the responses only. So a \code{node_assign_script}, a \code{leaf_predict_script}, a custom aggregation, \code{\link{YARF_shrink}}, the line of \code{\link{YARF_calibrate}} and the bounds of \code{monotone}, which change the predictions of
 the leaves or of the forest, play no role, and there is a warning if the model has one. The average of the distribution is then not the prediction. Neither is it with \code{split_rule = "absolute"}, whose leaves predict medians. Quantiles are of the
 responses \code{y}, also if a \code{prepare_tree_script} gives the trees others. Observations in \code{other_indices} do not count, but with \code{honest = TRUE} the weights are those of the observations that estimate the leaves. Missing responses do not count either, and a leaf without a known one is left out: \code{NA} if all are.
+}
+
+\section{Extreme quantiles}{
+
+With \code{type = "extreme"}, a regression gives quantiles so far out that few or no training responses are beyond them, by extremal random forests (Gnecco, Terefe and Engelke, 2024). What is above a high quantile of nearly every distribution looks like a generalized Pareto distribution, and
+this has two numbers only, a scale and a shape. They are fitted for each row, with the weights of the forest that \code{type = "quantiles"} has, and then tell how the tail goes on:
+\enumerate{
+  \item The \emph{threshold} of a row is its quantile for \code{extreme_from}, 0.8 by default, as from \code{type = "quantiles"}. Those of the training data come only from the trees for which an observation is out of bag, as its own response would pull its threshold up. \code{clusters} stay together.
+  \item The \emph{excesses} are the training responses minus their thresholds, if above 0. For each new row, the scale and shape are those with the highest likelihood of the excesses, where each has the weight of its observation.
+  \item The \code{quantiles} are the threshold plus \eqn{scale / shape (((1 - quantile) / (1 - extreme\_from))^{-shape} - 1)}{scale / shape * (((1 - quantile) / (1 - extreme_from))^(-shape) - 1)}, equation 2.5 of the paper.
+}
+The shape says how heavy the tail is: 0 for a normal or exponential distribution, above 0 for a heavy tail (from 0.5 on, there is no variance), and below 0 for one that ends. It is hard to estimate from few excesses, so \code{extreme_penalty} (\eqn{\lambda}{lambda} in equation 3.9) times its squared distance from the shape of
+all excesses together is added to minus the mean log-likelihood. 0 is no penalty, and \code{Inf} gives all rows the same shape, with scales of their own. Shapes are kept between -0.9 and 3, as the likelihood has no maximum below -1.
+
+The attribute \code{"tail"} of the result is a matrix with the \code{threshold}, \code{scale} and \code{shape} of each row, and \code{excesses}: about how many excesses its tail was fitted from, the square of the sum of their weights divided by the sum of their squares.
+\bold{Look at it}: with fewer than about 30, the shape is little more than noise. A row without any is \code{NA}, with a warning.
+
+\bold{When to use it.} In 12 simulations with known quantiles (\code{benchmarking/extreme_quantiles}, mostly 2000 observations), those for 0.99, 0.995 and 0.999 were closer to the truth than those of \code{type = "quantiles"} on 11, 9 and 7, and worse on 0, 0 and 1. But compare with something simpler, one tail
+for all rows, fitted to the out-of-bag errors: \bold{it was better where the noise does not depend on the features}. There, extreme quantiles from the leaves were up to 3.4 times as far from the truth. Where the noise does depend on them, they were 11 to 63\% closer for 0.99 with \code{nodesize = 40}, except for the heaviest tail.
+\itemize{
+  \item \bold{Take a larger \code{nodesize}}, such as 40: 7\% closer than with the default 5, and all rows have a tail.
+  \item \bold{Try a forest of its own with \code{honest = TRUE, mtry = ncol(X), nodesize = 40}}. In these data, with 10 features of which none to five matter, its extreme quantiles were another 22 to 29\% closer on average, but still worse than one tail for all where the noise does not depend on the features. Neither \code{honest} nor \code{mtry} did this alone.
+  \item \bold{Leave \code{extreme_penalty} at 1.} With 0.01 or less, as in the paper, a few rows with few excesses had enormous quantiles: the error for 0.999 was 1.5 times as large with \code{nodesize = 40}, and 2.5 times with 5. A shape for each row is hardly worth it at all: \code{Inf} was 5 to 8\% worse.
+  \item \bold{Distrust it for very heavy tails}, whose quantiles for 0.999 were worse than with one tail for all, and for 0.999 of light tails, which came out too high. Nothing in the data tells you whether an extrapolation is right.
+  \item If the features change the spread but not the mean, the splits see little of it, and the forests of the package grf, whose splits look for differences of quantiles, were better. A custom cost can do the same.
+}
+
+\emph{What is different from the paper.} The forest is yours: its trees look for differences of the mean, while those of the paper look for differences of quantiles, are honest, and have settings chosen by cross-validation of the likelihood. YARF does not choose them for you. The penalty is 1, and not at most 0.01. The likelihood is searched for its highest point by a method that does not depend on a start.
+
+For very low quantiles, fit a forest to \code{-y} and change the signs. What is written above on rows of the training data, \code{honest = TRUE}, \code{weights}, missing responses and on what plays no role is also true for extreme quantiles. All custom functions that decide how trees grow count, by the weights. A \code{prepare_tree_script} is an error, as trees could then
+know responses that are out of bag for them, and so is a model without out-of-bag data, as from \code{\link{YARFCART}}. The thresholds of the training data are computed in each call, which takes about as long as quantiles for all of them. So give all rows at once.
 }
 
 \section{Standard errors}{
@@ -192,7 +230,7 @@ rows of \code{new_data}, and none is negative. Rows for which all trees predict 
 model. This helps if there are few trees for the observations. It does not replace more trees, and with many of them it changes little.
 
 With \code{clusters}, whole clusters are what would be drawn again. Forests without a known formula are errors: those with an \code{aggregation_script} (for a regression), a \code{prepare_tree_script}, a \code{feature_penalty},
-\code{strata} or \code{sample_sizes}, trees pruned by a \code{prune_if_script}, several numbers for each observation, probabilities corrected by \code{\link{YARF_calibrate}}, one tree, and trees that all have the
+\code{strata} or \code{sample_sizes}, trees pruned by a \code{prune_if_script}, several numbers for each observation, predictions or probabilities corrected by \code{\link{YARF_calibrate}}, one tree, and trees that all have the
 same observations, as from \code{\link{YARFCART}}. With \code{bootstrap_indices}, it is up to you that each sample was drawn at random and independently of the others, with the same probability for each observation. If none of
 the samples has an observation twice, they are taken to be drawn without replacement. With \code{other_indices} and a custom function, they and the sample of a tree must have nothing in common and nothing twice,
 as for honest trees (Wager and Athey, 2018).
@@ -233,38 +271,6 @@ What to keep in mind:
 There is an error for a classification, for predictions of several numbers, and for a \code{prepare_tree_script}, whose trees can depend on each other. So there is if no observation is out of bag, as with \code{\link{YARFCART}} or \code{sample_fraction = 1} and \code{replace = FALSE}.
 }
 
-\section{Errors of similar observations}{
-
-The out-of-bag errors also tell where a forest is good and where it is bad. For each row, Lu and Hardin (2021) weight the error of each training observation by the number of trees in which this observation is out of bag and in the same leaf as the
-row, divided by the sum of these numbers over all observations. So the errors are those of observations that are similar to the row, as the trees see it. From this distribution come
-\itemize{
-  \item \code{interval = "local"}: prediction intervals, \code{fit} plus the quantiles of the errors at \code{(1 - level) / 2} and \code{(1 + level) / 2}. Unlike those of \code{interval = "oob"}, they have another width for each row, and they need not have \code{fit} in them if the forest is mostly
-    too high or too low there;
-  \item \code{type = "local_error"}: the \code{bias}, by how much the predictions of similar observations are too high on average, and \code{mse}, the mean of their squared errors. \code{fit - bias} is the corrected prediction of the paper, and \code{sqrt(mse)} the usual size of an error.
-}
-
-\emph{The intervals.} In 20 repetitions (\code{benchmarking/local_errors} in the repository), those of level 0.9 held 90\% of new responses on average, between 86 and 93\% for 15 data sets. By the interval score, which counts width and misses, they were better than those of
-\code{interval = "oob"} on 10 of these, by 1 to 15\%, and worse on two, by 1 and 2\%: a noisy Friedman function and pure noise. They also helped somewhat where the noise was the same everywhere, probably as they move with the bias. \bold{They are more even, but not even}: where the noise depended on a
-feature that also moves the mean, they held 86\% of the responses where there is much noise, and those of \code{interval = "oob"} 80\%. Where it depended on a feature that does not, it was 82\% against 81\%.
-
-\emph{The bias.} \code{fit - bias} had a lower mean squared error than \code{fit} on 13 of the 15 data sets, by 2 to 35\%, most where there is little noise. It was 2\% higher for pure noise, and for one small data set perhaps 4\%. \code{\link{YARF_boost_once}} takes out more where there is little noise, but raises
-the error more, by 7\%, if there is nothing to learn, and needs a second forest.
-
-\emph{The mean squared errors} told more than the one of the whole forest where the errors differ, and a little less where the noise is the same everywhere.
-
-\bold{There is no guarantee}: the proof of the paper, for many observations, is for another version, in which separate parts of the data grow the forest that predicts and the one that gives the weights. The splits look for differences of the mean. So if the noise depends on a feature that the mean does not depend on, the trees do not
-see it, and similar observations are similar in the mean only.
-
-What is said on rows of the training data, \code{weights}, \code{clusters}, few trees, custom functions and choices by the out-of-bag error for \code{interval = "oob"} holds here too: an error comes from trees that have not seen the observation or anything of its cluster, or with
-\code{honest = TRUE} neither half of the sample. The weights of the paper are multiplied by \code{weights}. Besides:
-\itemize{
-  \item \bold{Rows of the training data} are similar to themselves, so their own errors count much. Judge \code{fit - bias} with new data, not with these rows.
-  \item \bold{Few similar observations}: each interval needs \code{2 / (1 - level) - 1} errors, 39 for 0.95. There is a warning if some rows have fewer. A row without any, as with very few trees, has \code{NA}, with a warning.
-  \item \bold{A custom aggregation} makes the predictions and so the errors, but the weights are always those above.
-}
-They are errors where \code{interval = "oob"} is one. The leaves of all training observations are looked up first, for which 4 bytes for each observation and tree are needed: 100 MB for 50,000 observations and 500 trees. Each row then takes about as long as with \code{type = "quantiles"}.
-}
-
 \section{Conformal intervals and sets of classes}{
 
 With \code{interval = "conformal"}, a regression gives an interval for the response of each new observation, not only for its mean, and a classification gives a set of classes. They come from the
@@ -287,6 +293,7 @@ Three limits matter:
 random part. A class is left out if its score is larger than that of the training observations for their own classes, for as many of them as the level says. The most probable class has the score 0, sets are larger where the forest is
 less sure, and nothing is random. A set is never empty: in the rare case that all classes are left out, the one with the fewest observations against it is taken. The price is that sets of one class can cover more often than the level says: if 98\% of the predictions are right, 98\% is what sets for the level 0.9 have. The sets use the probabilities of \code{type = "prob"}, and before
 \code{\link{YARF_calibrate}}, with a warning, since the correction knows the responses of all observations. \code{\link{YARF_threshold}} plays no role for them, also with a warning. The class with the most votes, which \code{predict} gives without \code{interval}, may not be in the set.
+For the same reason, a regression that was corrected by \code{YARF_calibrate()} has no conformal intervals: this is an error. \code{interval = "oob"} and \code{"local"} use the errors after the correction.
 
 \bold{If the limits are infinite} or all classes are in the set, there are too few observations for the level, fewer than \eqn{(1 - \alpha) / \alpha}{(1 - alpha) / alpha}, which is 19 for 0.95, or too few trees: an observation that is in the samples of all trees counts as if its error could have any size.
 There is a warning in both cases. With 100 trees or more and the default samples, the second does not happen.
@@ -332,16 +339,19 @@ fit = YARF(iris[train, 2:5], iris$Sepal.Length[train], num_trees = 200, nodesize
   verbose = FALSE)
 predict(fit, iris[c(41, 91, 141), 2:5], type = "quantiles", quantiles = c(0.1, 0.5, 0.9))
 
+# quantiles beyond the data, from larger leaves: the response that one of 100 or of 1000 new ones
+# exceeds. For b = 1 the truth is 9.2 and 13.8, and for b = 2 twice as much
+set.seed(1)
+x = data.frame(a = runif(1000), b = runif(1000, 1, 3))
+fit = YARF(x, 2 * x$b * rexp(1000), num_trees = 200, nodesize = 40, seed = 1, verbose = FALSE)
+predict(fit, data.frame(a = 0.5, b = c(1, 2)), type = "extreme", quantiles = c(0.99, 0.999))
+
 # standard errors, which need more trees
 fit = YARF(iris[, 2:5], iris$Sepal.Length, num_trees = 1000, seed = 1, verbose = FALSE)
 predict(fit, iris[c(1, 51, 101), 2:5], se = TRUE)
 
 # intervals that 90\% of new responses fall into, on average over the flowers
 predict(fit, iris[c(1, 51, 101), 2:5], interval = "oob", level = 0.9)
-
-# intervals, biases and mean squared errors from the errors of similar flowers only
-predict(fit, iris[c(1, 51, 101), 2:5], interval = "local", level = 0.9)
-predict(fit, iris[c(1, 51, 101), 2:5], type = "local_error")
 
 # an interval that a new response falls into, and sets of classes
 fit = YARF(iris[train, 2:5], iris$Sepal.Length[train], num_trees = 200, seed = 1,
@@ -359,6 +369,8 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
 
   Efron, B. (2016). Empirical Bayes deconvolution estimates. Biometrika 103(1), 1-20, \doi{10.1093/biomet/asv068}.
 
+  Gnecco, N., Terefe, E. M. and Engelke, S. (2024). Extremal random forests. Journal of the American Statistical Association 119(548), 3059-3072, \doi{10.1080/01621459.2023.2300522}. \href{https://arxiv.org/abs/2201.12865}{arXiv:2201.12865}.
+
   Gupta, C., Kuchibhotla, A. K. and Ramdas, A. (2022). Nested conformal prediction and quantile out-of-bag ensemble methods. Pattern Recognition 127, 108496,
   \doi{10.1016/j.patcog.2021.108496}.
 
@@ -367,8 +379,6 @@ Breiman, L. (2001). Random forests. Machine Learning 45(1), 5-32, \doi{10.1023/A
   Lee, Y., Barber, R. F. and Willett, R. (2025). Distribution-free inference with hierarchical data. \href{https://arxiv.org/abs/2306.06342}{arXiv:2306.06342}.
 
   Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. Transactions on Machine Learning Research, \href{https://arxiv.org/abs/2506.08928}{arXiv:2506.08928}.
-
-  Lu, B. and Hardin, J. (2021). A unified framework for random forest prediction error estimation. Journal of Machine Learning Research 22(8), 1-41, \href{https://arxiv.org/abs/1912.07435}{arXiv:1912.07435}.
 
   Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N. and Lee, S.-I. (2020). From local
   explanations to global understanding with explainable AI for trees. Nature Machine Intelligence 2, 56-67, \doi{10.1038/s42256-019-0138-9}.

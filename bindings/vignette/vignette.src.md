@@ -181,7 +181,7 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 - `redraw_constant = TRUE` is for data with many factors or 0/1 columns. If all features that were drawn at a node are constant in it, others are drawn until one varies. By default the node becomes a leaf. A larger `mtry` usually helps more.
 - `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself. With `poisson_bootstrap = TRUE`, how often a home is in a sample is a Poisson random number, independent of the other homes, so the size of the samples is random (Oza and Russell, 2001).
 - `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
-- `blocks` are for observations in the order of time: each tree gets blocks of so many that follow each other, and an observation is out of bag only if the tree has not seen its neighbors either (`oob_gap`). Otherwise the out-of-bag error is too good, as for clusters. With `circular_blocks`, the first observation follows the last one. `times` checks the order.
+- `oob_gap` is for observations in the order of time: one is out of bag only if the tree has not seen its neighbors either. It goes with `clusters` made of blocks of the series. Otherwise the out-of-bag error is too good. `times` checks the order.
 - `max_seconds` ends the building after some time, with the trees that there are.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors. `class_weights` are for a classification: see [below](#classification).
 - `honest = TRUE` lets one half of the sample of a tree choose the splits and the other half estimate the leaves: see [Honest trees](#honest-trees).
@@ -370,7 +370,7 @@ We build the same forest twice: once we let it end by itself, and once we stop i
 ```{r async-start}
 start = function() YARF(X, homes$price, fit_until_convergence = TRUE, tolerance = 0.00001, num_trees = 1e6, seed = 1, verbose = FALSE)
 seconds = system.time({natural = start()})
-seconds[["elapsed"]] < 1
+seconds[["elapsed"]] < 5
 ```
 <!-- end only -->
 
@@ -505,6 +505,23 @@ Here the two settings gain nothing, and this is so for most data. On the data se
 Is it worth it? In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/tuning) on 21 simulated and real data sets, tuning all three was clearly better than the usual forest on seven, clearly worse on none, and took about 10 to 15 times as long. The gains were between nearly nothing and 5% of the RMSE, or 3 percentage points of the misclassification rate. This is why the usual settings win unless others are better by more than one standard error.
 
 <!-- only r -->
+## A line through the predictions
+<!-- part line -->
+
+An average draws predictions towards the middle, so a forest is too low for expensive homes and too high for cheap ones. The cheapest remedy takes no second fit: `YARF_calibrate()` puts the predictions on the straight line that fits the prices best, given the out-of-bag predictions, and `predict()` uses it from then on.
+
+```{r line}
+usual = YARF(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
+on_line = YARF_calibrate(usual)
+on_line$calibration$line
+on_line$calibration$scores                          # out of bag
+c(usual = rmse(usual), on_line = rmse(on_line))     # for the homes of the next year
+```
+
+The slope of 1.08 stretches the predictions away from the middle. For the most expensive homes, one in twenty, the forest is 71 too low on average, and 38 on the line. The errors after the correction are honest: each home is judged by the line that was fitted without it. On 22 simulated and real data sets, the line was clearly better than the forest on 17 and clearly worse on none, see [the benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/calibrate_regression). Two things to know: a line can leave the range of the prices, even below zero, and there are no standard errors or conformal intervals for the corrected predictions.
+<!-- end only -->
+
+<!-- only r -->
 ## A second forest for what the first one misses
 <!-- part boosted -->
 
@@ -586,6 +603,27 @@ round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "e
 <!-- end only -->
 
 The penalty is the one with the lowest out-of-bag error, and one of the candidates is infinite, which leaves the forest as it is. Here the gain is small, and smaller than the correction for the choice of the penalty, so it may be none; `YARF_offset()` did far better, as a square meter is worth about the same everywhere. The slopes are different for each home, as they are for those around it. Far outside of the data, the line goes on as it does with `YARF_offset()`, and can be as wrong.
+
+## Counts with many zeros
+<!-- part counts -->
+
+<!-- only r -->
+How many offers does a home get? Many get none, and some get several. A Poisson distribution, the usual one for counts, has too few zeros for this. `YARF_counts()` fits two forests: one for zero or not, and one for the counts above zero (Mathlouthi et al., 2019). The `exposure` is the time in which was counted: a home that was offered for longer gets more offers.
+
+```{r counts}
+offers = function(h) ifelse(runif(nrow(h)) < ifelse(h$photos < 12, 0.7, 0.2), 0, rpois(nrow(h), 6 * pace(h) * h$weeks))
+number = offers(homes)
+two = YARF_counts(X, number, exposure = homes$weeks, num_trees = 300, nodesize = 30, seed = 1, verbose = FALSE)
+two
+one = YARF_counts(X, number, exposure = homes$weeks, zero_forest = FALSE, num_trees = 600, nodesize = 30, seed = 1, verbose = FALSE)
+c(two = two$log_score_oob, one = one$log_score_oob)
+
+home = data.frame(X[1, setdiff(names(X), "photos")], photos = c(5, 25))
+round(cbind(mean = predict(two, home, exposure = 10), zero = predict(two, home, exposure = 10, type = "zero")), 2)
+```
+
+The Poisson deviance judges the predicted mean, and the log score the probability of every count, zero included. Lower is better. In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/counts), two forests gave much better probabilities where there were too many zeros, and worse ones where there were not. The mean was predicted nearly as well by a single forest. So compare the log scores, as above. A single forest with an `exposure` is also the way to model rates without many zeros.
+<!-- end only -->
 
 ## Missing values
 <!-- part missing -->
@@ -717,6 +755,22 @@ YARF_threshold(corrected)$confusion_matrix
 More of the homes that go above are found, for more false hopes, and no tree was built again. With `threshold = c(above = 0.2)` you decide yourself how likely is likely enough: 0.2 is best if a missed chance costs four times as much as a false hope.
 <!-- end only -->
 
+### Classes with an order
+<!-- part ordered -->
+
+The agency prints four catalogs, from cheap to luxury. A home in the wrong one is a mistake, and the further away, the worse. A classification does not know that. `YARF_ordinal()` takes an ordered factor, fits a regression forest to the numbers 1 to 4, and cuts its predictions into classes again:
+
+<!-- only r -->
+```{r ordered}
+catalog = function(h) cut(h$price, c(0, 200, 400, 600, Inf), labels = c("cheap", "usual", "good", "luxury"), ordered_result = TRUE)
+ordered_fit = YARF_ordinal(X, catalog(homes), num_trees = 500, seed = 1, verbose = FALSE)
+ordered_fit
+table(predicted = predict(ordered_fit, new), actual = catalog(new_homes))
+```
+<!-- end only -->
+
+Predictions of a forest are too close to the middle. So they are not rounded, but cut where a measure of your choice is the best out of bag: here it is the weighted kappa, which is 1 for perfect classes and 0 for guesses. The printed values come from cuts that were chosen without the home. `predict()` with `type = "prob"` gives the probabilities of the classes, and with `type = "cumulative"` those of each class or a lower one.
+
 ## How sure is a prediction?
 <!-- part sureness -->
 
@@ -836,6 +890,19 @@ The forest knows that it errs more for large homes, and that it makes them too c
 
 Both are for regressions only.
 
+What is a price that only one home in a hundred, or in a thousand, would exceed? Few or none of the similar homes were that expensive, so their prices alone cannot tell. `type = "extreme"` takes those above a high quantile, fits a curve to them for each home, and follows it beyond the data (Gnecco et al., 2024). As the town is simulated, we know the truth:
+
+<!-- only r -->
+```{r extreme}
+rare = c(0.99, 0.999)
+truth = sapply(rare, function(level) value(new_homes) + 20 * qnorm(1 - (1 - level) / (1 - damp)))     # hardly a damp home is so expensive
+distance = function(type) sqrt(colMeans((predict(forest, new, type = type, quantiles = rare) - truth)^2))
+round(rbind(quantiles = distance("quantiles"), extreme = distance("extreme")))
+```
+<!-- end only -->
+
+The curves are less than half as far from the truth as the quantiles, but still far. Nothing in the data tells whether a curve goes on beyond them, so take such numbers as a rough idea.{{r:  The help of `predict()` says when something simpler is better.}}
+
 An aggregation of your own can give ranges too: see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
 
 ## Honest trees
@@ -869,6 +936,36 @@ c(usual = prices(), honest = prices(honest = TRUE))
 <!-- end only -->
 
 So use them if the true mean itself is the question, above all with outliers or much noise. Nor do they turn two standard errors into a confidence interval by themselves: the bias of leaves that are too wide remains. Everything that reads the leaves uses the estimating half, such as probabilities, quantiles, SHAP values and importance. So do functions of your own for the leaves, without a change.
+
+## What does staging add to the price?
+<!-- part causal -->
+
+All questions so far were about prices. This one is about a *change*: furniture for the visitors costs money, so how much more does a home bring if it is staged? No home shows this, as each was sold either with or without. The agency staged every other home, by the toss of a coin, which makes the two halves comparable.
+
+`YARF_causal()` fits a causal forest (Athey et al., 2019). Two forests first take out what the features say about the price and about who was staged. A third one, with honest trees, then looks for homes for which the staging makes another difference than for others. Nobody has to tell it which ones. As the coin is known, so is the `propensity`:
+
+<!-- only r -->
+```{r causal}
+features = subset(X, select = -staged)
+effects = YARF_causal(features, homes$price, homes$staged, propensity = 0.5, seed = 1, verbose = FALSE)
+effects
+```
+<!-- end only -->
+
+On average, staging adds about 14 (thousand), and the interval says that it could be 9 to 20. Is it the same for all homes? A causal forest always finds some differences, so there is a test. It fits forests to a part of the homes, and looks whether the homes for which they promise more do gain more among those that they have not seen:
+
+<!-- only r -->
+```{r causal-test}
+YARF_heterogeneity(effects, c("size", "rooms", "distance"))
+small = effects$effects_oob[homes$size < 80]
+c(under_80_square_meters = mean(small), larger = mean(effects$effects_oob[homes$size >= 80]))
+predict(effects, new[1:3, ], se = TRUE)
+```
+<!-- end only -->
+
+The true effects in our simulation are 40 for homes under 80 square meters, and 5 for the others. The forest found which homes gain most, but draws both groups towards each other, as every causal forest does. `YARF_average_effect()` has the average alone, with its confidence interval, also for the staged homes only. That interval can be trusted more than a standard error of a single effect, which leaves out that forests draw the effects towards each other.
+
+**Without a coin** it is harder. If agents had staged the homes they had most hopes for, the features must tell all that the agents looked at. The second forest then estimates who was staged, and the output shows whether similar homes are in both groups. [Further down](#another-split-function-which-homes-gain-from-staging), functions of your own answer the same question.
 
 ## Understanding a forest
 <!-- part understanding -->
@@ -1088,6 +1185,26 @@ head(map$points, 3)
 ```
 <!-- end only -->
 
+## Homes that are unlike all others
+<!-- part isolation -->
+
+Some records are wrong, and nobody has marked them. `YARF_isolation()` needs no response: its trees divide small samples of the homes at random, and a home that is soon alone is unlike the others (Liu et al., 2008). Let us spoil five homes, and look for them:
+
+<!-- only r -->
+```{r isolation}
+records = X
+wrong = c(100, 300, 500, 700, 900)
+records$size[wrong] = 10 * records$size[wrong]    # one digit too many
+fit = YARF_isolation(records, seed = 1, verbose = FALSE)
+rank(-fit$score_oob)[wrong]                       # the places of the five: 1 stands out most
+numbers = records[, c("size", "rooms", "built", "distance", "photos")]
+rank(-mahalanobis(numbers, colMeans(numbers), cov(numbers)))[wrong]  # the same for a simple distance
+round(predict(fit, new[1:3, ]), 2)                # new homes: near 1 is an outlier, usual is 0.5 or less
+```
+<!-- end only -->
+
+All five are among the 5% of the homes that stand out most. But here a simple distance does better: a random split looks at one of nine features, and only one of them is wrong. So compare the two. In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/isolation), neither was better on the whole. No score says how many homes are wrong: it puts them in an order, for somebody to look at.
+
 ## Saving, copying and reproducing
 <!-- part saving -->
 
@@ -1237,6 +1354,16 @@ head(sort(table(in_cpp$training_data_features[first_split]), decreasing = TRUE),
 in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("staging.js"),
   choose_split_script = js("staging.js"), node_assign_script = js("staging.js")))
 all.equal(effect, predict(in_js, features))
+```
+<!-- end only -->
+
+{{r: This is how close both come to the truth, next to `YARF_causal()` with the same homes:}}
+
+<!-- only r -->
+```{r staging-compare}
+truth = ifelse(homes$size < 80, 40, 5)
+built_in = YARF_causal(features, homes$price, homes$staged, propensity = 0.5, seed = 1, verbose = FALSE)
+c(by_hand = sqrt(mean((effect - truth)^2)), YARF_causal = sqrt(mean((built_in$effects_oob - truth)^2)))
 ```
 <!-- end only -->
 
@@ -1753,6 +1880,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. Preprint. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+- Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. *The Annals of Statistics* 47(2), 1148-1178. [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
 - Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
 - Bénard, C., Biau, G., Da Veiga, S. and Scornet, E. (2021). Interpretable random forests via rule extraction. *Proceedings of the 24th International Conference on Artificial Intelligence and Statistics*, PMLR 130, 937-945. [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)
@@ -1766,6 +1894,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
 - Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502. [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345)
+- Gnecco, N., Terefe, E. M. and Engelke, S. (2024). Extremal random forests. *Journal of the American Statistical Association* 119(548), 3059-3072. [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
 - Hajjem, A., Bellavance, F. and Larocque, D. (2014). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84, 1313-1328. [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)
@@ -1776,9 +1905,11 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Kursa, M. B. and Rudnicki, W. R. (2010). Feature selection with the Boruta package. *Journal of Statistical Software* 36(11), 1-13. [doi:10.18637/jss.v036.i11](https://doi.org/10.18637/jss.v036.i11)
 - Li, X., Wang, Y., Basu, S., Kumbier, K. and Yu, B. (2019). A debiased MDI feature importance measure for random forests. *Advances in Neural Information Processing Systems* 32. [arXiv:1906.10845](https://arxiv.org/abs/1906.10845)
 - Liang, Z., Rewolinski, Z. T., Agarwal, A., Tang, T. M. and Yu, B. (2026). Local MDI+: local feature importances for tree-based models. *Transactions on Machine Learning Research*. [arXiv:2506.08928](https://arxiv.org/abs/2506.08928)
+- Liu, F. T., Ting, K. M. and Zhou, Z.-H. (2008). Isolation forest. *Eighth IEEE International Conference on Data Mining*, 413-422. [doi:10.1109/ICDM.2008.17](https://doi.org/10.1109/ICDM.2008.17)
 - Lopes, M. E. (2019). Estimating the algorithmic variance of randomized ensembles via the bootstrap. *The Annals of Statistics* 47(2), 1088-1112. [doi:10.1214/18-AOS1707](https://doi.org/10.1214/18-AOS1707)
 - Lu, B. and Hardin, J. (2021). A unified framework for random forest prediction error estimation. *Journal of Machine Learning Research* 22(8), 1-41. [arXiv:1912.07435](https://arxiv.org/abs/1912.07435)
 - Lundberg, S. M. et al. (2020). From local explanations to global understanding with explainable AI for trees. *Nature Machine Intelligence* 2, 56-67. [doi:10.1038/s42256-019-0138-9](https://doi.org/10.1038/s42256-019-0138-9)
+- Mathlouthi, W., Larocque, D. and Fredette, M. (2019). Random forests for homogeneous and non-homogeneous Poisson processes with excess zeros. *Statistical Methods in Medical Research* 29(8), 2217-2237. [doi:10.1177/0962280219888741](https://doi.org/10.1177/0962280219888741)
 - Meinshausen, N. (2006). Quantile regression forests. *Journal of Machine Learning Research* 7(35), 983-999. [jmlr.org](https://www.jmlr.org/papers/v7/meinshausen06a.html)
 - O'Brien, R. and Ishwaran, H. (2019). A random forests quantile classifier for class imbalanced data. *Pattern Recognition* 90, 232-249. [doi:10.1016/j.patcog.2019.01.036](https://doi.org/10.1016/j.patcog.2019.01.036)
 - Oza, N. C. and Russell, S. (2001). Online bagging and boosting. *Proceedings of the Eighth International Workshop on Artificial Intelligence and Statistics*, PMLR R3, 229-236. [proceedings.mlr.press](https://proceedings.mlr.press/r3/oza01a.html)

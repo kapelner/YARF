@@ -181,6 +181,20 @@ TEST_CASE("a model file has the correction of the probabilities, if it makes sen
   }
 }
 
+TEST_CASE("the line of a regression is kept, and one that makes no sense is refused") {
+  yarf::ModelFile m = example_file();
+  m.calibration.method = yarf::CalibrationMethod::LINE;
+  m.calibration.curves = {{{-0.5, 1.25}}};
+  const std::vector<unsigned char> bytes = yarf::write_model(m);
+  const yarf::ModelFile back = yarf::read_model(bytes.data(), bytes.size());
+  CHECK(back.calibration.method == yarf::CalibrationMethod::LINE);
+  CHECK(back.calibration.curves.at(0).numbers == m.calibration.curves[0].numbers);
+  CHECK(yarf::write_model(back) == bytes);
+  m.calibration.curves = {{{0, -1}}};
+  const std::vector<unsigned char> wrong = yarf::write_model(m);
+  CHECK_THROWS_WITH(yarf::read_model(wrong.data(), wrong.size()), ContainsSubstring("damaged"));
+}
+
 TEST_CASE("numbers are written with the lowest byte first") {
   yarf::Writer out;
   out.put<std::int32_t>(258);

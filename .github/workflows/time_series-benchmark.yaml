@@ -1,7 +1,7 @@
-# Samples of blocks of consecutive times (blocks, oob_gap): do they make forests for time series better, and are their out-of-bag errors those for the future?
+# Time series: is the out-of-bag error that for the future, without and with a gap (oob_gap) around samples of blocks (clusters)?
 # Scripts and data: benchmarking/time_series (see its README.md).
 #
-#   - By hand, for any branch or tag of the package that has blocks.
+#   - By hand, for any branch or tag of the package that has oob_gap.
 #   - The run fails only if a fit does. The report is on the summary page of the run, and with the single fits in the artifact time_series-benchmark-report.
 on:
   workflow_dispatch:

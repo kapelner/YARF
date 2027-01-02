@@ -168,6 +168,20 @@ static void test_regression(void) {
   OK(yarf_model_describe(model, &described));
   CHECK(yarf_value_numbers(yarf_value_find(described, "num_trees"))[0] == 30);
 
+  {
+    yarf_model* on_line = NULL;
+    yarf_value *corrected = NULL, *corrections = NULL;
+    const double* line;
+    OK(yarf_model_calibrate(model, NULL, NULL, &on_line));
+    OK(yarf_model_corrections(on_line, &corrections));
+    line = yarf_value_numbers(yarf_value_find(yarf_value_find(corrections, "calibration"), "line"));
+    corrected = predictions(on_line, NULL);
+    CHECK(line != NULL && fabs(yarf_value_numbers(corrected)[3] - (line[0] + line[1] * yarf_value_numbers(y_hat)[3])) < 1e-12);
+    yarf_value_free(corrected);
+    yarf_value_free(corrections);
+    yarf_model_free(on_line);
+  }
+
   OK(yarf_model_oob_results(model, NULL, NULL, &oob));
   CHECK(yarf_value_find(oob, "pseudo_rsq_oob") != NULL && yarf_value_numbers(yarf_value_find(oob, "pseudo_rsq_oob"))[0] > 0.5);
   OK(yarf_model_summary(model, oob, &text));
@@ -217,6 +231,44 @@ static void test_classification(void) {
   yarf_options_free(options);
   yarf_options_free(for_new);
   yarf_model_free(model);
+}
+
+/* a[5] and color[7] are missing */
+static void test_isolation(void) {
+  yarf_options *options = yarf_options_new(), *for_new = yarf_options_new(), *for_summary = yarf_options_new();
+  yarf_isolation *model = NULL, *again = NULL;
+  yarf_model* forest = NULL;
+  yarf_value *results = NULL, *scores = NULL, *same = NULL, *text = NULL;
+  OK(yarf_give_value(options, "X", table()));
+  OK(yarf_set_whole(options, "num_trees", 50));
+  OK(yarf_set_number(options, "seed", 1));
+  OK(yarf_set_flag(options, "verbose", 0));
+  OK(yarf_isolation_fit(options, NULL, &model));
+  OK(yarf_isolation_results(model, &results));
+  CHECK(yarf_value_size(yarf_value_find(results, "score_oob")) == N && yarf_value_numbers(yarf_value_find(results, "sample_size"))[0] == N / 2);
+  OK(yarf_give_value(for_new, "new_data", table()));
+  OK(yarf_isolation_predict(model, for_new, NULL, &scores));
+  CHECK(yarf_value_size(scores) == N && yarf_value_numbers(scores)[5] > 0 && yarf_value_numbers(scores)[5] < 1);
+  OK(yarf_isolation_forest(model, &forest));
+  OK(yarf_isolation_assemble(forest, results, &again));
+  OK(yarf_isolation_predict(again, for_new, NULL, &same));
+  CHECK(yarf_value_equal(scores, same) == 1);
+  OK(yarf_set_whole(for_summary, "num", 2));
+  OK(yarf_isolation_summary(again, for_summary, &text));
+  CHECK(text != NULL && strstr(yarf_value_text(text, 0), "isolation forest") != NULL);
+  yarf_isolation_free(again);
+  yarf_isolation_free(model);
+  model = NULL;
+  OK(yarf_set_flag(options, "honest", 1));
+  CHECK(yarf_isolation_fit(options, NULL, &model) == YARF_INVALID && model == NULL && strstr(yarf_last_error(), "honest") != NULL);
+  yarf_value_free(results);
+  yarf_value_free(scores);
+  yarf_value_free(same);
+  yarf_value_free(text);
+  yarf_model_free(forest);
+  yarf_options_free(options);
+  yarf_options_free(for_new);
+  yarf_options_free(for_summary);
 }
 
 static void test_errors(void) {
@@ -274,6 +326,55 @@ static void test_files(void) {
   yarf_value_free(extra);
   yarf_value_free(extra_back);
   yarf_model_free(back);
+}
+
+static void test_counts(void) {
+  yarf_options *options = fit_options(), *for_new = yarf_options_new();
+  yarf_counts *model = NULL, *again = NULL, *single = NULL;
+  yarf_model *zero = NULL, *above = NULL;
+  yarf_value *results = NULL, *text = NULL, *means = NULL, *means_again = NULL, *changes = yarf_list_new();
+  double counts[N], exposure[N];
+  const double one = 1;
+  int i;
+  for (i = 0; i < N; i++) {
+    counts[i] = b[i] < 0.4 ? 0 : floor(y[i] + 1);
+    exposure[i] = 1 + i % 2;
+  }
+  OK(yarf_set_numbers(options, "y", counts, N));
+  OK(yarf_set_numbers(options, "exposure", exposure, N));
+  OK(yarf_list_add_numbers(changes, "mtry", &one, 1));
+  OK(yarf_give_value(options, "counts", changes));
+  OK(yarf_counts_fit(options, NULL, &model));
+  OK(yarf_counts_results(model, &results));
+  CHECK(yarf_value_size(yarf_value_find(results, "y_oob")) == N && yarf_value_numbers(yarf_value_find(results, "deviance_explained_oob"))[0] > 0);
+  OK(yarf_counts_summary(model, &text));
+  CHECK(strstr(yarf_value_text(text, 0), "two forests for counts") != NULL);
+  OK(yarf_give_value(for_new, "new_data", table()));
+  CHECK(yarf_counts_predict(model, for_new, NULL, &means) == YARF_INVALID && strstr(yarf_last_error(), "'exposure'") != NULL);
+  OK(yarf_set_number(for_new, "exposure", 2));
+  OK(yarf_counts_predict(model, for_new, NULL, &means));
+  OK(yarf_counts_zero_forest(model, &zero));
+  OK(yarf_counts_forest(model, &above));
+  OK(yarf_counts_assemble(zero, above, results, &again));
+  OK(yarf_counts_predict(again, for_new, NULL, &means_again));
+  CHECK(yarf_value_size(means) == N && yarf_value_equal(means, means_again) == 1);
+
+  OK(yarf_set_flag(options, "zero_forest", 0));
+  CHECK(yarf_counts_fit(options, NULL, &single) == YARF_INVALID && single == NULL); /* 'counts' is for two forests */
+  OK(yarf_set_none(options, "counts"));
+  OK(yarf_counts_fit(options, NULL, &single));
+  yarf_model_free(zero);
+  CHECK(yarf_counts_zero_forest(single, &zero) == YARF_INVALID && zero == NULL);
+  yarf_model_free(above);
+  yarf_counts_free(model);
+  yarf_counts_free(again);
+  yarf_counts_free(single);
+  yarf_value_free(results);
+  yarf_value_free(text);
+  yarf_value_free(means);
+  yarf_value_free(means_again);
+  yarf_options_free(options);
+  yarf_options_free(for_new);
 }
 
 static int stop_at_once(void* user) {
@@ -340,6 +441,86 @@ static void test_caller(void) {
   yarf_stop_free(stop);
 }
 
+static void test_ordinal(void) {
+  static const char* const grades[] = {"bad", "fair", "good"};
+  int32_t grade[N];
+  int i;
+  yarf_options* options = fit_options();
+  yarf_ordinal *fitted = NULL, *again = NULL;
+  yarf_model* forest = NULL;
+  yarf_value *results = NULL, *classes = NULL, *same = NULL, *text = NULL;
+  for (i = 0; i < N; i++) {
+    grade[i] = y[i] > 2.5 ? 2 : y[i] > 1.2 ? 1 : 0;
+  }
+  OK(yarf_set_factor(options, "y", grade, N, grades, 3, 0));
+  CHECK(yarf_ordinal_fit(options, NULL, &fitted) == YARF_INVALID && fitted == NULL); /* no order */
+  OK(yarf_set_factor(options, "y", grade, N, grades, 3, 1));
+  OK(yarf_set_text(options, "measure", "mae"));
+  OK(yarf_ordinal_fit(options, NULL, &fitted));
+  yarf_options_free(options);
+  OK(yarf_ordinal_results(fitted, &results));
+  CHECK(yarf_value_size(yarf_value_find(results, "cuts")) == 2 && yarf_value_numbers(yarf_value_find(results, "measures_oob"))[0] > 0.5);
+  OK(yarf_ordinal_forest(fitted, &forest));
+  OK(yarf_ordinal_assemble(forest, results, &again));
+  options = yarf_options_new();
+  OK(yarf_give_value(options, "new_data", table()));
+  OK(yarf_ordinal_predict(fitted, options, NULL, &classes));
+  OK(yarf_ordinal_predict(again, options, NULL, &same));
+  CHECK(yarf_value_kind(classes) == YARF_FACTOR && yarf_value_num_levels(classes) == 3 && yarf_value_size(classes) == N && yarf_value_equal(classes, same) == 1);
+  OK(yarf_ordinal_summary(fitted, &text));
+  CHECK(strstr(yarf_value_text(text, 0), "3 ordered classes") != NULL);
+  yarf_options_free(options);
+  yarf_value_free(results);
+  yarf_value_free(classes);
+  yarf_value_free(same);
+  yarf_value_free(text);
+  yarf_model_free(forest);
+  yarf_ordinal_free(fitted);
+  yarf_ordinal_free(again);
+}
+
+static void test_causal(void) {
+  double treatment[N], response[N];
+  yarf_options *options = fit_options(), *ask = yarf_options_new();
+  yarf_causal *model = NULL, *again = NULL;
+  yarf_model* forest = NULL;
+  yarf_value *results = NULL, *v = NULL, *other = NULL;
+  int i;
+  for (i = 0; i < N; i++) {
+    treatment[i] = uniform() < 0.5 ? 1 : 0;
+    response[i] = b[i] + 2 * treatment[i] + 0.1 * uniform();
+  }
+  CHECK(yarf_causal_fit(options, NULL, &model) == YARF_INVALID && model == NULL); /* without y and the treatment */
+  OK(yarf_set_numbers(options, "y", response, N));
+  OK(yarf_set_numbers(options, "treatment", treatment, N));
+  OK(yarf_causal_fit(options, NULL, &model));
+  OK(yarf_causal_average_effect(model, ask, NULL, &v));
+  CHECK(fabs(yarf_value_numbers(yarf_value_find(v, "estimate"))[0] - 2) < 0.3);
+  yarf_value_free(v);
+  OK(yarf_causal_heterogeneity(model, ask, NULL, &v));
+  CHECK(yarf_value_numbers(yarf_value_find(v, "p_value"))[0] >= 0);
+  yarf_value_free(v);
+  OK(yarf_causal_summary(model, &v));
+  CHECK(strstr(yarf_value_text(v, 0), "Causal forest") != NULL);
+  yarf_value_free(v);
+  OK(yarf_give_value(ask, "new_data", table()));
+  OK(yarf_causal_predict(model, ask, NULL, &v));
+  CHECK(yarf_value_size(v) == N);
+  OK(yarf_causal_results(model, &results));
+  OK(yarf_causal_forest(model, &forest));
+  OK(yarf_causal_assemble(forest, results, &again));
+  OK(yarf_causal_predict(again, ask, NULL, &other));
+  CHECK(yarf_value_equal(v, other) == 1);
+  yarf_value_free(v);
+  yarf_value_free(other);
+  yarf_value_free(results);
+  yarf_model_free(forest);
+  yarf_causal_free(again);
+  yarf_causal_free(model);
+  yarf_options_free(ask);
+  yarf_options_free(options);
+}
+
 static void test_null(void) {
   yarf_value* v = NULL;
   yarf_model* model = NULL;
@@ -354,7 +535,11 @@ static void test_null(void) {
   yarf_model_free(NULL);
   yarf_boosted_free(NULL);
   yarf_offset_free(NULL);
+  yarf_ordinal_free(NULL);
+  yarf_causal_free(NULL);
   yarf_mixed_free(NULL);
+  yarf_counts_free(NULL);
+  yarf_isolation_free(NULL);
   yarf_bytes_free(NULL);
   yarf_stop_request(NULL);
   yarf_stop_reset(NULL);
@@ -373,6 +558,7 @@ static void test_null(void) {
   CHECK(yarf_model_export(NULL, NULL, &bytes, &size) == YARF_INVALID && bytes == NULL);
   CHECK(yarf_model_import(NULL, 10, NULL, NULL, &model, NULL) == YARF_INVALID);
   CHECK(yarf_boosted_predict(NULL, options, NULL, &v) == YARF_INVALID && yarf_offset_results(NULL, &v) == YARF_INVALID && yarf_mixed_forest(NULL, &model) == YARF_INVALID);
+  CHECK(yarf_counts_predict(NULL, options, NULL, &v) == YARF_INVALID && yarf_counts_forest(NULL, &model) == YARF_INVALID && yarf_counts_assemble(NULL, NULL, NULL, NULL) == YARF_INVALID);
   CHECK(yarf_plot_importance(NULL, options, &v) == YARF_INVALID && yarf_tree_html(NULL, options, NULL, &v) == YARF_INVALID);
   CHECK(yarf_area_under_curve(NULL, &area) == YARF_INVALID);
   CHECK(yarf_caller_set_num_threads(NULL, 1) == YARF_INVALID);
@@ -390,9 +576,13 @@ int main(void) {
   test_options();
   test_regression();
   test_classification();
+  test_isolation();
   test_errors();
   test_files();
+  test_counts();
   test_caller();
+  test_ordinal();
+  test_causal();
   test_null();
   printf(failures == 0 ? "ok\n" : "%d checks failed\n", failures);
   return failures == 0 ? 0 : 1;

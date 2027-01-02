@@ -171,7 +171,7 @@ Results plot_diagnostics(const Model& model, const Arguments& arguments, const C
         .add("turn_names", Value::flag(c.turn_names))
         .add("labels", labels_of(c.labels));
   }
-  const Diagnostics d = oob_diagnostics(*core.forest, some, most_points, caller.num_threads, poll_of(caller));
+  const Diagnostics d = oob_diagnostics(*core.forest, some, most_points, caller.num_threads, poll_of(caller), line_of(core, ModelAccess::corrections(model)).method == CalibrationMethod::LINE);
   Value points = Value::list().add("panel", factor(d.panel, d.panels)).add("x", plots_numbers(d.x)).add("y", plots_numbers(d.y));
   if (!d.size.empty()) {
     points.add("size", plots_numbers(d.size));
@@ -215,6 +215,9 @@ Results plot_calibration(const Model& model, const Arguments& arguments, const C
   const Reader read(arguments, "plot_calibration()");
   const int num_points = read.count("num_points", 10);
   read.finish();
+  if (core.is_a_regression()) {
+    refuse("Only a classification has class probabilities. For a regression, plot() draws the out-of-bag predictions against the responses, before or after YARF_calibrate().");
+  }
   check_probabilities(core, caller);
   const Calibration& calibration = calibration_of(core, ModelAccess::corrections(model));
   const std::vector<double> before = plots_probabilities(core, CalibrationMethod::NONE, caller);

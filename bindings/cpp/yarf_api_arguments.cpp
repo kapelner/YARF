@@ -81,7 +81,7 @@ double round_half_even(double x, int decimals) {
   // The shorter of the two neighbors with so many decimals that is closer to x, as R does since 4.0: by the decimals of x itself, not of a product
   char text[400];
   std::snprintf(text, sizeof text, "%.*f", decimals, x);
-  return std::strtod(text, nullptr);
+  return std::strtod(text, nullptr) + 0.0;  // no -0
 }
 
 std::string rounded(double x, int decimals) { return std::isnan(x) ? "NA" : std::isinf(x) ? (x > 0 ? "Inf" : "-Inf") : concat(round_half_even(x, decimals)); }

@@ -65,15 +65,16 @@ BEGIN_RCPP
 END_RCPP
 }
 // cpp_of_engine
-SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List arguments, Rcpp::List caller);
-RcppExport SEXP _YARF_cpp_of_engine(SEXP whatSEXP, SEXP modelsSEXP, SEXP argumentsSEXP, SEXP callerSEXP) {
+SEXP cpp_of_engine(std::string what, Rcpp::List models, Rcpp::List corrections, Rcpp::List arguments, Rcpp::List caller);
+RcppExport SEXP _YARF_cpp_of_engine(SEXP whatSEXP, SEXP modelsSEXP, SEXP correctionsSEXP, SEXP argumentsSEXP, SEXP callerSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::traits::input_parameter< std::string >::type what(whatSEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type models(modelsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type corrections(correctionsSEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type arguments(argumentsSEXP);
     Rcpp::traits::input_parameter< Rcpp::List >::type caller(callerSEXP);
-    rcpp_result_gen = Rcpp::wrap(cpp_of_engine(what, models, arguments, caller));
+    rcpp_result_gen = Rcpp::wrap(cpp_of_engine(what, models, corrections, arguments, caller));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -132,7 +133,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_YARF_cpp_new_model", (DL_FUNC) &_YARF_cpp_new_model, 5},
     {"_YARF_cpp_export_model", (DL_FUNC) &_YARF_cpp_export_model, 3},
     {"_YARF_cpp_import_model", (DL_FUNC) &_YARF_cpp_import_model, 3},
-    {"_YARF_cpp_of_engine", (DL_FUNC) &_YARF_cpp_of_engine, 4},
+    {"_YARF_cpp_of_engine", (DL_FUNC) &_YARF_cpp_of_engine, 5},
     {"_YARF_cpp_is_dead", (DL_FUNC) &_YARF_cpp_is_dead, 1},
     {"_YARF_cpp_yarf_nodes", (DL_FUNC) &_YARF_cpp_yarf_nodes, 4},
     {"_YARF_cpp_forest_pairs", (DL_FUNC) &_YARF_cpp_forest_pairs, 6},

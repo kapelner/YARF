@@ -2,6 +2,7 @@
 #include "yarf_forest.h"
 
 #include "yarf_forest_plots.h"
+#include "yarf_line.h"
 #include "yarf_math.h"
 
 #include <numeric>
@@ -276,12 +277,12 @@ void add_squares(Diagnostics& result, int panel, const std::vector<double>& x, c
 
 }  // namespace
 
-Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, int most_points, int num_threads, const Poll& poll) {
+Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, int most_points, int num_threads, const Poll& poll, bool line) {
   const TrainingData& data = model.data();
   if (!data.is_a_regression) {
     throw std::invalid_argument("the residuals are those of a regression, and this is a classification");
   }
-  const OobSummary oob = oob_summary(model, 0, rows, false, num_threads, poll);
+  const OobSummary oob = oob_summary(model, 0, rows, false, num_threads, poll, ClassThreshold(), line);
   if (oob.num_outputs > 1) {
     throw std::invalid_argument("there is no plot of the predictions against the responses, as each prediction has " + std::to_string(oob.num_outputs) + " numbers");
   }
@@ -518,6 +519,10 @@ Boundaries boundaries(ForestModel& model, const std::vector<DataColumn>& trainin
   result.value = model.predict(x.data(), num, num_threads, poll, &num_outputs);
   if (num_outputs > 1) {
     throw std::invalid_argument("there is no plot of the boundaries, as each prediction has " + std::to_string(num_outputs) + " numbers");
+  }
+
+  if (data.is_a_regression) {
+    put_on_line(options.calibration, result.value);
   }
 
   // their colors
