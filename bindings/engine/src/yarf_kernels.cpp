@@ -148,6 +148,31 @@ double score_classification(const std::uint64_t* keys, const double* left_sq, co
   return score_classification_body(keys, left_sq, right_sq, count, first_n, n, scores);
 }
 
+YARF_INLINE void means_body(const double* values, int n, double* means) {
+  static_assert(MEANS == 8, "two times four doubles");
+  Doubles sum_a = {0, 0, 0, 0}, sum_b = sum_a, more_a = sum_a, more_b = sum_a, value;
+  for (int i = 0; i < n; i++) {
+    load(value, values + static_cast<std::ptrdiff_t>(i) * MEANS);
+    sum_a += value;
+    load(value, values + static_cast<std::ptrdiff_t>(i) * MEANS + 4);
+    sum_b += value;
+  }
+  const double size = n;
+  const Doubles mean_a = sum_a / size, mean_b = sum_b / size;
+  for (int i = 0; i < n; i++) {
+    load(value, values + static_cast<std::ptrdiff_t>(i) * MEANS);
+    more_a += value - mean_a;
+    load(value, values + static_cast<std::ptrdiff_t>(i) * MEANS + 4);
+    more_b += value - mean_b;
+  }
+  sum_a = mean_a + more_a / size;
+  sum_b = mean_b + more_b / size;
+  std::memcpy(means, &sum_a, sizeof(sum_a));
+  std::memcpy(means + 4, &sum_b, sizeof(sum_b));
+}
+
+void means_of(const double* values, int n, double* means) { means_body(values, n, means); }
+
 // `at` itself for a leaf
 YARF_INLINE std::uint32_t next_node(const FlatNode* nodes, std::uint32_t at, const double* x) {
   const FlatNode& node = nodes[at];
@@ -209,6 +234,8 @@ __attribute__((target("avx2"))) double score_weighted_avx2(const std::uint64_t* 
   return squares ? score_weighted_body<true>(keys, left_top, right_top, left_size, right_size, count, scores)
                  : score_weighted_body<false>(keys, left_top, right_top, left_size, right_size, count, scores);
 }
+
+__attribute__((target("avx2"))) void means_avx2(const double* values, int n, double* means) { means_body(values, n, means); }
 
 #endif
 
@@ -276,13 +303,13 @@ std::uint64_t* sort_few(std::uint64_t* keys, std::uint64_t* buffer, std::size_t 
 }
 
 const Kernels& portable_kernels() {
-  static const Kernels portable = {"portable", score_regression, score_classification, score_weighted, locate};
+  static const Kernels portable = {"portable", score_regression, score_classification, score_weighted, locate, means_of};
   return portable;
 }
 
 const Kernels& kernels() {
 #ifdef YARF_AVX2
-  static const Kernels avx2 = {"avx2", score_regression_avx2, score_classification_avx2, score_weighted_avx2, locate};
+  static const Kernels avx2 = {"avx2", score_regression_avx2, score_classification_avx2, score_weighted_avx2, locate, means_avx2};
   static const bool has_avx2 = __builtin_cpu_supports("avx2");
   if (has_avx2) {
     return avx2;

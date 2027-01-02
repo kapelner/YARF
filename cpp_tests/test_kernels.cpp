@@ -5,6 +5,26 @@
 
 #include <set>
 
+TEST_CASE("means at a time are the same numbers as means one by one") {
+  yarf::Random rng(5);
+  for (int n : {1, 2, 3, 7, 100, 501}) {
+    std::vector<double> wide, one(n);
+    for (int i = 0; i < n * yarf::MEANS; i++) {
+      wide.push_back((rng.rand() - 0.3) * (i % 3 == 0 ? 1e6 : 1));
+    }
+    for (const yarf::Kernels* kernels : {&yarf::kernels(), &yarf::portable_kernels()}) {
+      double means[yarf::MEANS];
+      kernels->means(wide.data(), n, means);
+      for (int k = 0; k < yarf::MEANS; k++) {
+        for (int i = 0; i < n; i++) {
+          one[i] = wide[i * yarf::MEANS + k];
+        }
+        REQUIRE(means[k] == yarf::commons_mean(one.data(), n));
+      }
+    }
+  }
+}
+
 TEST_CASE("few keys are sorted as by std::sort") {
   yarf::Random rng(8);
   std::vector<std::uint64_t> keys, buffer;

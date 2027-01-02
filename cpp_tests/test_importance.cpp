@@ -102,6 +102,34 @@ TEST_CASE("the short cut gives the same as predicting everything again") {
   }
 }
 
+// Without a custom cost, the means are added up for several permutations at a time, and votes are counted only once. With one, each permutation is computed by itself. Both must be the same numbers, not
+// only nearly so.
+TEST_CASE("the importance is the same to the last digit as with the usual error as a custom cost") {
+  for (int num_classes : {0, 2, 4}) {
+    for (bool gaps : {false, true}) {
+      TrainingData data = example_data(150, 5, num_classes);
+      if (gaps) {
+        data = with_weights_and_gaps(data, false);
+      }
+      ImportanceOptions options;
+      options.groups = {{0}, {1, 2}, {2, 3}, {4}};
+      const std::string cost = num_classes == 0 ? "(y_hat - y) * (y_hat - y)" : "y_hat == y ? 0 : 1";
+      for (int num_trees : {3, 60}) {
+        const auto usual = forest_of(data, num_trees, 1), custom = forest_of(data, num_trees, 1, {{"oob_cost", "function oobCost(y_hat, y) { return " + cost + "; }"}});
+        for (int num_permutations : {1, 2, 5, 11}) {
+          options.num_permutations = num_permutations;
+          const Importance a = importance(*usual, options, 1, no_poll), b = importance(*custom, options, 1, no_poll);
+          CAPTURE(num_classes, gaps, num_trees, num_permutations);
+          CHECK(a.loss == b.loss);
+          for (int g = 0; g < 4; g++) {
+            CHECK(value_of(a, g) == value_of(b, g));
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("the importance does not depend on the threads, nor on what else is asked for") {
   for (int num_classes : {0, 3}) {
     const TrainingData data = with_weights_and_gaps(example_data(150, 4, num_classes), true);
