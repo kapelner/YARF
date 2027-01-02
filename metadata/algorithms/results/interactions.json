@@ -1,0 +1,83 @@
+{
+ "problem": "interactions",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "2c427fe4fefae9d3",
+ "now": "stable_interactions fits num_iterations forests with weights from impurity importance, then B (default 20) bootstrap forests. These run in parallel_for over B, one thread per forest, each built with build(1). intersections() draws (tree, row) for every node of M=500 intersection trees of depth 5, at O(1 + log n) each. It walks each path once, grouped by tree: O(depth log depth) per draw, and for every node of a custom split it copies all p values of the row. Then it runs set_intersection down each intersection tree. This part is cheap. prevalence_on_paths: for each tree, every row of the class is walked to its leaf. Its feature set is sorted and de-duplicated and used as the key of a std::map<vector<int>,double> (O(n·depth·log) per tree). Then every distinct path is tested against every set with a char mask of G entries: O(T · L · (G + S·|s|)), where L is the number of distinct paths per tree and S is the number of found sets plus G single features. S is the union over B samples of up to M·32 leaf sets each, so it can reach 10^4 to 10^5 for wide data, and this loop is then the dominant cost after the forests. rank_interactions does a stable_sort of p(p-1)/2 pairs. The prevalence definition (share of class rows whose path contains the set, averaged over trees) matches the one in the signed iRF paper, so nothing is incorrect.",
+ "conclusion": "candidates_found",
+ "summary": "I found no faster algorithm for the method itself. iRF (GPL-3.0) and signed iRF also refit a forest for each bootstrap sample and run RIT on its paths. No iRF 3.0 and no faster iRF variant from 2024 to 2026 turned up. The HPC iRF on ranger parallelises across nodes but keeps the same algorithm. Min-wise hashing (Shah and Meinshausen) estimates prevalence approximately and is meant for RIT's early stopping, so it would change results; I do not propose it. Three changes keep the results identical. (1) Count prevalence with vertical bitmaps, as Eclat and MAFIA do: one bitset per feature over the distinct paths of a tree, ANDed for each set, with set bits read in the map's order so the sums happen in the same order. (2) Compute the path of each leaf once, then map rows to leaf indices, instead of sorting a path and doing a map lookup with vector keys for every row. Also copy the row once, not for every node of a custom split. (3) Build the B bootstrap forests one after another on all threads, or spread all B×T trees over the threads, instead of one thread per forest. With B = 20 or 50 (the papers' values) and 8 to 16 threads, the current split leaves threads idle in the last round. None of the sources timed anything at YARF's sizes; the gains are estimates from operation counts. rank_interactions could use a stable counting sort on the integer counts, but it is a minor gain and I have no fetched source for it.",
+ "findings": [
+  {
+   "title": "Prevalence of sets by ANDing per-feature bitsets over the distinct paths of a tree (vertical/Eclat-style counting)",
+   "kind": "speed",
+   "what": "In prevalence_on_paths, after the distinct paths of a tree are collected (in map order, index 0..L-1), build for each original column g a bitset of L bits: the paths that contain g. For each set s, AND the bitsets of its columns (L/64 words per column) and add path weight / total for the set bits in ascending index. That is the map's order, so the additions happen in the same order and the result is bit-identical. The cost per tree goes from O(L·(G + S·|s|)) to O(G·L/64 + S·|s|·L/64 + number of hits). A cheaper variant starts from the bitset of the rarest column of the set. The G single-feature sets are just the popcount-weighted sums of each bitset.",
+   "claimed_gain": "MAFIA counts support with an AND of vertical bitmaps plus a byte popcount table and is 3 to 5x faster than DepthProject on Connect-4, Mushroom and Chess. That is not a comparison with YARF's loop. By operation count, with L ≈ 2,000 paths and S ≈ 10^4 sets, about 64x fewer word operations in the inner loop. Not measured at YARF's sizes.",
+   "changes_results": "no",
+   "license": "A method from papers (Zaki's Eclat, MAFIA). No code is ported.",
+   "drawbacks": "G·L/8 bytes per thread per tree (p = 2,000, L = 2,000: 0.5 MB). It helps only when S is large: with small p and few sets the present loop is already cheap. It has to keep the summation order exactly.",
+   "confidence": "medium",
+   "sources": [
+    "https://www.cs.cornell.edu/boom/2001sp/Yiu/Mafia_Paper_HTML.htm",
+    "https://arxiv.org/abs/1812.10959"
+   ],
+   "same_as": "",
+   "id": "interactions.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Paths per leaf computed once, rows mapped to leaf indices",
+   "kind": "speed",
+   "what": "prevalence_on_paths calls Paths::of for every row of the class in every tree. Each call pushes, sorts and de-duplicates the features and then looks up a std::map keyed by vector<int>: O(depth log depth + log L · depth) per row. Instead, walk the tree once to give each leaf the index of its distinct path: carry the features down, as the interaction counts of the third round already do. Then find each row's leaf (the fast locate) and add its weight to an array indexed by path, in row order, so the rounding is the same. intersections() can use the same per-leaf paths. In Paths::of, a custom split copies all p values of the row at every custom node; doing it once per row removes an O(p·depth) cost when p is large.",
+   "claimed_gain": "Removes the per-row sort and the map lookup with vector keys, which cost n·T operations in total. The sources measured nothing; the gain is an estimate from the code.",
+   "changes_results": "no",
+   "license": "Own code, MIT",
+   "drawbacks": "More code. The additions must stay in row order for each path, or weighted data would round differently.",
+   "confidence": "medium",
+   "sources": [
+    "https://ar5iv.labs.arxiv.org/html/1810.07287"
+   ],
+   "same_as": "",
+   "id": "interactions.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Bootstrap forests built with all threads instead of one thread per forest",
+   "kind": "speed",
+   "what": "stable_interactions runs parallel_for over the B bootstrap samples, and each forest is built with build(1). With B = 20 (YARF's default) on 16 threads, the second round keeps only 4 threads busy, so the wall time is about 2 forests instead of 1.25. With B = 10 on 16 threads, 6 threads are idle. YARF's forests do not depend on the number of threads, so building the bootstrap forests one after another with build(num_threads), or putting all B×T trees into one pool, gives the same forests. intersections() itself is cheap and can stay serial, or run in parallel over samples after the trees are built.",
+   "claimed_gain": "By arithmetic, up to about 1.6x wall time for B = 20 on 16 threads, and up to 1.6x for B = 10 on 16 threads. No gain when B is a multiple of the thread count. Also fewer forests in memory at once. Not measured.",
+   "changes_results": "no",
+   "license": "Own code, MIT",
+   "drawbacks": "Small forests (few trees) may spread badly over many threads, which could argue for a pool of all B×T trees. There is synchronisation at the end of each forest. Nothing changes on one thread.",
+   "confidence": "low",
+   "sources": [
+    "https://ar5iv.labs.arxiv.org/html/1706.08457",
+    "https://ar5iv.labs.arxiv.org/html/1810.07287"
+   ],
+   "same_as": "",
+   "id": "interactions.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "iRF 3.0 package bootstrap.forest signed iterative random forests",
+  "random intersection trees Shah Meinshausen JMLR early stopping min-wise hashing",
+  "fast support counting bitmap vertical tidset intersection itemsets Eclat bitset speedup",
+  "faster iterative random forest interaction detection 2024 2025 arXiv decision paths stability",
+  "iRF-LOOP OR \"iRF 3.0\" ranger iterative random forest implementation speed"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/1303.6223",
+  "https://rdrr.io/github/sumbose/iRF/src/R/iRF.R",
+  "https://arxiv.org/pdf/1706.08457",
+  "https://github.com/sumbose/iRF",
+  "https://ar5iv.labs.arxiv.org/html/1706.08457",
+  "https://ar5iv.labs.arxiv.org/html/1303.6223",
+  "https://doi.org/10.1109/69.846291",
+  "https://arxiv.org/abs/1812.10959",
+  "https://www.cs.cornell.edu/boom/2001sp/Yiu/Mafia_Paper_HTML.htm",
+  "https://ar5iv.labs.arxiv.org/html/1810.07287"
+ ]
+}

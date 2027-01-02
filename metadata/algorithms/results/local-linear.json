@@ -1,0 +1,24 @@
+{
+ "problem": "local-linear",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "b3d8b2edfa8505c6",
+ "now": "For each row, LocalRegression::predict (bindings/engine/src/yarf_local_linear.cpp:89) gathers the forest weights into SparseSums over the m distinct training rows. It then builds the weighted, centered K×K Gram matrix and X'y in one pass, O(m K²/2), where the centering is the intercept left unpenalized. For each finite penalty it copies the Gram matrix, adds the penalty to the diagonal and solves by its own Cholesky factorization (solve_positive_definite, yarf_linear.cpp:167), O(K³/6) per penalty. local_penalties() = offset_penalties(true) gives infinity plus 2^4, 2^2, ..., 2^-10, so 8 factorizations when the penalty is chosen out-of-bag and 1 in local_linear_predictions. stepwise_selection (line 182) builds one (K+1)×(K+1) cross-product matrix in O(n K²) and then does greedy forward selection by sweeping it, O(K²) per step, 6 times (5 folds plus all rows). That is negligible next to the forest. Rows run in parallel through visit_leaves, with one reused workspace per thread. Usually m >> K (m is hundreds to thousands; grf's documentation advises a small set of correction variables), so the O(m K²) Gram matrix dominates. The penalty loop only matters when K is a sizable fraction of m.",
+ "conclusion": "nothing_better_found",
+ "summary": "I found no faster method that keeps YARF's results bit for bit. YARF's algorithm is the standard closed form of the local linear forest paper (Friedberg et al., arXiv:1807.11408): a per-row weighted ridge regression with an unpenalized intercept. grf (GPL-3, so only its documentation was used) does the same per test point. Its documentation only advises keeping the correction variables few, tuning lambda on subsets, or fixing lambda. It gives one timing (n=500,000, p=20, 50 trees: LLF prediction 45 s against 20 s for a plain regression forest) and no algorithmic shortcut. glmnet (GPL-2) uses cyclical coordinate descent, which stops at a tolerance. It is iterative and therefore approximate where YARF is exact, so it is not acceptable.\n\nI checked three ideas; none makes a finding:\n(1) The 'ridge path from one decomposition' idea: one eigendecomposition of the Gram matrix, then O(K²) per penalty. A symmetric eigendecomposition with vectors costs about 9K³ flops, against about 8·K³/6 ≈ 1.3K³ for YARF's 8 Cholesky factorizations. It loses at 8 penalties, and with 1 penalty at prediction. It would also change results.\n(2) The dual form (Woodbury: solve an m×m system instead of K×K) only helps when K is comparable to or larger than m. That would be many local features with few distinct neighbours, which is rare at YARF's defaults. It changes results, and no source measured it.\n(3) Per-leaf sufficient statistics: sum, per tree, the leaf's Σw x xᵀ scaled by 1/|leaf| instead of looping over the m distinct neighbours. With trees as the outer loop and an n*×K² accumulator, the cost would be O(T(n+n*)K²) instead of O(n* m K²). That is at best a gain of about the leaf size, when m ≈ T × leaf size. It needs per-leaf centering combined by the parallel-variance formulas to avoid cancellation. It changes the summation order, so results change. I found no source that describes or measures it, so I do not report it as a finding.\n\nI found no correctness problems. The centering is equivalent to grf's unpenalized intercept. Missing features are imputed by the local mean. The lowest penalty of 1e-8 guards the Cholesky factorization. With no previous result and no DECISIONS entries on this problem, there was nothing to repeat.",
+ "findings": [],
+ "searches": [
+  "local linear forests grf computation ridge each test point complexity",
+  "ridge regression many penalties eigendecomposition versus Cholesky per penalty cost small number of penalties",
+  "fast local linear forest prediction arXiv efficient weighted regression forest kernel",
+  "random forest weighted regression precompute leaf sufficient statistics X'X per leaf sum over trees prediction"
+ ],
+ "fetched": [
+  "https://grf-labs.github.io/grf/reference/ll_regression_forest.html",
+  "https://grf-labs.github.io/grf/articles/llf.html",
+  "https://arxiv.org/abs/1807.11408",
+  "https://github.com/grf-labs/grf",
+  "https://arxiv.org/pdf/1807.11408",
+  "https://cran.r-project.org/package=glmnet"
+ ]
+}

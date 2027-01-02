@@ -1,0 +1,74 @@
+{
+ "problem": "tuning-and-selection",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "e15a1c8511de42f5",
+ "now": "tune() (yarf_studies.cpp:839) runs successive halving with the number of trees as the budget. Each round has 25 trees, then 50, then 100, up to at most 200 (race_apart) for every candidate that is left. Forests grow by adding trees, not by starting again, except when the memory limit drops them. Per candidate and round, RowErrors does one out-of-bag prediction, O(n T). A candidate stays if it is in the better half on all rows or on either random half, so the total cost is geometric, about twice that of the last round. combinations_to_try() (:724) takes the full grid or a seeded random subset of it. select_features() (:276) is Boruta. Each round builds one forest on the features that are not rejected plus at least 5 permuted shadows, so about twice the columns, computes the importance, and counts hits against the highest shadow. Exact binomial tails with Bonferroni decide each feature, and rejected features leave the data. This already stops sequentially per feature, with at most max_rounds = 100 forests. tree_exchange_test() (:143) follows Coleman et al. It builds two forests of B = 125 trees on samples of n^0.6 rows, keeps the OOB errors of each tree, and evaluates 1,000 random exchanges in parallel. Each exchange is an O(2B · n_oob · K) re-aggregation, and n_oob ≈ n because the samples are small. For larger n the exchanges cost far more than building the trees (about 250 · n · 1,000 adds). The p-value is (1 + #≥)/(1 + 1,000). negative_importances_test() (:212) is Janitza et al.: two half-sample forests and one importance each. It has no resampling loop to shorten.",
+ "conclusion": "candidates_found",
+ "summary": "The search found no faster exact method for any of the five functions. The only real candidate for speed is sequential Monte Carlo stopping in tree_exchange_test, and it changes the p-values.\n\n- **Tuning:** Successive halving with trees as the budget, growing forests incrementally and judging out of bag, is already the low-cost end of the known methods. tuneRanger uses model-based optimization (MBO), and Hyperband (mlr3hyperband) hedges over several halving schedules. Neither source shows a speed gain at YARF's budgets, and neither would keep YARF's results.\n- **Boruta:** YARF already drops rejected features and decides each feature sequentially with exact binomial tests. The known speedups change the method:\n  - Random Ferns as the importance source (Kursa): a different model, and the fetched abstract gives no timing.\n  - Greedy Boruta: confirms a feature after one hit, which weakens error control. Its pages could not be fetched (PyPI did not load, the blog post returned 403), so it is not reported as a finding.\n  - GPU versions: a new dependency, and the fetched abstract has no numbers.\n- **negative_importances_test:** It has no resampling loop to shorten.\n- **tree_exchange_test:** The 1,000 exchanges, each O(2B · n), dominate at YARF's larger sizes. A sequential Monte Carlo p-value can stop early:\n  - Besag-Clifford stops after h exceedances. Hapfelmeier, Hornung and Haller measured about 35 to 41 permutations instead of 500 under H0 (n = 100, 500 trees), and about 5 times less compute in a real application. Power was 97 to 99% of the full test.\n  - Anytime-valid betting tests (Fischer and Ramdas) generalize Besag-Clifford and stop sooner.\n  - Both change the p-values, and Besag-Clifford does not save anything for strong effects. So this is a decision of its own, not a drop-in change.\n\nNo correctness problem was found. DECISIONS.md and engine_audit.md had no earlier decisions on this problem.",
+ "findings": [
+  {
+   "title": "Sequential Monte Carlo p-value (Besag-Clifford with h exceedances, or an anytime-valid betting test) for the exchanges in tree_exchange_test",
+   "kind": "speed",
+   "what": "Evaluate the random exchanges one after another, in batches of the thread count so that the seeds and order stay deterministic. Stop once h exchanges (h = 10 to 20) are at least as large as the observed difference. The p-value is then h/m, or (d+1)/(M+1) if M = num_exchanges is reached first. Fischer and Ramdas's betting version also allows stopping for small p-values and stays valid at any stopping time. Today all 1,000 exchanges are evaluated, and each re-aggregates the OOB errors of 2B = 250 trees over about n rows. For larger n this is most of the cost of the test, because the trees use only n^0.6 rows.",
+   "claimed_gain": "Hapfelmeier, Hornung and Haller (permutation variable importance in RF, n = 100, 10 predictors, 500 trees, M = 500), on average: 35 to 41 permutations under H0 instead of 500. For an informative variable: 106 (SPRT) and 138 (PVAL). For a strong effect PVAL used nearly all 500, while SPRT/SAPT used about 111 to 133. Their SARS-CoV-2 application used 18.6% of the permutations, about 5 times less time. Power relative to the complete test: 97 to 99.9%. Nobody measured this for the tree-exchange test, or at YARF's larger n.",
+   "changes_results": "yes",
+   "license": "The method is from papers and free to use. The reference implementation, R package rfvimptest, is GPL-3 (CRAN page fetched), so none of its code may be used.",
+   "drawbacks": "The p-values are different and coarser: the standard error is about p/sqrt(h), roughly 22% for h = 20. `permutation_samples_of_error` would have a variable length. Besag-Clifford does not stop early for small p, which is where the test matters, so only the betting variant or SPRT/SAPT saves time under the alternative, and SPRT/SAPT return decisions at a fixed alpha, not p-values. The determinism of a seed must be kept with batched evaluation. The same idea would help YARF's refitting permutation_test even more, but that function is outside this problem.",
+   "confidence": "medium",
+   "sources": [
+    "https://arxiv.org/html/2206.01284",
+    "https://arxiv.org/abs/2206.01284",
+    "https://ideas.repec.org/a/eee/csdana/v181y2023ics0167947322002699.html",
+    "https://cran.r-project.org/web/packages/rfvimptest/refman/rfvimptest.html",
+    "https://arxiv.org/html/2401.07365v5"
+   ],
+   "same_as": "",
+   "id": "tuning-and-selection.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Random Ferns instead of random forest importance as Boruta's importance source",
+   "kind": "speed",
+   "what": "Kursa's study of gene selection says Boruta was the most expensive of four methods. It says replacing RF importance with a similar importance from Random Ferns, a simpler classifier, brings Boruta's cost down to that of the other methods. In YARF this would mean select_features() builds ferns instead of the model's own forest in each round.",
+   "claimed_gain": "The fetched abstract says only 'comparable to other algorithms' and gives no timings or data sizes. Post-selection accuracy was equivalent across the methods, with no figure for the ferns variant itself.",
+   "changes_results": "yes",
+   "license": "Method from the paper. No implementation was considered (the R package rFerns was not checked and is not proposed).",
+   "drawbacks": "It selects by another model than the user's forest, so it would no longer use YARF's settings, custom functions or groups. It needs a whole new learner in the engine, and the depth of the ferns must be tuned. The evidence is weak: no numbers were seen.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/1305.4525"
+   ],
+   "same_as": "",
+   "id": "tuning-and-selection.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "Boruta faster algorithm feature selection random forest speedup",
+  "Hapfelmeier efficient permutation testing of variable importance measures random forests sequential",
+  "successive halving random forest hyperparameter tuning number of trees fidelity out-of-bag",
+  "sequential Monte Carlo p-value early stopping Besag Clifford Gandy permutation test",
+  "all-relevant feature selection faster than Boruta fewer iterations shadow features arXiv"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2206.01284",
+  "https://cran.r-project.org/web/packages/rfvimptest/refman/rfvimptest.html",
+  "https://pypi.org/project/greedyboruta/0.1.4/",
+  "https://arxiv.org/abs/2605.09950",
+  "https://arxiv.org/pdf/2206.01284v1.pdf",
+  "https://towardsdatascience.com/the-greedy-boruta-algorithm-faster-feature-selection-without-sacrificing-recall/",
+  "https://arxiv.org/html/2401.07365v5",
+  "https://search.r-project.org/CRAN/packages/Boruta/vignettes/inahurry.pdf",
+  "https://arxiv.org/abs/1804.03515",
+  "https://arxiv.org/abs/1904.07830",
+  "https://cran.r-project.org/web/packages/Boruta/vignettes/inahurry.pdf",
+  "https://arxiv.org/pdf/1305.4525",
+  "https://arxiv.org/abs/1305.4525",
+  "https://ideas.repec.org/a/eee/csdana/v181y2023ics0167947322002699.html",
+  "https://arxiv.org/pdf/1705.05654",
+  "https://arxiv.org/html/2206.01284"
+ ]
+}

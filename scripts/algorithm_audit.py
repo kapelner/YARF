@@ -186,7 +186,7 @@ def why_none(transcript, outcome):
     return f"the agent gave no answer (the step: {outcome or 'unknown'})"
 
 
-def wrong_with(answer, name, schema=None):
+def wrong_with(answer, schema=None):
     """What does not fit the schema, in words; empty if it fits. Only what result.schema.json uses"""
     def look(value, rule, at):
         kinds = {"object": dict, "array": list, "string": str}
@@ -210,8 +210,7 @@ def wrong_with(answer, name, schema=None):
                 if bad:
                     return bad
         return ""
-    bad = look(answer, schema or json.loads((HOME / "result.schema.json").read_text(encoding="utf-8")), "the answer")
-    return bad or ("" if answer["problem"] == name else f"the answer is about {answer['problem']!r}")
+    return look(answer, schema or json.loads((HOME / "result.schema.json").read_text(encoding="utf-8")), "the answer")
 
 
 def same_page(url):
@@ -229,7 +228,15 @@ def plain(text, most=1500):
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("@", "@\u200b")
 
 
+def is_own_file(source):
+    """A file of this repository is a source too: the agents read the code"""
+    name = re.sub(r":[0-9,-]+$", "", source)
+    return bool(re.fullmatch(r"[\w/.-]+", name)) and ".." not in name and not name.startswith("/") and (ROOT / name).is_file()
+
+
 def link(url):
+    if is_own_file(url):
+        return f"`{url}`"
     return f"<{url}>" if re.fullmatch(r"https?://[^\s<>\"'`|\\]{1,500}", url) else plain(url, 300)
 
 
@@ -284,7 +291,7 @@ def collect(folder, names, today, commit, home=HOME, listed=None, engine=ENGINE)
     for name in names:
         path = folder / f"{name}.json"
         saved = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"why": "its job did not finish"}
-        bad = saved.get("why") or wrong_with(saved["answer"], name, schema)
+        bad = saved.get("why") or wrong_with(saved["answer"], schema)
         if bad:
             none[name] = bad
             continue
@@ -292,7 +299,7 @@ def collect(folder, names, today, commit, home=HOME, listed=None, engine=ENGINE)
         answer = with_ids(saved["answer"], last, name, today.isoformat())
         fetched = {same_page(u) for u in saved["fetched"]}
         for f in answer["findings"]:
-            f["not_fetched"] = [u for u in f["sources"] if same_page(u) not in fetched]
+            f["not_fetched"] = [u for u in f["sources"] if same_page(u) not in fetched and not is_own_file(u)]
         p = next(p for p in listed["problems"] if p["id"] == name)
         result = {"problem": name, "date": today.isoformat(), "commit": commit, "code": code_of(p, engine), **{k: answer[k] for k in ("now", "conclusion", "summary", "findings")},
                   "searches": saved["searches"], "fetched": saved["fetched"]}

@@ -1,5 +1,4 @@
-{"type": "object", "required": ["problem", "now", "conclusion", "summary", "findings", "searched"], "properties": {
-  "problem": {"type": "string"},
+{"type": "object", "required": ["now", "conclusion", "summary", "findings", "searched"], "properties": {
   "now": {"type": "string", "description": "what YARF does now, with its complexity, from the code"},
   "conclusion": {"type": "string", "enum": ["nothing_better_found", "candidates_found", "unclear"]},
   "summary": {"type": "string", "description": "two or three sentences"},
@@ -13,6 +12,6 @@
       "license": {"type": "string", "description": "of the implementation, if its code would be used, otherwise: from a paper"},
       "drawbacks": {"type": "string"},
       "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
-      "sources": {"type": "array", "minItems": 1, "items": {"type": "string", "description": "a URL that you fetched"}},
+      "sources": {"type": "array", "minItems": 1, "items": {"type": "string", "description": "a URL that you fetched, or a file of this repository"}},
       "same_as": {"type": "string", "description": "the id of the earlier finding with the same idea, or empty"}}}},
   "searched": {"type": "array", "items": {"type": "string"}, "description": "what you searched for"}}}

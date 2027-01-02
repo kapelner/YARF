@@ -1,0 +1,52 @@
+{
+ "problem": "standard-errors",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "7b77b01d6db405b9",
+ "now": "YARF builds a sparse unit-by-tree count list once, in chunks of units that fit in 128 MB. For each block of 64 rows and each output (or the random half of the trees, when calibrating) it centres the tree predictions, then computes C_i = sum over the trees that contain unit i of M_bi·d_b, using a 64-wide axpy (add_times). That costs O(nnz × rows), with nnz ≈ 0.63·n·T for the bootstrap. For the IJ only, when T ≤ 2048 and it is cheaper, it instead builds the T×T Gram matrix MM' once with exact integer rank updates (products_of_trees, O(T²n/2)) and gets sum_i C_i² as the quadratic form d'(MM')d per row (O(T²·rows/2)). The choice between the two compares nnz·columns with T²(n+columns)/2. Sums are compensated and added in a fixed order, so results are the same for any number of threads. The bias correction subtracts sum_i var_i · v / B for the IJ (the n/B²·Σ(t_b−t)² of Wager, Hastie and Efron) and c·m·v/B for the JAB. Calibration works like this: the Monte Carlo noise is estimated from a random half of the trees, values are pooled into at most 1000 groups, a log-polynomial prior of degree 5 on a 200-point grid is fitted by penalized Newton/Fisher scoring, and each row gets its posterior mean. That is O(rows·200·5), negligible next to the main pass.",
+ "conclusion": "candidates_found",
+ "summary": "Speed: nothing faster was found. The best known ways to compute the IJ are the sparse count-by-prediction product and, when T² is small compared with n·n_test, the Gram-matrix / cross-product identity. Wager's randomForestCI (MIT, deprecated in favour of ranger and grf) uses exactly these two branches, choosing by B² against n·n_test, and forestci (MIT) is a port of it. YARF already has both branches, with a finer cost model, exact integer Gram matrices, blocking in chunks that fit memory, and threads. The sources give no timings at any size, so there is no measured speedup to compare against. ranger has the same two methods (jack and infjack) and, judging from its documentation, no calibration. grf uses another design, little bags or grouped half-samples, which needs a different forest and does not apply to existing bootstrap forests. deconvolveR is GPL, so it is a method reference only. Its g-modeling, with the prior restricted to a parametric exponential family, matches what YARF does, and YARF's calibration is already negligible in cost. I did not find or verify any 2025–2026 paper on computing the IJ faster. A search snippet about arXiv 2607.03999 (Gram-matrix IJ in O(B²(n+n_test))) turned out, on fetching, not to describe that on its abstract page. In any case it would be the method YARF already uses. One more speed idea, the IJ as a dense BLAS GEMM of counts by predictions, would make summation order depend on the BLAS, which breaks the promise of identical results on every system, so I do not propose it. Correctness: YARF's bias corrections agree with Wager, Hastie and Efron, and with randomForestCI's N.var · boot.var correction. On the factor without replacement, YARF's header already documents how it differs from Wager and Athey (by 1/n). The noise-from-half-trees formula is internally consistent. The one candidate is about accuracy, not speed. Zhou, Mentch and Hooker report that existing variance estimators, the IJ among them, are severely biased at moderate numbers of trees, and propose a bias-corrected balanced estimator. It is another estimator, whose closed form assumes a balanced subsample design, and the paper does not test it on independent bootstrap forests. It is low confidence and would change results.",
+ "findings": [
+  {
+   "title": "Bias-corrected 'balanced' variance estimator (Zhou, Mentch and Hooker) as a more accurate alternative to IJ-U at moderate numbers of trees",
+   "kind": "correctness",
+   "what": "An ANOVA-like bias-corrected variance estimator for subsampled ensembles. Its general form (Eq. 11) uses the per-observation counts N_i and N_i,b; its simplified closed form assumes each observation appears equally often across trees. The authors report that all existing estimators show severe bias and that theirs is much more reliable with moderate ensembles. It could be offered as another method next to the IJ and the JAB, not as a replacement.",
+   "claimed_gain": "Accuracy, not speed. The authors report relatively accurate variances even with 100 trees and coverage near 0.95 from about 1,000 trees in their MARS experiments, over B from 100 to 10,000. They say the correction needs no extra computation beyond the trees. It was not measured on bootstrap random forests.",
+   "changes_results": "yes",
+   "license": "Method from a paper (arXiv 1912.01089); no code license checked and no code proposed for porting.",
+   "drawbacks": "A different estimator, so results change. The closed form needs a balanced subsample design that YARF's independent bootstrap or subsample forests do not have. The general form is untested on such forests. The authors warn it can be unstable when B is very small. It would need evidence on YARF's forests, against the calibrated IJ, before adoption.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/html/1912.01089",
+    "https://arxiv.org/abs/1912.01089"
+   ],
+   "same_as": "",
+   "id": "standard-errors.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fast computation infinitesimal jackknife variance random forest many trees",
+  "variance estimation random forest U-statistics bias-corrected efficient estimator arXiv",
+  "infinitesimal jackknife random forest variance computation sparse inbag matrix speed 2025 OR 2026"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2607.03999",
+  "https://github.com/scikit-learn-contrib/forest-confidence-interval",
+  "https://arxiv.org/abs/1311.4555",
+  "https://cran.r-project.org/package=deconvolveR",
+  "https://grf-labs.github.io/grf/REFERENCE.html",
+  "https://arxiv.org/abs/2202.09008",
+  "https://arxiv.org/abs/1912.01089",
+  "https://arxiv.org/abs/2106.05918",
+  "https://doi.org/10.18637/jss.v094.i11",
+  "https://cran.r-project.org/web/packages/ranger/ranger.pdf",
+  "https://arxiv.org/pdf/1912.01089",
+  "https://www.jstatsoft.org/v94/i11/",
+  "https://imbs-hl.github.io/ranger/reference/predict.ranger.html",
+  "https://arxiv.org/html/1912.01089",
+  "https://rdrr.io/github/swager/randomForestCI/src/R/infinitesimalJackknife.R",
+  "https://github.com/swager/randomForestCI"
+ ]
+}

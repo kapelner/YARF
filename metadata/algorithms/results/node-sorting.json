@@ -1,0 +1,85 @@
+{
+ "problem": "node-sorting",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "6a9dd50165276f72",
+ "now": "FeatureRanks::compute sorts each feature once per forest with std::sort of (double, row) pairs, O(n log n) for each feature, and gives dense ranks. For each node and feature, sort_on_ranks sorts 8-byte keys (rank << 32 | position in the node). It uses one of three methods. (1) If the feature has at most 16 ranks (FEW_RANKS) and the node has more than 4 keys: one counting pass (sort_on_few_ranks), O(m). (2) If the node has fewer than 64 keys: sort_few, a 4-key sorting network followed by branchless merges from both ends, O(m log m) with no branches that depend on the data. (3) Otherwise: an LSD radix sort with fixed 8-bit digits over the feature's global number of ranks (num_values). Each pass reads the keys twice, once to count and once to scatter, and clears and prefix-sums all 256 counters. That is 1 pass up to 256 ranks, 2 passes up to 65,536 and 3 above. The pass count depends only on the feature's global rank count, not on how many ranks the node actually spans. The keys are unique, so every correct sort gives the same output bit for bit. Presorting with partitioning, picking a node out of its parent's sorted list, histograms and other limits for sort_few were measured and rejected earlier.",
+ "conclusion": "candidates_found",
+ "summary": "YARF's method already matches the best known approach: rank once per forest, then radix-sort at each node, with counting sorts for features with few values and a branchless small sort for small nodes. I found no exact method that is asymptotically better and that was not already rejected. Presorting, YDF-style switching between presorting and sorting in the node, and SLIQ/CART are covered by the rejections of 2026-12-24 and 2026-12-27 in engine_audit.md, and YDF's documentation adds nothing new. Histograms are approximate. What remains are constant-factor improvements to the radix sort that do not change any result, because the keys are unique and the output order is fixed. (1) Choose the digit width from the number of bits, with up to about 11-bit digits. Features with 257 to 2,048 distinct values would need 1 pass instead of 2, and data with more than 65,536 distinct values would need 2 instead of 3. (2) Count all digits in one read and skip passes where every key has the same digit. (3) Base the choice of method and the number of passes on the rank range within the node (max − min, found while the keys are built), not on the feature's global num_values. Nodes whose range is at most 16 would then use the counting sort, and nodes with a range of at most 256 would need one pass. None of these was measured at YARF's sizes. The only measurements are Herf's, on 65,536 floats on an old CPU. Features with few values are common in real data and already take the one-pass or counting paths, so the gains may be small. Each idea needs timing on triazine, wine.white and german_credit. SIMD sort libraries are not worth it for nodes under 64 keys. vqsort's own notes say AVX-512 startup costs can make small inputs slower and advise at least 100 KiB of data. x86-simd-sort (BSD-3) does not state AVX2 support for 64-bit keys or give small-size benchmarks, and it would be a new dependency. The paper on small sorting networks (arXiv 2002.05599) measured 6 to 16 keys against insertion sort, a case YARF already covers with its network and merges.",
+ "findings": [
+  {
+   "title": "Choose the radix digit width from the number of bits of the ranks (up to ~11-bit digits) to save a pass",
+   "kind": "speed",
+   "what": "Currently each pass uses an 8-bit digit. Instead, set bits = ceil(log2(num_ranks)), passes = ceil(bits / 11) and width = ceil(bits / passes). For 257 to 2,048 ranks this is one counting-sort pass with 512 to 2,048 buckets instead of two 8-bit passes. For 65,537 to about 4M ranks (n up to 100,000 with continuous features) it is two passes of 9 to 11 bits instead of three. The histogram clearing and prefix sum grow to as many as 2,048 counters, or 8 KB of uint32, which still fits in L1. This only pays for nodes large enough to amortize them, so the wide digit should be used only when m is at least the number of buckets, with the current 8-bit passes kept otherwise. The sort stays stable and exact, and the output is identical.",
+   "claimed_gain": "Herf measured about 40% faster than 8-bit digits for 11-bit digits (3 passes instead of 4 over 32-bit float keys), on 65,536 random floats on a Pentium III/600. Nothing was measured at YARF's node sizes. Each saved pass is two reads and one scattered write of m 8-byte keys.",
+   "changes_results": "no",
+   "license": "Method from the page. Herf's demo code is under MIT-style terms, according to the fetched page. No code needs to be ported.",
+   "drawbacks": "It only helps features with more than 256 distinct values in nodes of at least a few hundred observations. Real data are often rounded, so many features already take the 1-pass or counting path. More buckets means more clearing and prefix work for mid-sized nodes, so a size threshold has to be tuned. Must be timed on the real data sets (triazine, wine.white, german_credit), as engine_audit.md requires.",
+   "confidence": "medium",
+   "sources": [
+    "http://stereopsis.com/radix.html"
+   ],
+   "same_as": "",
+   "id": "node-sorting.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Count all digits in one read and skip passes in which every key has the same digit",
+   "kind": "speed",
+   "what": "When sort_on_ranks needs 2 or 3 passes, it reads the keys once to count for each pass. Instead, build the histograms of all digits in one read before the first scatter: the counts of a digit do not depend on the order. This saves (passes − 1) reads of the m keys. As a free by-product, a pass in which one bucket holds all m keys is a no-op and can be skipped. This happens when the node's ranks share a high byte, for example deep nodes on a feature that was split on above, or features correlated with it. The output is identical.",
+   "claimed_gain": "Herf: 5 reads of the data instead of 8 for a 3-pass sort, as part of the same measurement at 65,536 keys. Onesweep (GPU) cites a theoretical ceiling of 1.5x for removing separate histogram passes, measured at 256M keys, far larger than YARF's nodes. Nothing was measured at YARF's sizes.",
+   "changes_results": "no",
+   "license": "Method. Herf's code is MIT-style, according to the fetched page. No code needs to be ported.",
+   "drawbacks": "It only applies to the radix path (at least 64 keys and more than 256 ranks), which is 2 or 3 passes. Counting 2 or 3 digits at once needs 2 or 3 counter tables on the stack, up to 3 KB with 8-bit digits. The OpenJDK review of a radix sort in 2021 found that pass-skipping logic can cost more instructions than it saves if it is done poorly. Gain unknown and possibly small.",
+   "confidence": "medium",
+   "sources": [
+    "http://stereopsis.com/radix.html",
+    "https://arxiv.org/abs/2206.01784"
+   ],
+   "same_as": "",
+   "id": "node-sorting.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Choose the sort from the node's rank range (max − min), not the feature's global number of ranks",
+   "kind": "speed",
+   "what": "sort_on and sort_on_ranged already read every rank while they build the keys. They could track the minimum and maximum rank of the node at the cost of one extra comparison per key. The digits would then be taken from (rank − min) without changing the stored keys. If max − min < 16, use the counting sort (sort_on_few_ranks with an offset) for any node of more than 4 keys, including nodes under 64, where counting beat sort_few on real data. If max − min < 256, do one radix pass instead of two or three. Subtracting a constant keeps the order, so the output is identical. This targets deep nodes and the features that were already split on above, whose ranks in the node span a small interval even when the feature has thousands of values overall.",
+   "claimed_gain": "No source measured this. The counting-sort page only states that the running time depends on the difference between the largest and smallest key, and that this range can be found with an extra pass. The gain depends on how often the ranks of a node span a narrow range in YARF's trees, which can be counted on real trees as was done on 2026-12-27.",
+   "changes_results": "no",
+   "license": "Textbook method; no code to port.",
+   "drawbacks": "One extra comparison per key, or a vectorized min/max, in the loop that builds the keys, for every node and feature, even when it does not help. It needs a variant of sort_on_few_ranks with an offset. With mtry = p/3 or sqrt(p), most sorted features were not split on above, so their ranges stay near n and it may not pay. Unmeasured, so it must be timed on simulated and real data.",
+   "confidence": "low",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Counting_sort"
+   ],
+   "same_as": "",
+   "id": "node-sorting.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fastest algorithm sorting node observations per feature decision tree random forest presorting vs sorting",
+  "radix sort skip pass min max range reduction small arrays 64-bit keys benchmark",
+  "vectorized sorting small arrays AVX2 64-bit keys sorting network arXiv",
+  "LSD radix sort \"skip\" pass all keys same digit histogram single pass all digits Terdiman radix sort revisited",
+  "Yggdrasil decision forests sorting_strategy PRESORTED IN_NODE FORCE_PRESORTED",
+  "ranger findBestSplitValueLargeQ counting unique values instead of sorting node"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2205.05982",
+  "https://arxiv.org/abs/2002.05599",
+  "https://arxiv.org/abs/1712.06989",
+  "http://stereopsis.com/radix.html",
+  "https://github.com/intel/x86-simd-sort",
+  "https://arxiv.org/abs/2206.01784",
+  "https://arxiv.org/abs/2603.00326",
+  "https://arxiv.org/abs/2212.02934",
+  "https://arxiv.org/html/2603.00326v3",
+  "https://ydf.readthedocs.io/en/latest/hyperparameters/",
+  "https://en.wikipedia.org/wiki/Counting_sort",
+  "https://github.com/google/highway/tree/master/hwy/contrib/sort"
+ ]
+}

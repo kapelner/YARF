@@ -1,0 +1,59 @@
+{
+ "problem": "proximities",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "2ca489ff74c06b0e",
+ "now": "proximities() and outlier_scores() compute one row at a time, in parallel (ProximityRows::compute, yarf_proximity.cpp:133). For each tree where row i counts, they go through the rows in the same leaf using a CSR-like index of rows by leaf (RowsOfLeaves). That costs O(n + T*lambda) per row, where lambda is the mean number of rows sharing a leaf, and O(n^2 + n*T*lambda) in total. This is optimal for LEAF and GAP, because the dense n x n output is what the function returns. **For Proximity::OOB, compute() also loops over all n columns for every tree it uses (lines 150-154), to count num_trees[j], the trees where both i and j are out of bag.** That costs O(n*T) per row and O(n^2*T) in total, even when X2 is new data and every count is simply `num` (oob_second_ is nullptr). With deep trees, where lambda is about 1 to 5, this loop is larger than the leaf work by a factor of about n/lambda. outlier_scores() calls the same compute() for every row, so the OOB outliers also cost O(n^2*T), and even the LEAF outliers cost O(n) per row, although only the nonzero same-class entries enter the sum. proximity_map() uses a block Krylov-Schur method with thick restarts (Stewart 2002) on the implicit operator C P C / 2. Each product costs O(n*T*width) and goes through the leaf sums, in a fixed order of trees. It uses two passes of Gram-Schmidt and a Jacobi eigensolver written out for reproducibility. This is already the standard matrix-free approach, the same family as ARPACK, Spectra and RSpectra.",
+ "conclusion": "candidates_found",
+ "summary": "The map (restarted block Krylov on the implicit centered kernel) and the LEAF and GAP proximities are already at the best known complexity for a dense output. The sparse leaf-incidence factorization of Aumon, Wolf, Moon and Rhodes (arXiv 2601.02735) costs O(N*T*(h + lambda)), the same as YARF's per-row leaf lists. It only saves work when the output is sparse, and YARF returns a dense matrix. The real inefficiency is the denominator of the OOB proximity, the per-pair count of trees where both rows are out of bag. YARF finds it with an O(n) loop per tree per row, which makes OOB proximities and OOB outliers O(n^2*T) where O(n^2 + n*T*lambda) would do. The same paper notes that this count does not factor, and computes it only at the nonzero entries of the leaf-collision product, at a cost of O(T) each. For YARF, that becomes a popcount of packed out-of-bag bits. Entries with a zero numerator only need a test of whether the pair shares any tree where both are out of bag, because YARF returns MISSING when the count is 0. When X2 is new data, every count is just `num`. All of these are exact integer counts, so the results stay bit for bit the same. Outlier scores need only the nonzero same-class entries, so the O(n) work per row can go too, with identical rounding if they are summed in ascending j. The paper's separable OOB proximity, with S(x)S(x')/T as the denominator, and Nyström or landmark maps (the Proximum package) are approximations, so they are not proposed. No source timed YARF's exact variants; the paper reports only scaling slopes and its 1M-sample Higgs run.",
+ "findings": [
+  {
+   "title": "OOB proximities: get the co-out-of-bag tree count from packed bits at the nonzero entries, not with an O(n) loop per tree",
+   "kind": "speed",
+   "what": "In ProximityRows::compute (yarf_proximity.cpp:150-154), drop the per-tree loop over all j. (a) If oob_second_ is nullptr (X2 is new data), num_trees[j] equals num for all j, so no loop is needed. (b) If X1 is new data and X2 is the training data (oob_first_ is nullptr), num_trees[j] is the number of trees where j is out of bag. Compute it once per j, not once per row. (c) If both are the training data, store for each row a bitset of the trees where it is out of bag (T/64 words). For every j with a nonzero numerator (at most T*lambda per row), num_trees[j] is the popcount of (oob_i AND oob_j) over the trees used. For every other j, only test whether any word is nonzero, which decides between 0 and MISSING. That test almost always stops at the first word, because about 13.5% of trees have a given pair both out of bag. The cost per row drops from O(n*T) to about O(n + T*lambda + nnz_row*T/64). The counts are exact integers and the divisions stay the same, so the results are identical. The source computes the exact OOB denominator in the same way, only at the nonzero entries of the leaf-collision product.",
+   "claimed_gain": "No timing of exact OOB against the alternatives. The paper (arXiv 2601.02735, App. B.3) says the exact shared-OOB count adds O(T*nnz(P)) when it is evaluated only at nonzero pairs, and that OOB scaled best among its proximities (slopes well below 2, a 1M-sample Higgs subset in under a minute). My own estimate from YARF's complexity, not a measurement: at n = 10,000, T = 500 and lambda about 5, the count goes from about 5e6 operations per row to about 1e4 to 4e4 word operations.",
+   "changes_results": "no",
+   "license": "A method from a paper; no code to port. The paper is CC BY-SA 4.0, and the code license was not checked, because nothing is to be copied.",
+   "drawbacks": "A bit matrix of n*T bits: 125 MB at n = 100,000 and T = 10,000, or 6 MB at n = 10,000 and T = 5,000. It can be built in chunks of trees. There are three cases to keep apart. The numerator must be known to be nonzero before the popcount, so a list of the touched j is needed. The zero entries still need the any-bit test to decide between 0 and MISSING.",
+   "confidence": "high",
+   "sources": [
+    "https://arxiv.org/html/2601.02735",
+    "https://arxiv.org/abs/2601.02735"
+   ],
+   "same_as": "",
+   "id": "proximities.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Outlier scores: sum only the nonzero same-class entries of each row, not all n",
+   "kind": "speed",
+   "what": "outlier_scores (yarf_proximity.cpp:194) builds the whole dense row for each i and sums row[j]^2 over the same class. Zero entries add +0.0, which changes no floating-point sum, and MISSING entries are skipped, so only the j that share a leaf with i matter. Build only those entries: reset a dense scratch buffer only at the touched indices, or sort the touched list. Then add their squares in ascending j, so the order of the additions and the rounding stay as they are now. Combined with finding 1 for the OOB type, each row costs about O(T*lambda + touched*log(touched)) instead of O(n) (LEAF) or O(n*T) (OOB now). The full outlier computation then becomes near-linear in n, like the sparse-factorization paper's claim for proximities in general.",
+   "claimed_gain": "No source measured outlier scores. The paper reports near-linear scaling for its sparse proximity products, and the gain follows from YARF's complexity: at n = 100,000 and T*lambda about 2,500, it is roughly 40 times less work per row for LEAF, and far more for OOB.",
+   "changes_results": "no",
+   "license": "A method from a paper; no code. The paper is CC BY-SA 4.0.",
+   "drawbacks": "It needs a list of touched indices per row and a sort of it, or a scan of a flag array, to keep the order of the additions. This is a second code path beside ProximityRows::compute.",
+   "confidence": "medium",
+   "sources": [
+    "https://arxiv.org/html/2601.02735"
+   ],
+   "same_as": "",
+   "id": "proximities.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fast computation random forest proximities sparse leaf co-occurrence large n",
+  "RF-GAP proximities scalable computation arXiv",
+  "randomForestSRC proximity \"oob\" \"all\" computation documentation",
+  "RSpectra eigs_sym implicit matrix function Lanczos restarted license",
+  "randomized block Krylov vs Lanczos top eigenvectors classical multidimensional scaling large n kernel implicit"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2601.02735",
+  "https://cran.r-project.org/web/packages/Proximum/vignettes/large-n.html",
+  "https://arxiv.org/pdf/2601.02735",
+  "https://arxiv.org/html/2601.02735"
+ ]
+}
