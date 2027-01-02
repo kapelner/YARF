@@ -229,6 +229,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * A model with one feature can predict new data with more columns. It stopped with "argument is of length zero".
 * Regression trees no longer have leaves without observations, whose predictions were `NA`. They came from features with neighboring floating-point numbers, such as
   identifiers above 2^53, if all split values of a feature in a node were rounded to the next value.
+* Data in which all values of all features are missing are an error that says so, if missing values are imputed or the features are factors. They crashed R or gave an error about random numbers.
+* `YARF_offset()` warns if the forest has no predictions because responses are missing, which needs custom functions. All its predictions were `NA` without a word.
 * `y` must be finite. With one infinite response, all predictions were missing, without a warning.
 * Responses that are too large or too close to each other for squared errors (from about 1e152, or below about 1e-145) are an error that says what to do. Such forests had few splits or none,
   without a warning. The split rules "absolute", "rank" and "poisson" have no such limits.

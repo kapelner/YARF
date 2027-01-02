@@ -785,6 +785,13 @@ OffsetModel OffsetModel::fit(const Arguments& arguments, const Caller& caller) {
   OffsetModel model;
   of_forest.set("seed", Value::number(seed));
   model.forest_ = forest_for(linear, of_forest, caller);
+  if (std::any_of(y.begin(), y.end(), [](double response) { return std::isnan(response); })) {
+    const std::vector<double> fitted = model.forest_.core().forest->predict(data.X.data(), data.n, caller.num_threads, poll);
+    const auto unknown = std::count_if(fitted.begin(), fitted.end(), [](double prediction) { return std::isnan(prediction); });
+    if (unknown > 0) {
+      warn(caller, concat("The forest has no prediction for ", unknown, " of the ", data.n, " observations. With missing responses, YARF() needs custom functions that can take them (see 'allow_missingness_in_y'). If you have none, leave these observations out."));
+    }
+  }
   model.forest_.core().used.set("calculate_oob_error", Value::flag(calculate)).set("wait", Value::flag(true));
   model.forest_.core().used.set("part_of", Value::text("YARF_offset"));  // see Model::update()
   if (verbose) {

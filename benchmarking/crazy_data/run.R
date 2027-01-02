@@ -10,7 +10,9 @@
 #     --timeout SECS           limit for each case (default 120)
 #     --out FILE               results, a CSV file with a row for each call (default crazy_data.csv)
 suppressPackageStartupMessages(library(YARF))
-options(YARF.cache.dir = file.path(tempdir(), "yarf-functions-cache"), warn = 1)
+#R deletes its temporary directory when it crashes, also in a forked process, which has that of its parent. So each case makes one of its own in `work`, and here there is none: see guarded()
+work = tempfile("crazy-data-", dirname(tempdir()))
+options(YARF.cache.dir = file.path(work, "yarf-functions-cache"), warn = 1)
 given = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 benchmarking = dirname(dirname(normalizePath(given)))
 source(file.path(benchmarking, "crazy_data", "data.R"))
@@ -28,6 +30,8 @@ options_from = function(args){
 
 # ---- the cases ----
 
+is_random = function(case) grepl("^random-[0-9]+$", case)
+
 core_cases = function(){
 	both = c("numbers", "two_classes")
 	c(
@@ -38,15 +42,15 @@ core_cases = function(){
 	)
 }
 
-#the same data and settings for the same name, whatever ran before
-seed_of = function(case) sum(utf8ToInt(case) * (31 ^ (seq_len(nchar(case)) %% 5))) %% 2^31
+#the same data and settings for the same name, whatever ran before. The number of a random case is its seed: a sum over the characters, as for the others, is the same for most cases of two runs
+seed_of = function(case) if (is_random(case)) as.integer(sub("random-", "", case, fixed = TRUE)) else sum(utf8ToInt(case) * (31 ^ (seq_len(nchar(case)) %% 5))) %% 2^31
 
 make_case = function(case){
 	set.seed(seed_of(case), kind = "Mersenne-Twister", normal.kind = "Inversion", sample.kind = "Rejection")
 	parts = strsplit(case, ":", fixed = TRUE)[[1]]
 	if (parts[1] == "X") return(c(generated(parts[2], parts[3], as.integer(parts[4])), list(settings = list())))
 	if (parts[1] == "real") return(c(from_real(parts[2]), list(settings = list())))
-	if (!grepl("^random-[0-9]+$", case)) stop("There is no case \"", case, "\".")
+	if (!is_random(case)) stop("There is no case \"", case, "\".")
 	data = if (runif(1) < 0.3) from_real(sample(real_names, 1)) else {
 		generated(sample(names(shapes_of_X), sample(1 : 2, 1)), sample(names(shapes_of_y), 1), sample(c(4, 10, 30, 80, 150), 1))
 	}
@@ -168,7 +172,7 @@ run_case = function(case, record){
 	if (is.null(mod)) return(invisible())
 	#only columns without any value may be left out, if missing values are imputed
 	try_call("columns", function(){
-		known_columns = names(X)[!vapply(X, function(x) all(is.na(x)), logical(1))]
+		known_columns = names(X)[!vapply(X, function(x) all(is.na(if (is.factor(x)) as.character(x) else x)), logical(1))] #a level NA is a missing value
 		must(all(known_columns %in% names(mod$X)), "the model has left out ", sum(!(known_columns %in% names(mod$X))), " columns that have values")
 	})
 
@@ -227,7 +231,7 @@ run_case = function(case, record){
 		must(length(oob) == nrow(X), "there are ", length(oob), " out-of-bag predictions for ", nrow(X), " rows")
 		oob = oob[!is.na(oob)]
 		if (!classes && length(oob) > 0) in_range(oob, "out-of-bag predictions")
-		if (!classes && any(!is.na(mod$y_oob) & !is.na(y)) && all(is.finite(known)) && size < 1e150) must(is.finite(mod$rmse_oob), "the out-of-bag RMSE is ", format(mod$rmse_oob))
+		if (!classes && any(!is.na(mod$y_oob) & !is.na(y) & (if (is.null(settings$weights)) 1 else settings$weights) > 0) && all(is.finite(known)) && size < 1e150) must(is.finite(mod$rmse_oob), "the out-of-bag RMSE is ", format(mod$rmse_oob))
 	})
 	#the leaves of honest trees may have no observation in the half that estimates them
 	if (is.null(settings$honest)) try_call("nodes", function() for (t in seq_len(mod$num_trees)){
@@ -368,7 +372,12 @@ run_case = function(case, record){
 			must(all(is.finite(p)), what, ": ", sum(!is.finite(p)), " predictions are missing or infinite, without a warning")
 		}
 		try_call("boost once", function() others(YARF_boost_once(X, y, num_trees = 15, seed = 1, verbose = FALSE, allow_missingness_in_y = anyNA(y)), function(m) predict(m, X), "boosting"))
-		try_call("offset", function() others(YARF_offset(X, y, num_trees = 15, penalty_trees = 5, seed = 1, verbose = FALSE, allow_missingness_in_y = anyNA(y)), function(m) predict(m, X), "offset"))
+		try_call("offset", function(){
+			warned = FALSE
+			mod = withCallingHandlers(YARF_offset(X, y, num_trees = 15, penalty_trees = 5, seed = 1, verbose = FALSE, allow_missingness_in_y = anyNA(y)),
+				warning = function(w) if (grepl("The forest has no prediction for", conditionMessage(w))) warned <<- TRUE)
+			if (!warned) others(mod, function(m) predict(m, X), "offset")
+		})
 		clusters = rep(1 : max(2, nrow(X) %/% 5), length.out = nrow(X))
 		try_call("mixed", function() others(YARF_mixed(X, y, clusters, max_iterations = 8, num_folds = 0, num_trees = 15, seed = 1), function(m) predict(m, X, clusters), "mixed effects"))
 	}
@@ -382,17 +391,20 @@ probabilities_of = function(mod, X, y, check){
 # ---- each case in a process of its own, which may crash or hang ----
 
 guarded = function(case, timeout){
-	file = tempfile("rows-")
-	now = tempfile("now-")
+	file = tempfile("rows-", work)
+	now = tempfile("now-", work)
 	on.exit(unlink(c(file, now)))
 	started = proc.time()[["elapsed"]]
 	job = parallel::mcparallel({
+		own = tempdir(check = TRUE) #a new one, as there is none
+		stopifnot(dirname(own) == normalizePath(work))
 		record = function(call, fun){
 			cat(call, file = now)
 			row = run_call(call, fun)
 			utils::write.table(row, file, append = TRUE, sep = ",", col.names = FALSE, row.names = FALSE, qmethod = "double")
 		}
 		setup = tryCatch({run_case(case, record); NULL}, error = conditionMessage)
+		unlink(own, recursive = TRUE)
 		list(done = TRUE, setup = setup)
 	}, silent = FALSE)
 	result = NULL
@@ -432,15 +444,19 @@ if (sys.nframe() == 0){
 	opt = options_from(commandArgs(TRUE))
 	cases = if (!is.null(opt$case)) strsplit(opt$case, ",", fixed = TRUE)[[1]] else c(
 		if (opt$kind %in% c("core", "both")) core_cases(),
-		if (opt$kind %in% c("random", "both")) paste0("random-", as.integer(opt$seed) - 1L + seq_len(as.integer(opt$random)))
+		if (opt$kind %in% c("random", "both")) sprintf("random-%d", as.integer(opt$seed) - 1L + seq_len(as.integer(opt$random)))
 	)
 	shard = as.integer(strsplit(opt$shard, "/", fixed = TRUE)[[1]])
 	cases = cases[seq_along(cases) %% shard[2] == shard[1] %% shard[2]]
 	cat(length(cases), "cases\n")
+	dir.create(work)
+	Sys.setenv(TMPDIR = normalizePath(work))
+	unlink(tempdir(), recursive = TRUE)
 	results = parallel::mclapply(cases, guarded, timeout = as.numeric(opt$timeout), mc.cores = as.integer(opt$cores), mc.preschedule = FALSE)
 	lost = !vapply(results, is.data.frame, logical(1))
 	results[lost] = lapply(which(lost), function(i) data.frame(case = cases[i], data = "?", settings = "", call = "harness", status = "harness_error", message = clean(paste(as.character(results[[i]]), collapse = " ")), warnings = "", seconds = 0))
 	results = do.call(rbind, results)
+	unlink(work, recursive = TRUE)
 	utils::write.csv(results, opt$out, row.names = FALSE)
 	print(table(results$status))
 }
