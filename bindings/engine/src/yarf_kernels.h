@@ -31,6 +31,8 @@ struct RegressionSums {
   double n, total_sum;
 };
 
+const int MEANS = 8;  // how many Kernels::means() computes at a time
+
 struct Kernels {
   const char* name;
   // minus the sum over the daughters of (the squared sum of the responses) / (the number of observations): the sum of squared
@@ -46,6 +48,8 @@ struct Kernels {
                            const double* right_size, bool squares, int count, double* scores);
   // the leaves (positions in nodes) of num_rows rows of `width` values each, one row after the other
   void (*locate)(const FlatNode* nodes, const double* rows, std::size_t width, int num_rows, std::uint32_t* leaves);
+  // MEANS means at a time, each the same number as from commons_mean(): values[i * MEANS + k] is value i < n of mean k
+  void (*means)(const double* values, int n, double* means);
 };
 
 // Sorts n different keys, ascending, without branches that depend on them: processors predict half of these wrongly for random keys. For up to

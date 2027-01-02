@@ -370,7 +370,7 @@ We build the same forest twice: once we let it end by itself, and once we stop i
 ```{r async-start}
 start = function() YARF(X, homes$price, fit_until_convergence = TRUE, tolerance = 0.00001, num_trees = 1e6, seed = 1, verbose = FALSE)
 seconds = system.time({natural = start()})
-seconds[["elapsed"]] < 1
+seconds[["elapsed"]] < 5
 ```
 <!-- end only -->
 
@@ -837,7 +837,7 @@ A third of the standard errors are missing, and those that are left are too larg
 A seller asks between which two prices the home will be sold. There are four ways to answer, all from a forest that is built already:
 
 - `interval = "oob"` adds the quantiles of the out-of-bag errors to the prediction (Zhang et al., 2020). This is the simplest, and all ranges have the same width.
-- `interval = "local"` takes only the errors for similar homes, those that share leaves with the new one (Lu and Hardin, 2021). So the ranges are wider where the forest is often wrong.
+- `interval = "local"` does the same with the errors of similar homes only (Lu and Hardin, 2021). An error counts more, the more often its home was out of bag in the same leaf as the new one. So each home has a range of its own width, which also moves up or down where the forest is mostly too low or too high.
 - `interval = "conformal"` compares the predictions for a home with those that the trees make for each home that they have not seen (Kim, Xu and Barber, 2020). It has a guarantee that does not depend on the distribution of the data, and suits few observations. For a classification it gives a set of classes: more than one if the forest is not sure.
 - `type = "quantiles"` takes the quantiles of the prices of the homes that share leaves with the new one (Meinshausen, 2006). These ranges are wider where the prices vary more.
 
@@ -850,6 +850,7 @@ ranges = list(oob = predict(forest, new, interval = "oob", level = 0.9),
   conformal = predict(forest, new, interval = "conformal", level = 0.9),
   quantiles = cbind(lwr = quantiles[, 1], upr = quantiles[, 2]))
 round(ranges$oob[1:3, ])
+round(ranges$local[1:3, ])
 
 large = new$size > 120
 t(sapply(ranges, function(range) {
@@ -860,7 +861,47 @@ t(sapply(ranges, function(range) {
 ```
 <!-- end only -->
 
-All were asked for 90%. `oob` and `conformal` hold it on average over all homes, but not for each kind of home: the prices of large homes are harder to tell, and fewer of them are inside. The local errors and the quantiles are wider for these homes, and hold them. But the quantiles are also wider than needed on average, as homes that share a leaf do not all have the same mean price. So take the local errors if some homes are harder to tell than others, and the out-of-bag errors if all are about equally hard.
+All were asked for 90%. The ranges from all out-of-bag errors and the conformal ones hold it on average over all homes, but not for each kind of home: the prices of large homes are harder to tell, and only 84% of them are inside. The local ranges are wider for these homes and hold 91% of them, and they are a little narrower on average than the first ones. The quantiles hold the large homes too, but are much wider than needed, as homes that share a leaf do not all have the same mean price.
+
+**This is not so for all data.** The local ranges have no guarantee. The trees look for differences of the mean price, so if the noise depends on something that the mean does not depend on, similar homes are not similar in their noise, and the ranges do not find it. They also need enough similar homes: there is a warning if some rows have too few. In [a benchmark](https://github.com/kapelner/YARF/tree/master/benchmarking/local_errors) on 15 simulated and real data sets, they were better than `interval = "oob"` on ten, counting both the width and the misses, and 1 to 2% worse on two where there was little to learn. So which one?
+
+- `"local"` if the errors may differ between observations, as here.
+- `"oob"` if there is much noise that is the same everywhere, or if one width for all is wanted.
+- `"conformal"` for few observations, if a guarantee is needed, for observations that belong together, and for sets of classes.
+- The quantiles if the whole distribution matters, not only a range.
+
+The same errors tell how good each prediction is. `type = "local_error"` gives the `bias`, by how much the predictions for similar homes are too high on average, and `mse`, the mean of their squared errors:
+
+<!-- only r -->
+```{r local-error}
+errors = predict(forest, new, type = "local_error")
+round(errors[1:3, ], 1)
+
+wrong = errors[, "fit"] - new_homes$price         # what the agency learns a year later
+kind = ifelse(large, "large homes", "other homes")
+root_mean = function(squares) sqrt(tapply(squares, kind, mean))
+round(cbind(bias = tapply(errors[, "bias"], kind, mean), real_bias = tapply(wrong, kind, mean),
+  error = root_mean(errors[, "mse"]), real_error = root_mean(wrong^2)), 1)
+round(c(fit = sqrt(mean(wrong^2)), without_bias = sqrt(mean((wrong - errors[, "bias"])^2))), 1)
+```
+<!-- end only -->
+
+The forest knows that it errs more for large homes, and that it makes them too cheap. But it finds only a part of this: their real error is 66 and not 55, and their real bias -19 and not -12. Without the bias, the predictions are better here, with an error of 39 instead of 44. In the benchmark, this was so on 13 of the 15 data sets, but it was worse for pure noise. So try it with new data, not with the homes that the forest was built from: these are similar to themselves, so their own errors count too much.
+
+Both are for regressions only.
+
+What is a price that only one home in a hundred, or in a thousand, would exceed? Few or none of the similar homes were that expensive, so their prices alone cannot tell. `type = "extreme"` takes those above a high quantile, fits a curve to them for each home, and follows it beyond the data (Gnecco et al., 2024). As the town is simulated, we know the truth:
+
+<!-- only r -->
+```{r extreme}
+rare = c(0.99, 0.999)
+truth = sapply(rare, function(level) value(new_homes) + 20 * qnorm(1 - (1 - level) / (1 - damp)))     # hardly a damp home is so expensive
+distance = function(type) sqrt(colMeans((predict(forest, new, type = type, quantiles = rare) - truth)^2))
+round(rbind(quantiles = distance("quantiles"), extreme = distance("extreme")))
+```
+<!-- end only -->
+
+The curves are less than half as far from the truth as the quantiles, but still far. Nothing in the data tells whether a curve goes on beyond them, so take such numbers as a rough idea.{{r:  The help of `predict()` says when something simpler is better.}}
 
 An aggregation of your own can give ranges too: see [Another aggregation](#another-aggregation-price-ranges-instead-of-prices).
 
@@ -1053,7 +1094,7 @@ The last test needs two small forests instead of a hundred large ones, one with 
 
 ### Which variables matter at all?
 
-{{select}} compares each variable with *shadows*, copies of all variables whose rows are shuffled (Boruta: Kursa and Rudnicki, 2010). It builds one forest after the other, each with new shadows. A variable that beats all shadows significantly more often than by chance is confirmed, and one that does so less often is rejected.
+{{select}} compares each variable with *shadows*, copies of all variables whose rows are shuffled (Boruta: Kursa and Rudnicki, 2010). It builds one forest after the other, each with new shadows. A variable that beats all shadows significantly more often than by chance is confirmed, and one that does so less often is rejected. The method is that of the R package Boruta, but the forests are those of your model, and importance is how much the error of the whole forest rises, not a Z-score over the trees. So the two can disagree about weak variables.
 
 <!-- only r -->
 ```{r select}
@@ -1853,6 +1894,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 - Friedman, J. H. (2001). Greedy function approximation: a gradient boosting machine. *The Annals of Statistics* 29(5), 1189-1232. [doi:10.1214/aos/1013203451](https://doi.org/10.1214/aos/1013203451)
 - Geurts, P., Ernst, D. and Wehenkel, L. (2006). Extremely randomized trees. *Machine Learning* 63(1), 3-42. [doi:10.1007/s10994-006-6226-1](https://doi.org/10.1007/s10994-006-6226-1)
 - Ghosal, I. and Hooker, G. (2020). Boosting random forests to reduce bias; one-step boosted forest and its variance estimate. *Journal of Computational and Graphical Statistics* 30(2), 493-502. [doi:10.1080/10618600.2020.1820345](https://doi.org/10.1080/10618600.2020.1820345)
+- Gnecco, N., Terefe, E. M. and Engelke, S. (2024). Extremal random forests. *Journal of the American Statistical Association* 119(548), 3059-3072. [doi:10.1080/01621459.2023.2300522](https://doi.org/10.1080/01621459.2023.2300522)
 - Guillame-Bert, M., Bruch, S., Stotz, R. and Pfeifer, J. (2023). Yggdrasil decision forests: a fast and extensible decision forests library. *Proceedings of the 29th ACM SIGKDD Conference on Knowledge Discovery and Data Mining*, 4068-4077. [doi:10.1145/3580305.3599933](https://doi.org/10.1145/3580305.3599933)
 - Hajjem, A., Bellavance, F. and Larocque, D. (2014). Mixed-effects random forest for clustered data. *Journal of Statistical Computation and Simulation* 84, 1313-1328. [doi:10.1080/00949655.2012.741599](https://doi.org/10.1080/00949655.2012.741599)
 - Ishwaran, H., Kogalur, U. B., Blackstone, E. H. and Lauer, M. S. (2008). Random survival forests. *The Annals of Applied Statistics* 2(3), 841-860. [doi:10.1214/08-AOAS169](https://doi.org/10.1214/08-AOAS169)

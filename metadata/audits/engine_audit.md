@@ -217,3 +217,21 @@ User cycles on simulated data, against the same: `reg500` 0.937 (0.914 to 0.960)
 0.939), `converge` 0.968 (0.959 to 0.977), `predict` 0.999 (0.969 to 1.030).
 
 **From now on a change of the sorting or of the search for splits is timed on real data too.** `scripts/speed/run_bench.R` has triazine, wine.white and german_credit for that.
+
+## 2027-01-01: the permutation importance, for `YARF_select()`
+
+`YARF_select()` took 1.7 times the processor time of Boruta 10.0.0 (geometric mean of 18 pairs of runs, which default to the forests of the package fru, not ranger), and 1.4 times with the same `mtry`. In the first rounds, 54% of the
+cycles of the engine were building trees and 44% the importance. Shadows, ranks and the model object were below 1%. With the same `mtry`, the trees of YARF took 0.64 to 0.74 of the cycles of fru and of ranger: the importance was what was slow.
+
+| Problem | Before | Now |
+|---|---|---|
+| Each permuted value took the observation down the whole tree | From the root, for each feature on its way | Only from the first split where the other value goes another way, if there is one |
+| 256 tasks of about two rows for n = 500, each of which went through all trees | The trees came into the cache again and again | Small parts are done together, up to 32 rows. Each has its own sum as before |
+| The mean over the trees for each permutation, and the votes | One at a time; all votes counted again | Eight means at a time with SIMD, and each change moves a vote |
+| The changed predictions of a row | Sorted | Counted into their places |
+
+The results are the same to the last digit: 454 importances, selections and predictions of 90 combinations of responses, missing values and settings. Cycles of `YARF_importance()`, medians of 5 or 6, one thread, on a
+computer with other work, new / old: 0.33 (a first round of the selection, n = 500, p = 40, regression and 2 classes), 0.55 (n = 5,000, p = 10), 0.64 (n = 20,000), 0.52 (n = 5,000, 3 classes), 0.35 (n = 300, p = 2,000), 0.41 (n = 100, p = 5), 0.51
+(missing values), 0.28 (triazine), 0.32 (ionosphere). `YARF_select()` as a whole: about 0.6.
+
+Not adopted: taking eight of these ways down a tree in step, as `locate()` does. It took no fewer cycles than the simple loop, and 40% more instructions.
