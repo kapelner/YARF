@@ -136,6 +136,17 @@ TEST_CASE("missing levels are replaced by the most frequent one, also of ordered
   }
 }
 
+TEST_CASE("data without any value are an error, not a crash") {
+  const Value none = Value::list().add("a", Value::numbers_of(std::vector<double>(N, std::nan(""))));
+  const Value factor = Value::list().add("f", Value::factor(std::vector<double>(N, std::nan("")), {"u", "v"}, false));
+  for (const Value& X : {none, factor}) {
+    for (const auto& make : {Model::fit, Model::prepare}) {
+      CHECK_THROWS_WITH(make(arguments_for().set("X", X).set("replace_missing_data_with_x_j_bar", true), Caller()), Catch::Matchers::ContainsSubstring("nothing to split by"));
+    }
+  }
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("X", factor), Caller()), Catch::Matchers::ContainsSubstring("nothing to split by"));
+}
+
 TEST_CASE("a model in bytes is the same model, with what the language adds") {
   const Model model = Model::fit(arguments_for(true).set("max_depth", 4), Caller()).threshold(Arguments(), Caller());
   const std::vector<unsigned char> bytes = model.export_bytes({{"for_me", "text:1"}});
