@@ -372,7 +372,12 @@ run_case = function(case, record){
 			must(all(is.finite(p)), what, ": ", sum(!is.finite(p)), " predictions are missing or infinite, without a warning")
 		}
 		try_call("boost once", function() others(YARF_boost_once(X, y, num_trees = 15, seed = 1, verbose = FALSE, allow_missingness_in_y = anyNA(y)), function(m) predict(m, X), "boosting"))
-		try_call("offset", function() others(YARF_offset(X, y, num_trees = 15, penalty_trees = 5, seed = 1, verbose = FALSE, allow_missingness_in_y = anyNA(y)), function(m) predict(m, X), "offset"))
+		try_call("offset", function(){
+			warned = FALSE
+			mod = withCallingHandlers(YARF_offset(X, y, num_trees = 15, penalty_trees = 5, seed = 1, verbose = FALSE, allow_missingness_in_y = anyNA(y)),
+				warning = function(w) if (grepl("The forest has no prediction for", conditionMessage(w))) warned <<- TRUE)
+			if (!warned) others(mod, function(m) predict(m, X), "offset")
+		})
 		clusters = rep(1 : max(2, nrow(X) %/% 5), length.out = nrow(X))
 		try_call("mixed", function() others(YARF_mixed(X, y, clusters, max_iterations = 8, num_folds = 0, num_trees = 15, seed = 1), function(m) predict(m, X, clusters), "mixed effects"))
 	}

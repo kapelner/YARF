@@ -946,6 +946,9 @@ Model Model::prepare(const Arguments& arguments, const Caller& caller) {
   }
   ModelMatrix matrix = model_matrix(columns, n);
   const int p = static_cast<int>(matrix.features.size());
+  if (p == 0) {
+    refuse("All values of all features are missing, so there is nothing to split by.");
+  }
   tell(concat("YARF after data preprocessed... ", p, " total features...\n"));
   core->features = matrix.features;
   for (const Feature& feature : matrix.features) {

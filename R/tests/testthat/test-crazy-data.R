@@ -58,3 +58,13 @@ test_that("a column with both infinities and missing values is imputed, not left
 	expect_identical(mod$X$c, rep(c(-Inf, Inf, 0), n / 3))
 	expect_false(anyNA(predict(mod, X)))
 })
+
+test_that("data without any value are refused", {
+	none = data.frame(a = rep(NA_real_, n), b = NA)
+	no_levels = data.frame(f = factor(rep(NA, n), levels = c("u", "v")))
+	for (y in list(y_reg, y_cls)) for (settings in list(list(), list(factors = "ordered", split_rule = "extratrees", mtry = 1), list(max_leaves = 1))){
+		for (X in list(none, no_levels)) expect_error(suppressWarnings(do.call(fit, c(list(X, y, replace_missing_data_with_x_j_bar = TRUE), settings))), "nothing to split by")
+	}
+	expect_error(fit(no_levels, y_reg), "nothing to split by")
+	expect_error(fit(data.frame(X_reg, none = NA), y_reg, replace_missing_data_with_x_j_bar = TRUE), NA)
+})

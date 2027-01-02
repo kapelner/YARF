@@ -72,12 +72,13 @@ test_that("the regression, the residuals and the out-of-bag predictions are thos
 	expect_offset(X_all, y_reg, 0.05, w = some_weights, clusters = some_clusters)
 	y = y_reg
 	y[c(3, 50, 120)] = NA
-	mod = offset_fit(X_reg, y, penalty = 0.05, weights = some_weights + 1, clusters = some_clusters, allow_missingness_in_y = TRUE)
+	expect_warning(mod <- offset_fit(X_reg, y, penalty = 0.05, weights = some_weights + 1, clusters = some_clusters, allow_missingness_in_y = TRUE), "no prediction for 150 of the 150 observations.*custom functions")
+	expect_true(all(is.na(predict(mod, X_reg))))
 	expect_equal(mod$y_linear_oob, vapply(1 : n, function(i) direct_ridge(as.matrix(X_reg), y, 0.05, some_weights + 1, which(some_clusters == some_clusters[i]))[i], 1))
 	#as in YARF(), the leaves then need functions that know what to do with them
 	known_mean = js("function assignYhatToNode(node) { const y = node.node_ys().filter(v => !isNaN(v)); return y.length === 0 ? 0 : y.reduce((a, b) => a + b, 0) / y.length; }")
 	known_cost = js("function nodeCost(node) { const y = node.node_ys().filter(v => !isNaN(v)), m = y.reduce((a, b) => a + b, 0) / y.length; let s = 0; for (const v of y) s += (v - m) * (v - m); return s; }")
-	mod = offset_fit(X_reg, y, num_trees = 50, allow_missingness_in_y = TRUE, node_assign_script = known_mean, cost_single_node_calc_script = known_cost)
+	expect_no_warning(mod <- offset_fit(X_reg, y, num_trees = 50, allow_missingness_in_y = TRUE, node_assign_script = known_mean, cost_single_node_calc_script = known_cost))
 	expect_false(anyNA(mod$y_oob))
 	expect_lt(mod$rmse_oob, 1.5)
 	#the coefficients are for the values as they are
