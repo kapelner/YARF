@@ -19,6 +19,12 @@ run = function(command, arguments){
 	status = system2(command, arguments)
 	if (status != 0) stop(command, " ended with the code ", status)
 }
+archive_of = function(package, version) paste0("https://cran.r-project.org/src/contrib/Archive/", package, "/", package, "_", version, ".tar.gz")
+install_archived = function(package, version, lib){
+	file = file.path(tempdir(), paste0(package, "_", version, ".tar.gz"))
+	utils::download.file(archive_of(package, version), file, mode = "wb", quiet = TRUE)
+	run(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "--no-docs", paste0("--library=", shQuote(lib)), shQuote(file)))
+}
 # from a folder or an archive, with what it imports from CRAN if that is not there
 install_source = function(path, lib, old){
 	folder = tempfile("source")
@@ -29,6 +35,8 @@ install_source = function(path, lib, old){
 	needs = trimws(sub("\\(.*", "", unlist(strsplit(gsub("\n", " ", fields[!is.na(fields)]), ","))))
 	needs = setdiff(needs, c("R", "", rownames(utils::installed.packages(lib.loc = c(lib, .libPaths())))))
 	if (length(needs) > 0) utils::install.packages(needs, lib = lib)
+	# Since RcppEigen 0.5, Eigen needs C++14, and these packages C++11. The older one is found first as it is in this library, which the fits of YARF do not see
+	if (isTRUE(old) && grepl("RcppEigen", fields[, "LinkingTo"])) install_archived("RcppEigen", "0.3.4.0.2", lib)
 	build = function() run(file.path(R.home("bin"), "R"), c("CMD", "INSTALL", "--no-docs", paste0("--library=", shQuote(lib)), shQuote(dirname(description))))
 	if (!isTRUE(old)) return(build())
 	if (is.null(tryCatch({build(); NULL}, error = conditionMessage))) return(invisible())
@@ -49,7 +57,7 @@ install = function(comparison, package){
 	Sys.setenv(R_LIBS = paste(c(lib, .libPaths()), collapse = .Platform$path.sep))
 	if (entry$from == "pypi") return(run(python(), c("-m", "pip", "install", "--quiet", "-r", shQuote(file.path(here, "requirements.txt")))))
 	if (entry$from == "cran") return(utils::install.packages(if (is.null(entry$name)) package else entry$name, lib = lib))
-	url = if (entry$from == "url") entry$url else paste0("https://cran.r-project.org/src/contrib/Archive/", package, "/", package, "_", entry$version, ".tar.gz")
+	url = if (entry$from == "url") entry$url else archive_of(package, entry$version)
 	file = tempfile(fileext = ".tar.gz")
 	utils::download.file(url, file, mode = "wb", quiet = TRUE)
 	install_source(file, lib, entry$old)
@@ -64,5 +72,7 @@ for (comparison in chosen){
 		}
 		version = version_of(comparison, package, here)
 		message(comparison, ": ", package, " ", if (is.na(version)) "is NOT AVAILABLE" else version)
+		# so that it can be seen on the page of a run, which is green
+		if (is.na(version) && Sys.getenv("GITHUB_ACTIONS") == "true") cat("::warning::", comparison, ": ", package, " could not be installed, so nothing is compared with it\n", sep = "")
 	}
 }

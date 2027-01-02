@@ -77,7 +77,9 @@ All on 2027-01-01, while the scripts were tested with a few repetitions:
 
 They are only installed and called. Do not copy from them into YARF, which has the MIT licence, and do not add them to its `DESCRIPTION`. Each comparison has a library of its own, as two packages are called ranger. All versions are in the report.
 
-If one cannot be installed, it is "not available" in the report; if a fit fails or is too slow, this is counted, with the first message. All others go on. Only a fit of YARF that fails makes the run fail, after the results were saved.
+sirus and sobolMDA only compile as C++11, and Eigen needs C++14 since RcppEigen 0.5. So they get RcppEigen 0.3.4.0.2 in their library, which the fits of YARF do not see.
+
+If one cannot be installed, it is "not available" in the report, and GitHub shows a warning on the page of the run; if a fit fails or is too slow, this is counted, with the first message. All others go on. Only a fit of YARF that fails makes the run fail, after the results were saved.
 
 ## How to run
 
