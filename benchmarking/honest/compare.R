@@ -95,7 +95,7 @@ fit_accuracy = function(name, method, rep){
 		data$X = numbers$train
 		data$X_test = numbers$test
 	}
-	p = if (as_grf) ncol(data$X) else ncol(YARF:::pre_process_data(data$X, FALSE)$data) # with a column for each level of a factor
+	p = if (as_grf) ncol(data$X) else YARF(data$X, data$y, num_trees = 1, seed = 1, verbose = FALSE, calculate_oob_error = FALSE)$p # with a column for each level of a factor
 	fit = timed(function() forests[[method]](data$X, data$y, 500, rep, p))
 	y = data$y_test
 	P = timed(function() if (!classes) predict(fit$result, data$X_test) else predict(fit$result, data$X_test, type = "prob"))
