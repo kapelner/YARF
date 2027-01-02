@@ -22,6 +22,7 @@ a1d8411a32c314f2 absolute errors
 ae51c6515772db5c absolute errors as the split rule
 c3dc84b8e4d16ebf an isolation forest
 4d7e5e369ec2d2c2 boosting
+f5a5316c2b53c00b causal forests
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
 c0902637078bce10 conformal intervals and sets

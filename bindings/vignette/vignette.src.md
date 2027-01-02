@@ -896,6 +896,36 @@ c(usual = prices(), honest = prices(honest = TRUE))
 
 So use them if the true mean itself is the question, above all with outliers or much noise. Nor do they turn two standard errors into a confidence interval by themselves: the bias of leaves that are too wide remains. Everything that reads the leaves uses the estimating half, such as probabilities, quantiles, SHAP values and importance. So do functions of your own for the leaves, without a change.
 
+## What does staging add to the price?
+<!-- part causal -->
+
+All questions so far were about prices. This one is about a *change*: furniture for the visitors costs money, so how much more does a home bring if it is staged? No home shows this, as each was sold either with or without. The agency staged every other home, by the toss of a coin, which makes the two halves comparable.
+
+`YARF_causal()` fits a causal forest (Athey et al., 2019). Two forests first take out what the features say about the price and about who was staged. A third one, with honest trees, then looks for homes for which the staging makes another difference than for others. Nobody has to tell it which ones. As the coin is known, so is the `propensity`:
+
+<!-- only r -->
+```{r causal}
+features = subset(X, select = -staged)
+effects = YARF_causal(features, homes$price, homes$staged, propensity = 0.5, seed = 1, verbose = FALSE)
+effects
+```
+<!-- end only -->
+
+On average, staging adds about 14 (thousand), and the interval says that it could be 9 to 20. Is it the same for all homes? A causal forest always finds some differences, so there is a test. It fits forests to a part of the homes, and looks whether the homes for which they promise more do gain more among those that they have not seen:
+
+<!-- only r -->
+```{r causal-test}
+YARF_heterogeneity(effects, c("size", "rooms", "distance"))
+small = effects$effects_oob[homes$size < 80]
+c(under_80_square_meters = mean(small), larger = mean(effects$effects_oob[homes$size >= 80]))
+predict(effects, new[1:3, ], se = TRUE)
+```
+<!-- end only -->
+
+The true effects in our simulation are 40 for homes under 80 square meters, and 5 for the others. The forest found which homes gain most, but draws both groups towards each other, as every causal forest does. `YARF_average_effect()` has the average alone, with its confidence interval, also for the staged homes only. That interval can be trusted more than a standard error of a single effect, which leaves out that forests draw the effects towards each other.
+
+**Without a coin** it is harder. If agents had staged the homes they had most hopes for, the features must tell all that the agents looked at. The second forest then estimates who was staged, and the output shows whether similar homes are in both groups. [Further down](#another-split-function-which-homes-gain-from-staging), functions of your own answer the same question.
+
 ## Understanding a forest
 <!-- part understanding -->
 
@@ -1283,6 +1313,16 @@ head(sort(table(in_cpp$training_data_features[first_split]), decreasing = TRUE),
 in_js = do.call(YARF, c(arguments, cost_both_children_calc_script = js("staging.js"),
   choose_split_script = js("staging.js"), node_assign_script = js("staging.js")))
 all.equal(effect, predict(in_js, features))
+```
+<!-- end only -->
+
+{{r: This is how close both come to the truth, next to `YARF_causal()` with the same homes:}}
+
+<!-- only r -->
+```{r staging-compare}
+truth = ifelse(homes$size < 80, 40, 5)
+built_in = YARF_causal(features, homes$price, homes$staged, propensity = 0.5, seed = 1, verbose = FALSE)
+c(by_hand = sqrt(mean((effect - truth)^2)), YARF_causal = sqrt(mean((built_in$effects_oob - truth)^2)))
 ```
 <!-- end only -->
 
@@ -1799,6 +1839,7 @@ The homes were made up. {{r: For real data to try things on, the package has `au
 
 - Agarwal, A., Kenney, A. M., Tan, Y. S., Tang, T. M. and Yu, B. (2023). Integrating random forests and generalized linear models for improved accuracy and interpretability. Preprint. [arXiv:2307.01932](https://arxiv.org/abs/2307.01932)
 - Agarwal, A., Tan, Y. S., Ronen, O., Singh, C. and Yu, B. (2022). Hierarchical shrinkage: improving the accuracy and interpretability of tree-based models. *ICML*. [arXiv:2202.00858](https://arxiv.org/abs/2202.00858)
+- Athey, S., Tibshirani, J. and Wager, S. (2019). Generalized random forests. *The Annals of Statistics* 47(2), 1148-1178. [doi:10.1214/18-AOS1709](https://doi.org/10.1214/18-AOS1709)
 - Basu, S., Kumbier, K., Brown, J. B. and Yu, B. (2018). Iterative random forests to discover predictive and stable high-order interactions. *Proceedings of the National Academy of Sciences* 115(8), 1943-1948. [doi:10.1073/pnas.1711236115](https://doi.org/10.1073/pnas.1711236115)
 - Bénard, C., Biau, G., Da Veiga, S. and Scornet, E. (2021). Interpretable random forests via rule extraction. *Proceedings of the 24th International Conference on Artificial Intelligence and Statistics*, PMLR 130, 937-945. [arXiv:2004.14841](https://arxiv.org/abs/2004.14841)
 - Bénard, C., Da Veiga, S. and Scornet, E. (2022). Mean decrease accuracy for random forests: inconsistency, and a practical solution via the Sobol-MDA. *Biometrika* 109(4), 881-900. [doi:10.1093/biomet/asac017](https://doi.org/10.1093/biomet/asac017)

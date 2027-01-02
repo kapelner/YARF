@@ -140,6 +140,27 @@ yet is in [ROADMAP.md](ROADMAP.md#references). To cite YARF itself, see `citatio
   [doi:10.1080/01621459.2017.1319839](https://doi.org/10.1080/01621459.2017.1319839)
   — honest trees, with `honest = TRUE` (procedure 1) or `other_indices`, and standard errors for samples without replacement
 
+## Effects of treatments
+
+- Chernozhukov, V., Demirer, M., Duflo, E. and Fernández-Val, I. (2017). Fisher-Schultz lecture: generic machine learning inference on heterogenous treatment effects in randomized experiments, with an application to immunization in India. [arXiv:1712.04802](https://arxiv.org/abs/1712.04802)
+  — the best linear predictor of the effects, in the test of `YARF_heterogeneity()`
+- Luedtke, A. R. and van der Laan, M. J. (2016). Statistical inference for the mean outcome under a possibly non-unique optimal treatment strategy. *The Annals of Statistics* 44(2), 713-742.
+  [doi:10.1214/15-AOS1384](https://doi.org/10.1214/15-AOS1384)
+  — adding up tests whose forests have only seen the data before them: `YARF_heterogeneity()`
+- MacKinnon, J. G. and White, H. (1985). Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties. *Journal of Econometrics* 29(3), 305-325.
+  [doi:10.1016/0304-4076(85)90158-7](https://doi.org/10.1016/0304-4076(85)90158-7)
+  — the standard errors HC3 of its regressions
+- Nie, X. and Wager, S. (2021). Quasi-oracle estimation of heterogeneous treatment effects. *Biometrika* 108(2), 299-319. [doi:10.1093/biomet/asaa076](https://doi.org/10.1093/biomet/asaa076)
+  — the R-learner: what the forest of `YARF_causal()` minimizes. The rest is from Athey, Tibshirani and Wager (2019), section 6, above
+- Robins, J. M., Rotnitzky, A. and Zhao, L. P. (1994). Estimation of regression coefficients when some regressors are not always observed. *Journal of the American Statistical Association* 89(427), 846-866.
+  [doi:10.1080/01621459.1994.10476818](https://doi.org/10.1080/01621459.1994.10476818)
+  — the scores of `YARF_average_effect()`
+- Semenova, V. and Chernozhukov, V. (2021). Debiased machine learning of conditional average treatment effects and other causal functions. *The Econometrics Journal* 24(2), 264-289.
+  [doi:10.1093/ectj/utaa027](https://doi.org/10.1093/ectj/utaa027)
+  — the linear description in `YARF_heterogeneity()`
+- Wager, S. (2024). Sequential validation of treatment heterogeneity. [arXiv:2405.05534](https://arxiv.org/abs/2405.05534)
+  — the test of `YARF_heterogeneity()`
+
 ## Standard errors of predictions
 
 - Efron, B. (1992). Jackknife-after-bootstrap standard errors and influence functions. *Journal of the Royal Statistical Society: Series B* 54(1), 83-111.

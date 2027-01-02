@@ -39,6 +39,9 @@ reference:
   - YARF
   - YARFBAG
   - YARFCART
+  - YARF_causal
+  - YARF_average_effect
+  - YARF_heterogeneity
   - YARF_local_linear
   - YARF_offset
   - YARF_ordinal

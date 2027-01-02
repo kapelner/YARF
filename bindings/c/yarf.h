@@ -376,6 +376,21 @@ YARF_API yarf_status yarf_isolation_results(const yarf_isolation* model, yarf_va
 YARF_API yarf_status yarf_isolation_summary(const yarf_isolation* model, const yarf_options* options, yarf_value** out);
 YARF_API yarf_status yarf_isolation_forest(const yarf_isolation* model, yarf_model** out); /* its predictions mean nothing */
 
+/* YARF_causal(): treatment, y_hat, propensity, outcome_forest and propensity_forest (lists of arguments of YARF() for the first two forests), and the arguments of YARF() */
+typedef struct yarf_causal yarf_causal;
+YARF_API yarf_status yarf_causal_fit(const yarf_options* options, const yarf_caller* caller, yarf_causal** out);
+YARF_API yarf_status yarf_causal_assemble(const yarf_model* forest, const yarf_value* results, yarf_causal** out);
+YARF_API void yarf_causal_free(yarf_causal* model);
+/* new_data, se, se_calibrate. With se, a list with fit and se.fit */
+YARF_API yarf_status yarf_causal_predict(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+/* target ("all", "treated", "control" or "overlap"), level: estimate, se, lwr, upr and more */
+YARF_API yarf_status yarf_causal_average_effect(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+/* features, num_trees: p_value, statistic, table and more */
+YARF_API yarf_status yarf_causal_heterogeneity(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_causal_results(const yarf_causal* model, yarf_value** out);
+YARF_API yarf_status yarf_causal_summary(const yarf_causal* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_causal_forest(const yarf_causal* model, yarf_model** out);
+
 /* YARF_mixed(): clusters, random, sample_clusters, min_iterations, max_iterations, em_tolerance, em_steps, num_folds, and the arguments of YARF() */
 typedef struct yarf_mixed yarf_mixed;
 YARF_API yarf_status yarf_mixed_fit(const yarf_options* options, const yarf_caller* caller, yarf_mixed** out);
