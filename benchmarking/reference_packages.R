@@ -9,6 +9,16 @@ reps = if (is.na(at)) 20 else as.integer(args[at + 1])
 parts = if (is.na(at)) args else args[-c(at, at + 1)]
 suppressPackageStartupMessages(library(YARF))
 invisible(capture.output(set_YARF_num_cores(4)))
+#compiles standard_errors_of_predictions(), which calls the engine of the installed package
+compile_standard_errors = function(){
+	here = dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])))
+	engine = file.path(here, "..", "bindings", "engine")
+	library_of_YARF = system.file("libs", paste0("YARF", .Platform$dynlib.ext), package = "YARF")
+	old = Sys.getenv(c("PKG_CPPFLAGS", "PKG_LIBS"), names = TRUE)
+	on.exit(do.call(Sys.setenv, as.list(old)))
+	Sys.setenv(PKG_CPPFLAGS = paste0("-I", shQuote(file.path(engine, "src")), " -I", shQuote(file.path(engine, "include"))), PKG_LIBS = shQuote(library_of_YARF))
+	Rcpp::sourceCpp(file.path(here, "standard_errors_of_predictions.cpp"), env = globalenv())
+}
 wanted = function(part) length(parts) == 0 || part %in% parts
 yarf = function(...) YARF(..., verbose = FALSE)
 #mean and standard error of the columns of a matrix with a row for each repetition
@@ -134,6 +144,7 @@ if (wanted("settings")){
 }
 
 if (wanted("prediction_errors")){
+	compile_standard_errors()
 	cat("\nStandard errors of predictions, compared with ranger for the same samples and the same trees\n")
 	#ranger never calibrates 20 rows or fewer, and tells so in a warning
 	se_of_ranger = function(rf, X, method, calibrate){
@@ -172,7 +183,7 @@ if (wanted("prediction_errors")){
 			} else {
 				#any trees: the engine gets the predictions and samples of ranger
 				mine = function(se_method = "infjack", se_calibrate = FALSE){
-					se = as.vector(YARF:::cpp_standard_errors_of_predictions(trees, samples, n, any(N > 1), if (se_method == "jack") 1L else 0L, se_calibrate, r, 4L)$values)
+					se = as.vector(standard_errors_of_predictions(trees, samples, n, any(N > 1), se_method == "jack", se_calibrate, r, 4L))
 					replace(se, is.nan(se), NA)
 				}
 				name = "engine"
