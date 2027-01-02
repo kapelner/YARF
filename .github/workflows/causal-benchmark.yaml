@@ -14,8 +14,12 @@ on:
         description: 'Repetitions for the effects'
         default: '20'
         type: string
+      sizes:
+        description: 'Numbers of observations for the effects, with ; between them: 500, 2000 or 8000'
+        default: '500;2000'
+        type: string
       averages:
-        description: 'Repetitions for the average effects and the test'
+        description: 'Repetitions for the average effects and the test. 0: none of them'
         default: '400'
         type: string
 
@@ -39,6 +43,7 @@ jobs:
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       REPS: ${{ inputs.reps || '20' }}
+      SIZES: ${{ inputs.sizes || '500;2000' }}
       AVERAGES: ${{ inputs.averages || '400' }}
     steps:
       # the benchmark
@@ -67,8 +72,10 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: |
-          Rscript benchmarking/causal/compare.R --design effects --reps "$REPS" --sizes "500;2000" --shard "$SHARD/4" --cores "$(nproc)" --out "effects-$SHARD.csv"
-          Rscript benchmarking/causal/compare.R --design averages --reps "$AVERAGES" --shard "$SHARD/4" --cores "$(nproc)" --out "averages-$SHARD.csv"
+          Rscript benchmarking/causal/compare.R --design effects --reps "$REPS" --sizes "$SIZES" --shard "$SHARD/4" --cores "$(nproc)" --out "effects-$SHARD.csv"
+          if [ "$AVERAGES" != 0 ]; then
+            Rscript benchmarking/causal/compare.R --design averages --reps "$AVERAGES" --shard "$SHARD/4" --cores "$(nproc)" --out "averages-$SHARD.csv"
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
