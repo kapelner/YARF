@@ -92,7 +92,7 @@ class Model {
   bool samples_are_drawn() const;
 
   // --- predictions. new_data: a table with the columns of X, in any order ---
-  Value predict(const Arguments& arguments, const Caller& caller) const;    // new_data, type, se, se_method, se_calibrate, interval, level, quantiles
+  Value predict(const Arguments& arguments, const Caller& caller) const;    // new_data, type, se, se_method, se_calibrate, interval, level, quantiles, extreme_from, extreme_penalty
   Value predict_if(const Arguments& arguments, const Caller& caller) const;  // new_data, predict_if_script, type
   Value predict_all_trees(const Arguments& arguments, const Caller& caller) const;  // new_data; without it the training data, out of bag
   Value node_ids(const Arguments& arguments, const Caller& caller) const;    // the same: which leaf
@@ -111,6 +111,7 @@ class Model {
   void set_corrections(const Results& corrections);
 
   // --- changes of the trees, for all copies ---
+  // After shrink() and prune(), a correction by calibrate() no longer fits. They return it fitted again, as `corrections` for set_corrections(). Other copies that were calibrated before refuse to predict.
   Results shrink(const Arguments& arguments, const Caller& caller) const;       // lambda
   Results prune(const Arguments& arguments, const Caller& caller) const;        // prune_if_script and trees_to_prune, or prune = "alpha" and alpha
   void set_custom_functions(const Arguments& scripts, const Caller& caller) const;  // by the names of their arguments; NONE removes one

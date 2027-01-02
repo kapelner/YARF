@@ -23,8 +23,9 @@ struct LocalErrors {
 // Not in the paper: with weights of the observations, v_i(x) is multiplied by that of i; with clusters, an observation is out of bag if its whole cluster is.
 //
 // X: n_star x p, column-major. probabilities: above 0 and at most 1, may be empty.
+// line: the errors are those of predictions that are corrected, as in oob_summary()
 // Throws std::invalid_argument for a classification, for predictions with several numbers, for trees that can depend on each other (a hook prepare_tree), and if there is no error.
-LocalErrors local_errors(ForestModel& model, const double* X, int n_star, const std::vector<double>& probabilities, int num_threads, const Poll& poll);
+LocalErrors local_errors(ForestModel& model, const double* X, int n_star, const std::vector<double>& probabilities, int num_threads, const Poll& poll, bool line = false);
 
 }  // namespace yarf
 

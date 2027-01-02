@@ -21,7 +21,7 @@ struct ModelFile {
   std::vector<std::string> y_levels;  // the classes; empty: a regression
   Settings settings;                  // but strata and clusters are in the next two
   std::vector<DataColumn> strata, clusters;  // one factor each, or none
-  Calibration calibration;                   // of the probabilities of a classification
+  Calibration calibration;                   // of the probabilities of a classification, or of the predictions of a regression
   std::int64_t seed = 0;
   std::vector<std::int64_t> tree_seeds;
   std::vector<std::vector<int>> bootstrap_indices, other_indices;  // for each tree; other_indices may be empty
@@ -30,7 +30,7 @@ struct ModelFile {
   std::vector<std::string> output_names;         // of the numbers of a prediction; may be empty
   std::map<std::string, std::string> r_options;  // what only the R package needs
   std::vector<unsigned char> trees;              // of ForestModel::serialize()
-  // Settings::honest, and block_length, circular_blocks and oob_gap, are the last parts of the file, and only there if they are used
+  // Settings::honest and oob_gap are the last parts of the file, and only there if they are used
 };
 
 // The checksum of the file: the hash FNV-1a (Fowler, Noll and Vo) with 64 bits. It finds damage, not changes made on purpose.

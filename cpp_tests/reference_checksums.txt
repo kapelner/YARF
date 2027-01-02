@@ -20,15 +20,18 @@ dbf4029955283287 a regression with limits and feature weights
 545da07f85e6f68a a tree as an HTML file
 a1d8411a32c314f2 absolute errors
 ae51c6515772db5c absolute errors as the split rule
+c3dc84b8e4d16ebf an isolation forest
 4d7e5e369ec2d2c2 boosting
 4ab9a79fb0fc5a5a class probabilities
 a4719aa77f3ca136 class probabilities with weights
 c0902637078bce10 conformal intervals and sets
 b86cbfc10a74c51c corrected probabilities
 88ca4d4d935bc75c counts
+b240f4c47ef41e0b cuts and probabilities for ordered classes
 16f53973a7c266a8 entropy
 d5ce153be7dddcc5 entropy with weights
 ed7c46f90172c218 errors of similar observations
+f89dd2d263a67fa8 extreme quantiles
 e5f9745fed030c07 extremely randomized trees
 082c008c10fffa0b extremely randomized trees of a classification with weights
 abb408ddcdc348f4 fast tests
@@ -56,9 +59,9 @@ d0358eb37d455a99 permutation importance
 4767f6d7bc5c6b20 quantiles
 e27c4993e850bfac random numbers
 78932c0a546c24ed ranks
-7da7fde5969bd501 samples of blocks
 bfad94368c0c59be samples, seeds and the validation part
 dba034af37c4de61 stable interactions
+eb15d230df60f9f3 a gap around the samples
 c67dd785abf6d5e6 standard errors
 d73dee8f62b07a28 sums and quantiles
 715beccaa82bf066 the residuals of a linear regression

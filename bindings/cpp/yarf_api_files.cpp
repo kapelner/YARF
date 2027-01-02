@@ -91,7 +91,7 @@ const std::vector<std::string>& file_components() {  // of Core::used
   return names;
 }
 bool file_option_is_ours(const std::string& name) {
-  static const std::set<std::string> others = {"t0", "has_oob_results", "has_oob_probabilities", "balanced_classes", "calibration_scores", "threshold", "validation_test_indices"};
+  static const std::set<std::string> others = {"t0", "has_oob_results", "has_oob_probabilities", "balanced_classes", "calibration_scores", "threshold", "num_prunings", "validation_test_indices"};
   const std::vector<std::string>& names = file_components();
   return others.count(name) > 0 || std::find(names.begin(), names.end(), name) != names.end();
 }
@@ -250,8 +250,6 @@ std::vector<std::string> file_differences(const Model& a, const Model& b) {
   part("no_missing_data_split_rule", s.missing_by_quantile == t.missing_by_quantile);
   part("samples", s.replace == t.replace && s.poisson_bootstrap == t.poisson_bootstrap && s.stratify_by_class == t.stratify_by_class && s.strata == t.strata && s.stratum_sizes == t.stratum_sizes &&
                       s.sample_size == t.sample_size && s.row_numbers == t.row_numbers);
-  part("blocks", s.block_length == t.block_length);
-  part("circular_blocks", s.circular_blocks == t.circular_blocks);
   part("oob_gap", s.oob_gap == t.oob_gap);
   part("other_indices", x.other_indices.empty() == y.other_indices.empty());
   part("custom functions", scripts_of(x) == scripts_of(y));
@@ -331,6 +329,9 @@ std::vector<unsigned char> Model::export_bytes(const std::map<std::string, std::
     option("calibration_scores", Value::numbers_of(file_all_numbers(corrections.scores)));
   }
   option("threshold", corrections.threshold);
+  if (core.num_prunings > 0) {
+    option("num_prunings", Value::whole(core.num_prunings));
+  }
   std::vector<int> order = validation_order(data.n, core.seed, groups_that_stay(core));
   for (int& row : order) {
     row++;  // from 1 in the file, as R has written them from the beginning
@@ -496,8 +497,6 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   used.add("balanced_sample_sizes", Value::flag(flag("balanced_sample_sizes", false)));
   used.add("clusters", file.clusters.empty() ? Value() : value_of(file.clusters[0]));
   used.add("poisson_bootstrap", Value::flag(settings.poisson_bootstrap));
-  used.add("blocks", file.settings.block_length > 0 ? Value::whole(file.settings.block_length) : Value());
-  used.add("circular_blocks", Value::flag(file.settings.circular_blocks));
   used.add("oob_gap", Value::whole(file.settings.oob_gap));
   used.add("honest", Value::flag(settings.honest));
   used.add("mtry", option("mtry"));
@@ -590,10 +589,13 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
   Corrections corrections;
   if (file.calibration.method != CalibrationMethod::NONE) {
     check_calibration(file.calibration, core->num_classes());
-    corrections.calibration_method = file.calibration.method == CalibrationMethod::LOGISTIC ? "logistic" : "isotonic";
+    corrections.calibration_method = file.calibration.method == CalibrationMethod::LINE ? "line" : file.calibration.method == CalibrationMethod::LOGISTIC ? "logistic" : "isotonic";
     corrections.calibration = file.calibration;
     const Value scores = option("calibration_scores");
-    corrections.scores = Value::numbers_of(scores.numbers().size() == 4 ? scores.numbers() : std::vector<double>(4, MISSING)).set_dim({2, 2}, {{"before", "after"}, {"log_score", "brier_score"}});
+    corrections.scores = Value::numbers_of(scores.numbers().size() == 4 ? scores.numbers() : std::vector<double>(4, MISSING))
+                             .set_dim({2, 2}, {{"before", "after"}, core->is_a_regression() ? std::vector<std::string>{"rmse", "mae"} : std::vector<std::string>{"log_score", "brier_score"}});
+    const auto aggregation = core->scripts.find("aggregation");
+    corrections.aggregation = has_line(corrections) && aggregation != core->scripts.end() ? aggregation->second : "";
   }
   Value threshold = option("threshold");
   if (threshold.is_numeric()) {
@@ -602,6 +604,8 @@ Model Model::import_bytes(const unsigned char* bytes, std::size_t size, const Ar
     }
     threshold.set_names(file.y_levels);
   }
+  const Value num_prunings = option("num_prunings");
+  core->num_prunings = corrections.num_prunings = num_prunings.is_numeric() ? static_cast<int>(num_prunings.as_number()) : 0;
   corrections.threshold = threshold;
   corrections.probabilities = flag("has_oob_probabilities", false);
   return ModelAccess::make(core, corrections);
@@ -770,8 +774,6 @@ Model Model::duplicate(const Arguments& changes, const Caller& caller) const {
     all.set("strata", core.used.at("strata"));
     all.set("sample_sizes", core.used.at("sample_sizes"));
     all.set("poisson_bootstrap", settings.poisson_bootstrap);
-    all.set("blocks", core.used.at("blocks"));
-    all.set("circular_blocks", settings.circular_blocks);
   } else {
     Value samples = Value::list();
     for (const std::vector<int>& sample : file_all_samples(core)) {

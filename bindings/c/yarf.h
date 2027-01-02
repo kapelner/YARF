@@ -228,7 +228,7 @@ YARF_API yarf_status yarf_model_other_indices(const yarf_model* model, yarf_valu
 YARF_API yarf_status yarf_model_samples_are_drawn(const yarf_model* model, int32_t* out);
 
 /* Predictions. new_data: a table with the columns of X, in any order */
-/* new_data, type, se, se_method, se_calibrate, interval, level, quantiles */
+/* new_data, type, se, se_method, se_calibrate, interval, level, quantiles, extreme_from, extreme_penalty */
 YARF_API yarf_status yarf_model_predict(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
 /* new_data, predict_if_script, type */
 YARF_API yarf_status yarf_model_predict_if(const yarf_model* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
@@ -342,6 +342,17 @@ YARF_API yarf_status yarf_offset_results(const yarf_offset* model, yarf_value** 
 YARF_API yarf_status yarf_offset_summary(const yarf_offset* model, yarf_value** out);
 YARF_API yarf_status yarf_offset_forest(const yarf_offset* model, yarf_model** out);
 
+/* YARF_ordinal(): a regression forest for the scores of ordered classes, whose predictions are cut into classes. y: an ordered factor; scores, classes, measure, folds, and the arguments of YARF() */
+typedef struct yarf_ordinal yarf_ordinal;
+YARF_API yarf_status yarf_ordinal_fit(const yarf_options* options, const yarf_caller* caller, yarf_ordinal** out);
+YARF_API yarf_status yarf_ordinal_assemble(const yarf_model* forest, const yarf_value* results, yarf_ordinal** out);
+YARF_API void yarf_ordinal_free(yarf_ordinal* model);
+/* new_data, type */
+YARF_API yarf_status yarf_ordinal_predict(const yarf_ordinal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_ordinal_results(const yarf_ordinal* model, yarf_value** out);
+YARF_API yarf_status yarf_ordinal_summary(const yarf_ordinal* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_ordinal_forest(const yarf_ordinal* model, yarf_model** out);
+
 /* YARF_local_linear(): a ridge regression at each new observation, with the weights of a forest. Options: features, stepwise, penalty */
 typedef struct yarf_local_linear yarf_local_linear;
 YARF_API yarf_status yarf_local_linear_fit(const yarf_model* forest, const yarf_options* options, const yarf_caller* caller, yarf_local_linear** out);
@@ -352,6 +363,18 @@ YARF_API yarf_status yarf_local_linear_predict(const yarf_local_linear* model, c
 YARF_API yarf_status yarf_local_linear_results(const yarf_local_linear* model, yarf_value** out);
 YARF_API yarf_status yarf_local_linear_summary(const yarf_local_linear* model, yarf_value** out); /* one text */
 YARF_API yarf_status yarf_local_linear_forest(const yarf_local_linear* model, yarf_model** out);
+
+/* YARF_isolation(): outliers without a response. Options: X, num_trees, sample_size, max_depth, seed, verbose, and those of YARF() that have a meaning without a response */
+typedef struct yarf_isolation yarf_isolation;
+YARF_API yarf_status yarf_isolation_fit(const yarf_options* options, const yarf_caller* caller, yarf_isolation** out);
+YARF_API yarf_status yarf_isolation_assemble(const yarf_model* forest, const yarf_value* results, yarf_isolation** out);
+YARF_API void yarf_isolation_free(yarf_isolation* model);
+/* new_data, type */
+YARF_API yarf_status yarf_isolation_predict(const yarf_isolation* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_isolation_results(const yarf_isolation* model, yarf_value** out);
+/* num: how many of the highest scores. One text */
+YARF_API yarf_status yarf_isolation_summary(const yarf_isolation* model, const yarf_options* options, yarf_value** out);
+YARF_API yarf_status yarf_isolation_forest(const yarf_isolation* model, yarf_model** out); /* its predictions mean nothing */
 
 /* YARF_mixed(): clusters, random, sample_clusters, min_iterations, max_iterations, em_tolerance, em_steps, num_folds, and the arguments of YARF() */
 typedef struct yarf_mixed yarf_mixed;
@@ -364,6 +387,19 @@ YARF_API yarf_status yarf_mixed_results(const yarf_mixed* model, yarf_value** ou
 /* one text */
 YARF_API yarf_status yarf_mixed_summary(const yarf_mixed* model, yarf_value** out);
 YARF_API yarf_status yarf_mixed_forest(const yarf_mixed* model, yarf_model** out);
+
+/* YARF_counts(): exposure, zero_forest, zero and counts (lists of arguments that differ for one of the two forests), and the arguments of YARF() */
+typedef struct yarf_counts yarf_counts;
+YARF_API yarf_status yarf_counts_fit(const yarf_options* options, const yarf_caller* caller, yarf_counts** out);
+/* zero: NULL for a model with a single forest */
+YARF_API yarf_status yarf_counts_assemble(const yarf_model* zero, const yarf_model* counts, const yarf_value* results, yarf_counts** out);
+YARF_API void yarf_counts_free(yarf_counts* model);
+/* new_data, type, exposure */
+YARF_API yarf_status yarf_counts_predict(const yarf_counts* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out);
+YARF_API yarf_status yarf_counts_results(const yarf_counts* model, yarf_value** out);
+YARF_API yarf_status yarf_counts_summary(const yarf_counts* model, yarf_value** out); /* one text */
+YARF_API yarf_status yarf_counts_zero_forest(const yarf_counts* model, yarf_model** out); /* an error if there is a single forest */
+YARF_API yarf_status yarf_counts_forest(const yarf_counts* model, yarf_model** out); /* for the counts above zero, or the single one */
 
 /* The arguments of YARF_tune() and YARF(). model: the best forest. results: best, results (a table), error, corrected_error, error_type. Either may be NULL if it is not wanted */
 YARF_API yarf_status yarf_tune(const yarf_options* options, const yarf_caller* caller, yarf_model** model, yarf_value** results);

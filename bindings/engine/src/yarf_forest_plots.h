@@ -69,8 +69,9 @@ struct Diagnostics {
   std::vector<Limits> y_limits;  // of each panel. That of the first one is that of x.
   Labels labels;
 };
-// rows: only these (from 0), or nullptr for all. most_points: with more observations there are squares. Throws std::invalid_argument for a classification or if the predictions have several numbers
-Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, int most_points, int num_threads, const Poll& poll);
+// rows: only these (from 0), or nullptr for all. most_points: with more observations there are squares. Throws std::invalid_argument for a classification or if the predictions have several numbers.
+// line: as in oob_summary()
+Diagnostics oob_diagnostics(ForestModel& model, const std::vector<int>* rows, int most_points, int num_threads, const Poll& poll, bool line = false);
 
 // The confusion matrix: a row of squares for each actual class
 struct ConfusionPicture {
@@ -96,7 +97,7 @@ struct BoundaryOptions {
   std::vector<double> at;
   std::vector<char> is_set;
   std::vector<std::string> class_names;  // of a classification
-  Calibration calibration;               // of its probabilities
+  Calibration calibration;               // of its probabilities, or of the predictions of a regression
   std::vector<double> shares;            // as in ClassThreshold: the classes come from these probabilities; empty: from the votes of the trees
   int most_points = 1000;                // of the data on top; with more observations, a random part of them. 0: none
 };

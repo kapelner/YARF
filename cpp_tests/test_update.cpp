@@ -628,7 +628,7 @@ TEST_CASE("what cannot be updated is built") {
   tries([](Settings& s, TrainingData&) { s.draws_by_node = false; }, false);
   tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = false; }, false);
   tries([](Settings& s, TrainingData&) { s.max_leaves = 7; }, false);
-  tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = false; s.block_length = 10; s.oob_gap = 9; }, false);
+  tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = false; s.oob_gap = 9; }, false);
   tries([](Settings& s, TrainingData&) { s.oob_gap = 2; }, true);
   tries([](Settings& s, TrainingData&) { s.poisson_bootstrap = s.replace = false; s.sample_size = 100; s.honest = true; }, false);
   tries([](Settings& s, TrainingData&) { s.min_leaf_size = 3; }, false);

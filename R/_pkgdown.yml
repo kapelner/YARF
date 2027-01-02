@@ -41,11 +41,13 @@ reference:
   - YARFCART
   - YARF_local_linear
   - YARF_offset
+  - YARF_ordinal
   - YARF_tune
   - print.YARF_tune
   - plot.YARF_tune
   - YARF_mixed
   - print.YARF_mixed
+  - YARF_counts
   - YARFROC
   - YARF_custom_functions
   - YARF_components
@@ -96,6 +98,9 @@ reference:
   - proximity_info
   - YARF_proximity
   - YARF_outliers
+  - YARF_isolation
+  - predict.YARF_isolation
+  - print.YARF_isolation
   - YARF_map
   - get_tree_num_nodes_leaves_max_depths
 

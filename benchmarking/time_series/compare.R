@@ -1,4 +1,4 @@
-# Do samples of blocks of consecutive times make forests for time series better, and is their out-of-bag error that for the future? Fits forests to simulated and real series and predicts what comes next.
+# Is the out-of-bag error of forests for time series that for the future, without and with a gap (oob_gap) around samples of blocks (clusters)? Fits forests to simulated and real series and predicts what comes next.
 #
 #   Rscript compare.R --reps 20 --cores 3 --out time_series.csv [--data "noise;sunspots"] [--shard 1/4]
 #
@@ -96,12 +96,7 @@ draw = function(name, rep){
 pieces = function(n, length) (seq_len(n) - 1) %/% length
 methods = list(
 	plain = function(n, l) list(),
-	small = function(n, l) list(sample_fraction = 0.3),              # trees that are less alike and see less, as with blocks, but without them
-	moving = function(n, l) list(blocks = l),
-	circular = function(n, l) list(blocks = l, circular_blocks = TRUE),
-	clusters = function(n, l) list(clusters = pieces(n, l)),         # blocks that do not overlap: possible without `blocks`
-	moving_3 = function(n, l) list(blocks = 3 * l),
-	moving_2000 = function(n, l) list(blocks = l, num_trees = 2000), # with the gap, an observation is out of bag for only 5% of the trees
+	clusters = function(n, l) list(clusters = pieces(n, l)),         # blocks that do not overlap. Once without and once with a gap around them, which changes no tree
 	last_quarter = NULL                                              # the usual forest without the last quarter of the training data, whose error for it is another estimate of that for the future
 )
 rmse = function(fit, y) sqrt(mean((fit - y)^2, na.rm = TRUE))
@@ -117,13 +112,12 @@ fit_one = function(name, method, rep){
 		return(result)
 	}
 	arguments = methods[[method]](n, data$block)
-	length = if (is.null(arguments$blocks)) data$block else arguments$blocks
 	invisible(utils::capture.output(result$seconds <- system.time(mod <- do.call(fit, c(list(data$X, data$y, oob_gap = 0), arguments)))[["elapsed"]]))
 	result$future = rmse(predict(mod, data$X_future), data$y_future)
 	if (!is.null(data$far)) result$far = rmse(predict(mod, data$far$X), data$far$y)
 	result$oob = mod$rmse_oob
-	if (method %in% c("moving", "circular", "clusters", "moving_3", "moving_2000")){ # of single observations, hardly any would be out of bag
-		mod = do.call(fit, c(list(data$X, data$y, oob_gap = length - 1), arguments))
+	if (method == "clusters"){ # of single observations, hardly any would be out of bag
+		mod = do.call(fit, c(list(data$X, data$y, oob_gap = data$block - 1), arguments))
 		result$oob_gap = mod$rmse_oob
 		result$oob_missing = mean(is.na(mod$y_oob))
 	}

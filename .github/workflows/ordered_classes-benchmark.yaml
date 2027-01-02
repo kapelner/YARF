@@ -1,0 +1,99 @@
+# Ordered classes, YARF_ordinal(): how is a class best predicted, does the order help, and are the out-of-bag errors honest?
+# Scripts and data: benchmarking/ordered_classes (see its README.md).
+#
+#   - By hand, for any branch or tag of the package that has the function.
+#   - The run fails only if a fit does. The report is on the summary page of the run, and with the single fits in the artifact ordered-classes-benchmark-report.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch, tag or commit of the package to measure (default: that of the workflow)'
+        default: ''
+        type: string
+      reps:
+        description: 'Repetitions'
+        default: '20'
+        type: string
+
+name: ordered-classes-benchmark
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.run_id }}
+
+jobs:
+  fit:
+    name: fit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      REPS: ${{ inputs.reps || '20' }}
+    steps:
+      # the benchmark
+      - uses: actions/checkout@v7
+
+      # the package that it measures
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          path: measured
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: measured/R
+          dependencies: '"hard"'
+          extra-packages: |
+            local::.
+            any::rpart
+
+      - name: Fit
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: Rscript benchmarking/ordered_classes/compare.R --reps "$REPS" --shard "$SHARD/4" --cores "$(nproc)" --out "ordered-classes-$SHARD.csv"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ordered-classes-benchmark-fits-${{ matrix.shard }}
+          path: ordered-classes-${{ matrix.shard }}.csv
+
+  report:
+    needs: fit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: ordered-classes-benchmark-fits-*
+          path: fits
+          merge-multiple: true
+
+      - name: Report
+        run: Rscript benchmarking/ordered_classes/summarize.R --out report fits/*.csv
+
+      - name: Show the report
+        if: always()
+        run: if [ -f report/summary.md ]; then cat report/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ordered-classes-benchmark-report
+          path: |
+            report/
+            fits/

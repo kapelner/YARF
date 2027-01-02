@@ -43,6 +43,9 @@ std::string significant(double x, int digits);         // as signif() and paste(
 std::string rounded(double x, int decimals);           // as round() and paste() in R
 double round_half_even(double x, int decimals);        // as round() in R
 
+// with so many significant digits, all with the same number of decimals, as format(trim = TRUE) in R
+std::vector<std::string> format_numbers(const std::vector<double>& x, int digits);
+
 inline void warn(const Caller& caller, const std::string& text) {
   if (caller.warn) {
     caller.warn(text);
@@ -95,10 +98,11 @@ class Reader {
 // --- models ---
 
 struct Corrections {
-  std::string calibration_method;  // "logistic" or "isotonic"; "": none
+  std::string calibration_method;  // "logistic" or "isotonic", for a regression "line"; "": none
   Calibration calibration;
-  Value scores;                    // of the probabilities before and after
-  int num_prunings = 0;            // of the forest, when the curves were fitted
+  Value scores;                    // of the probabilities before and after, or the errors of a regression
+  std::string aggregation;         // the custom function whose predictions a line was fitted to; "": the mean
+  int num_prunings = 0;            // that of the forest, when the curves were fitted
   // "prevalence", or a number for each class; NONE: the trees vote
   Value threshold;
   // for finish()
@@ -122,7 +126,7 @@ struct Core {
   std::vector<std::string> output_names;
   Value used;                                // the arguments as describe() returns them
   double started = 0;                        // in seconds since 1970
-  int num_prunings = 0;
+  int num_prunings = 0;                      // how often the trees were changed, by prune() and shrink(), so that a correction that was fitted before is noticed
   Value pruning, shrinkage;                  // of the last prune() with alpha and shrink(); NONE: not done
 
   bool is_a_regression() const { return y_levels.empty(); }
@@ -168,6 +172,7 @@ int num_rows(const Value& table);
 Value value_of(const DataColumn& column);
 void drop_unused_levels(DataColumn& column);
 Value table_of(const std::vector<DataColumn>& columns);
+Value only_rows(const Value& values, const std::vector<char>& kept);  // some rows of a table or a column. One with another number of rows stays as it is, for fit() to refuse it
 // the training data back from the matrix that the trees see
 std::vector<DataColumn> columns_with_values(const Core& core);
 
@@ -180,12 +185,11 @@ std::string read_script(const std::string& script, const std::string& argument, 
 Hooks compile(const std::map<std::string, std::string>& scripts, const std::string& shared_scripts, const Caller& caller);
 void set_scripts(Core& core, const std::map<std::string, std::string>& scripts, const Caller& caller);  // "": removes it
 
-// --- observations in the order of time, see yarf_blocks.h ---
+// --- observations in the order of time, see yarf_oob_gap.h ---
 // which observations must stay together when the data are divided at random: 0, 1, ... for each; empty: each is on its own
 std::vector<int> groups_that_stay(const Core& core);
-// the first of the arguments for the order of time that is used in these values; "": none
-std::string time_argument(const Value& arguments);
-void refuse_in_time(const Core& core, const std::string& what);  // for what builds forests on a part of the observations
+bool has_gap(const Value& arguments);  // is there an 'oob_gap' in these arguments of YARF()?
+void refuse_gap(const Core& core, const std::string& what);  // for what builds forests on a part of the observations
 
 // What two nodes of a tree have in common. shared: the last node that the ways to both go through, which can be one of them
 struct ComparedNodes {
@@ -202,12 +206,14 @@ double seconds_since_1970();
 double draw_seed(const Caller& caller);
 
 // --- corrections, as in YARF_threshold() and YARF_calibrate() ---
-const Calibration& calibration_of(const Core& core, const Corrections& corrections);  // throws if the trees were pruned since
+const Calibration& calibration_of(const Core& core, const Corrections& corrections);  // throws if the trees were changed since
+const Calibration& line_of(const Core& core, const Corrections& corrections);  // of a regression, as calibration_of(); NONE for a classification
+inline bool has_line(const Corrections& corrections) { return corrections.calibration.method == CalibrationMethod::LINE; }
 std::vector<double> shares_of(Core& core, const Corrections& corrections, bool corrected);
 ClassThreshold threshold_of(Core& core, const Corrections& corrections);
 Corrections fit_corrections(Core& core, const std::string& method, Corrections corrections, const Caller& caller);
 void check_probabilities(const Core& core, const Caller& caller);
-void warn_of_votes(const Corrections& corrections, const std::string& what, const Caller& caller);
+void warn_of_votes(const Corrections& corrections, const std::string& what, const Caller& caller);  // of a threshold, or a line, that plays no role
 
 Value limits_or_none(double low, double high);
 

@@ -25,7 +25,8 @@ test_that("the curves are fitted to the out-of-bag probabilities and used for pr
 	expect_null(plain$calibration)
 	expect_identical(predict(logistic, X_two), predict(plain, X_two))
 	expect_identical(prob(YARF_calibrate(logistic, "none")), prob(plain))
-	expect_error(YARF_calibrate(fit(X_reg, y_reg)), "classification")
+	expect_error(YARF_calibrate(fit(X_reg, y_reg), "logistic"), "classification")
+	expect_error(YARF_calibrate(plain, "line"), "regression")
 	expect_error(YARF_calibrate(plain, "platt"), "method")
 })
 
@@ -89,4 +90,13 @@ test_that("what does not correct says so, and the plots use the correction", {
 	expect_equal(points$x[1], mean(sort(raw)[1 : 50]), tolerance = 0.01)
 	expect_equal(sum(points$y[points$when == "corrected"] * points$count[points$when == "corrected"]), sum(y_two == "yes"))
 	expect_equal(nlevels(drawn_by(plot_calibration(fit(X_two, y_three)))$data$panel), 3)
+})
+
+test_that("a corrected model that was pruned can be saved", {
+	mod = suppressWarnings(YARF_calibrate(fit(X_two, y_two, num_trees = 40, serialize = TRUE)))
+	pruned = prune_YARF_model(mod, js("function pruneIf(node) { return node.depth > 3; }"))
+	file = tempfile(fileext = ".rds")
+	saveRDS(pruned, file)
+	expect_identical(prob(readRDS(file)), prob(pruned))
+	expect_identical(prob(round_trip(pruned, custom_functions = TRUE)), prob(pruned))
 })

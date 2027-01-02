@@ -538,7 +538,7 @@ test_that("levels that come or go change the columns", {
 })
 
 test_that("models for time series are those of the longer series", {
-	for (arguments in list(list(blocks = 10), list(blocks = 7, circular_blocks = TRUE, oob_gap = 2), list(oob_gap = 3, sample_fraction = 0.1), list(oob_gap = 2, poisson_bootstrap = TRUE, sample_fraction = 0.2))){
+	for (arguments in list(list(oob_gap = 3, sample_fraction = 0.1), list(oob_gap = 2, poisson_bootstrap = TRUE, sample_fraction = 0.2))){
 		make = function(rows) do.call(fit, c(list(X_reg[rows, ], y_reg[rows]), arguments))
 		mod = YARF_update(make(old), X_reg[new, ], y_reg[new])
 		expect_same_forest(mod, make(1 : 150))
@@ -551,6 +551,9 @@ test_that("models for time series are those of the longer series", {
 			expect_same_as_refitted(less, refitted(mod, remove = gone))
 		} else expect_same_forest(less, make(setdiff(1 : 150, gone)))
 	}
+	in_blocks = (1 : 150 - 1) %/% 10
+	make = function(rows) fit(X_reg[rows, ], y_reg[rows], clusters = in_blocks[rows], oob_gap = 9)
+	expect_same_forest(YARF_update(make(old), X_reg[new, ], y_reg[new], clusters_new = in_blocks[new]), make(1 : 150))
 })
 
 test_that("the size of the samples follows from the share that was tuned", {
