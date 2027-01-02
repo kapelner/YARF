@@ -19,7 +19,7 @@ YARF is "Yet Another Random Forests" package. It fits the random forests of Brei
 - **It knows when there are enough trees.** YARF can build trees in the background until the estimated distance to a forest of infinitely many trees is as small as you ask for. You need not guess the number of trees, and can watch, use or stop the forest at any time. See [How many trees?](#how-many-trees) and [Asynchronous Building](#asynchronous-building)
 - **The ROC curve is yours to choose.** YARF traces the curve of any two of eight error rates against each other, such as precision against recall, by growing forests with different shares of the classes. So you can pick the balance between the two kinds of errors that your problem needs, and get the forest that has it. See [Classification](#classification).
 
-Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, standard errors and prediction intervals, honest trees, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language.
+Around these are the tools to check and explain a forest: honest out-of-bag errors with a separate validation and test part, standard errors and prediction intervals, honest trees, updates for new data, permutation tests for covariates and for the fit of any other model, interactions, proximities, drawings of the trees, and model files that do not depend on the language. And there are forests for other questions: the effect of a treatment, ordered classes, counts with many zeros, clusters, time series, and outliers.
 
 One data set runs through all of it: [the homes that were sold in a town](#the-data-homes-in-a-town). Each section asks something else about the same homes, as one would with data of one's own.
 
@@ -194,7 +194,7 @@ Do not judge a forest by its predictions for the data that it was trained on. Th
 - `redraw_constant = TRUE` is for data with many factors or 0/1 columns. If all features that were drawn at a node are constant in it, others are drawn until one varies. By default the node becomes a leaf. A larger `mtry` usually helps more.
 - `sample_fraction` is the size of the sample of each tree, as a share of the observations. It may be above 1, unless `replace = FALSE` draws no observation twice. `n_max_per_tree` is the same as a number, and `bootstrap_indices` gives the samples of all trees yourself. With `poisson_bootstrap = TRUE`, how often a home is in a sample is a Poisson random number, independent of the other homes, so the size of the samples is random (Oza and Russell, 2001).
 - `strata` and `sample_sizes` say how many observations of each group a tree gets: see [Classification](#classification). `clusters` are for observations that belong together, such as several sales of the same home. They are in or out of bag together, as otherwise the out-of-bag error is too good.
-- `oob_gap` is for observations in the order of time: one is out of bag only if the tree has not seen its neighbors either. It goes with `clusters` made of blocks of the series. Otherwise the out-of-bag error is too good. `times` checks the order.
+- `oob_gap` is for observations in the order of time: one is out of bag only if the tree has not seen its neighbors either. It goes with `clusters` made of blocks of the series. Otherwise the out-of-bag error is too good: see [Days that follow each other](#days-that-follow-each-other). `times` checks the order.
 - `max_seconds` ends the building after some time, with the trees that there are.
 - `weights` are the weights of the observations in costs, predictions and out-of-bag errors. `class_weights` are for a classification: see [below](#classification).
 - `honest = TRUE` lets one half of the sample of a tree choose the splits and the other half estimate the leaves: see [Honest trees](#honest-trees).
@@ -425,56 +425,44 @@ repeat {
   progress = YARF_progress(natural)
   if (isTRUE(progress$gap <= 0.00001)) break
 }
-#> 1217 / 1000000 trees completed (0.1% done in 0min).
-#> Estimated time until completion: 0.5min.
-#> Not converged: the estimated gap to infinitely many trees is 0.00012. A tolerance of 1e-05 needs about 14596 trees.
-#> 2134 / 1000000 trees completed (0.2% done in 0.1min).
-#> Estimated time until completion: 0.4min.
-#> Not converged: the estimated gap to infinitely many trees is 6.9e-05. A tolerance of 1e-05 needs about 14703 trees.
-#> 2789 / 1000000 trees completed (0.3% done in 0.1min).
+#> 1321 / 1000000 trees completed (0.1% done in 0min).
 #> Estimated time until completion: 0.3min.
-#> Not converged: the estimated gap to infinitely many trees is 5.3e-05. A tolerance of 1e-05 needs about 14671 trees.
-#> 3394 / 1000000 trees completed (0.3% done in 0.1min).
+#> Not converged: the estimated gap to infinitely many trees is 0.00011. A tolerance of 1e-05 needs about 14587 trees.
+#> 2368 / 1000000 trees completed (0.2% done in 0min).
 #> Estimated time until completion: 0.3min.
-#> Not converged: the estimated gap to infinitely many trees is 4.3e-05. A tolerance of 1e-05 needs about 14671 trees.
-#> 3902 / 1000000 trees completed (0.4% done in 0.1min).
-#> Estimated time until completion: 0.3min.
-#> Not converged: the estimated gap to infinitely many trees is 3.8e-05. A tolerance of 1e-05 needs about 14733 trees.
-#> 4472 / 1000000 trees completed (0.4% done in 0.1min).
-#> Estimated time until completion: 0.3min.
-#> Not converged: the estimated gap to infinitely many trees is 3.3e-05. A tolerance of 1e-05 needs about 14733 trees.
-#> 5272 / 1000000 trees completed (0.5% done in 0.2min).
-#> Estimated time until completion: 0.3min.
-#> Not converged: the estimated gap to infinitely many trees is 2.8e-05. A tolerance of 1e-05 needs about 14720 trees.
-#> 6335 / 1000000 trees completed (0.6% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 6.2e-05. A tolerance of 1e-05 needs about 14703 trees.
+#> 3406 / 1000000 trees completed (0.3% done in 0.1min).
 #> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 2.3e-05. A tolerance of 1e-05 needs about 14753 trees.
-#> 7339 / 1000000 trees completed (0.7% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 4.3e-05. A tolerance of 1e-05 needs about 14685 trees.
+#> 4789 / 1000000 trees completed (0.5% done in 0.1min).
 #> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 2e-05. A tolerance of 1e-05 needs about 14770 trees.
-#> 8366 / 1000000 trees completed (0.8% done in 0.2min).
-#> Estimated time until completion: 0.2min.
-#> Not converged: the estimated gap to infinitely many trees is 1.8e-05. A tolerance of 1e-05 needs about 14773 trees.
-#> 9380 / 1000000 trees completed (0.9% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 3.1e-05. A tolerance of 1e-05 needs about 14771 trees.
+#> 6324 / 1000000 trees completed (0.6% done in 0.1min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.6e-05. A tolerance of 1e-05 needs about 14803 trees.
-#> 10155 / 1000000 trees completed (1% done in 0.2min).
+#> Not converged: the estimated gap to infinitely many trees is 2.3e-05. A tolerance of 1e-05 needs about 14751 trees.
+#> 7500 / 1000000 trees completed (0.8% done in 0.1min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 2e-05. A tolerance of 1e-05 needs about 14760 trees.
+#> 8869 / 1000000 trees completed (0.9% done in 0.1min).
+#> Estimated time until completion: 0.1min.
+#> Not converged: the estimated gap to infinitely many trees is 1.7e-05. A tolerance of 1e-05 needs about 14795 trees.
+#> 9972 / 1000000 trees completed (1% done in 0.2min).
 #> Estimated time until completion: 0.1min.
 #> Not converged: the estimated gap to infinitely many trees is 1.5e-05. A tolerance of 1e-05 needs about 14823 trees.
-#> 11049 / 1000000 trees completed (1.1% done in 0.3min).
+#> 11022 / 1000000 trees completed (1.1% done in 0.2min).
 #> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14813 trees.
-#> 11864 / 1000000 trees completed (1.2% done in 0.3min).
-#> Estimated time until completion: 0.1min.
-#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14820 trees.
-#> 12705 / 1000000 trees completed (1.3% done in 0.3min).
+#> Not converged: the estimated gap to infinitely many trees is 1.3e-05. A tolerance of 1e-05 needs about 14812 trees.
+#> 12138 / 1000000 trees completed (1.2% done in 0.2min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14823 trees.
-#> 13611 / 1000000 trees completed (1.4% done in 0.3min).
+#> Not converged: the estimated gap to infinitely many trees is 1.2e-05. A tolerance of 1e-05 needs about 14818 trees.
+#> 13231 / 1000000 trees completed (1.3% done in 0.2min).
 #> Estimated time until completion: 0min.
-#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14819 trees.
+#> Not converged: the estimated gap to infinitely many trees is 1.1e-05. A tolerance of 1e-05 needs about 14816 trees.
+#> 14333 / 1000000 trees completed (1.4% done in 0.2min).
+#> Estimated time until completion: 0min.
+#> Not converged: the estimated gap to infinitely many trees is 1e-05. A tolerance of 1e-05 needs about 14832 trees.
 #> This model converged in 14831 trees (estimated gap to infinitely many trees: 1e-05 with tolerance 1e-05)
-#> within 0.3 min.
+#> within 0.2 min.
 ```
 
 **Wait.** Instead of looking again and again, `YARF_wait()` returns when the forest is there, and adds its out-of-bag errors. As ours has converged already, it does only the latter. If you interrupt it, only the waiting ends: the forest is still built.
@@ -491,12 +479,12 @@ natural = YARF_wait(natural)
 manual = start()
 Sys.sleep(1)
 progress = YARF_progress(manual)
-#> 686 / 1000000 trees completed (0.1% done in 0min).
-#> Estimated time until completion: 0.9min.
-#> Not converged: the estimated gap to infinitely many trees is 0.00021. A tolerance of 1e-05 needs about 14595 trees.
+#> 1096 / 1000000 trees completed (0.1% done in 0min).
+#> Estimated time until completion: 0.3min.
+#> Not converged: the estimated gap to infinitely many trees is 0.00013. A tolerance of 1e-05 needs about 14617 trees.
 rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:5])
 #>           [,1] [,2] [,3] [,4] [,5]
-#> predicted  264  395  629  359  206
+#> predicted  264  393  631  357  204
 #> price      268  408  634  319  196
 ```
 
@@ -505,7 +493,7 @@ rbind(predicted = round(predict(manual, new[1:5, ])), price = new_homes$price[1:
 ```r
 manual = YARF_update_with_oob_results(manual)
 round(manual$rmse_oob, 1)
-#> [1] 42.3
+#> [1] 42.1
 ```
 
 **Stop.** That is good enough. `YARF_stop()` halts the forest. The completed trees stay, and it is a forest like any other from then on:
@@ -525,7 +513,7 @@ data.frame(forest = c("natural end", "manual stop"), trees = c(trees(natural), t
   out_of_bag_rmse = round(c(natural$rmse_oob, manual$rmse_oob), 1), rmse_next_year = round(c(rmse(natural), rmse(manual)), 1))
 #>        forest trees out_of_bag_rmse rmse_next_year
 #> 1 natural end 14831            41.8           43.3
-#> 2 manual stop   979            42.2           43.6
+#> 2 manual stop  1689            41.9           43.3
 trees(manual) < trees(natural)
 #> [1] TRUE
 ```
@@ -643,7 +631,7 @@ The slope of 1.08 stretches the predictions away from the middle. For the most e
 
 ## A second forest for what the first one misses
 
-An average draws predictions towards the middle, so a forest is too low for the most expensive homes and too high for the cheapest ones. It makes this error again and again, so another forest can learn it. `YARF_boost_once()` fits a second forest to the out-of-bag residuals of the first and adds the two predictions (Ghosal and Hooker, 2020):
+The line of the last section can only stretch all predictions alike. What the forest gets wrong again and again, another forest can learn. `YARF_boost_once()` fits a second forest to the out-of-bag residuals of the first and adds the two predictions (Ghosal and Hooker, 2020):
 
 ```r
 boosted = YARF_boost_once(X, homes$price, num_trees = 500, seed = 1, verbose = FALSE)
@@ -733,6 +721,38 @@ c(plain = error(predict(plain, new)), mixed = error(predict(fit, new, clusters =
 
 There are two errors, as homes of an agent that we know can be predicted better than those of a new one. Both are of models that did not see the home. They are a little too large, as each of these models has only about 60% of the homes. For new agents, such a model has no advantage over a plain forest. `predict()` with `random_effects = FALSE` gives the price with a typical agent. The `clusters` of `YARF()` are something else: they only keep the homes of an agent together, in or out of bag.
 
+## Days that follow each other
+
+The agency also counts the visitors of its web site. They depend on the season, the day of the week and the weather, and on things that nobody has written down and that last for some days, such as an article in the newspaper. So the days are not independent, and the out-of-bag error is too good: a tree that has not seen a day has seen the one before and the one after.
+
+Two settings mend this. With `clusters` made of blocks of days, a tree gets whole blocks or nothing of them. With `oob_gap`, a day is out of bag only if the tree has not seen the days close to its block either. To see whether the errors are right, we look at other years of the same town, for five series of two years:
+
+```r
+make_days = function(n) {
+  days = data.frame(season = 1:n %% 365, weekday = 1:n %% 7, temperature = 10 - 12 * cos(2 * pi * 1:n / 365) + rnorm(n, sd = 3))
+  unknown = as.numeric(arima.sim(list(ar = 0.9), n, sd = 8))          # what lasts for some days
+  days$visitors = 100 + 2 * days$temperature + 30 * (days$weekday >= 5) + unknown
+  days
+}
+blocks = (1:730 - 1) %/% 28                                           # of four weeks
+errors = sapply(1:5, function(k) {
+  set.seed(k)
+  days = make_days(730)
+  other_years = do.call(rbind, replicate(10, make_days(730), simplify = FALSE))
+  plain = YARF(days[1:3], days$visitors, num_trees = 1000, seed = 1, verbose = FALSE)
+  in_blocks = YARF(days[1:3], days$visitors, num_trees = 1000, clusters = blocks, oob_gap = 27, times = 1:730, seed = 1, verbose = FALSE)
+  c(out_of_bag = plain$rmse_oob, with_blocks_and_gap = in_blocks$rmse_oob,
+    real = sqrt(mean((predict(plain, other_years[1:3]) - other_years$visitors)^2)))
+})
+round(cbind(errors, mean = rowMeans(errors)), 1)
+#>                                              mean
+#> out_of_bag          18.9 15.5 17.0 15.9 17.1 16.9
+#> with_blocks_and_gap 21.9 17.8 20.7 19.1 20.3 20.0
+#> real                20.5 20.5 20.2 20.3 21.0 20.5
+```
+
+The usual out-of-bag error is too low for each of the five series. With blocks and a gap it is about right on average, though a single series can still mislead. Use this for the error, not for better predictions, and take 1,000 trees or more, as only about 5% of them judge a day. If there is a *trend*, no out-of-bag error is right, as a forest cannot go on beyond what it has seen: hold out the end of the series instead.
+
 ## A line for each home
 
 One line for all homes is a strong assumption. `YARF_local_linear()` makes a weaker one: around each home, the price is about a line. It takes a forest that is there already and asks it which homes are alike: those that are often in the same leaf. For each prediction, a ridge regression is fitted with these weights, where a forest takes their mean (Friedberg, Tibshirani, Athey and Wager, 2020).
@@ -760,7 +780,7 @@ round(predict(local_lines, X[1:3, ], type = "slopes")[, c("size", "distance", "e
 #> [3,] 2.32    -3.99   0.19
 ```
 
-The penalty is the one with the lowest out-of-bag error, and one of the candidates is infinite, which leaves the forest as it is. Here the gain is small, and smaller than the correction for the choice of the penalty, so it may be none; `YARF_offset()` did far better, as a square meter is worth about the same everywhere. The slopes are different for each home, as they are for those around it. Far outside of the data, the line goes on as it does with `YARF_offset()`, and can be as wrong.
+The penalty is the one with the lowest out-of-bag error, and one of the candidates is infinite, which leaves the forest as it is. Here the gain is small, and smaller than the correction for the choice of the penalty, so it may be none; `YARF_offset()` [did far better](#a-line-first-and-a-forest-for-the-rest): all homes together tell what its one line is, and its forest then finds where a square meter is worth more. Here, each line has only the homes around it. The slopes are different for each home, as they are for those around it. Far outside of the data, the line goes on as it does with `YARF_offset()`, and can be as wrong.
 
 ## Counts with many zeros
 
@@ -1238,7 +1258,7 @@ predict(effects, new[1:3, ], se = TRUE)
 #> [1] 4.8693 4.4231 4.7634
 ```
 
-The true effects in our simulation are 40 for homes under 80 square meters, and 5 for the others. The forest found which homes gain most, but draws both groups towards each other, as every causal forest does. `YARF_average_effect()` has the average alone, with its confidence interval, also for the staged homes only. That interval can be trusted more than a standard error of a single effect, which leaves out that forests draw the effects towards each other.
+The true effects in our simulation are 40 for homes under 80 square meters, and 5 for the others. The forest found which homes gain most, but draws both groups towards each other, as every causal forest does. `YARF_average_effect()` has the average alone, with its confidence interval, also for a part of the homes: `target = "treated"` is for the staged ones only. That interval can be trusted more than a standard error of a single effect, which leaves out that forests draw the effects towards each other.
 
 **Without a coin** it is harder. If agents had staged the homes they had most hopes for, the features must tell all that the agents looked at. The second forest then estimates who was staged, and the output shows whether similar homes are in both groups. [Further down](#another-split-function-which-homes-gain-from-staging), functions of your own answer the same question.
 
@@ -1690,7 +1710,7 @@ in_cpp
 #> YARF v2.0.0 for regression
 #> Missing data feature ON.
 #> 200 trees, training data n = 1000 and p = 12 
-#> Model construction completed within 0.93 minutes.
+#> Model construction completed within 0.42 minutes.
 #> OOB results on all observations for your custom cost function:
 #>   average cost: 53.25909 
 #>   median cost: 40.77785 
