@@ -1,0 +1,68 @@
+{
+ "problem": "mdi-plus",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "a7c82220181fb1ac",
+ "now": "TreeRegression::fit (yarf_importance.cpp:758) builds the dense centred m×m Gram matrix V, where m = number of splits plus features used. It runs a full symmetric eigendecomposition on V (Householder tridiagonalisation plus QL, O(m^3)) and stores U = rows rotated into the eigenbasis as a dense n×m array. Building U costs O(n·nnz·m), where nnz ≈ depth + q per row and q is the number of feature columns. For each of the 14 penalties (2^20 … 2^-6), each row's LOO residual costs O(m·K), and clusters need a small Cholesky per block. decreases() (line 879) then costs O(n·K·m·(G + nnz)), because for every row it forms the m-vector of leave-one-out coefficients and takes dot products of length m with each group's centre and each entry. Local MDI+ (regression_contributions, line 1158) uses the same fit() and coefficients(), and explaining a new row then costs only O(depth + q). Memory per tree and thread: V and its eigenvectors need 2·m² doubles, and U needs n·m. imodels (MIT) does the same amount of dense work or more: it calls sklearn RidgeCV (eigen/SVD, over 100 alphas) and then np.linalg.inv of the m×m matrix, and keeps an m×n matrix of LOO coefficients.",
+ "conclusion": "candidates_found",
+ "summary": "The reference software (imodels, sklearn RidgeCV) does the same dense work as YARF or more, so YARF is at least at parity with it. No paper or package I found computes MDI+ faster. But none of the dense methods uses the structure of a tree's split columns. Two stumps overlap only if one node is an ancestor of the other. So the stump part of XᵀWX is sparse, with about m·depth nonzeros. If the stumps are ordered children before parents, with the feature columns and an unpenalised intercept as a dense border at the end, its Cholesky factor has no fill-in: when a node is eliminated, its neighbours are its ancestors, which are already all connected to each other. This is my own derivation. The Hierarchical Shrinkage paper supports the stump picture (on the data that grew the tree, the stumps are even orthogonal and ridge splits into one problem per node), and the sparse-Cholesky sources give the elimination-tree facts, but none of them states this result for MDI+.\n\nWith this ordering, each penalty costs O(m·depth² + m·depth·q + q³) to factor, instead of one O(m³) eigendecomposition plus O(n·m) per penalty. Leverages, block hat matrices and the entries needed by decreases() come from selected inversion (Takahashi equations) on the factor's pattern: a row's stump entries lie on one root-to-leaf path, so every pair it needs is in the pattern. Memory drops from n·m + 2m² doubles to O(n·nnz + m·(depth + q) + q²).\n\nThe gain is large when m is in the thousands and q is small: n from 10^4 to 10^5, trees grown deep, few features used per tree. I estimate n = 100,000 with m ≈ 10^4 to 3·10^4 at roughly 10^12 to 10^13 flops and 1 to 8 GB of U per tree and thread now. The gain is small or nothing when q is close to m, or at n of a few hundred. Nothing was timed here, and no source measured this method. It changes the rounding, so changes_results = yes, even though it is mathematically exact. Nothing about MDI+ was rejected in DECISIONS.md, engine_audit.md or compiled_code/DECISIONS.md. I found nothing that makes the present method wrong: the intercept leverage (root_i·root_j/W), the weighted block LOO and the centring are all correct.",
+ "findings": [
+  {
+   "title": "Exact sparse (tree-ordered) Cholesky with a feature border, per penalty, instead of a dense eigendecomposition; selected inversion for the LOO leverages and the decreases",
+   "kind": "speed",
+   "what": "Use the unpenalised intercept as a border column instead of centring, so that the Gram matrix stays sparse. Order the split columns children before parents (post-order), then the q feature columns and the intercept. The stump block of XᵀWX+λI has nonzeros only between a node and its ancestors, so Cholesky in this order gives no fill-in in that block. It costs Σ_v depth(v)² plus a dense border: O(m·depth·q) for the coupling and O(q³) for the Schur complement. Do this for each of the 14 penalties, with the same grid and the same selection rule. For the leave-one-out residuals, a row's nonzeros are one root-to-leaf path plus the features, and every pair of them lies in the factor's pattern. So selected inversion (Takahashi equations, about the cost of the factorisation) gives h_ii and, for clusters, the off-diagonal hat entries of each block. Rows in the same leaf share their whole stump part. decreases() can then use the Sherman–Morrison / block downdate β_(-b) = β − A⁻¹X_bᵀ(I−H_bb)⁻¹r_b. The sums Σ_{c∈s} means_c (β_(-b))_c use the precomputed vectors A⁻¹(means∘1_s), one sparse solve per group. The entry terms (β_(-b))_c for the row's own columns come from the selected inverse. This replaces O(m) per (row, group) and per entry with O(nnz). coefficients() for Local MDI+ is one solve. Better still, the ordering needs no dense m×m or n×m array at all.",
+   "claimed_gain": "No source measured this. My own operation counts: now about O(m³ + n·nnz·m + 14·n·m·K + n·K·m·(G+nnz)) time and n·m + 2m² doubles per tree and thread. After: about 14·O(m·depth² + m·depth·q + q³ + n·(depth+q)²) plus O(G·m·depth) time, and O(n·nnz + m·(depth+q) + q²) memory. Example: n = 50,000 regression, leaves of about 5, m ≈ 6,000 splits, q ≈ 10, depth ≈ 20. Now that is about 2·10^11 flops for the eigendecomposition, 3·10^11 for U, and 2.4 GB of U per thread. After, it is well under 10^9 flops per penalty. At n of a few hundred, or when q is close to m (p in the thousands with many features per tree), the gain is small or nothing.",
+   "changes_results": "yes",
+   "license": "Method only, my own derivation from standard sparse-direct facts. The selected-inversion method is in papers (Takahashi et al.; PSelInv, arXiv:1404.0447). The R package sparseinv wraps SuiteSparse C code; its fetched page states no license, so no code should be ported from it. Nothing needs porting: the algorithm is short enough to write from scratch.",
+   "drawbacks": "Other rounding, so different values in the last digits, and a penalty can flip where two grid errors tie within rounding. This is a decision of its own under the rule in engine_audit.md. It factors 14 times instead of decomposing once, so it loses when q (feature columns) is comparable to m. Then the border is dense, O(q³) per penalty against one O(m³), and a fallback to the present dense path would be needed: choose by m against q, which makes results depend on the path. Cholesky of XᵀWX squares the condition number. The eigen route has the same problem, but λ ≥ 2^-6 with unpenalised intercept only keeps it positive definite. More code: post-order ordering, border Schur complement, Takahashi recursion, block downdates for clusters. No new library is needed.",
+   "confidence": "medium",
+   "same_as": "",
+   "sources": [
+    "https://ar5iv.arxiv.org/html/2202.00858",
+    "https://arxiv.org/abs/1404.0447",
+    "https://search.r-project.org/CRAN/refmans/sparseinv/html/Takahashi_Davis.html",
+    "https://raw.githubusercontent.com/csinva/imodels/master/imodels/importance/ppms.py",
+    "https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.RidgeCV.html"
+   ],
+   "id": "mdi-plus.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Memory: the dense n×m array U (and 2·m² for V and its eigenvectors) per tree and thread makes MDI+ infeasible at the upper end of YARF's sizes",
+   "kind": "memory",
+   "what": "fit() stores U = rows rotated into the eigenbasis, n·m doubles, plus V/at, 2·m² doubles, for every tree processed at the same time. regression_decreases runs one tree per thread. regression_contributions prepares 16 trees at once. With n = 100,000, deep trees (m ≈ 10^4 to 3·10^4 splits) and 16 threads, that is several GB per tree: 8 to 24 GB for U alone, times up to 16. The fix that keeps the exact same results in the eigen approach is weak: U's rows could be recomputed from the sparse rows when needed, but that costs O(nnz·m) per row, per penalty and in decreases(). The real fix is finding 1, which needs no dense n×m or m×m arrays. At least the documentation could state the limit. imodels has the same problem: it keeps an m×n LOO-coefficient matrix and an m×n normal_eqn_mat.",
+   "claimed_gain": "Memory per tree from n·m + 2m² doubles to O(n·nnz + m·(depth+q) + q²), through finding 1. My arithmetic only; no source measured it.",
+   "changes_results": "yes",
+   "license": "Method only (see finding 1).",
+   "drawbacks": "Only finding 1 fixes this. Recomputing U within the present method keeps the results but multiplies the time by about 15.",
+   "confidence": "medium",
+   "same_as": "",
+   "sources": [
+    "https://raw.githubusercontent.com/csinva/imodels/master/imodels/importance/ppms.py",
+    "https://arxiv.org/html/2506.08928"
+   ],
+   "id": "mdi-plus.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "MDI+ flexible random forest feature importance Agarwal Tan Ronen Singh Yu arXiv",
+  "imodels MDI+ RidgeCV leave-one-out implementation tree_transformer local decision stumps",
+  "sparse Cholesky tree-structured design ridge regression ancestor no fill-in decision stumps basis",
+  "selected inversion Takahashi equations diagonal of inverse sparse Cholesky elimination tree leverage cost"
+ ],
+ "fetched": [
+  "https://arxiv.org/html/2307.01932v2",
+  "https://arxiv.org/html/2506.08928",
+  "https://github.com/csinva/imodels",
+  "https://arxiv.org/pdf/2202.00858",
+  "https://ar5iv.arxiv.org/html/2202.00858",
+  "https://csinva.io/imodels/mdi_plus.html",
+  "https://raw.githubusercontent.com/csinva/imodels/master/imodels/importance/ppms.py",
+  "https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.RidgeCV.html",
+  "https://arxiv.org/abs/1404.0447",
+  "https://search.r-project.org/CRAN/refmans/sparseinv/html/Takahashi_Davis.html"
+ ]
+}

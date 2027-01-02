@@ -28,7 +28,7 @@ You can read files of this repository, search the web and fetch pages. You canno
 
 ## Sources
 
-Cite only pages that you fetched in this session: `sources` is compared with what you really fetched. For a paper give its DOI or arXiv page. Never cite from memory. A speedup is what the source claims, not what YARF would gain: nothing is timed here. A person decides, with the rule at the top of `metadata/audits/engine_audit.md`.
+Cite only pages that you fetched in this session: `sources` is compared with what you really fetched. For a paper give its DOI or arXiv page, and for what you saw in YARF's code the file, such as `bindings/engine/src/yarf_shap.cpp`. Never cite from memory. A speedup is what the source claims, not what YARF would gain: nothing is timed here. A person decides, with the rule at the top of `metadata/audits/engine_audit.md`.
 
 ## Findings
 

@@ -1,0 +1,83 @@
+{
+ "problem": "shap",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "b25b2840f6ac8c9a",
+ "now": "YARF already uses the best known exact approach. Each tree gets a one-time preparation: nodes in preorder, the share of each daughter, and the baseline. Then, for each row and tree, descend() does one depth-first pass over every node. It keeps the product of f_i(t) = o_i t + z_i (1 - t) at Gauss-Legendre points and sums the leaves below each split once (Linear TreeShap's sharing; a repeated feature is handled with the telescoping 1/f step). The number of points is max(1, (min(D-1, players)+1)/2), taken from the deepest path of the tree, which makes the result exact. The cost is O(nodes x D/2 x outputs) for each row and tree, all positive factors, nothing that can cancel. Trees are prepared 16 at a time, and blocks of 64 rows run in parallel in a fixed order. There is also work of O(p) for every (row, tree) pair, whatever the tree's size: explain() resets memory.followed and memory.share to size num_players, and shap_values() zeroes of_tree (players x outputs) and then adds all of it into sums.",
+ "conclusion": "candidates_found",
+ "summary": "YARF's algorithm is what the 2026 literature calls Quadrature-TreeSHAP (Wettenstein, Mitchell, Yu, arXiv:2605.04497). XGBoost has used it since its April 2026 merge (PR #12179, to be released in v3.3.0) and LightGBM since October 2026 (issue #7477). YARF uses the exact number of points, C = D/2, which is also the choice the LightGBM issue recommends when exactness is needed. No exact path-dependent method with a better complexity was found. Linear TreeShap is O(nTLD), and quadrature with D/2 points is what YARF does. Fast TreeSHAP v2 needs O(L·2^D) memory, and WOODELF / WOODELF-HD preprocessing grows as 3^D or 2^D, so none of them works for random forest trees grown until the leaves are small (depth 20 to 40). So the algorithm itself is not slower than the best known. What remains are constant factors, and the largest comes from reading the code, not from a paper. Every (row, tree) pair pays O(num_players) for four passes over player-sized arrays, even when the tree uses only a few dozen players. That dominates for small trees with many features, for example n = 100 to 1,000 with p = 2,000, and it can be removed without changing a single bit. A second, smaller idea keeps the loops over points vectorizable, as the Quadrature-TreeSHAP and XGBoost implementations do, also without changing bits. A third option needs its own decision because it changes results: a fixed 8 or 16 points, as XGBoost and LightGBM use, instead of D/2 for deep trees. No source timed any of these at YARF's sizes, and nothing was timed here.",
+ "findings": [
+  {
+   "title": "Remove the O(num_players) work from every (row, tree) pair in explain() and shap_values()",
+   "kind": "speed",
+   "what": "Four passes per (row, tree) cost O(num_players x outputs) no matter how small the tree is. They are in explain() (yarf_shap.cpp:122-123, memory.followed.assign and memory.share.assign) and in shap_values() (yarf_shap.cpp:323 and 325-327, zeroing of_tree and adding all of it into sums). The fixes: (a) set followed and share to 1 once, when the Memory is made. descend() restores both after every child (lines 233-234), so the state is already all ones again after each explain(). (b) In prepare(), store the list of the tree's distinct players. Zero of_tree and add it into sums only at those entries. Only the split players are ever written (line 240). (c) Optionally, set only the depth-0 row of memory.products to 1; every other row is overwritten before it is read. Bit for bit identical: untouched entries of of_tree hold +0.0, and x + (+0.0) == x for every x except -0.0. sums starts at +0.0 and can never become -0.0: of_tree starts at +0.0, so +0 + (-0) = +0, and cancellation gives +0 when rounding to nearest. So skipping those additions changes nothing.",
+   "claimed_gain": "No source; this comes from reading the code and nothing was timed. A rough count: with p = 2,000 and trees from n = 100 (about 40 nodes, 2 to 3 points), the O(p) passes are about 4 x 2,000 memory operations against roughly 100 to 300 point updates in descend(), so most of the time would go. With n = 100,000 (tens of thousands of nodes), the gain is negligible.",
+   "changes_results": "no",
+   "license": "Not applicable (a change to YARF's own MIT code)",
+   "drawbacks": "One more small vector per prepared tree (its distinct players). No gain for large trees or small p.",
+   "confidence": "high",
+   "sources": [
+    "bindings/engine/src/yarf_shap.cpp"
+   ],
+   "same_as": "",
+   "id": "shap.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Keep the loops over quadrature points vectorizable without reordering any sum",
+   "kind": "speed",
+   "what": "Quadrature-TreeSHAP's CPU implementation processes 4 quadrature points at once with SSE. The XGBoost PR relies on GCC vectorizing its fixed-size point loops. In descend(), the loops at lines 218-220 and 227-229 work element by element, so the compiler can vectorize them without changing rounding. But the loop at lines 235-243 accumulates into the single scalar result[l*num_players + player] across q, a loop-carried dependency that prevents vectorization at -O2 without fast-math. Split it in two: first compute factor[q]*sum[q] and sums[q] += sum[q] over q into a small buffer (vectorizable, element by element), then add the buffer into result in the same q order (sequential, same rounding). Also keep f_q = o*t[q] + z*(1-t[q]) from the loop at line 228 instead of computing it again (with its division) at line 237 after the recursive call. The value is identical; the compiler cannot reuse it across the call because the memory may alias.",
+   "claimed_gain": "The Quadrature-TreeSHAP paper reports 1.06x to 10.59x over TreeSHAP for the whole method on CPU (12 XGBoost benchmarks, 1,000 rows, 10 to 10,000 trees, depth 6 to 52), but it does not isolate what SIMD contributes. The XGBoost PR says only 'faster on all benchmarks', with no numbers. For YARF, a small constant factor at best: the portable build has SSE2 only, 2 doubles per instruction.",
+   "changes_results": "no",
+   "license": "Method from the paper (arXiv page, CC BY 4.0 for the text). No code is proposed for porting.",
+   "drawbacks": "A small scratch buffer of num_points x outputs per depth, and slightly longer code. The gain is unknown and may be small, so it would need timing under the audit rule.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/html/2605.04497v1",
+    "https://github.com/dmlc/xgboost/pull/12179",
+    "bindings/engine/src/yarf_shap.cpp"
+   ],
+   "same_as": "",
+   "id": "shap.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "A fixed number of quadrature points (8 or 16) instead of D/2 for deep trees: an approximation",
+   "kind": "speed",
+   "what": "XGBoost's merged Quadrature-TreeSHAP uses a fixed 8 points for every tree. The paper says 8 points reach float32 precision, and the LightGBM issue says about 16 are enough for float64. YARF uses (min(D-1, players)+1)/2 points, which is exact. For random forest trees of depth 30 to 40, that means 15 to 20 points, so capping at 8 to 16 would cut the point loops by about 1x to 2.5x. It is no longer exact in theory: Theorem 2 of the paper requires at least ceil(d/2) points, where d is the number of distinct features on a path.",
+   "claimed_gain": "The LightGBM issue reports, with shapiq's quadrature implementation, Fashion-MNIST, 100 trees and effective depths 10 to 100: an efficiency error of about 1e-14 at every depth and runtimes of 0.7 to 12 s. That compares against LightGBM's old TreeSHAP (2 to 151 s), not against quadrature with D/2 points, so the gain for YARF alone was not measured.",
+   "changes_results": "yes",
+   "license": "Method from the paper. XGBoost is Apache-2.0 according to its repository, but the license was not checked on a fetched page and no code is proposed.",
+   "drawbacks": "Breaks exactness, which YARF promises. The error depends on the data and tree and is not bounded by a guarantee. It changes the values in the last digits.",
+   "confidence": "medium",
+   "sources": [
+    "https://arxiv.org/html/2605.04497v1",
+    "https://github.com/lightgbm-org/LightGBM/issues/7477",
+    "https://github.com/dmlc/xgboost/pull/12179"
+   ],
+   "same_as": "",
+   "id": "shap.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fastest exact TreeSHAP algorithm path-dependent complexity",
+  "woodelf SHAP decision trees algorithm arXiv",
+  "TreeSHAP faster 2025 2026 arXiv exact Shapley tree ensembles new algorithm",
+  "CRAN treeshap package fast TreeSHAP R random forest ranger",
+  "Journal of Statistical Software Shapley values tree ensembles exact computation"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2605.04497",
+  "https://arxiv.org/html/2605.04497v1",
+  "https://github.com/dmlc/xgboost/pull/12179",
+  "https://github.com/lightgbm-org/LightGBM/issues/7477",
+  "https://arxiv.org/abs/2604.10569",
+  "https://arxiv.org/abs/2209.08192",
+  "https://arxiv.org/abs/2109.09847",
+  "https://ar5iv.labs.arxiv.org/html/2109.09847"
+ ]
+}

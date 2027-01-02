@@ -19,6 +19,7 @@ using yarf::api::Caller;
 using yarf::api::IsolationModel;
 using yarf::api::MixedModel;
 using yarf::api::Model;
+using yarf::api::CausalModel;
 using yarf::api::LocalLinearModel;
 using yarf::api::OffsetModel;
 using yarf::api::OrdinalModel;
@@ -46,6 +47,9 @@ struct yarf_offset {
 };
 struct yarf_ordinal {
   OrdinalModel model;
+};
+struct yarf_causal {
+  CausalModel model;
 };
 struct yarf_local_linear {
   LocalLinearModel model;
@@ -879,6 +883,24 @@ yarf_status yarf_isolation_summary(const yarf_isolation* model, const yarf_optio
   return to_value(out, [&] { return Value::text(need(model, "model").model.summary(arguments_of(options))); });
 }
 yarf_status yarf_isolation_forest(const yarf_isolation* model, yarf_model** out) {
+  return to_model(out, [&] { return need(model, "model").model.forest(); });
+}
+
+yarf_status yarf_causal_fit(const yarf_options* options, const yarf_caller* caller, yarf_causal** out) {
+  return to_model(out, [&] { return CausalModel::fit(arguments_of(options), caller_of(caller)); });
+}
+yarf_status yarf_causal_assemble(const yarf_model* forest, const yarf_value* results, yarf_causal** out) {
+  return to_model(out, [&] { return CausalModel::assemble(need(forest, "forest").model, *from_c(&need(results, "results"))); });
+}
+void yarf_causal_free(yarf_causal* model) { delete model; }
+yarf_status yarf_causal_predict(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CausalModel::predict); }
+yarf_status yarf_causal_average_effect(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CausalModel::average_effect); }
+yarf_status yarf_causal_heterogeneity(const yarf_causal* model, const yarf_options* options, const yarf_caller* caller, yarf_value** out) { return ask(model, options, caller, out, &CausalModel::heterogeneity); }
+yarf_status yarf_causal_results(const yarf_causal* model, yarf_value** out) {
+  return to_value(out, [&] { return need(model, "model").model.results(); });
+}
+yarf_status yarf_causal_summary(const yarf_causal* model, yarf_value** out) { return ask(model, out, &CausalModel::summary); }
+yarf_status yarf_causal_forest(const yarf_causal* model, yarf_model** out) {
   return to_model(out, [&] { return need(model, "model").model.forest(); });
 }
 

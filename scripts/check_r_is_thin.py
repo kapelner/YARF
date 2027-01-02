@@ -23,7 +23,7 @@ ALLOWED = {
 }
 CALLS = re.compile(r"(?<![\w.$:])(stop|warning|message|cat|lm|quantile|mean|median|sd|var|sum|round|signif|table|sample|runif|rnorm|tapply|order|cumsum|ifelse|pmin|pmax|sqrt|exp|log)\s*\(")
 # what the engine has written
-PRINTS = re.compile(r"cat\((of_combined|engine|engine_function)\(")
+PRINTS = re.compile(r"cat\((of_combined\(|engine\(|engine_function\(|x\$text\))")
 problems, used = [], set()
 for file in sorted((root / "R/R").glob("*.R")):
     if file.name == "RcppExports.R":

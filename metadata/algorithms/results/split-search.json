@@ -1,0 +1,81 @@
+{
+ "problem": "split-search",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "fdbf90804c94b6dd",
+ "now": "For each node, find_gain calls sort_on(node, j) for each drawn feature. This builds 8-byte keys (the global rank of the value in the upper 32 bits, the position in the node in the lower 32) and sorts them stably with sort_on_ranks. Which sort is used depends on the feature and the node. Features with at most 16 distinct values are sorted by counting, in O(m). Nodes with fewer than 64 keys get sort_few: a branch-free sorting network for groups of four, then merges. Otherwise an LSD radix sort on the rank runs with 8-bit digits, one pass per byte that num_ranks-1 needs: 1 pass up to 256 values, 2 up to 65,536, 3 above that. Each pass reads the keys once to count and once to scatter. Scoring is a single O(m) pass. For regression it takes running sums of the centred y, in 4 parts, and scores 4 splits at a time (AVX2 where the CPU has it) as -(L^2/nL + R^2/nR). For Gini it keeps integer running sums of squared class counts and does two divisions per split. Splits between equal values are masked out by comparing the rank bits of neighbouring keys. Only the splits within rounding error of the lowest score become contenders, and those are recomputed exactly once per node. Per feature the cost is O(m·passes) for the sort plus O(m) for scoring; per node it is O(mtry·m).",
+ "conclusion": "candidates_found",
+ "summary": "YARF already does what the best exact methods in the sources do: values are ranked once, each node is sorted in O(m) by radix or counting, and scoring is one vectorized pass followed by an exact recomputation of the best splits. ranger and scikit-learn sort per node with more expensive methods, scikit-learn with a comparison sort. XGBoost exact and SLIQ-style presorting were already rejected (engine_audit.md). YDF, lightRF and MABSplit gain their speed from histograms or approximations, which changes results. Nothing found is asymptotically better. Two small refinements remain, both to the radix sort itself, and neither changes results because a stable sort has only one output. (1) Skip the digit passes whose byte is the same for every key in the node. This can be found during key building from the OR and AND of the ranks. (2) Count all digits in one read instead of one count read per pass. A third idea is weaker: for Gini with a moderate number of distinct values, accumulate class counts per rank and score one split per rank, not one per observation. No source measured any of these in a random forest. Only textbook or GPU claims exist, so a person would have to time them on YARF's real data sets, as engine_audit.md requires for any change to sorting.",
+ "findings": [
+  {
+   "title": "Radix sort: skip digit passes that are constant within the node (from the OR/AND of ranks)",
+   "kind": "speed",
+   "what": "In sort_on, while building the keys, keep `ored |= rank` and `anded &= rank`. In sort_on_ranks, run the count and scatter pass for a byte only if `((ored ^ anded) >> shift) & 0xFF` is non-zero, not for every byte below num_ranks. This helps most in nodes with 64 or more observations, below the top levels, on features with more than 256 values. There, the node's ranks often share their high byte, especially for the feature split on above or features correlated with it, so one of the two (or three) passes drops out. A variant subtracts the smallest rank so that only the width of the rank range counts. That needs the minimum to be added back, or the rank bits to be used only for equality, so the OR/AND test is simpler. A stable sort on the same keys has a single output, so the order, the sums and therefore the forests are bit for bit the same. Each key costs one more OR and one more AND during a loop that already reads the ranks.",
+   "claimed_gain": "No source measured this in a forest. Terdiman's radix sort is known for skipping a pass when every value shares the top byte, but I could not fetch the page that documents it. At the sizes in engine_audit.md, sorting is 25 to 55% of the engine, and the radix passes only cover nodes with 64 or more keys and over 16 distinct ranks. So at most about half of the radix-sort time of such nodes would be saved when the high byte is constant. The share of nodes where that happens is unmeasured.",
+   "changes_results": "no",
+   "license": "A method only, with no code to port. YARF would implement it itself.",
+   "drawbacks": "The gain depends on the data. In nodes whose ranks span byte boundaries it adds only the OR/AND. It must be timed on real data (triazine, wine.white, german_credit) under the rule in engine_audit.md.",
+   "confidence": "medium",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radix_sort"
+   ],
+   "same_as": "",
+   "id": "split-search.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Radix sort: count all digits in one read of the keys",
+   "kind": "speed",
+   "what": "sort_on_ranks reads every key once to count each digit, then again to scatter. Counting all needed digits in a single first read, with one small histogram per byte (2 or 3 × 257 uint32), leaves passes+1 reads of the keys instead of 2·passes. That is 3 instead of 4 for 257 to 65,536 distinct values, and 4 instead of 6 for larger n, as at n = 100,000 without ties. The histograms can even be filled in sort_on's key-building loop, so no extra read is needed at all. This combines with finding 1, because the OR/AND, or the histograms themselves, show which passes are needed.",
+   "claimed_gain": "Wikipedia says counting all digits at once lowers the number of array passes to (d+1) instead of 2d, with no measurement. Onesweep (arXiv 2206.01784) reports about 1.5× over CUB for 256M 32-bit keys on an A100 GPU from cutting global reads and writes from about 3n to 2n per digit. That is a GPU at sizes far beyond YARF's, so it is not evidence for CPU nodes of 64 to 100,000 keys.",
+   "changes_results": "no",
+   "license": "A method only. It is textbook, and Onesweep is a paper.",
+   "drawbacks": "More stack for histograms, and their prefix sums cost 256 per pass, which matters for nodes just above 64 keys. The gain is small when only one pass is needed (256 or fewer distinct values), which is common in real data, since 13 of the 15 data sets in engine_audit.md have ties everywhere.",
+   "confidence": "low",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Radix_sort",
+    "https://arxiv.org/abs/2206.01784"
+   ],
+   "same_as": "",
+   "id": "split-search.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Gini: score per distinct rank (class counts per rank) when the node has many more observations than distinct values",
+   "kind": "speed",
+   "what": "When a feature has q distinct values with 16 < q much smaller than m, for example 50 to 200 values in a node of thousands, score_classification could work differently. It would add the class counts per rank into a table of q × classes, one increment per observation with no scatter of keys, then take prefix sums over the ranks and score only q-1 splits. Sorted keys would be built only for the contender that wins. The counts are integers, so the sums of squared counts, and hence the scores, are the same numbers as now, and the choice among splits does not change. lightRF's abstract says ranger's advantage from compact, frequency-based representation is mainly for low-cardinality features; this is the exact counterpart. For regression the running sums would be added in another order, so the rounding could differ. I do not propose it there.",
+   "claimed_gain": "No measurement applies to YARF. The lightRF abstract (arXiv 2612.10101) gives no sizes for ranger's low-cardinality gains. YARF already sorts features with 16 or fewer values by counting (sort_on_few_ranks), and features with 256 or fewer in a single radix pass. So this would only save the scatter, the gathers through sorted positions, and m-q split scores, for classification only.",
+   "changes_results": "no",
+   "license": "A method only. ranger is GPL, so none of its code was fetched and none should be ported.",
+   "drawbacks": "A second code path in a place that the tolerance, contender and missing-value logic all depend on. Contenders need their sorted keys afterwards, so the saving partly disappears whenever a feature becomes a contender. It helps only in large nodes of classification forests with moderately tied features.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/2612.10101",
+    "https://ar5iv.arxiv.org/html/1508.04409"
+   ],
+   "same_as": "",
+   "id": "split-search.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fastest exact split finding random forest sorting node features benchmark",
+  "ranger random forest splitting \"unique values\" threshold small Q counting exact split Wright Ziegler",
+  "LSD radix sort skip pass when all keys same digit single histogram pass optimization",
+  "Yggdrasil decision forests sorting strategy IN_NODE PRESORTED exact split",
+  "Terdiman \"Radix Sort Revisited\" histograms computed in one pass skip pass all values same byte",
+  "scikit-learn decision tree splitter sort algorithm introsort radix node Xf performance changelog"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2612.10101",
+  "https://ar5iv.arxiv.org/html/1508.04409",
+  "https://arxiv.org/abs/2206.01784",
+  "https://arxiv.org/html/2603.00326v1",
+  "https://arxiv.org/abs/2212.02934",
+  "https://cmsdoxygen.web.cern.ch/cmsdoxygen/CMSSW_12_3_4/doc/html/d9/d8d/classRadixSort.html",
+  "https://en.wikipedia.org/wiki/Radix_sort"
+ ]
+}

@@ -1,0 +1,44 @@
+{
+ "problem": "samples",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "fba1bf9c92b571e0",
+ "now": "bootstrap_sample: `size` calls of Random::rand_int (xoshiro256++, Lemire 2019 nearly-divisionless bounded integers, one 64-bit output per draw, top 32 bits used), O(size). poisson_bootstrap_sample: one uniform per row (per part, with parts of mean ≤ 16) and sequential inversion of the Poisson CDF from p_0 = exp(-mean), O(n + size); numbered_bootstrap_sample is the same with a SplitMix64 stream per row number. Sampler::draw without replacement: numbers_below(n) makes an O(n) identity array, then the first `size` steps of a Fisher-Yates shuffle, O(n + size); strata copy each stratum's row list and do the same per stratum (or draw with replacement); clusters draw share_of(size) cluster indices with or without replacement and concatenate the rows. The whole step is O(n) per tree, while growing the tree is about O(mtry · n log n), so sampling is a small share of the time. I found nothing wrong: the Lemire threshold is correct, the partial Fisher-Yates is unbiased, and the Poisson inversion stops only when the remaining mass is below rounding.",
+ "conclusion": "candidates_found",
+ "summary": "YARF already uses the methods that the listed software and the literature treat as standard. Bounded integers use Lemire's method, which is also NumPy's default. Subsampling at the usual 63.2% rate uses a partial Fisher-Yates shuffle, which is what dqrng picks for sampling rates above 50%. Its bitset and hash-set rejection samplers only pay off at small rates. The Poisson bootstrap uses inversion with O(1) expected steps per row, and the audit records found no earlier decision on sampling. The one faster method known is batched ranged random integers (Brackett-Rozinsky and Lemire 2024/2025), which takes several bounded integers from one 64-bit word. The paper reports 1.4–4.7× faster shuffles, and about 1.4–2.6× with fast generators such as PCG or Lehmer, for arrays that fit in cache. The code is MIT. It would change every forest for a given seed, and sampling is a small part of the time to build a tree, so the gain for a whole forest is probably under 1%. I list it as a low-confidence candidate only. Sorted-sample algorithms (Vitter's Algorithm D or B, Sanders et al.) and Ting's 2021 algorithms do not beat an O(n) partial shuffle when the sample is 63% of n. They would also change the results. The ranger paper only credits Knuth's sampling without replacement for part of its speed. I did not read ranger's GPL source.",
+ "findings": [
+  {
+   "title": "Batched ranged random integers: several bounded draws from one 64-bit word",
+   "kind": "speed",
+   "what": "Replace the one-draw-per-output Lemire rand_int in bootstrap_sample, draw_from (with replacement and the partial Fisher-Yates shuffle) and stratified sampling with Brackett-Rozinsky and Lemire's batched method. It produces k independent, unbiased integers in [0, b_i) from one 64-bit random word with one multiplication per value in the common case (k = 2 while the product of the bounds fits in 64 bits, i.e. n up to 2^30 for sampling with replacement).",
+   "claimed_gain": "The paper's benchmark, with arrays in cache and several array lengths (exact sizes only in figures), compares shuffle_6 with the unbatched Lemire shuffle. Intel Xeon Gold 6338: 1.4–1.8× (Lehmer), 1.8–2.5× (PCG), 2.9–4.7× (ChaCha). Apple M2: 1.5–2.3×, 1.9–2.6×, 2.6–3.9×. Apache Commons RNG (RNG-187) reports up to about 2× for small arrays. These are speedups of the sampling step alone. With xoshiro256++ at about 2.8 ns per draw, a bootstrap of n = 100,000 takes roughly 0.3 ms per tree, so for YARF the gain is a fraction of that. Nothing was timed here.",
+   "changes_results": "yes",
+   "license": "Method: paper, CC0/CC BY 4.0. Reference code at github.com/lemire/batched_random: MIT (from the fetched repository page).",
+   "drawbacks": "Changes every sample, and so every forest, for a given seed. The saving is in a step that takes O(n) per tree next to about O(mtry · n log n) for growing it, so the total speedup is probably well under 1% at YARF's sizes. The rand_int used elsewhere would either have to stay separate or change too.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/2408.06213",
+    "https://arxiv.org/html/2408.06213v2",
+    "https://github.com/lemire/batched_random"
+   ],
+   "same_as": "",
+   "id": "samples.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "batched random integer generation shuffle Brackett-Rozinsky Lemire arXiv",
+  "fastest algorithm sampling without replacement k of n sorted sequential Vitter Algorithm D benchmark",
+  "ranger random forest bootstrap sampling implementation shuffleAndSplit drawWithoutReplacement"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2408.06213",
+  "https://arxiv.org/abs/1508.04409",
+  "https://arxiv.org/abs/2104.05091",
+  "https://arxiv.org/html/2408.06213v2",
+  "https://github.com/lemire/batched_random",
+  "https://numpy.org/doc/stable/reference/random/generated/numpy.random.Generator.choice.html",
+  "https://daqana.github.io/dqrng/articles/sample.html"
+ ]
+}
