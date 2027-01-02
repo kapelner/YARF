@@ -553,7 +553,8 @@ test_that("models for time series are those of the longer series", {
 	}
 	in_blocks = (1 : 150 - 1) %/% 10
 	make = function(rows) fit(X_reg[rows, ], y_reg[rows], clusters = in_blocks[rows], oob_gap = 9)
-	expect_same_forest(YARF_update(make(old), X_reg[new, ], y_reg[new], clusters_new = in_blocks[new]), make(1 : 150))
+	expect_warning(short <- make(old), "have no out-of-bag prediction") #20 trees are few for this gap
+	expect_same_forest(YARF_update(short, X_reg[new, ], y_reg[new], clusters_new = in_blocks[new]), suppressWarnings(make(1 : 150)))
 })
 
 test_that("the size of the samples follows from the share that was tuned", {

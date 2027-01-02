@@ -81,10 +81,11 @@ test_that("other samples, weights, clusters, missing values, honest and monotone
 test_that("with a gap, the line leaves out all that is near in time", {
 	in_blocks = (1 : n_line - 1) %/% 10
 	for (args in list(list(oob_gap = 3, sample_fraction = 0.1), list(clusters = in_blocks, oob_gap = 9), list(clusters = in_blocks, oob_gap = 2, weights = w_line), list(oob_gap = 2, clusters = g_line))){
-		mod = expect_line(calibrate(do.call(fit, c(list(X_line, y_line, num_trees = 60), args))))
+		with_few = function(expr) withCallingHandlers(expr, warning = function(w) if (grepl("have no out-of-bag prediction", conditionMessage(w))) invokeRestart("muffleWarning")) #a gap leaves few of these samples out of bag
+		mod = with_few(expect_line(calibrate(do.call(fit, c(list(X_line, y_line, num_trees = 60), args)))))
 		expect_gt(mod$oob_gap, 0)
-		expect_identical(round_trip(mod)$y_oob, mod$y_oob)
-		expect_identical(yarf_duplicate(mod)$y_oob, mod$y_oob)
+		expect_identical(with_few(round_trip(mod))$y_oob, mod$y_oob)
+		expect_identical(with_few(yarf_duplicate(mod))$y_oob, mod$y_oob)
 	}
 })
 
