@@ -378,7 +378,8 @@ Value CountsModel::predict(const Arguments& arguments, const Caller& caller) con
     exposure.assign(static_cast<std::size_t>(n), 1);  // the rate does not depend on it
   } else {
     exposure = counts_exposure(*exposure_given, exposure_given->size() == 1 ? 1 : n);
-    exposure.resize(static_cast<std::size_t>(n), exposure[0]);
+    const double first = exposure[0];
+    exposure.resize(static_cast<std::size_t>(n), first);
   }
   CountPredictions found = counts_predictions(zero_, counts_, results_, &table, exposure, caller);
   return Value::numbers_of(std::move(type == "response" ? found.means : type == "zero" ? found.zero : type == "rate" ? found.rates : found.excess));

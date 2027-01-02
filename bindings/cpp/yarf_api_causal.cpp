@@ -26,7 +26,8 @@ std::vector<double> causal_numbers(const Value& value, std::size_t n, const std:
   }
   std::vector<double> numbers = value.numbers();
   if (one && numbers.size() == 1) {
-    numbers.assign(n, numbers[0]);
+    const double number = numbers[0];  // a copy, as assign() may free the old numbers first
+    numbers.assign(n, number);
   }
   if (numbers.size() != n) {
     refuse("'", name, "' must have ", one ? "one value, or " : "", "one for each of the ", n, " observations, and it has ", numbers.size(), ".");
