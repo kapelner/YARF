@@ -1,0 +1,81 @@
+{
+ "problem": "ridge-before-the-forest",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "d9063ed17eae8680",
+ "now": "The constructor standardises the columns and does one symmetric eigendecomposition of the m×m or n×n Gram matrix: O(n·min(n,m)^2 + min(n,m)^3), once. It stores scores_ (n×K doubles, K = kept directions + 1). fit(penalty) costs O(nK) for the fitted values. For single rows it gets the exact leave-one-out prediction from the leverage s'Ds, O(K) per row. For a cluster it solves (I−H_b)^-1 when the block has K rows or fewer, and the downdated K×K system otherwise. This is the known block formula, and it is exact. Each fit also writes `changes`, blocks×K doubles, and the coefficients, O(mK). best_penalty calls fit for 31 candidates and uses only `without`. out_of_bag calls predict_node_ids for all trees at once, which is a T×n int array. Then, per tree, it builds the leaf means of the K-vector scores, O(|sample|·K), and takes one K-dot product per out-of-bag row: O(T·n·K) in total, parallel over trees in batches of 16.",
+ "conclusion": "candidates_found",
+ "summary": "The ridge part is already the best known method: one eigendecomposition, then O(nK) per penalty for exact leave-one-out errors, and exact block downdating for clusters. scikit-learn RidgeCV (BSD), cvLM (MIT) and Liland et al. (arXiv:2211.15128) do the same, and none has anything faster that is exact. No newer exact method was found for 2025–2026. The EM approach of Tew et al. (NeurIPS 2023) swaps leave-one-out for a Bayesian criterion, so it changes the chosen penalty, and the cost of choosing the penalty is small next to the forest anyway. Nothing about this problem is in the three decision files.\n\nThe gains are in memory and in the out-of-bag step, not in the ridge algebra:\n(1) out_of_bag allocates node ids for all T trees × n rows at once. That is 4 GB at n=100k, T=10k, yet it only ever uses 16 trees at a time.\n(2) Every Fit stores `changes`, blocks×K doubles. That is up to 1.6 GB at n=100k, K≈2000, the same size as scores_. It is computed for all 31 candidates in best_penalty, where it is never used, and the final Fit holds it while the final forest is grown. For single-row blocks it is a scalar times shrink⊙s_i, so it can be recomputed bit for bit.\n(3) The O(T·n·K) out-of-bag correction can dominate the run when K is large. When n is small next to T, a precomputed shrunken hat matrix would cut it to O(n²K + T·n·leaf size), but that changes the summation order.\n\nThe code and header support no correctness problem. The header itself says `without` keeps the full-data means and variances of the columns. Nothing was timed, and no source measured any of these ideas in this setting.",
+ "findings": [
+  {
+   "title": "Node ids for 16 trees at a time in out_of_bag, not for all trees",
+   "kind": "memory",
+   "what": "OffsetRegression::out_of_bag (yarf_offset.cpp:448-449) allocates std::vector<int> ids(n*T) and fills it with predict_node_ids for every tree before the loop that handles TREES_AT_ONCE=16 trees per batch. Give predict_node_ids (yarf_forest.cpp:2855) a range of trees, or add a variant that locates the rows for trees [begin, begin+num) only. Then call it inside the batch loop with a buffer of 16×n ints. Each tree's leaf ids are found independently, so the values and the later arithmetic are exactly the same.",
+   "claimed_gain": "Peak memory for the ids drops from 4·n·T bytes to 4·16·n bytes: from 4 GB to 6.4 MB at n=100,000, T=10,000, and from 400 MB to 6.4 MB at n=100k, T=1,000. Time is about the same. The rows are copied once per batch instead of once overall, which costs p·n per batch and is small next to descending 16 trees. Nothing was measured.",
+   "changes_results": "no",
+   "license": "Own change to YARF code (MIT). No outside code.",
+   "drawbacks": "predict_node_ids needs a tree range, or a second entry point. The block-wise row copy in predict_node_ids is repeated for each batch of trees.",
+   "confidence": "high",
+   "sources": [
+    "bindings/engine/src/yarf_offset.cpp",
+    "bindings/engine/src/yarf_forest.cpp",
+    "https://cran.r-project.org/web/packages/cvLM/refman/cvLM.html"
+   ],
+   "same_as": "",
+   "id": "ridge-before-the-forest.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Do not store `changes` (blocks×K) where it can be rebuilt, and skip it in best_penalty",
+   "kind": "memory",
+   "what": "fit() always fills result.changes, blocks×K doubles, and the coefficients, O(mK). best_penalty discards both for each of its 31 candidates; only `without` is used. The Fit that is passed to out_of_bag is also held while the final forest is grown (yarf_api_combined.cpp:813-816). For a block of one row, change = 0 + factor·shrink[k]·s[k] with factor = sqrt(w_i)·e_i. This is the standard leave-one-out identity from the hat diagonal, as in RidgeCV and cvLM. So store one scalar per row (factor) and rebuild change[k] = factor*shrink[k]*s[k] inside out_of_bag's dot product, in the same order. That gives identical doubles, because 0 + x is exact. Keep the stored K-vector only for clusters with more than one row. Also give fit a mode that computes only `without`, and use it in best_penalty.",
+   "claimed_gain": "The Fit no longer holds n×K doubles in the unclustered case: 1.6 GB at n=100k, K≈2000 (m=2000), the same size as scores_. So peak memory of the linear part about halves. best_penalty stops writing 31·n·K doubles and computing 31·m·K coefficients, which is roughly a third to a half of its memory traffic. Nothing was measured.",
+   "changes_results": "no",
+   "license": "Own change to YARF code (MIT). The identity is textbook; scikit-learn is BSD and cvLM is MIT, per the pages fetched.",
+   "drawbacks": "Two code paths in out_of_bag: rebuilt changes for single rows, stored ones for clusters. out_of_bag does one more multiply per k, which is negligible. fit() and its header comment need to change.",
+   "confidence": "high",
+   "sources": [
+    "bindings/engine/src/yarf_offset.cpp",
+    "https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.RidgeCV.html",
+    "https://cran.r-project.org/web/packages/cvLM/refman/cvLM.html"
+   ],
+   "same_as": "",
+   "id": "ridge-before-the-forest.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Out-of-bag correction through a shrunken hat matrix when n is small next to T",
+   "kind": "speed",
+   "what": "The correction for row i and tree t is mean_leaf·c_i = (1/W) Σ_{j in leaf, in bag} w_j (s_j·c_i). For single rows, s_j·c_i = e_i·sqrt(w_i)·(s_j' D s_i), where D=diag(shrink) is the hat matrix without weights. For clusters it is G_jb = s_j·c_b, an n×blocks matrix. Precompute G once per fit, O(n²K/2), or O(n·blocks·K). Then each (t,i) costs O(leaf size) instead of O(K), and the per-tree leaf means of K-vectors, O(|sample|·K), are no longer needed. Total: O(n²K + T·n·L) instead of O(T·n·K). It pays when n is well below about 2T, for example n=1,000, T=5,000, K≈1,000 (about 10× fewer flops by count), and it loses for large n. Choose by n, T and K.",
+   "claimed_gain": "Counted flops only, not measured. The source formulas (the block-downdating theorem of Liland et al., the ridge hat matrix U·diag(d/(d+λ))·U') make no claim about this use. The gain is about K/L for the per-tree work when n²K ≪ T·n·K. Memory for G is n²×8 bytes: 8 MB at n=1,000, 800 MB at n=10,000, so only for small n, or in row blocks.",
+   "changes_results": "yes",
+   "license": "A method from papers and textbooks. No code taken.",
+   "drawbacks": "It changes the order of summation, so the last digits of y_oob change. That needs a decision of its own. It takes n² memory and needs a size rule to pick between the two paths. It is only useful for small n with many trees.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/abs/2211.15128",
+    "https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.RidgeCV.html",
+    "bindings/engine/src/yarf_offset.cpp"
+   ],
+   "same_as": "",
+   "id": "ridge-before-the-forest.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "regression-enhanced random forests Zhang Lu ridge residuals",
+  "fast leave-one-out ridge regression many penalties SVD shortcut generalized cross validation",
+  "RidgeVariants R package CRAN leave-one-out ridge",
+  "exact leave-one-out cross-validation ridge regression faster algorithm 2025 2026 arXiv leverages many lambdas",
+  "out-of-bag error random forest fitted to residuals of linear model leakage correction two-stage"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2211.15128",
+  "https://arxiv.org/abs/1904.10416",
+  "https://scikit-learn.org/stable/modules/generated/sklearn.linear_model.RidgeCV.html",
+  "https://cran.r-project.org/web/packages/cvLM/refman/cvLM.html"
+ ]
+}

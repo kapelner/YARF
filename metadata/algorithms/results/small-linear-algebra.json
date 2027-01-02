@@ -1,0 +1,93 @@
+{
+ "problem": "small-linear-algebra",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "c0e6aa4ca839393c",
+ "now": "symmetric_eigen: scales the matrix, reduces it to tridiagonal form with unblocked Householder steps (about 4/3 n^3), builds Q explicitly (about 4/3 n^3), then runs implicit QR steps with Wilkinson shifts and applies every rotation to rows of V (the dominant cost, about 6 n^3). The header says about 6 n^3 in total; Wikipedia gives about 9 m^3 for QR with vectors. This is the algorithm of LAPACK dsyev and of Eigen's SelfAdjointEigenSolver. It is called once per tree in MDI+ (yarf_importance.cpp:788), where the matrix has one row and column per split and per feature of the tree, and once per offset regression (yarf_offset.cpp:225), where the size is min(features, rows used) and can reach 2,000. solve_positive_definite: unblocked Cholesky with unit-stride row dot products, n^3/3, then two triangular solves. least_squares_residuals: modified Gram-Schmidt in which each column is made orthogonal to the basis twice (MGS2), about 4 n p^2 flops, used once by model_fit_test (bindings/cpp/yarf_api_texts.cpp:157). All of it uses plain loops in a fixed order, and yarf_forest.h sets fp-contract=off, so results are already bit-reproducible. ReproBLAS-style summation is not needed.",
+ "conclusion": "candidates_found",
+ "summary": "Nothing is wrong or less accurate than it should be. QR iteration with vectors is among the most accurate tridiagonal eigensolvers: O(sqrt(n) eps), the same as divide and conquer (Demmel, Marques, Parlett and Vömel). Cholesky is already optimal for these sizes.\n\nTwo changes would be faster, and both change results in the last digits:\n1. **Divide and conquer for the eigenvectors** (LAPACK dstedc/dsyevd). Its code is under the 3-clause BSD license, so it can be ported. It removes the O(n^3) rotations inside the QR steps and leaves about 4 n^3 instead of about 9 n^3 in total. A 1994 Berkeley report measured 2.5 times faster than QR for the whole dense problem at n >= 500, on a DEC Alpha. This matters for MDI+ (one eigendecomposition per tree, with as many columns as the tree has splits) and for offset regressions with hundreds to 2,000 columns. For n below about 100 it gains nothing.\n2. **Householder QR instead of MGS2** for least_squares_residuals. MGS2 costs 4 m n^2 flops (Bielich et al.); Householder costs about half. It matters only for model_fit_test with large n and p.\n\nMRRR (dstemr) does the fewest flops: about 50 times faster than dsteqr in the tridiagonal stage at n up to 1,000 (LAPACK Users' Guide). But its accuracy is only O(n eps), it is far harder to implement, and the back-transformation still costs 2 n^3. So it is a weaker option than divide and conquer. Jacobi methods are more accurate but slower than QR, so they are not a gain. No earlier decision rejected any of these.",
+ "findings": [
+  {
+   "title": "Divide and conquer (Cuppen, as in LAPACK dstedc/dsyevd) for the eigenvectors of the tridiagonal matrix",
+   "kind": "speed",
+   "what": "Keep the Householder reduction. Replace the QR steps that rotate the full V with divide and conquer on the tridiagonal matrix, then back-transform once: V = Z' Q, a matrix product of about 2 n^3. Rank-one tearing, deflation of small z components and close eigenvalues, the secular equation solved with divisions and square roots only, and eigenvectors in the stable Gu-Eisenstat form. Small subproblems (LAPACK uses n <= 25) keep the present QR code. Written with plain loops in a fixed order, it stays bit-reproducible across systems and thread counts. The forming of Q in symmetric_eigen (about 4/3 n^3) is replaced by the back-transformation. This is for symmetric_eigen in MDI+ (yarf_importance.cpp:788, one call per tree) and for offset regressions (yarf_offset.cpp:225, size up to 2,000).",
+   "claimed_gain": "Wikipedia: about 4 m^3 flops in total against about 9 m^3 for QR with vectors, with deflation often doing better than the worst case. Berkeley report UCB/CSD-94-??? (Rutter 1994, serial Cuppen): the whole dense problem, including the reduction, 2.5 times as fast as QR for n >= 500 on a DEC Alpha; no figures for smaller n. Demmel, Marques, Parlett and Vömel (SIAM J. Sci. Comput. 2008): 'DC and MR are generally much faster than QR and BI on large matrices'; its tables could not be read here. LAPACK Users' Guide: in the full drivers, n = 100 to 2,000 on an IBM Power 3, the differences of the tridiagonal stage are 'no longer as visible'. Nothing here measured YARF's sizes directly, and nothing was timed here.",
+   "changes_results": "yes",
+   "license": "LAPACK is under the 3-clause BSD license (netlib.org/lapack/LICENSE.txt, fetched), so porting dstedc/dlaed* is allowed. Alternatively, write it from the papers.",
+   "drawbacks": "Much more code than now: porting dlaed0-dlaed9 and dlasd-style secular solvers is on the order of 1,000 to 2,000 lines, and the deflation logic is hard to get right. It needs about n^2 of extra workspace. The gain is only for matrices of a few hundred and up. MDI+ trees with few splits and small offset regressions gain nothing. The last digits of the eigenvectors change, and so do the MDI+ importances and the offset fits, so new reference checksums are needed.",
+   "confidence": "medium",
+   "sources": [
+    "https://en.wikipedia.org/wiki/Divide-and-conquer_eigenvalue_algorithm",
+    "https://www2.eecs.berkeley.edu/Pubs/TechRpts/1994/6315.html",
+    "https://www.osti.gov/biblio/928868",
+    "https://netlib.org/lapack/lug/node71.html",
+    "https://www.netlib.org/lapack/LICENSE.txt"
+   ],
+   "same_as": "",
+   "id": "small-linear-algebra.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Householder QR instead of twice-orthogonalized modified Gram-Schmidt for least_squares_residuals",
+   "kind": "speed",
+   "what": "Factor X, with its intercept column, by Householder reflections applied column by column. Apply them to y, set the first r components to zero, and apply them back to get the residuals. Keep the rank test (a column whose remaining norm is at most 1e-7 of its original norm is skipped, as lm() does with its tolerance). MGS2 needs two passes of a dot product and an axpy over every earlier basis vector. Householder needs about one.",
+   "claimed_gain": "Bielich, Langou, Thomas et al. (Low-Synch Gram-Schmidt with Delayed Reorthogonalization, arXiv 2104.01253): 'The number of flops for MGS2 is 4mn^2', against 2mn^2 for MGS. The Householder cost of about 2mn^2 - 2n^3/3 is the standard count; it was not stated on a page fetched here. So the expected gain is up to about 2 times in flops, for tall X. Not measured at any size.",
+   "changes_results": "yes",
+   "license": "A method from textbooks, to be written anew; no code to port.",
+   "drawbacks": "It is used only once per model_fit_test call without a 'fitted' model, and then a whole forest is fitted, so the gain matters only for large n times p^2. Example: n = 100,000 and p = 2,000 is about 1.6e12 flops with MGS2. The residuals change in the last digits, and so does the forest fitted to them. Both methods are stable for least squares, so accuracy is not a reason to change.",
+   "confidence": "low",
+   "sources": [
+    "https://ar5iv.labs.arxiv.org/html/2104.01253"
+   ],
+   "same_as": "",
+   "id": "small-linear-algebra.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "MRRR (LAPACK dstemr/dsyevr) for the tridiagonal eigenvectors",
+   "kind": "speed",
+   "what": "Like the first finding, but eigenvectors of the tridiagonal matrix come from Multiple Relatively Robust Representations in O(n^2) instead of divide and conquer, then one back-transformation of 2 n^3.",
+   "claimed_gain": "LAPACK Users' Guide, Compaq AlphaServer DS-20, n = 100 to 1,000: in the tridiagonal stage 'DSTEGR is about 14 times faster than DSTEDC and nearly 50 times faster than DSTEQR'. In the full drivers (IBM Power 3, n = 100 to 2,000) the reduction and the back-transformation dominate, so the difference is much smaller. Demmel et al.: MR needs the fewest flops but runs at a lower flop rate, and its speed depends strongly on the matrix.",
+   "changes_results": "yes",
+   "license": "LAPACK, 3-clause BSD (fetched).",
+   "drawbacks": "Accuracy is O(n eps) against O(sqrt(n) eps) for QR and divide and conquer (Demmel, Marques, Parlett and Vömel), so it is a small loss of accuracy. It is the most complex of the methods to implement. Over the whole problem it gains little more than divide and conquer, because the 2 n^3 back-transformation remains. Divide and conquer is the better choice.",
+   "confidence": "low",
+   "sources": [
+    "https://netlib.org/lapack/lug/node71.html",
+    "https://www.osti.gov/biblio/928868"
+   ],
+   "same_as": "",
+   "id": "small-linear-algebra.2027-01-01.3",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "Performance and accuracy of LAPACK's symmetric tridiagonal eigensolvers Demmel Marques Parlett Vömel",
+  "fastest algorithm symmetric eigenvalue eigenvectors dense matrix n=1000 divide and conquer vs QR iteration timing",
+  "reproducible linear algebra bitwise identical ReproBLAS symmetric eigensolver",
+  "LAPACK users guide symmetric eigenproblem driver DSYEVD faster than DSYEV timing table",
+  "Householder QR 2mn^2 - 2n^3/3 flops versus modified Gram-Schmidt 2mn^2 reorthogonalization twice cost least squares",
+  "small matrix Cholesky fastest implementation libxsmm Eigen LLT small sizes benchmark",
+  "\"twice is enough\" Gram-Schmidt reorthogonalization Giraud Langou Rozloznik flops Householder"
+ ],
+ "fetched": [
+  "https://escholarship.org/content/qt1xb5f86q/qt1xb5f86q.pdf",
+  "https://www.osti.gov/biblio/928868",
+  "https://en.wikipedia.org/wiki/Divide-and-conquer_eigenvalue_algorithm",
+  "https://ar5iv.labs.arxiv.org/html/1401.4950",
+  "https://netlib.org/lapack/lug/node71.html",
+  "https://www2.eecs.berkeley.edu/Pubs/TechRpts/1994/6315.html",
+  "https://arnold.hosted.uark.edu/NLA/Pages/QR.pdf",
+  "https://www.cs.cornell.edu/courses/cs6210/2025fa/lec/2025-09-29-slides.html",
+  "https://cs.cornell.edu/courses/cs6210/2022fa/lec/2022-09-22.pdf",
+  "https://arnold.hosted.uark.edu/NPDE/Pages/MGSLS.pdf",
+  "https://arxiv.org/abs/2104.04180",
+  "https://en.wikipedia.org/wiki/QR_decomposition",
+  "https://ar5iv.labs.arxiv.org/html/2104.01253",
+  "https://www.netlib.org/lapack/LICENSE.txt",
+  "https://www.osti.gov/servlets/purl/928868"
+ ]
+}

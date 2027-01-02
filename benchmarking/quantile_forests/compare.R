@@ -61,7 +61,7 @@ all_observations = function(d, seed){
 	mod = yarf(d, seed, calculate_oob_error = FALSE, nodesize = 10)
 	n = length(d$y)
 	m = nrow(d$X_test)
-	leaves_of = function(X) YARF:::cpp_forest_node_ids(YARF:::forest_pointer(mod), YARF:::prepare_new_data(mod, X), FALSE, 1L)
+	leaves_of = function(X) YARF:::leaves_of(mod, X, only_oob = FALSE)
 	of_train = leaves_of(d$X)
 	of_test = leaves_of(d$X_test)
 	w = numeric(m * n)

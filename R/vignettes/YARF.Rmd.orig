@@ -978,7 +978,7 @@ The last test needs two small forests instead of a hundred large ones, one with 
 
 ### Which variables matter at all?
 
-`YARF_select()` compares each variable with *shadows*, copies of all variables whose rows are shuffled (Boruta: Kursa and Rudnicki, 2010). It builds one forest after the other, each with new shadows. A variable that beats all shadows significantly more often than by chance is confirmed, and one that does so less often is rejected.
+`YARF_select()` compares each variable with *shadows*, copies of all variables whose rows are shuffled (Boruta: Kursa and Rudnicki, 2010). It builds one forest after the other, each with new shadows. A variable that beats all shadows significantly more often than by chance is confirmed, and one that does so less often is rejected. The method is that of the R package Boruta, but the forests are those of your model, and importance is how much the error of the whole forest rises, not a Z-score over the trees. So the two can disagree about weak variables.
 
 ```{r select}
 YARF_select(fit, type = "impurity_oob", max_rounds = 50)

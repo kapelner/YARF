@@ -1,0 +1,59 @@
+{
+ "problem": "features-to-try",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "73f4da70e3ad4b5f",
+ "now": "Without weights (yarf_builder.cpp:1176-1199): the first mtry steps of a Fisher-Yates shuffle over a permutation that is kept from node to node, so O(mtry) per node. With draws_by_node the swaps are undone in O(mtry). This is optimal. With feature_weights, always_try or interaction groups (chosen_features, yarf_builder.cpp:1220): cumulative weights are built once per forest, or once per set of allowed groups, and cached. Each draw uses up to 8 rejection tries, each a binary search, so O(log p). If all 8 fail, it scans the weights left, O(p). Typical cost is O(mtry log p) per node. With heavily skewed weights and mtry near the number of drawable features, the worst case is O(mtry p). is_constant (yarf_builder.cpp:1263) scans the rows of the node for one feature, stops at the first difference, and costs O(m) for a feature that is constant. draw_until_one_varies (yarf_builder.cpp:1283) runs only with redraw_constant, and only when all drawn features are constant. Without weights it continues the shuffle, O(1) per extra draw plus is_constant. With weights it first zeroes the drawn features with std::find, O(p mtry). Each extra draw then makes three O(p) passes (any_of, total_of, a linear scan), so a node where many features are constant costs O(p^2 + p m).",
+ "conclusion": "candidates_found",
+ "summary": "The default path, without weights, is already optimal: O(mtry) per node from a partial Fisher-Yates shuffle whose permutation is kept from node to node. The weighted path, rejection tries with binary search and an exact fallback scan, beats the usual alternatives at YARF's sizes. Efraimidis-Spirakis keys (used by wrswoR) cost O(p) per node, not O(mtry log p). ranger's MIT C++ core uses the same rejection idea, but with std::discrete_distribution and no guard against looping forever, so YARF's version is no worse. An alias table would only swap an O(log p) binary search, with p at most about 2,000, for O(1), and it would change results. Neither is worth proposing. Two small candidates remain, both only for the non-default redraw_constant option. (1) scikit-learn's technique (BSD-3) of passing known-constant features from a node to its children. YARF could then skip is_constant scans for features already found constant in an ancestor, with identical results. (2) A Wong-Easton sum tree for weighted redraws. It would replace the O(p)-per-draw linear passes in draw_until_one_varies, and the fallback in chosen_features, with O(log p) per draw. It can change results in rare rounding cases. Part of it is exact: std::find against the drawn list can become a mark array, cutting O(p mtry) to O(p). No source measured any of this at YARF's sizes. The gains are likely small, because the option is off by default and such nodes are small.",
+ "findings": [
+  {
+   "title": "Carry known-constant features from parent to children for redraw_constant (scikit-learn's n_known_constants)",
+   "kind": "speed",
+   "what": "A feature that is constant in a node is constant in all of its descendants. scikit-learn's splitter keeps constant features found at a node in a block of the feature array and passes their count to the children (parent_record.n_constant_features), so children skip them without re-evaluating them. It also keeps drawing past max_features while every draw so far was constant, which is the same idea as redraw_constant. In YARF, draw_until_one_varies calls is_constant, an O(m) full scan for a constant feature, on every drawn feature, and again on each redrawn one. Nodes that reach this path are exactly those where many features are constant. Carrying a small per-node list or bitset of features already found constant (filled in by is_constant, inherited by the daughters) would replace those scans with an O(1) lookup. The random draws and the answers stay the same, so the forest is bit-identical.",
+   "claimed_gain": "scikit-learn gives no timing for this; its comments only say that children skip these features without re-evaluating them. Nothing was measured at YARF's sizes. The saving is at most O(m) per known-constant feature drawn, and only in nodes where all mtry drawn features are constant, with redraw_constant = TRUE (off by default).",
+   "changes_results": "no",
+   "license": "Method only. scikit-learn's _splitter.pyx is BSD-3-Clause (SPDX header in the fetched file), so porting would be allowed, but the idea is simple enough to write anew.",
+   "drawbacks": "Needs per-node state, a list or a p-bit set, that lives until the daughters are built. This is awkward with best-first growth (max_leaves) and with nodes that are used again. It helps only the non-default option, and deep nodes are small, so the saved scans are short. It may not meet the 0.98 rule.",
+   "confidence": "medium",
+   "sources": [
+    "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/tree/_splitter.pyx"
+   ],
+   "same_as": "",
+   "id": "features-to-try.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Sum tree (Wong-Easton) for weighted redraws in draw_until_one_varies and the fallback of chosen_features",
+   "kind": "speed",
+   "what": "With weights or interaction groups, each extra draw in draw_until_one_varies makes three O(p) passes: any_of, total_of and a linear scan. Before that, it marks drawn features with std::find over the drawn list, O(p mtry). A node where many features are constant can therefore cost O(p^2) in draws alone, on top of the is_constant scans. The fallback of chosen_features, after 8 failed rejection tries, is also an O(p) scan per draw. Wong and Easton (1980) keep the weights in a binary sum tree: draw by descending it in O(log p), then set a weight to 0 and update its ancestors in O(log p). That makes k weighted draws without replacement O(p + k log p), with exactly the same distribution. One part is exact and safe: replacing std::find with the existing is_drawn_ mark array cuts the set-up from O(p mtry) to O(p) and keeps results identical.",
+   "claimed_gain": "The source gives no timings. It is a complexity result, O(log p) per draw instead of O(p). Nothing was measured at YARF's sizes. It only matters for weighted or grouped features with redraw_constant, or with skewed weights that trigger the fallback, and with p in the hundreds to thousands.",
+   "changes_results": "yes",
+   "license": "Method from a paper, free to use. The wrswoR R package that implements it is GPL-3 (per its fetched reference manual), so do not port code from it.",
+   "drawbacks": "Partial sums in a tree are added in a different order than total_of's left-to-right sum and the scan's subtractions. In rare cases a uniform that falls at a boundary picks another feature, so forests for a seed can differ. That makes it a decision of its own, unless the sum tree is used only to find a candidate and the exact linear scan still confirms it. The gain is in a rare path of a non-default option.",
+   "confidence": "low",
+   "sources": [
+    "https://api.crossref.org/works/10.1137%2F0209009",
+    "https://cran.r-project.org/web/packages/wrswoR/refman/wrswoR.html"
+   ],
+   "same_as": "",
+   "id": "features-to-try.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "fastest weighted random sampling without replacement small k large n algorithm",
+  "wrswoR weighted random sampling without replacement R package benchmark",
+  "ranger split.select.weights drawWithoutReplacementWeighted implementation",
+  "Wong Easton 1980 efficient method for weighted sampling without replacement SIAM Journal on Computing"
+ ],
+ "fetched": [
+  "https://cran.r-project.org/web/packages/wrswoR/refman/wrswoR.html",
+  "https://raw.githubusercontent.com/imbs-hl/ranger/master/src/utility.cpp",
+  "https://arxiv.org/abs/1903.00227",
+  "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/tree/_splitter.pyx",
+  "https://api.crossref.org/works/10.1137%2F0209009"
+ ]
+}

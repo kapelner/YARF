@@ -53,6 +53,8 @@ NegativeImportances negative_importances_test(ForestModel& model, const std::vec
 // feature has a hit if it is more important than all shadows. If it does not matter, it has a hit in at most half of the rounds. So a feature is confirmed once it has significantly more hits than that, and
 // rejected once it has significantly fewer, by binomial tests for which the p-values are multiplied by the number of features (Bonferroni). Rejected features leave the data, with their shadows. There are
 // at least 5 shadows. Undecided features are tentative when the rounds are over.
+// Unlike the package Boruta, whose importance is the loss of accuracy of each tree, averaged and divided by its standard deviation over the trees, this takes the importance of importance(): how much the error of the whole forest rises, the mean of
+// several permutations. And the forests have the settings of the model. So decisions can differ.
 struct SelectOptions {
   std::vector<std::vector<int>> groups;  // of features, which stay together; each is in one at most. Those in none are always in the forest, without a shadow. Empty: the columns of the original data
   ImportanceType type = ImportanceType::PERMUTATION;

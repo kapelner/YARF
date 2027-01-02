@@ -1,0 +1,61 @@
+{
+ "problem": "intervals",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "d9eb75cdf35d2e55",
+ "now": "conformal_intervals and conformal_sets (yarf_conformal.cpp:193, :282) first predict every new row with every completed tree (tree_predictions). Then they take blocks of 64 new rows. SumsOfRows copies each block's tree predictions into a trees x (outputs+1) x 64 array, centred on the mean over all trees for regression. For each unit (observation or cluster), means_of adds up the 64-row vectors of the trees that do not contain that unit, one tree after another in ascending order. That costs O(n_units * |trees without unit| * n_star), which is about 0.37*n*B*n_star for bootstrap samples. It is a dense product of a 0/1 matrix (units x trees) with a real matrix (trees x new rows), done with unblocked loops. After that, each new row costs O(n) for the regression: upper_limit uses nth_element at rank ceil(level*(n+1)), once for the lower limit and once for the upper. With cluster weights it is a full sort, O(n log n). For classification each unit costs O(K log K) per row, which includes more_probable. Per thread, the SumsOfRows array is B*(K+1)*64 doubles: 10 MB for B=10,000 in a regression. Each unit reads about 0.37*B scattered 512-byte pieces of it, about 1.9 MB, so the whole array is read n times per block from L3 or DRAM. With 16 threads that is 16 arrays of this size. oob_intervals (yarf_oob_intervals.cpp:84) sorts the n out-of-bag errors once and adds two weighted quantiles to the predictions. That is O(n log n + n_star*B) and there is nothing to gain there. I checked the J+aB definition in the code (upper limit of mu_-i(x)+R_i, lower limit as minus the upper limit of R_i-mu_-i(x), rank ceil(level*(n+1))). It matches the method as I know it. I could not fetch a readable text of Kim, Xu and Barber's algorithm to check it against, so this check is not from a fetched source.",
+ "conclusion": "candidates_found",
+ "summary": "No source has a J+aB algorithm with a better complexity than YARF's. The cost is dominated by the means without each unit, which amount to a dense product of a 0/1 matrix (n units x B trees) with the tree predictions (B x n_star). coverforest (BSD, Neurocomputing 2025) is the fastest package for J+aB. It does the same per-unit loops in Cython and lists the classification cost as O(C*n*n_test). The O(n*n_test) it gives for regression drops the factor of the trees because it assumes T << n; it does not describe a trick that avoids that factor. In the MAPIE aggregation file I fetched, the means are elementwise NaN reductions with apply_along_axis, which is slower, not faster. Two ideas remain, both at the level of the product itself, and neither was measured for this problem. (1) Cache blocking of the product in the style of GotoBLAS/BLIS, keeping each unit's additions in ascending tree order, so that results stay bit for bit the same. Today every unit streams up to about 2 MB of a 10 MB per-thread array. (2) A Four-Russians / RSR-style binary-matrix product. It precomputes the 2^k subset sums of k trees once per 64-row block, then adds one vector per k trees for each unit instead of about 0.37*k. That means roughly 3x fewer additions for k=8 when n >> 256, but the order of the additions changes, so the results change. The other parts are not worth changing: upper_limit's selection or sort is O(n) or O(n log n) per row against O(n*B) for the means, and oob_intervals is already O(n log n) once. I found no correctness problem.",
+ "findings": [
+  {
+   "title": "Cache-blocked (tiled) computation of the means without each unit, with the same order of additions",
+   "kind": "speed",
+   "what": "SumsOfRows::means_of reads the whole trees x 64 array once for every unit. For B = 10,000 that is about 0.37*B*512 B, or about 1.9 MB per unit, taken from a 10 MB array per thread, and it is done n times per 64-row block. With 16 threads the 16 arrays together are far larger than L3. The change is to tile this like the loops around a GEMM kernel: loop over blocks of a few hundred units whose 64-row accumulators fit in L1/L2; inside, loop over chunks of trees that fit in L2; inside, for each unit, add the trees of the chunk that are in left_out.without[unit], keeping a position into each unit's sorted list. Each unit still adds its trees in ascending order into one accumulator, so every sum is the same bit for bit. Only the memory traffic falls, from n times the array to about (n / units per block) times. The same applies to the counts column and to the K outputs in conformal_sets. A smaller saving: for regressions without missing tree predictions the layout leaves the unused count column between the trees, which doubles the size of the array.",
+   "claimed_gain": "No source measured this for J+aB. BLISlab describes the Goto/BLIS blocking (packed panels kept in L1/L2/L3) as what keeps large products as fast as products that fit in cache, but it gives no number for blocked against naive loops. The reasoning for YARF, not measured: at n = 10,000 to 100,000 and B = 1,000 to 10,000 the present loop is bound by memory bandwidth, above all with many threads, so the gain should grow with B and with the number of threads. At B of 500 or less the array (at most 0.5 MB) already fits in L2 and there would be little gain.",
+   "changes_results": "no",
+   "license": "A method only; no code to port. The BLISlab page did not state a license.",
+   "drawbacks": "More complex loop code with a position per unit. The gain depends on cache sizes and must be timed under the rule in engine_audit.md. Small forests gain nothing.",
+   "confidence": "medium",
+   "sources": [
+    "https://ar5iv.labs.arxiv.org/html/1609.00076",
+    "https://arxiv.org/html/2501.14570v2"
+   ],
+   "same_as": "",
+   "id": "intervals.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Four-Russians / RSR-style product of the 0/1 matrix of trees without each unit with the tree predictions",
+   "kind": "speed",
+   "what": "The means without each unit are M (n x B, 0/1) times P (B x n_star). Split the trees into groups of k (for example 8). For each 64-row block and each group, precompute the 2^k subset sums of the group's 64-row vectors. With a Gray code that is 2^k - 1 vector additions, and the table takes 128 KB for k = 8, so it fits in L2. Each unit then adds one table entry per group, chosen by its k-bit out-of-bag pattern, instead of about 0.37*k tree vectors. The additions fall from about 0.37*n*B to n*B/k + B*2^k/k per row block. RSR instead sorts the rows by their pattern once per block of columns and forms segmented sums, with the same complexity O(n^2/log n) for a binary matrix times a real vector.",
+   "claimed_gain": "RSR (arXiv 2411.06360) measured up to 29x for a binary matrix times a real vector in C++ at n = 2^16 (square n x n), and up to 24x in NumPy. For YARF (my estimate, not measured): about 3x fewer additions with k = 8 when n >> 256, and none below a few hundred units.",
+   "changes_results": "yes",
+   "license": "A method from papers. The RSR paper links an anonymous repository and states no license, so none of that code should be ported.",
+   "drawbacks": "Each sum becomes a sum of subset sums, a different association, so means, intervals and sets can differ in the last digit from today's and would differ between k values. That needs its own decision. The tables cost memory per thread. It must be combined with the handling of missing tree predictions (the counts column).",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/html/2411.06360v3"
+   ],
+   "same_as": "",
+   "id": "intervals.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "coverforest jackknife+ after bootstrap fast random forest conformal arXiv",
+  "jackknife+-after-bootstrap efficient computation prediction intervals Kim Xu Barber",
+  "efficient matrix multiplication binary matrix times real vector Four Russians O(n^2/log n) arXiv RSR",
+  "Goto van de Geijn Anatomy of high-performance matrix multiplication doi"
+ ],
+ "fetched": [
+  "https://arxiv.org/html/2501.14570v2",
+  "https://arxiv.org/abs/2002.09025",
+  "https://arxiv.org/html/2411.06360v3",
+  "https://cs.utexas.edu/~flame/pubs/GotoTOMS_final.pdf",
+  "https://ar5iv.labs.arxiv.org/html/1609.00076",
+  "https://raw.githubusercontent.com/scikit-learn-contrib/MAPIE/master/mapie/aggregation_functions.py",
+  "https://arxiv.org/pdf/2002.09025"
+ ]
+}
