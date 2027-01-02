@@ -32,4 +32,5 @@ Rscript benchmarking/crazy_data/summarize.R --out report.md results.csv
 Rscript benchmarking/crazy_data/run.R --case random-17        # one case again
 ```
 
-It needs Linux or macOS, as it forks.
+It runs on Linux, macOS and Windows. Each case has a process of its own: a copy of the first one (`--process fork`), or on Windows, which cannot do that, a new one (`--process new`). On GitHub, runs by hand and the weekly
+ones use all three systems with the same cases, and pushes and pull requests only Linux. The sanitizers run on Linux only.

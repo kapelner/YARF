@@ -5,6 +5,7 @@
 #   - Pushes and pull requests that change the engine, the R code or these scripts: the fixed cases and 1000 random ones, always the same.
 #   - Weekly: 2000 random cases that no run before had. By hand: as many as wanted.
 #   - "address" and "undefined" run fewer cases with AddressSanitizer and UndefinedBehaviorSanitizer. They are apart, as the latter does not write to its log with both.
+#   - Weekly and by hand, also on macOS and Windows, with the same cases.
 #   - The run fails if a case does. The report, with the command to see each failure again, is on the summary page of the run.
 on:
   push:
@@ -52,14 +53,23 @@ concurrency:
 
 jobs:
   fit:
-    name: ${{ matrix.sanitizer || 'fit' }} (${{ matrix.shard }}/4)
-    runs-on: ubuntu-latest
+    name: ${{ matrix.sanitizer || 'fit' }} (${{ matrix.os }}, ${{ matrix.shard }}/4)
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
         shard: [1, 2, 3, 4]
         sanitizer: ['', address, undefined]
+        exclude:
+          - {os: macos-latest, sanitizer: address}
+          - {os: macos-latest, sanitizer: undefined}
+          - {os: windows-latest, sanitizer: address}
+          - {os: windows-latest, sanitizer: undefined}
+    defaults:
+      run:
+        shell: bash
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       RANDOM_CASES: ${{ inputs.random || (github.event_name == 'schedule' && '2000' || '1000') }}
@@ -86,7 +96,7 @@ jobs:
 
       - name: Install YARF
         if: ${{ !matrix.sanitizer }}
-        run: MAKEFLAGS="-j$(nproc)" R CMD INSTALL --no-docs R
+        run: MAKEFLAGS="-j$(Rscript -e 'cat(parallel::detectCores())')" R CMD INSTALL --no-docs R
 
       # R is not instrumented, so the library of the sanitizer must be loaded before it: see scripts/sanitizer_valgrind_check.sh
       - name: Install YARF with sanitizers
@@ -126,19 +136,19 @@ jobs:
         run: |
           seed=1
           if [ "$FRESH" = true ]; then seed="${GIVEN_SEED:-$((GITHUB_RUN_NUMBER * 100000 + 1))}"; fi
-          out="results-$SHARD.csv"
+          out="results-$RUNNER_OS-$SHARD.csv"
           timeout=120
           if [ -n "${SANITIZER_RUNTIME:-}" ]; then
             RANDOM_CASES=$((RANDOM_CASES / 4)); timeout=600; out="results-$SANITIZER-$SHARD.csv"
             export LD_PRELOAD="$SANITIZER_RUNTIME" CRAZY_DATA_SANITIZER_LOG="$RUNNER_TEMP/sanitizer"
             export ASAN_OPTIONS="detect_leaks=0:log_path=$CRAZY_DATA_SANITIZER_LOG" UBSAN_OPTIONS="log_path=$CRAZY_DATA_SANITIZER_LOG"
           fi
-          Rscript benchmarking/crazy_data/run.R --random "$RANDOM_CASES" --seed "$seed" --shard "$SHARD/4" --cores "$(nproc)" --timeout "$timeout" --out "$out"
+          Rscript benchmarking/crazy_data/run.R --random "$RANDOM_CASES" --seed "$seed" --shard "$SHARD/4" --cores "$(Rscript -e 'cat(parallel::detectCores())')" --timeout "$timeout" --out "$out"
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: crazy-data-results-${{ matrix.sanitizer || 'fit' }}-${{ matrix.shard }}
+          name: crazy-data-results-${{ matrix.os }}-${{ matrix.sanitizer || 'fit' }}-${{ matrix.shard }}
           path: results-*.csv
 
   report:

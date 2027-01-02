@@ -8,21 +8,22 @@
 #     --shard i/k              the cases i, i + k, ...
 #     --cores N                cases at the same time (default 1)
 #     --timeout SECS           limit for each case (default 120)
+#     --process fork|new       how the process of a case starts: as a copy of this one, or as a new Rscript, which is slower and the only way on Windows (the default there)
 #     --out FILE               results, a CSV file with a row for each call (default crazy_data.csv)
 suppressPackageStartupMessages(library(YARF))
 #R deletes its temporary directory when it crashes, also in a forked process, which has that of its parent. So each case makes one of its own in `work`, and here there is none: see guarded()
 work = tempfile("crazy-data-", dirname(tempdir()))
-options(YARF.cache.dir = file.path(work, "yarf-functions-cache"), warn = 1)
+options(YARF.cache.dir = Sys.getenv("CRAZY_DATA_CACHE", file.path(work, "yarf-functions-cache")), warn = 1) #a new process has the one of run.R that started it
 given = sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE))
 benchmarking = dirname(dirname(normalizePath(given)))
 source(file.path(benchmarking, "crazy_data", "data.R"))
 
 options_from = function(args){
-	opt = list(kind = "both", random = "200", seed = "1", case = NULL, shard = "1/1", cores = "1", timeout = "120", out = "crazy_data.csv")
+	opt = list(kind = "both", random = "200", seed = "1", case = NULL, shard = "1/1", cores = "1", timeout = "120", process = if (.Platform$OS.type == "windows") "new" else "fork", out = "crazy_data.csv", child = NULL)
 	if (length(args) %% 2 == 1) stop("Each option needs a value.")
 	for (i in seq_len(length(args) / 2)){
 		key = sub("^--", "", args[2 * i - 1])
-		if (!key %in% c(names(opt), "case")) stop("There is no option --", key)
+		if (!key %in% c(names(opt), "case", "child")) stop("There is no option --", key)
 		opt[[key]] = args[2 * i]
 	}
 	opt
@@ -390,22 +391,27 @@ probabilities_of = function(mod, X, y, check){
 
 # ---- each case in a process of its own, which may crash or hang ----
 
-guarded = function(case, timeout){
-	file = tempfile("rows-", work)
-	now = tempfile("now-", work)
-	on.exit(unlink(c(file, now)))
+# `base` is the beginning of the names of its files: .rows, .now (the call that runs), .pid and .done, which is there if it came to its end
+run_recorded = function(case, base){
+	cat(Sys.getpid(), file = paste0(base, ".pid"))
+	record = function(call, fun){
+		cat(call, file = paste0(base, ".now"))
+		row = run_call(call, fun)
+		utils::write.table(row, paste0(base, ".rows"), append = TRUE, sep = ",", col.names = FALSE, row.names = FALSE, qmethod = "double", fileEncoding = "UTF-8")
+	}
+	setup = tryCatch({run_case(case, record); ""}, error = conditionMessage)
+	writeLines(setup, paste0(base, ".done"))
+}
+
+#both return whether the time was over, and the seconds
+in_fork = function(case, base, timeout){
 	started = proc.time()[["elapsed"]]
 	job = parallel::mcparallel({
 		own = tempdir(check = TRUE) #a new one, as there is none
 		stopifnot(dirname(own) == normalizePath(work))
-		record = function(call, fun){
-			cat(call, file = now)
-			row = run_call(call, fun)
-			utils::write.table(row, file, append = TRUE, sep = ",", col.names = FALSE, row.names = FALSE, qmethod = "double")
-		}
-		setup = tryCatch({run_case(case, record); NULL}, error = conditionMessage)
+		run_recorded(case, base)
 		unlink(own, recursive = TRUE)
-		list(done = TRUE, setup = setup)
+		TRUE
 	}, silent = FALSE)
 	result = NULL
 	repeat {
@@ -414,22 +420,42 @@ guarded = function(case, timeout){
 		result = parallel::mccollect(job, wait = FALSE, timeout = min(left, 5))
 		if (!is.null(result)) break
 	}
+	if (is.null(result)) tools::pskill(job$pid, tools::SIGKILL)
+	if (is.null(result) || !isTRUE(result[[1]])) suppressWarnings(parallel::mccollect(job))
+	list(late = is.null(result), seconds = proc.time()[["elapsed"]] - started)
+}
+#runs in the workers of a cluster, which have nothing of this file
+in_new_process = function(k, cases, bases, timeout, script){
+	started = proc.time()[["elapsed"]]
+	log = paste0(bases[k], ".log")
+	status = suppressWarnings(system2(file.path(R.home("bin"), "Rscript"), c(shQuote(script), "--case", shQuote(cases[k]), "--child", shQuote(bases[k])), stdout = log, stderr = log, timeout = timeout))
+	list(late = status == 124, seconds = proc.time()[["elapsed"]] - started, status = status)
+}
+environment(in_new_process) = globalenv()
+
+rows_of = function(case, base, timeout, ended){
+	force(ended) #the case runs here, if it is forked, and writes the files
+	file = paste0(base, ".rows")
+	now = paste0(base, ".now")
+	done = paste0(base, ".done")
 	columns = c("call", "status", "message", "warnings", "seconds")
-	rows = if (file.exists(file)) utils::read.csv(file, header = FALSE, col.names = columns, colClasses = c(rep("character", 4), "numeric"), na.strings = character())
+	rows = if (file.exists(file)) utils::read.csv(file, header = FALSE, col.names = columns, colClasses = c(rep("character", 4), "numeric"), na.strings = character(), fileEncoding = "UTF-8")
 	last = if (file.exists(now)) readLines(now, warn = FALSE) else "data"
-	bad = function(status, message) data.frame(call = last, status = status, message = message, warnings = "", seconds = round(proc.time()[["elapsed"]] - started, 2))
-	if (is.null(result)){
-		tools::pskill(job$pid, tools::SIGKILL)
-		suppressWarnings(parallel::mccollect(job))
+	bad = function(status, message) data.frame(call = last, status = status, message = message, warnings = "", seconds = round(ended$seconds, 2))
+	if (file.exists(done)){
+		setup = paste(readLines(done, warn = FALSE), collapse = " ")
+		if (nzchar(setup)) rows = rbind(rows, transform(bad("harness_error", clean(setup)), call = "harness"))
+	} else if (ended$late){
 		rows = rbind(rows, bad("timeout", paste("no result after", timeout, "seconds for the case")))
-	} else if (!is.list(result[[1]]) || !isTRUE(result[[1]]$done)){
-		suppressWarnings(parallel::mccollect(job))
+	} else {
+		if (!is.null(ended$status)){ #what it said before it ended is in no other log
+			cat("---", case, "ended with status", ended$status, "\n")
+			if (file.exists(paste0(base, ".log"))) cat(utils::tail(readLines(paste0(base, ".log"), warn = FALSE), 20), sep = "\n")
+		}
 		rows = rbind(rows, bad("crash", "the process ended"))
-	} else if (!is.null(result[[1]]$setup)){
-		rows = rbind(rows, transform(bad("harness_error", clean(result[[1]]$setup)), call = "harness"))
 	}
 	#what the sanitizers wrote about this process, if YARF was built with them
-	log = paste0(Sys.getenv("CRAZY_DATA_SANITIZER_LOG", "no-log"), ".", job$pid)
+	log = paste0(Sys.getenv("CRAZY_DATA_SANITIZER_LOG", "no-log"), ".", if (file.exists(paste0(base, ".pid"))) readLines(paste0(base, ".pid"), warn = FALSE) else "no-pid")
 	if (file.exists(log)){
 		found = unique(grep("runtime error:|ERROR: AddressSanitizer", readLines(log, warn = FALSE), value = TRUE))
 		for (text in utils::head(sub("^=+[0-9]+=+", "", found), 20)) rows = rbind(rows, transform(bad("sanitizer", clean(gsub("0x[0-9a-f]+", "0x..", text))), call = "sanitizer"))
@@ -437,11 +463,17 @@ guarded = function(case, timeout){
 	described = tryCatch(make_case(case), error = function(e) list(what = "?", settings = list()))
 	show = function(x) if (length(x) > 3) paste0("<", length(x), " values>") else paste(deparse(x, width.cutoff = 200), collapse = "")
 	settings = paste(names(described$settings), vapply(described$settings, show, ""), sep = " = ", collapse = ", ")
+	unlink(paste0(base, c(".rows", ".now", ".pid", ".done", ".log")))
 	cbind(case = case, data = described$what, settings = if (length(described$settings) > 0) settings else "", rows)
 }
 
 if (sys.nframe() == 0){
 	opt = options_from(commandArgs(TRUE))
+	if (!is.null(opt$child)){ #this is the new process of a case
+		run_recorded(opt$case, opt$child)
+		quit(status = 0)
+	}
+	stopifnot(opt$process %in% c("fork", "new"))
 	cases = if (!is.null(opt$case)) strsplit(opt$case, ",", fixed = TRUE)[[1]] else c(
 		if (opt$kind %in% c("core", "both")) core_cases(),
 		if (opt$kind %in% c("random", "both")) sprintf("random-%d", as.integer(opt$seed) - 1L + seq_len(as.integer(opt$random)))
@@ -451,12 +483,23 @@ if (sys.nframe() == 0){
 	cat(length(cases), "cases\n")
 	dir.create(work)
 	Sys.setenv(TMPDIR = normalizePath(work))
-	unlink(tempdir(), recursive = TRUE)
-	results = parallel::mclapply(cases, guarded, timeout = as.numeric(opt$timeout), mc.cores = as.integer(opt$cores), mc.preschedule = FALSE)
+	timeout = as.numeric(opt$timeout)
+	bases = file.path(normalizePath(work, "/"), paste0("case-", seq_along(cases)))
+	if (opt$process == "fork"){
+		unlink(tempdir(), recursive = TRUE)
+		results = parallel::mclapply(seq_along(cases), function(k) rows_of(cases[k], bases[k], timeout, in_fork(cases[k], bases[k], timeout)), mc.cores = as.integer(opt$cores), mc.preschedule = FALSE)
+	} else {
+		Sys.setenv(CRAZY_DATA_CACHE = getOption("YARF.cache.dir"))
+		cluster = parallel::makePSOCKcluster(as.integer(opt$cores))
+		ended = parallel::clusterApplyLB(cluster, seq_along(cases), in_new_process, cases, bases, timeout, normalizePath(given, "/"))
+		parallel::stopCluster(cluster)
+		results = lapply(seq_along(cases), function(k) tryCatch(rows_of(cases[k], bases[k], timeout, ended[[k]]), error = conditionMessage))
+	}
 	lost = !vapply(results, is.data.frame, logical(1))
 	results[lost] = lapply(which(lost), function(i) data.frame(case = cases[i], data = "?", settings = "", call = "harness", status = "harness_error", message = clean(paste(as.character(results[[i]]), collapse = " ")), warnings = "", seconds = 0))
 	results = do.call(rbind, results)
+	results$system = c(Darwin = "macOS", Linux = "Linux", Windows = "Windows")[[Sys.info()[["sysname"]]]]
 	unlink(work, recursive = TRUE)
-	utils::write.csv(results, opt$out, row.names = FALSE)
+	utils::write.csv(results, opt$out, row.names = FALSE, fileEncoding = "UTF-8")
 	print(table(results$status))
 }
