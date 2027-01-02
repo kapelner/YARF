@@ -1998,18 +1998,24 @@ void ForestModel::check_that_cost_is_known(const Hooks& hooks) {
   }
 }
 
-// Of all trees so far; the rows without an out-of-bag prediction add nothing. MISSING if predictions have several numbers and there is no custom cost.
+// Of all trees so far, as oob_summary() does in the end: rows without an out-of-bag prediction add nothing, nor do those without a response, except that a custom cost
+// is asked what it makes of these. MISSING if no row is left, or if predictions have several numbers and there is no custom cost.
 double ForestModel::current_oob_cost(const Hooks& hooks) {
   Random rng(num_oob_seen_ - 1);  // for ties between classes. From the number of trees, so that it does not matter whether the cost was tracked all the time
   double cost = 0;
   // of the responses with a prediction: their weight, mean and squared distances from it (Welford 1962)
   double sum_weights = 0, mean = 0, around_mean = 0;
+  bool left_out = false;
   std::vector<double> predicted;
   for (int i = 0; i < n(); i++) {
     if (oob_counts_[i] == 0) {
       continue;
     }
     const double y = forest_.data.y[i];
+    if (is_missing(y) && hooks.oob_cost == nullptr) {
+      left_out = true;
+      continue;
+    }
     const double weight = weight_of(forest_.data, i);
     if (weight > 0) {
       sum_weights += weight;
@@ -2036,6 +2042,9 @@ double ForestModel::current_oob_cost(const Hooks& hooks) {
   }
   if (hooks.oob_cost != nullptr) {
     return cost;
+  }
+  if (left_out && sum_weights == 0) {
+    return MISSING;
   }
   if (forest_.data.is_a_regression && around_mean == 0) {
     // All responses are equal, as far as they have a prediction. A forest that is right up to the rounding of averages has no cost.
@@ -2077,11 +2086,11 @@ void ForestModel::update_convergence(const Hooks& hooks, int num_seen) {
   convergence_.num_trees_needed = is_missing(needed) ? 0 : static_cast<int>(std::min(needed, 2e9));
 }
 
-// V / B in units of R^2: divided by the variance of the responses. Only rows with two predictions or more have a variance.
+// V / B in units of R^2: divided by the variance of the responses. Only rows with two predictions or more have a variance, and only those with a response an error.
 double ForestModel::gap_of_average(int num_seen) const {
   double sum = 0, sum_weights = 0;
   for (int i = 0; i < n(); i++) {
-    if (oob_counts_[i] >= 2) {
+    if (oob_counts_[i] >= 2 && !is_missing(forest_.data.y[i])) {
       sum += weight_of(forest_.data, i) * oob_sum_sq_[i] / (oob_counts_[i] - 1);
       sum_weights += weight_of(forest_.data, i);
     }

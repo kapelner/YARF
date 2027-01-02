@@ -393,6 +393,35 @@ test_that("a duplicate has the samples of the model, with and without a seed", {
 	}
 })
 
+test_that("the error after each tree leaves out observations without a response, as the final one does", {
+	unknown = seq(3, n, by = 7)
+	set.seed(1)
+	samples = lapply(1 : 400, function(t) sample(setdiff(1 : n, unknown), n, TRUE)) #trees need responses, so those without one are only out of bag
+	w = rep(c(1, 2, 0.5), length.out = n)
+	errors = function(mod) YARF:::engine("convergence", mod, list(trail_pts = 0))$oob_cost_by_iteration
+	for (y in list(y_reg, y_cls)) for (weights in list(NULL, w)){
+		make = function(y, X = X_reg) until_convergence(X, y, num_trees = 400, tolerance = 0.03, bootstrap_indices = samples, weights = weights, allow_missingness_in_y = TRUE)
+		mod = make(replace(y, unknown, NA))
+		quiet(YARF_wait(mod))
+		mod = quiet(YARF_update_with_oob_results(mod))
+		found = errors(mod)
+		expect_length(found, status_of(mod)$num_trees_completed)
+		expect_false(anyNA(found[-(1 : 20)]))
+		judged = setdiff(which(!is.na(mod$y_oob)), unknown)
+		of_judged = if (is.null(weights)) rep(1, length(judged)) else w[judged]
+		mean_of = function(x) stats::weighted.mean(x, of_judged)
+		expect_equal(tail(found, 1), if (is.factor(y)) mean_of(y[judged] != mod$y_oob[judged]) else mean_of((y[judged] - mod$y_oob[judged])^2) / mean_of((y[judged] - mean_of(y[judged]))^2), tolerance = if (is.factor(y)) 0.15 else 1e-8) #ties are broken at random
+		expect_true(is.finite(status_of(mod)$gap))
+		#what these observations look like does not matter for when to stop
+		other = X_reg
+		other[unknown, ] = other[rev(unknown), ]
+		again = make(replace(y, unknown, NA), other)
+		quiet(YARF_wait(again))
+		expect_equal(errors(again), found)
+		expect_equal(status_of(again)$gap, status_of(mod)$gap)
+	}
+})
+
 test_that("with a custom aggregation the error after each tree is only computed for those who want it", {
 	skip_if_no_compiler()
 	costs = function(mod) cpp_forest_oob_costs_by_iteration(mod$forest$pointer)

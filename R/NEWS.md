@@ -265,6 +265,8 @@ constant nodes below. Only then were the random numbers and the regression split
 * A class of the response without observations no longer stops a classification: it has zeros in the confusion matrix.
 * `y_oob_median_cost` leaves out observations that are never out of bag. They counted as observations with cost 0.
 * `YARF_update_with_oob_results()` uses the `oob_cost_calculation_script` it is given, not the one given to `YARF()`.
+* With missing responses, the error after each tree, as in `YARF_convergence()`, was missing for a regression, and counted them as wrong for a classification. Now it leaves out these observations, as the final error does, and so does the rule that decides
+  when a regression with `fit_until_convergence = TRUE` has enough trees. A custom cost is still asked about them.
 * `YARF_convergence()` returns and plots the errors of all trees. If the model was completed while it drew a plot, those of the last trees were missing.
 * `yarf_duplicate()`, and so `cov_importance_test()`, turned classification into regression and dropped two of the custom functions.
 * `cov_importance_test()` ignored covariates given by number and names that do not exist, and with a `seed` reported p = 0 for them. Numbers are now
