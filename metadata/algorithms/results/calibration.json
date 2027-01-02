@@ -1,0 +1,24 @@
+{
+ "problem": "calibration",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "4841387be267b0c4",
+ "now": "fit_logistic (yarf_calibration.cpp:25) fits the two parameters of Platt scaling on the probability. It uses Newton's method with step halving and Platt's smoothed targets (hits+1)/(hits+2) and 1/(others+2), following Lin, Lin and Weng 2007. The logistic and log(1+e^x) functions are written so they cannot overflow, and the sums are compensated. Each iteration is O(n), with a few extra O(n) loss passes for the line search. Newton on two parameters converges quadratically, so it needs few iterations (at most 100). fit_isotonic (line 77) does a stable sort by p, O(n log n), pools tied p values, then runs a one-pass stack PAV, O(n) amortised. It returns the two ends of each block, linearly interpolated, and a prediction is a binary search, O(log n). cross_calibrated (line 233) runs fit_calibration plus calibrate over all rows once for each of 10 folds, with the fold's labels set to missing. That is O(10·K·n log n) for isotonic and O(10·K·n·iterations) for logistic. It is called once per out-of-bag summary (yarf_oob.cpp:181).",
+ "conclusion": "nothing_better_found",
+ "summary": "YARF already uses the best known methods here. For weighted L2 isotonic regression on a linear order, PAV runs in linear time, which is optimal because every input must be read. After the O(n log n) sort, YARF's stack PAV does exactly that, so the sort dominates. Vovk, Petej and Fedorova's inductive Venn–Abers work has the same cost profile: O(k log k) dominated by sorting, then O(log k) per prediction. Venn–Abers is also a different method that outputs a pair of probabilities, so switching to it would change results. It is not a faster way to get the same answer.\n\nBusing (JSS 2022) makes the O(n) PAV itself faster by a constant factor. That part is already negligible next to the sort, and the monotone package is GPL-3, so only the paper could be used anyway.\n\nFor Platt scaling, YARF uses the numerically stable Lin–Lin–Weng setup with Newton steps on two parameters. scikit-learn (BSD-3) uses the same Platt targets but fits with L-BFGS-B and rescales scores above 30. For probabilities in [0,1] that rescaling is not needed, and quadratically converging Newton on two parameters is at least as fast.\n\nReading the code, I found no correctness problems. Ties are pooled before PAV, which matches what scikit-learn's docs call the 'primary' tie approach. The curves are clamped to [0,1], and the overflow-safe logistic is used.\n\nI saw one possible micro-optimisation myself, which no source proposes. cross_calibrated re-sorts the rows in each of its 10 folds and calibrates all n rows each time, though only the fold's rows are kept. Stably sorting once and filtering per fold gives the same order, so results would be bit-identical. Calibrating only the fold's rows would also be identical. This saves roughly 9 sorts of about 0.9n elements per class. It runs once per out-of-bag summary, though, so at YARF's sizes it is a few to tens of milliseconds against a forest fit of seconds to minutes. It would not pass the 0.98 cycle rule in engine_audit.md, so I do not report it as a finding.\n\nBeta calibration and other different calibration maps are modelling choices that change results, not faster versions of the same method. I did not pursue them.",
+ "findings": [],
+ "searches": [
+  "fastest algorithm isotonic regression pool adjacent violators linear time weighted",
+  "Venn-Abers predictors fast computation O(n log n) isotonic calibration",
+  "Busing \"Monotone Regression: A Simple and Fast O(n) PAVA Implementation\" Journal of Statistical Software"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/1507.02226",
+  "https://github.com/scikit-learn/scikit-learn/blob/main/sklearn/_isotonic.pyx",
+  "https://arxiv.org/abs/1511.00213",
+  "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/_isotonic.pyx",
+  "https://raw.githubusercontent.com/scikit-learn/scikit-learn/main/sklearn/calibration.py",
+  "https://www.jstatsoft.org/article/view/v102c01",
+  "https://ftp.fau.de/cran/web/packages/monotone/refman/monotone.html"
+ ]
+}

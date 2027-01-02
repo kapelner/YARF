@@ -1,0 +1,58 @@
+{
+ "problem": "leaves-after-the-fit",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "798e0520af7be06d",
+ "now": "GrownTree's constructor (yarf_leaves.cpp:10) walks every node. For each node it gathers node.indices(), which copies the rows of all leaves below it, and computes from scratch a two-pass mean, weight and sum of squared errors: O(n·depth) per tree, with allocations for each node. trimmed() (line 68) is a single bottom-up pass, O(nodes). It follows the alpha-trimming criterion of Surjanovic et al.: penalties of 2·log|N| and 5·log|N|, a pooled variance from the leaves below, and 3·alpha·log|N| carried up when a split is kept. It adds a floor on the variance ('least') that the paper does not mention. leaves() (line 108) applies hierarchical shrinkage, y_parent + (mean - mean_parent)/(1 + lambda/N_parent), in O(nodes). Trimmed nodes stay in the tree, and the original leaves below them get the trimmed node's prediction. change_leaves is O(nodes) after that. errors_of_leaves (line 181) builds GrownTree once per tree. Then, for each of S settings, it sets new leaf predictions and calls oob_summary → predict_out_of_bag → predict_plain_out_of_bag, which locates every out-of-bag row in every tree again, unless oob_leaves_ happens to be kept for updates. The cost is O(S·B·n_oob·depth), plus O(S·nodes) for the leaves. estimate_leaves (yarf_honest.cpp:182) prunes bottom-up to leaves with at least min_leaf_size estimating rows. It sends the rows of a removed leaf down its sister subtree, renumbers, and estimates the leaves once: O(n·depth) per tree, like grf's honesty.prune.leaves.",
+ "conclusion": "candidates_found",
+ "summary": "The per-tree methods are already linear passes that match the published methods, so none of them needs a faster algorithm. Alpha-trimming is one bottom-up pass per tree, shrinkage is one top-down pass, and honest pruning is one bottom-up pass.\n\nThe slow part is the grid search in errors_of_leaves. For every setting it locates every out-of-bag row in every tree again. The alpha-trimming paper itself prices a grid search at O(|A|·B·n·log n). But the tree structure never changes between settings, only the leaf values do: a trimmed subtree's leaves get the trimmed node's value. So each row's full-tree leaf can be found once, and each setting then costs only lookups, O(B·n_oob) per setting. rpart's xpred.rpart does the same kind of thing for cross-validation: one call gives a matrix of predictions for all cp values. This changes no result, because each leaf gets the same values and commons_mean adds them in the same order.\n\nA second idea, taken from the paper's remark that the residual sums are kept during construction, is to record node statistics while the tree grows. Leaves would match bit for bit. Split nodes would not, because the builder adds a node's rows in its own order while indices() lists them leaf by leaf, so results can change in the last digits. Its benefit is that trimmed and shrunk forests could use the faster row storage that was adopted on 2026-12-31, which saved 3 to 5% of building time.\n\nI found no correctness problem. The shrinkage formula matches hierarchical shrinkage as imodels (MIT) describes it. The trimming criterion matches the paper, except for the variance floor, which guards against a zero variance. I found no newer algorithm for any of the three operations; my searches found nothing on this topic after 2024.",
+ "findings": [
+  {
+   "title": "Locate the out-of-bag leaves once for all settings in errors_of_leaves",
+   "kind": "speed",
+   "what": "Find each tree's full-tree leaf position for every out-of-bag row once, then evaluate all S settings by table lookup. Trimming and shrinkage only change flat_[t].y_preds, because trimmed subtrees keep their leaves with the ancestor's value, so the leaf a row reaches does not depend on the setting. One way to do it without much memory: in predict_plain_out_of_bag's loop over parts, call locate once per tree and part, then for every setting s write y_preds_s[leaf] into its own y_hats_s buffer and take commons_mean per setting. The alternative is to keep oob_leaves_ for the whole call: 4 bytes × B × n_oob. The per-tree leaf tables (S × nodes doubles) come from GrownTree::leaves, as they do now. The path with custom costs (oob_costs) and the non-plain predict_rows path would need the same change, or could keep the current code.",
+   "claimed_gain": "The alpha-trimming paper puts its OOB grid search at O(|A|·B·n·log2 n): for each alpha, prune and evaluate the OOB error again. With the leaves located once the cost is O(B·n·log n + |A|·B·n). The paper's grid has 31 values (0 to 3.0 in steps of 0.1), so for deep trees this removes most of the traversal cost of the search. The paper measured no timings; it gives only asymptotic costs, with examples at n = 500 and B = 750. xpred.rpart shows the idea of one call for all complexity values, with no timings either.",
+   "changes_results": "no",
+   "license": "A method only; no code to port. rpart is GPL, so only its documentation was read; none of its source code was fetched or would be used.",
+   "drawbacks": "Caching the leaves costs 4·B·n_oob bytes: about 1.5 GB at n = 100,000 and B = 10,000, more than the 2e9 budget of max_bytes_for_updates allows in the worst case. So the version that evaluates all settings within one part is better, at S·part·B doubles of buffers per thread. It needs a second code path beside oob_summary with the same summaries (rmse, or the average custom cost), and errors_of_leaves no longer goes through the public prediction function.",
+   "confidence": "medium",
+   "sources": [
+    "https://arxiv.org/html/2408.07151v1",
+    "https://search.r-project.org/CRAN/refmans/rpart/html/xpred.rpart.html"
+   ],
+   "same_as": "",
+   "id": "leaves-after-the-fit.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "Keep node statistics from the growth of the tree, so that trimmed and shrunk forests can use the faster row storage",
+   "kind": "speed",
+   "what": "GrownTree computes the mean, weight and SSE of every node again from node.indices(), which is O(n·depth) per tree with a vector per node. Because of this, the builder keeps the old per-node row vectors for trimming and shrinking (compiled_code/DECISIONS.md, 2026-12-31). The builder already computes each daughter's exact SSE in exact_sses, adding in the order the daughter will keep its rows. Storing sum, weight and SSE per node during growth, as the paper says its implementation does with the residual sums, would let GrownTree read them in O(nodes). Then trimming and shrinking would no longer need the old row storage.",
+   "claimed_gain": "The paper says the pruning cost does not depend on the data size when the residual sums are stored during tree construction. It did not time this. Inside YARF, the thread row arrays saved 3 to 5% of build cycles for default forests (DECISIONS, 2026-12-31). Forests with trim_alpha or shrink_lambda set could gain about that, plus the O(n·depth) gathering in GrownTree.",
+   "changes_results": "yes",
+   "license": "A method only.",
+   "drawbacks": "Leaves would match bit for bit. Split nodes would not: the builder adds a node's rows in the order it had them when it was created, while indices() lists them leaf by leaf, so the SSE of split nodes, and rarely a trimming decision, can change in the last digits. Monotone bounds and weights need the same bookkeeping. It also adds 24 bytes per node in the tree.",
+   "confidence": "low",
+   "sources": [
+    "https://arxiv.org/html/2408.07151v1"
+   ],
+   "same_as": "",
+   "id": "leaves-after-the-fit.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "hierarchical shrinkage tree-based models arXiv Agarwal 2022",
+  "alpha-trimming random forest pruning arXiv",
+  "rpart xpred.rpart predictions for a set of cp values cross-validation",
+  "tree pruning random forest out-of-bag tuning without refitting 2025 arXiv leaf shrinkage fast"
+ ],
+ "fetched": [
+  "https://arxiv.org/html/2408.07151v1",
+  "https://search.r-project.org/CRAN/refmans/rpart/html/xpred.rpart.html",
+  "https://grf-labs.github.io/grf/REFERENCE.html",
+  "https://github.com/csinva/imodels"
+ ]
+}

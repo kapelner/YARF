@@ -1,0 +1,63 @@
+{
+ "problem": "rules",
+ "date": "2027-01-01",
+ "commit": "ad79ab97439b7af196a938ae462dccd0b6d17f7b",
+ "code": "545e09b37ce74d6c",
+ "now": "frequent_paths: each tree is walked depth-first, its distinct paths go into a std::set<Path>, and they are then counted in a std::map. The cost is O(trees · 2^depth · depth · log) with depth = 2, which is negligible next to growing the trees. independent_paths: two-pass modified Gram–Schmidt over the candidates until max_rules+1 are kept, O(candidates · n · max_rules). nonnegative_ridge: each call builds the centred weighted Gram matrix from scratch with compensated sums, O(p²·n), then runs cyclic coordinate descent from zero at O(p²) per sweep, stopping when the largest change in a weight is below 1e-10, or after 100,000 sweeps. How it is called: weighted_rules fits 10 penalties × num_folds inner folds, plus one final fit. extract_rules calls weighted_rules for every tried threshold (up to max_rules = 25) in every outer fold (num_folds = 10). With the defaults that is about 10 × 25 × 10 × 10 ≈ 25,000 ridge fits, each rebuilding an O(p²n) Gram matrix with p ≤ 25, spread over 10 threads at most (one per outer fold). Rebuilding these Gram matrices over and over is where the work goes for large n. The paper itself counts rule aggregation as O(n) and tuning as about 10 SIRUS fits.",
+ "conclusion": "candidates_found",
+ "summary": "Nothing in the decision files covers this problem. The path counting and the dependency filter match the paper (Bénard et al., arXiv:2004.14841) and cost little. The main inefficiency is in YARF's own structure, not its algorithm. nonnegative_ridge rebuilds the centred Gram matrix on every call, yet within a fold that matrix is the same for all 10 penalties. Across the thresholds tried in one outer fold, the columns are prefixes of the same ordered list of paths, and each column depends only on its path, the kept rows and w. So one Gram matrix per (outer fold, inner fold), built for the largest number of rules, covers every threshold and penalty: its leading p×p block is, bit for bit, the matrix the current code computes, if each entry is summed the same way. That cuts the Gram work by a factor of up to about 250 (10 penalties × up to 25 thresholds) without changing any result. A second candidate, which does change results in the last digits, is to replace the coordinate descent with an exact active-set NNLS (Lawson–Hanson, or FAST-style Cholesky on the feasible set) on the p×p matrix Gram+λI, with p ≤ 25. It ends after finitely many steps at the KKT point. The current stopping rule only checks the step size, which is not an optimality test and can stop early when the problem is ill-conditioned at the smallest penalties (2^-14·scale). Warm starts along the penalty grid, as glmnet does, would also change results. No source timed any of this at YARF's sizes; the gains above come from counting operations in the code. Also noted: the CRAN sirus package was archived on 2026-01-15.",
+ "findings": [
+  {
+   "title": "Build the Gram matrix once per (outer fold, inner fold) and reuse it for all penalties and thresholds",
+   "kind": "speed",
+   "what": "In weighted_rules, the 10 calls nonnegative_ridge(X, y, w_without, penalty) in one fold share X, y and w, so the means, the p×p centred covariances and X'y are the same for each penalty. Split nonnegative_ridge into (a) building the centred Gram matrix and X'y and (b) solving for a penalty, and do (a) once per fold. Beyond that: in extract_rules, every tried threshold in one outer fold takes a prefix own[0..num) of the same ordered paths. Each column (if_true/if_false, from the kept rows and the full w) depends only on its own path, not on num. So build the columns and the Gram matrix once for the largest num, for each inner fold and for the full set of kept rows, and hand each threshold its leading num×num block. Every entry is then computed from the same inputs in the same order as now, so all results stay bit-identical. Only `scale`, and with it the penalty grid, depends on num, and it needs only the diagonal, which is already in the matrix.",
+   "claimed_gain": "No source measured it. Counting operations: the O(p²n) Gram work falls from about outer_folds × thresholds × inner_folds × penalties ≈ 25,000 builds to about outer_folds × (inner_folds + 1) ≈ 110 with the defaults (max_rules = 25, num_folds = 10), a factor of up to about 250. Building the columns drops by the number of thresholds. This matters when n is large (10^4–10^5). The coordinate-descent sweeps, O(p²) each, are unchanged.",
+   "changes_results": "no",
+   "license": "Own code; no outside code needed. The paper (arXiv:2004.14841) only gives the complexity.",
+   "drawbacks": "Memory for the columns of the largest list (max_rules × n doubles per fold and thread, about 20 MB at n = 10^5) and for a 25×25 matrix per inner fold. The code becomes somewhat more involved. To stay bit-identical, each entry must still be summed in the same row order with Sum.",
+   "confidence": "high",
+   "sources": [
+    "https://ar5iv.labs.arxiv.org/html/2004.14841"
+   ],
+   "same_as": "",
+   "id": "rules.2027-01-01.1",
+   "new": true,
+   "not_fetched": []
+  },
+  {
+   "title": "An exact active-set NNLS (Lawson–Hanson / FAST-style) on the small ridge system instead of cyclic coordinate descent with a step-size stop",
+   "kind": "speed",
+   "what": "The problem is min over β ≥ 0 of β'(G+λI)β − 2c'β with p ≤ 25, and G is already formed. An active-set method (Lawson–Hanson, as in SciPy's nnls, which solves the KKT conditions; or FAST: solve by Cholesky without constraints, set the negative weights to zero, repeat on the feasible set) ends after finitely many O(p³) steps at the exact KKT point. Coordinate descent may need thousands of O(p²) sweeps when the columns are strongly correlated, as nested paths are, and the penalty is tiny (2^-14·scale). Its stopping rule (largest change < 1e-10, at most 100,000 sweeps) does not check optimality: slow progress per sweep can look like convergence while the iterate is still away from the optimum, so the present solution is also less accurate than an exact solver. Warm starts along the penalty grid (glmnet's pathwise idea) would be a smaller step that also changes results.",
+   "claimed_gain": "No figures at YARF's sizes. RcppML's documentation says FAST is 'generally exact or nearly exact for small well-conditioned systems (< 50 variables) within 2 iterations'. SciPy documents Lawson–Hanson as solving the KKT conditions, with maxiter = 3n. The gain is in the solver part only, and largest at small penalties.",
+   "changes_results": "yes",
+   "license": "The method comes from Lawson & Hanson (SIAM 1995, DOI 10.1137/1.9781611971217) and is free to implement. No license was confirmed from a fetched page for RcppML, and glmnet is GPL (per its JSS page), so do not port code from either; write it from the method, in about 60 lines with Eigen, which YARF already uses.",
+   "drawbacks": "Changes the rule weights, and possibly the chosen penalty and threshold, in the last digits or beyond where coordinate descent stopped early. It needs the usual safeguard for a singular G+λI, which cannot happen since λ > 0, and a reproducible tie order when adding variables.",
+   "confidence": "medium",
+   "sources": [
+    "https://sources.debian.org/src/r-cran-rcppml/0.3.7-2/man/nnls.Rd",
+    "https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.nnls.html",
+    "https://arxiv.org/abs/2108.05345",
+    "https://www.jstatsoft.org/article/view/v033i01"
+   ],
+   "same_as": "",
+   "id": "rules.2027-01-01.2",
+   "new": true,
+   "not_fetched": []
+  }
+ ],
+ "searches": [
+  "SIRUS stable and interpretable rule set random forests Benard arXiv",
+  "fastest algorithm non-negative least squares small dense Gram matrix active set Lawson-Hanson FNNLS",
+  "sirus R package CRAN glmnet lower.limits ridge rule weights"
+ ],
+ "fetched": [
+  "https://arxiv.org/abs/2004.14841v4",
+  "https://cran.csail.mit.edu/web/packages/sirus/index.html",
+  "https://sources.debian.org/src/r-cran-rcppml/0.3.7-2/man/nnls.Rd",
+  "https://arxiv.org/pdf/2004.14841v4",
+  "https://ar5iv.labs.arxiv.org/html/2004.14841",
+  "https://arxiv.org/abs/2108.05345",
+  "https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.nnls.html",
+  "https://www.jstatsoft.org/article/view/v033i01"
+ ]
+}

@@ -144,7 +144,7 @@ jobs:
         env:
           BASE: ${{ github.event.repository.default_branch }}
         run: |
-          git add metadata/algorithms/REPORT.md metadata/algorithms/results
+          if [ -f metadata/algorithms/REPORT.md ]; then git add metadata/algorithms/REPORT.md metadata/algorithms/results; fi  # there is none before the first answer
           if git diff --cached --quiet; then echo "no answers, so no pull request"; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
