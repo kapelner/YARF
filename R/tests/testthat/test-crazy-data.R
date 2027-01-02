@@ -66,5 +66,10 @@ test_that("data without any value are refused", {
 		for (X in list(none, no_levels)) expect_error(suppressWarnings(do.call(fit, c(list(X, y, replace_missing_data_with_x_j_bar = TRUE), settings))), "nothing to split by")
 	}
 	expect_error(fit(no_levels, y_reg), "nothing to split by")
+	imputed = function(fun, ...) expect_error(quiet(suppressWarnings(fun(none, ..., replace_missing_data_with_x_j_bar = TRUE))), "nothing to split by")
+	imputed(YARF_causal, y_reg, rep(0 : 1, n / 2))
+	imputed(YARF_counts, rep(0 : 2, n / 3))
+	imputed(YARF_ordinal, factor(rep(1 : 3, n / 3), ordered = TRUE))
+	expect_error(quiet(YARF_isolation(no_levels)), "nothing to split by")
 	expect_error(fit(data.frame(X_reg, none = NA), y_reg, replace_missing_data_with_x_j_bar = TRUE), NA)
 })

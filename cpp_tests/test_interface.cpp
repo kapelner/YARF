@@ -141,10 +141,10 @@ TEST_CASE("data without any value are an error, not a crash") {
   const Value factor = Value::list().add("f", Value::factor(std::vector<double>(N, std::nan("")), {"u", "v"}, false));
   for (const Value& X : {none, factor}) {
     for (const auto& make : {Model::fit, Model::prepare}) {
-      CHECK_THROWS_WITH(make(arguments_for().set("X", X).set("replace_missing_data_with_x_j_bar", true), Caller()), ContainsSubstring("nothing to split by"));
+      CHECK_THROWS_WITH(make(arguments_for().set("X", X).set("replace_missing_data_with_x_j_bar", true), Caller()), Catch::Matchers::ContainsSubstring("nothing to split by"));
     }
   }
-  CHECK_THROWS_WITH(Model::fit(arguments_for().set("X", factor), Caller()), ContainsSubstring("nothing to split by"));
+  CHECK_THROWS_WITH(Model::fit(arguments_for().set("X", factor), Caller()), Catch::Matchers::ContainsSubstring("nothing to split by"));
 }
 
 TEST_CASE("a model in bytes is the same model, with what the language adds") {
